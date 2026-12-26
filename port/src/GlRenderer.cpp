@@ -49,7 +49,7 @@
 	F(decltype(&glTexImage2D), TexImage2D) \
 	F(decltype(&glReadPixels), ReadPixels) \
 	F(decltype(&glDrawElements), DrawElements) F(decltype(&glDrawArrays), DrawArrays) \
-	F(decltype(&glGetError), GetError) F(decltype(&glGetString), GetString) F(decltype(&glGetFloatv), GetFloatv) F(decltype(&glGetIntegerv), GetIntegerv)
+	F(decltype(&glFinish), Finish) F(decltype(&glGetError), GetError) F(decltype(&glGetString), GetString) F(decltype(&glGetFloatv), GetFloatv) F(decltype(&glGetIntegerv), GetIntegerv)
 
 namespace
 {
@@ -366,6 +366,23 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		MakeScreen();
 		return D3D_OK;
 	}
+	// The driver may keep pictures for later, and each one shows the input a picture later. Here the card is at most one behind
+	void LimitQueue()
+	{
+		static const auto fenceSync = (PFNGLFENCESYNCPROC)FindGlFunction("glFenceSync");
+		static const auto clientWaitSync = (PFNGLCLIENTWAITSYNCPROC)FindGlFunction("glClientWaitSync");
+		static const auto deleteSync = (PFNGLDELETESYNCPROC)FindGlFunction("glDeleteSync");
+		static const bool exists = HasGlExtension("GL_ARB_sync") && fenceSync && clientWaitSync && deleteSync;
+		if (!exists || IsReplay())
+			return;
+		GLsync before = m_shown;
+		m_shown = fenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+		if (before)
+		{
+			clientWaitSync(before, GL_SYNC_FLUSH_COMMANDS_BIT, 100000000);
+			deleteSync(before);
+		}
+	}
 	HRESULT Present(const RECT *, const RECT *, HWND, const RGNDATA *)
 	{
 		int width, height;
@@ -378,6 +395,10 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		int shownWidth = min(width, height * shape[0] / shape[1]), shownHeight = min(height, width * shape[1] / shape[0]);
 		int left = (width - shownWidth) / 2, bottom = (height - shownHeight) / 2;
 		Resolve();
+		// Before the window is touched: its next buffer may only be free when the screen has shown the last one
+		if (IsPictureFinishedFirst())
+			gl.Finish();
+		PictureDrawn();
 		gl.Disable(GL_SCISSOR_TEST);
 		gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
 		gl.ClearColor(0, 0, 0, 1);
@@ -386,6 +407,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		gl.BlitFramebuffer(0, 0, from[0], from[1], left, bottom + shownHeight, left + shownWidth, bottom, GL_COLOR_BUFFER_BIT, GL_LINEAR);
 		gl.Enable(GL_SCISSOR_TEST);
 		SwapWindow();
+		LimitQueue();
 		m_targetChanged = true;
 		static bool shown;
 		GLenum error = gl.GetError();
@@ -832,6 +854,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 	GLuint m_vertexArray = 0, m_drawFrame = 0, m_screenFrame = 0, m_mixedFrame = 0, m_samplers[NUM_SAMPLERS];
 	IDirect3DSurface9 *m_target = NULL, *m_depth = NULL;
 	D3DVIEWPORT9 m_viewport = {};
+	GLsync m_shown = NULL;
 	bool m_targetChanged = true, m_viewportChanged = true, m_statesChanged = true;
 	unsigned int m_samplersChanged = ~0u, m_inputs = 0;
 	DWORD m_states[NUM_RENDER_STATES] = {}, m_samplerStates[NUM_SAMPLERS][NUM_SAMPLER_STATES] = {};

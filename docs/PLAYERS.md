@@ -34,7 +34,7 @@ With [RecompLauncher](https://recomplauncher.com) choose the folder of the game 
 ## Frame rate
 
 A race is drawn as often as the screen can show it, also with more than 100 Hz. The driving itself is calculated in the same steps as in the original and does not change.
-The picture is up to a hundredth of a second behind. Start with `FLATOUT_SMOOTH=0` in the environment for the pictures of the original.
+The input still arrives earlier on the screen than in the original. Start with `FLATOUT_SMOOTH=0` in the environment for the shortest way, the picture is less even then.
 
 ## Widescreen
 

@@ -12,6 +12,7 @@
 // FO_DRIVE=1 is for a game with picture, sound and menus as usual, as network games are: it only drives the car in the race and writes down
 // the states of its menu.
 //
+// FO_KEYS presses keys at certain times in such a game, see PressKeys.
 // FO_SCRIPT, FO_INPUT, FO_TRACE, FO_STEPS and FO_FRAMETIME have the same meaning as for tools/trace/trace.cpp.
 #include <unistd.h>
 #include "Application.h"
@@ -299,6 +300,29 @@ static void DriveRaces()
 	HoldKeys(keys);
 }
 
+// Presses the keys of FO_KEYS: pairs of seconds and a code of Windows, such as "6 0D 8.5 0D"
+static void PressKeys()
+{
+	static std::istringstream keys(getenv("FO_KEYS") ? getenv("FO_KEYS") : "");
+	static const unsigned int start = GetClock();
+	static double next = -1.0;
+	static int key, held;
+	double now = (GetClock() - start) * 0.001;
+	if (held && now > next + 0.1)
+	{
+		SendKey(held, false);
+		held = 0;
+		next = -1.0;
+	}
+	if (next < 0.0 && !(keys >> std::dec >> next >> std::hex >> key))
+		next = 1e9;
+	if (!held && now >= next)
+	{
+		held = key;
+		SendKey(key, true);
+	}
+}
+
 static void DriveLive()
 {
 	static int lastState = -1;
@@ -370,6 +394,7 @@ void ReplayFrame()
 	if (!s_replay)
 	{
 		static bool drive = getenv("FO_DRIVE") != NULL;
+		PressKeys();
 		if (drive && g_game)
 			DriveLive();
 		return;

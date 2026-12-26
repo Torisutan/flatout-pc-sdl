@@ -206,6 +206,14 @@ The game keeps drawing for a screen of 4 to 3: `m_width` and `m_height` of the d
 of the computer drivers. So `CountVisible` asks the view of the original again: the exact place of the camera and 4 to 3. Whoever changes what is drawn, compares the recordings
 with it: a `device.cfg` with a wide size in the folder `Savegame` of the recordings, and `FO_BETWEEN`.
 
+## Pace and input lag
+
+`port/src/Pace.cpp`. After a picture was shown, the race waits as long as the work of the last pictures allows, and reads the input only then. For this the card finishes each picture before
+the window is touched. When the work does not fit into the time of a picture, it goes on at once as before and tries again after two seconds. The driver may keep one picture at most.
+
+`FLATOUT_STATS=1` writes a line for each second of a race: pictures, work, time waited, and how old the moment on the screen is. `FLATOUT_LATE=0` turns the late reading off.
+To measure without a window: `gamescope --backend headless -W 1920 -H 1080 -r 60 -- flatout-sdl ...` with `FO_KEYS` and `FO_DRIVE` (`port/game/Replay.cpp`).
+
 ## Windows
 
 The build for Windows uses the same headers of `port/include`, not those of Windows. Functions that Windows has too get other names (`port/include/names.h`), because the libraries of the compiler

@@ -45,9 +45,16 @@ void ChoosePicture(bool picture);
 struct HWND__;
 bool OpenGlWindow(HWND__ *window);
 void *FindGlFunction(const char *name);
+bool HasGlExtension(const char *name);
 void GetWindowPixels(int &width, int &height);
 void SwapWindow();
-unsigned int GetScreenPeriod();	// microseconds, 0 when SwapWindow waits for the screen
+unsigned int GetScreenPeriod(bool &waits);	// microseconds. Whether SwapWindow waits for the screen
+
+// Pace.cpp: the moments of a picture in a race
+void InputRead();
+bool IsPictureFinishedFirst();		// whether the card has to be done before PictureDrawn
+void PictureDrawn();
+void WaitForNextPicture(float delay);	// after it was shown, it showed the moment so many milliseconds before the input was read
 void ShowPictureAgain();		// the last one, when the game stands still
 bool PortIsNetworkGame();
 

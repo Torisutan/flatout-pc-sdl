@@ -30,12 +30,13 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
         Measured in a race with 60, 144 and 240 pictures in a second: half of them are less than 0.2 ms beside the right moment. Not seen on a real screen with more than 60 Hz
   - [ ] The menu, which is drawn as in the original
 - **Less input lag**
-  - [ ] Measure the way from a key or stick to the picture first, with and without the pictures between the steps (these show the race up to 10 ms late)
-  - [ ] Read the controllers as late as possible before a step, keep the graphics driver from queueing pictures, and offer a choice between smooth and fastest. The steps of the
-        simulation stay as they are, only the moment of reading changes
+  - [x] Measured in a race with a Radeon RX 9060 XT and a virtual screen of 60 Hz: the picture on the screen shows the race as it was 15 ms ago, before it was 27 ms, and 21 ms with the
+        way of drawing of the original. 10 ms with `FLATOUT_SMOOTH=0`. At 144 Hz 15 instead of 17 ms. No picture came late. On a card that is too slow nothing changes
+  - [ ] Not measured with a real screen, whose own delay comes on top, nor on Windows
 - **More performance**
   - [ ] Measure where the time goes, on a PC and on a Raspberry Pi 4: simulation, preparing the picture, OpenGL calls, waiting for the graphics card
-  - [ ] Work on the largest parts. Known so far: with pictures between the steps the shadows of all cars are calculated again for each picture. The recordings have to stay the same
+  - [ ] Work on the largest parts. Find out with these numbers whether threads are worth it: for the picture beside the simulation, for
+        the shadows, or for the calls of OpenGL. The simulation itself stays on one, as its order decides the bits. Known so far: with pictures between the steps the shadows of all cars are calculated again for each picture. The recordings have to stay the same
 - **Longer draw distance**: the game files let small things vanish between 50 and 450 m and plants at 150 m, and the far plane follows the option for the visibility. A factor on top,
   for the picture only: what the physics simulates must not depend on it
 - **More graphics options**: every size of the desktop, quality of shadows, reflections and textures, vertical sync, limit of the frame rate

@@ -51,14 +51,14 @@ bool OpenGlWindow(HWND window)
 		SDL_GL_SetSwapInterval(0);
 	return true;
 }
+bool HasGlExtension(const char *name) { return SDL_GL_ExtensionSupported(name); }
 void *FindGlFunction(const char *name) { return (void *)SDL_GL_GetProcAddress(name); }
 void GetWindowPixels(int &width, int &height) { SDL_GetWindowSizeInPixels(s_window->m_window, &width, &height); }
 void SwapWindow() { SDL_GL_SwapWindow(s_window->m_window); }
 void WaitPrecisely(unsigned int microseconds) { SDL_DelayPrecise(microseconds * 1000ull); }
-unsigned int GetScreenPeriod()
+unsigned int GetScreenPeriod(bool &waits)
 {
-	if (s_waitsForScreen && !(SDL_GetWindowFlags(s_window->m_window) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN | SDL_WINDOW_OCCLUDED)))
-		return 0;
+	waits = s_waitsForScreen && !(SDL_GetWindowFlags(s_window->m_window) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN | SDL_WINDOW_OCCLUDED));
 	const SDL_DisplayMode *mode = s_window ? SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(s_window->m_window)) : NULL;
 	return mode && mode->refresh_rate > 1.0f ? (unsigned int)(1000000.0f / mode->refresh_rate) : 16667;
 }
@@ -169,6 +169,7 @@ static void FetchEvents()
 			break;
 		}
 	}
+	InputRead();
 }
 
 void SendKey(int virtualKey, bool down, bool repeated)

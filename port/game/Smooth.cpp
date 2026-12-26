@@ -56,6 +56,7 @@ unsigned int s_step;
 unsigned int s_duration;
 unsigned int s_raceTime;
 float s_back;		// 0: the last step, 1: the one before
+float s_rest;		// milliseconds since the last step
 bool s_isMoved;
 
 const int TRACK_MODEL = 6;
@@ -223,6 +224,9 @@ void SmoothStep(CameraView **views, int numViews, unsigned int duration, unsigne
 
 void SetSmoothTime(float rest, unsigned int step)
 {
+	s_rest = rest;
+	if (!g_smoothing)
+		return;
 	s_back = s_duration ? (step - rest) / s_duration : 0.0f;
 	if (s_back < 0.0f)
 		s_back = 0.0f;
@@ -324,21 +328,9 @@ const CameraView *GetExactView(const CameraView *view)
 	return &exact;
 }
 
-// The window waits for the screen when it shows a picture. Where it cannot, the same pace is kept here: the pictures come evenly, and not more than can be seen
 void WaitForScreen()
 {
-	static unsigned long long next;
-	if (!g_smoothing || IsReplay())
-		return;
-	unsigned int period = GetScreenPeriod();
-	if (!period)
-		return;
-	unsigned long long now = GetPreciseClock();
-	if (now < next && next - now <= period)
-		WaitPrecisely((unsigned int)(next - now));
-	else
-		next = now;
-	next += period;
+	WaitForNextPicture(s_rest + s_back * s_duration);
 }
 
 int GetNumTestPictures()
