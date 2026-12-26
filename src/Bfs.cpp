@@ -814,6 +814,11 @@ void BfsStream::FreeZlib(void *memory)
 	if (offset == m_zlibBlocks[m_zlibBlocks.GetCount() - 1].m_offset)
 	{
 		m_zlibBlocks.RemoveLast();
+		if (m_zlibBlocks.GetCount() == 0)	// RETAIL BUG 3
+		{
+			m_zlibUsed = 0;
+			return;
+		}
 		ZlibBlock &last = m_zlibBlocks[m_zlibBlocks.GetCount() - 1];
 		m_zlibUsed = (last.m_offset + last.m_size + 3) & ~3;
 		return;

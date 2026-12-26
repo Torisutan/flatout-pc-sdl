@@ -18,3 +18,4 @@ docs/journal.jsonl
 /reference/
 *.bfs
 *.bin
+/build*/

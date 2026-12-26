@@ -1,0 +1,53 @@
+cmake_minimum_required(VERSION 3.16)
+project(flatout LANGUAGES C CXX)
+
+if(NOT CMAKE_BUILD_TYPE)
+	set(CMAKE_BUILD_TYPE RelWithDebInfo)
+endif()
+set(CMAKE_C_FLAGS_RELWITHDEBINFO "-O2 -g")
+set(CMAKE_CXX_FLAGS_RELWITHDEBINFO "-O2 -g")
+
+# The game's structures still need pointers of 32 bits
+if(CMAKE_SIZEOF_VOID_P EQUAL 8)
+	add_compile_options(-m32)
+	add_link_options(-m32)
+endif()
+
+# A compiler may turn a loop over characters into a call of wcslen, which counts characters of 32 bits
+add_compile_options(-fno-builtin-wcslen)
+
+# Single precision without extra bits, as the x87 of the original does it with its precision control, and no reordering or merging of operations.
+add_compile_options(-msse2 -mfpmath=sse -ffp-contract=off -fsigned-char -fwrapv -fno-strict-aliasing -fno-delete-null-pointer-checks)
+
+file(GLOB LUA third_party/lua-5.0.2/src/*.c)
+add_library(lua STATIC ${LUA})
+target_include_directories(lua PUBLIC third_party/lua-5.0.2/include PRIVATE third_party/lua-5.0.2/src)
+target_compile_definitions(lua PUBLIC LUA_NUMBER=float)
+target_compile_options(lua PRIVATE -w)
+
+file(GLOB ZLIB third_party/zlib-1.1.4/*.c)
+add_library(zlib114 STATIC ${ZLIB})
+target_include_directories(zlib114 PUBLIC third_party/zlib-1.1.4)
+target_compile_options(zlib114 PRIVATE -std=gnu89 -w)
+
+# The game. src/lmem.c is its own version of a file of Lua
+file(GLOB GAME src/*.cpp src/lmem.c port/game/*.cpp)
+add_library(game OBJECT ${GAME})
+target_include_directories(game PRIVATE port/include include third_party/lua-5.0.2/src)
+target_link_libraries(game PRIVATE lua zlib114)
+# The game moves objects with strings as plain memory. The new string of libstdc++ has a pointer into itself, the old one does not
+target_compile_definitions(game PRIVATE PORT_NO_VIDEO _GLIBCXX_USE_CXX11_ABI=0)
+set_source_files_properties(src/lmem.c PROPERTIES LANGUAGE C)
+target_compile_options(game PRIVATE -w -fshort-wchar $<$<COMPILE_LANGUAGE:CXX>:-std=gnu++98>
+	$<$<AND:$<COMPILE_LANGUAGE:CXX>,$<CXX_COMPILER_ID:GNU>>:-fpermissive>
+	$<$<AND:$<COMPILE_LANGUAGE:CXX>,$<CXX_COMPILER_ID:Clang>>:-Wno-error=address-of-temporary>
+)
+target_precompile_headers(game PRIVATE $<$<COMPILE_LANGUAGE:CXX>:${CMAKE_CURRENT_SOURCE_DIR}/port/include/compat.h>)
+
+file(GLOB PORT port/src/*.cpp)
+add_executable(flatout ${PORT} $<TARGET_OBJECTS:game>)
+target_include_directories(flatout PRIVATE port/include include)
+target_link_libraries(flatout PRIVATE lua zlib114)
+target_compile_options(flatout PRIVATE -std=gnu++17 -Wall -Wno-attributes -Wno-class-memaccess -Wno-exceptions -Wno-overloaded-virtual -fshort-wchar -include compat.h)
+find_package(Threads REQUIRED)
+target_link_libraries(flatout PRIVATE Threads::Threads)

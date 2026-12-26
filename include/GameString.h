@@ -51,7 +51,7 @@ template <class T, class U> inline bool operator==(const HeapAllocator<T> &, con
 template <class T, class U> inline bool operator!=(const HeapAllocator<T> &, const HeapAllocator<U> &) { return false; }
 
 typedef std::basic_string<char, std::char_traits<char>, HeapAllocator<char> > String;
-typedef std::basic_string<wchar_t, std::char_traits<wchar_t>, HeapAllocator<wchar_t> > WideString;
+typedef std::basic_string<wchar_t, PortWideTraits, HeapAllocator<wchar_t> > WideString;
 
 // functions of the class that the exe keeps as separate copies
 // INSTANCE: FLATOUT 0x00402f00 ?append@?$basic_string@DU?$char_traits@D@std@@V?$HeapAllocator@D@@@std@@QAEAAV12@PBD@Z

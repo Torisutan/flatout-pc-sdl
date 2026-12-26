@@ -3,8 +3,8 @@
 An SDL3 port of *FlatOut*, the PC game from 2004, based on my decompilation,
 [flatout-pc-decomp](https://github.com/Torisutan/flatout-pc-decomp).
 
-**Not playable yet.** This is the start of the port: so far there are the tools to record the original, which the port will be tested against.
-The source in `src` and `include` is still that of the decompilation.
+**Not playable yet.** The game builds for 32-bit Linux, starts, loads a track and runs a race on its own, but there is no picture, sound or input so far.
+Its physics are close to those of the original, not identical yet.
 
 You need your own copy of the game. There are no game files in this repo.
 
@@ -17,11 +17,23 @@ You need your own copy of the game. There are no game files in this repo.
 ## Plan
 
 - [x] Recordings of the original that can be repeated exactly
-- [ ] 32-bit Linux build that loads a track, without graphics
+- [x] 32-bit Linux build that loads a track, without graphics
 - [ ] Same physics as the original, tested with the recordings
 - [ ] Playable: rendering, input, sound, menus, saves, videos
 - [ ] 64-bit, Windows, macOS, ARM
 - [ ] Multiplayer and releases
+
+## Building
+
+Needs CMake, Ninja and gcc or clang with the 32-bit libraries.
+
+```
+cmake -B build -G Ninja
+ninja -C build
+build/flatout --data FOLDER_OF_THE_GAME
+```
+
+The folder needs the archives of the game, `patch1.bfs` and `flatout.exe` of the patch 1.1. [docs/PORTING.md](docs/PORTING.md) describes how the port works.
 
 ## Testing against the original
 
@@ -43,6 +55,7 @@ Recordings contain data of the game, so they aren't in the repo.
 ## Bugs of the original
 
 [docs/RETAIL_BUGS.md](docs/RETAIL_BUGS.md) lists the bugs of the original that came up and what the port does about them.
+[docs/DECOMP_NOTES.md](docs/DECOMP_NOTES.md) lists what the decompilation missed.
 
 ## Syncing with the decompilation
 

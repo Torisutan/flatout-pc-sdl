@@ -450,7 +450,7 @@ int GUI::MenuLoop()
 	if (g_windowManager->IsMenuActive() && !g_application->m_unk2C)
 	{
 		g_application->PumpMessages(s_lostDevice != NULL);
-		if (!device->m_unk10[3])
+		if (!device->m_unk1C[0])
 		{
 			s_lostDevice = device;
 			return 1;
@@ -712,7 +712,7 @@ int GUI::ConfirmationDialog(const wchar_t *text)
 	while (!g_application->m_unk2C && !answered)
 	{
 		g_application->PumpMessages(0);
-		if (!device->m_unk10[3])
+		if (!device->m_unk1C[0])
 			continue;
 		do
 		{

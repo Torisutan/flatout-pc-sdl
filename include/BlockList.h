@@ -10,6 +10,12 @@
 template <class T> class BlockList : public PooledList<T>
 {
 public:
+	using PooledList<T>::m_count;
+	using PooledList<T>::m_previous;
+	using PooledList<T>::m_next;
+	using PooledList<T>::m_free;
+	using PooledList<T>::m_blocks;
+	using PooledList<T>::m_blockSize;
 	BlockList()
 	{
 		m_count = 0;

@@ -984,10 +984,10 @@ public:
 	bool m_hasSelection;				// +0x12C
 	int m_selectionStart;				// +0x130
 	int m_selectionEnd;				// +0x134
-	std::wstring m_text;		// +0x138
+	std::basic_string<wchar_t, PortWideTraits> m_text;		// +0x138
 	int m_cursor;				// +0x154
 	int m_textBufferSize;		// +0x158
-	std::wstring m_textBuffer;	// +0x15C
+	std::basic_string<wchar_t, PortWideTraits> m_textBuffer;	// +0x15C
 	String m_textBufferAnsi;		// +0x178
 	unsigned int m_blinkTime;				// +0x194
 

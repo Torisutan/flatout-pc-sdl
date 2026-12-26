@@ -248,9 +248,9 @@ template <class T> inline String ToString(const T &value)
 
 template <class T> inline WideString ToWideString(const T &value)
 {
-	std::basic_ostringstream<wchar_t, std::char_traits<wchar_t>, HeapAllocator<wchar_t> > stream;
-	stream << value;
-	return stream.str();
+	// port: a stream for characters of 16 bits is not in other libraries, a number has only characters that are the same in both
+	String text = ToString(value);
+	return WideString(text.begin(), text.end());
 }
 
 // name: inferred - a text as a number

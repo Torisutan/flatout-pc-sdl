@@ -369,6 +369,7 @@ void Race::Simulate(int time, int duration, int isStarting)
 					car->Unk418510(&m_world, false);
 			}
 		}
+		PortBeforeStep();	// port: records the state for a comparison with the original
 		m_world.Step(0.01f);
 		g_scene->UpdateWires();
 		g_particleRenderer.Update(step);

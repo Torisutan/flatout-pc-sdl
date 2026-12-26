@@ -55,9 +55,11 @@ void LcpSolver::SwapProblem(int i1, int i2)
 	SWAP_DWORDS(m_lo[i1], m_lo[i2]);
 	SWAP_DWORDS(m_hi[i1], m_hi[i2]);
 	SWAP_DWORDS(m_p[i1], m_p[i2]);
-	bool state = m_state[i1];
-	m_state[i1] = m_state[i2];
-	m_state[i2] = state;
+	// port: may not be set yet, and other compilers take a bool for 0 or 1
+	char *states = (char *)m_state;
+	char state = states[i1];
+	states[i1] = states[i2];
+	states[i2] = state;
 	SWAP_DWORDS(m_findex[i1], m_findex[i2]);
 }
 

@@ -63,7 +63,7 @@ void ActiveNodes::LoadVisibility(const char *name)
 		set->m_bits = (unsigned char *)data + (int)set->m_bits;
 		m_numSectorBits = (m_visibility->m_numSectors + 7) & ~7;
 	}
-	m_visibleSectors = (unsigned int *)malloc((unsigned int)m_numSectorBits / 8);
+	m_visibleSectors = (unsigned int *)malloc(((unsigned int)m_numSectorBits / 8 + 3) & ~3);	// RETAIL BUG 2
 	memset(m_visibleSectors, 0xFF, (unsigned int)m_numSectorBits / 8);
 }
 

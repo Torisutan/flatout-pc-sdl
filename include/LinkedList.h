@@ -19,6 +19,8 @@ template <class T> struct ListNode
 template <class T> class LinkedList : public ListNode<T>
 {
 public:
+	using ListNode<T>::m_previous;	// a name from a base class that depends on T has to be announced
+	using ListNode<T>::m_next;
 	LinkedList()
 	{
 		m_count = 0;
@@ -89,6 +91,8 @@ template <class T> struct ListBlock
 template <class T> class PooledList : public ListNode<T>
 {
 public:
+	using ListNode<T>::m_previous;	// a name from a base class that depends on T has to be announced
+	using ListNode<T>::m_next;
 	PooledList() {}	// for BlockList, which sets the members itself
 	// name: inferred - an empty list with a first block of count nodes, in the start-up functions 0x62f4e0, 0x62f550, 0x62f5c0 and 0x62f7b0. All four have
 	// 0 for later blocks: they end the game when the first block is used up

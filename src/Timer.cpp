@@ -18,7 +18,7 @@ Timer::Timer()
 		unsigned int period = 1;
 		if (timeGetDevCaps(&caps, sizeof(caps)) == TIMERR_NOERROR)
 		{
-			period = min(max(caps.wPeriodMin, 1), caps.wPeriodMax);
+			period = min(max(caps.wPeriodMin, 1u), caps.wPeriodMax);
 			timeBeginPeriod(period);
 		}
 		s_period = period;

@@ -87,8 +87,7 @@ struct Vector3
 };
 
 // name: inferred - four floats, local copies are 16-byte aligned (stack frames of 0x4d6530 and 0x4d6770)
-__declspec(align(16))
-struct Vector4
+struct __declspec(align(16)) Vector4
 {
 	// evidence: the loader 0x4ca150 is not optimized and calls plain inline functions, but these are expanded in it
 	__forceinline Vector4() {}
@@ -119,8 +118,7 @@ struct Quaternion
 };
 
 // name: inferred - row vectors, translation in the last row; local copies are 16-byte aligned (stack frame of 0x502250)
-__declspec(align(16))
-struct Matrix
+struct __declspec(align(16)) Matrix
 {
 	// name: sdk - operator of D3DXMATRIX in d3dx9math.h, expanded in 0x4f1a00, the only function known to use it
 	float &operator()(unsigned int row, unsigned int column) { return m[row][column]; }

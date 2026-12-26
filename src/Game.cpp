@@ -6,6 +6,7 @@
 #include "AIDriver.h"
 #include "Application.h"
 #include "GUI.h"
+#include "VideoPlayer.h"
 #include "Game.h"
 #include "GameScript.h"
 #include "Inventory.h"
