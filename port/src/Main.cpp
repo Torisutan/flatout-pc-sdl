@@ -9,6 +9,8 @@ int main(int count, char **arguments)
 	UseConsole();
 	std::string commandLine;
 	const char *folder = getenv("FLATOUT_DATA"), *userFolder = getenv("FLATOUT_USER");
+	if (!userFolder)
+		userFolder = getenv("RECOMPLAUNCHER_DATA");		// a launcher wants everything in one folder
 	for (int i = 1; i < count; i++)
 	{
 		if (!strcmp(arguments[i], "--data") && i + 1 < count)

@@ -22,7 +22,7 @@ NAME=flatout-sdl-$VERSION-windows-x64
 rm -rf "$NAME"; mkdir -p "$NAME/licenses"
 x86_64-w64-mingw32-objcopy --only-keep-debug flatout/flatout.exe "$NAME.debug"
 x86_64-w64-mingw32-strip -o "$NAME/flatout-sdl.exe" flatout/flatout.exe
-cp "$SDL/x86_64-w64-mingw32/bin/SDL3.dll" "$SOURCE/LICENSE" "$SOURCE/THIRD_PARTY.md" "$NAME/"
+cp "$SDL/x86_64-w64-mingw32/bin/SDL3.dll" "$SOURCE/LICENSE" "$SOURCE/THIRD_PARTY.md" "$SOURCE/recomplauncher.json" "$NAME/"
 cp "$SOURCE/docs/PLAYERS.md" "$NAME/README.md"
 cp "$SDL/LICENSE.txt" "$NAME/licenses/SDL3.txt"
 cp "$SOURCE/third_party/lua-5.0.2/COPYRIGHT" "$NAME/licenses/Lua.txt"

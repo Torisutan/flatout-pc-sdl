@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=FlatOut SDL
+Comment=FlatOut from 2004 as a native program, needs the files of the game
+Exec=flatout-sdl
+Icon=flatout-sdl
+Categories=Game;SportsGame;
+Terminal=false

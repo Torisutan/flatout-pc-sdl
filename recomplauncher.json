@@ -1,0 +1,28 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "FlatOut SDL",
+  "repo": "Torisutan/flatout-pc-sdl",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "The folder of FlatOut (PC, 2004) with the patch 1.1",
+      "help": "The game on Steam is version 1.0. Copy patch1.bfs, patch.ini and flatout.exe of the patch 1.1 into its folder first.",
+      "formats": [{ "type": "folder" }],
+      "check": { "file": "patch1.bfs" }
+    }
+  ],
+  "start": {
+    "program": ["flatout-sdl-linux-x64.AppImage", "flatout-sdl.exe", "flatout-sdl"],
+    "args": ["--data", "{input:game}"],
+    "opens": "game"
+  },
+  "saves": ["{data}/Savegame"],
+  "folders": {
+    "pictures": [{ "path": "{data}/Screenshots" }]
+  },
+  "system": {
+    "windows": { "version": "10", "graphics": { "opengl": "3.3" } },
+    "linux": { "glibc": "2.34", "graphics": { "opengl": "3.1" } }
+  }
+}

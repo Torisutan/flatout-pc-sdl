@@ -8,7 +8,7 @@ SDL_VERSION=3.4.22
 SDL_SHA256=60311d7eb782ba4db8dcf29c01c25e04071973a464a31dd96016dcdbe3ec9427
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-apt-get install -qq -y --no-install-recommends ca-certificates curl build-essential cmake ninja-build pkg-config xz-utils \
+apt-get install -qq -y --no-install-recommends ca-certificates curl build-essential cmake squashfs-tools ninja-build pkg-config xz-utils \
 	libasound2-dev libpulse-dev libpipewire-0.3-dev libdbus-1-dev libudev-dev libusb-1.0-0-dev libgl1-mesa-dev libegl1-mesa-dev libgles2-mesa-dev libdrm-dev libgbm-dev \
 	libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev libwayland-dev libxkbcommon-dev libdecor-0-dev > /dev/null
 mkdir -p "$WORK" "$OUTPUT"
@@ -23,11 +23,12 @@ cmake -S "$SOURCE" -B flatout -G Ninja -DSTATIC_SDL=ON -DCMAKE_PREFIX_PATH="$WOR
 cmake --build flatout > flatout-build.log || { grep -A5 error flatout-build.log | head -60; exit 1; }
 
 VERSION=$(sed -n 's/^project(flatout VERSION \([0-9.]*\).*/\1/p' "$SOURCE/CMakeLists.txt")
-NAME=flatout-sdl-$VERSION-linux-$(uname -m)
+case $(uname -m) in x86_64) ARCH=x64;; aarch64) ARCH=arm64;; esac
+NAME=flatout-sdl-$VERSION-linux-$ARCH
 rm -rf "$NAME"; mkdir "$NAME"
 objcopy --only-keep-debug flatout/flatout "$NAME.debug"
 strip -o "$NAME/flatout-sdl" flatout/flatout
-cp "$SOURCE"/LICENSE "$SOURCE"/THIRD_PARTY.md "$NAME/"
+cp "$SOURCE"/LICENSE "$SOURCE"/THIRD_PARTY.md "$SOURCE"/recomplauncher.json "$NAME/"
 cp "$SOURCE/docs/PLAYERS.md" "$NAME/README.md"
 mkdir "$NAME/licenses"
 cp "SDL3-$SDL_VERSION/LICENSE.txt" "$NAME/licenses/SDL3.txt"
@@ -36,6 +37,29 @@ cp "$SOURCE/third_party/zlib-1.1.4/README" "$NAME/licenses/zlib.txt"
 cat "$SOURCE/third_party/theora/COPYING" "$SOURCE/third_party/theora/LICENSE" > "$NAME/licenses/theora.txt"
 tar cJf "$OUTPUT/$NAME.tar.xz" --owner=0 --group=0 "$NAME"
 xz -T0 -c "$NAME.debug" > "$OUTPUT/$NAME.debug.xz"
+
+# The AppImage: a small program that mounts the folder behind it. The program finds its files from its own place, so the folder also works unpacked
+RUNTIME=runtime-$(uname -m)
+case $ARCH in
+	x64) RUNTIME_SHA256=2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d;;
+	arm64) RUNTIME_SHA256=00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444;;
+esac
+curl -sSfL -o "$RUNTIME" "https://github.com/AppImage/type2-runtime/releases/download/20251108/$RUNTIME"
+echo "$RUNTIME_SHA256  $RUNTIME" | sha256sum -c -
+rm -rf AppDir; mkdir -p AppDir/usr/bin AppDir/usr/share/doc/flatout-sdl
+cp "$NAME/flatout-sdl" AppDir/usr/bin/
+cp -r "$NAME"/LICENSE "$NAME"/THIRD_PARTY.md "$NAME"/README.md "$NAME"/licenses AppDir/usr/share/doc/flatout-sdl/
+echo "The start of the AppImage is https://github.com/AppImage/type2-runtime, release 20251108, under the MIT License. It contains libfuse (LGPL 2.1), squashfuse (BSD), zlib and zstd (BSD), musl (MIT)." \
+	> AppDir/usr/share/doc/flatout-sdl/licenses/AppImage.txt
+cp "$SOURCE"/recomplauncher.json "$SOURCE"/port/linux/flatout-sdl.desktop "$SOURCE"/port/linux/flatout-sdl.svg AppDir/
+ln -s flatout-sdl.svg AppDir/.DirIcon
+ln -s usr/bin/flatout-sdl AppDir/AppRun
+mksquashfs AppDir appdir.squashfs -root-owned -noappend -comp zstd -quiet > /dev/null
+cat "$RUNTIME" appdir.squashfs > "$OUTPUT/$NAME.AppImage"
+chmod +x "$OUTPUT/$NAME.AppImage"
+rm -rf squashfs-root; "$OUTPUT/$NAME.AppImage" --appimage-extract > /dev/null
+(cd / && env -u APPIMAGE "$WORK/squashfs-root/AppRun" --version | head -1)
+"$OUTPUT/$NAME.AppImage" --appimage-extract-and-run --version | head -1
 
 echo "== libraries the program needs from the system"
 objdump -p "$NAME/flatout-sdl" | grep NEEDED

@@ -16,7 +16,10 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
   - [x] Memory leaks at a normal end, after a race: 48 bytes, one object of the menu scripts
   - [x] Damaged saves and settings, cut off, with single wrong bytes and random: found bug 14, `device.cfg` with impossible numbers. Saved games have a check sum
   - [x] `-fanalyzer` for the files of the game, with gcc 14 because gcc 16 ends with an internal error: about 20 of the most suspicious of 138 reports were checked in the code, none is a bug
-- **Launchers**: a `recomplauncher.json` in the release, an AppImage, and one folder for everything the game writes when a launcher names it (`RECOMPLAUNCHER_DATA`)
+- **Launchers**
+  - [x] `recomplauncher.json` in every package, valid by the schema of RecompLauncher, and everything the game writes goes to `RECOMPLAUNCHER_DATA` when it is set
+  - [x] An AppImage for PCs and ARM, which also runs unpacked. Tried the way the launcher does it, from another folder and without `APPIMAGE`, up to the film at the start
+  - [ ] Tried with RecompLauncher itself. It comes with the next release, listing the project there needs an account of the owner
 - **Widescreen**: more to see at the sides instead of a stretched picture, menus and displays keep their shape
 - **Frame rate apart from the simulation**: the simulation keeps its steps of 10 ms, the picture is drawn as often as the screen can show it, with positions between two steps
 - **Longer draw distance**: the game files let small things vanish between 50 and 450 m and plants at 150 m, and the far plane follows the option for the visibility. A factor on top,
