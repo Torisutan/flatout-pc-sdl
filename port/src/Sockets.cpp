@@ -13,8 +13,9 @@ int setsockopt(SOCKET, int, int, const char *, int) { return SOCKET_ERROR; }
 hostent *gethostbyname(const char *) { return NULL; }
 int gethostname(char *, int) { return SOCKET_ERROR; }
 ULONG inet_addr(const char *) { return INADDR_NONE; }
-ULONG htonl(ULONG value) { return __builtin_bswap32(value); }
-USHORT htons(USHORT value) { return __builtin_bswap16(value); }
+static const bool SWAP = __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__;
+ULONG htonl(ULONG value) { return SWAP ? __builtin_bswap32(value) : value; }
+USHORT htons(USHORT value) { return SWAP ? __builtin_bswap16(value) : value; }
 int WSAStartup(WORD version, WSADATA *data) { data->wVersion = data->wHighVersion = version; return 0; }
 int WSACleanup() { return 0; }
 int WSAGetLastError() { return WSAEWOULDBLOCK; }

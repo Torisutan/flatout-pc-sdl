@@ -1,4 +1,4 @@
-// Writes GLSL from the instructions of a shader. The text fits OpenGL 3.3 and OpenGL ES 3.0.
+// Writes GLSL from the instructions of a shader. The text fits OpenGL 3.1 and OpenGL ES 3.0.
 #ifndef PORT_GLSHADER_H
 #define PORT_GLSHADER_H
 

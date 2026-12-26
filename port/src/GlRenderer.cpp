@@ -1,4 +1,4 @@
-// The renderer with OpenGL 3.3. The game draws into a picture of its own size, which is then scaled to the window.
+// The renderer with OpenGL 3.3, or 3.1 with samplers. The game draws into a picture of its own size, which is then scaled to the window.
 //
 // Only what OpenGL ES 3.0 has as well is used, but for the anisotropic filter and the compressed textures, which are extensions there.
 #include <map>
@@ -22,6 +22,7 @@
 #define GL_FUNCTIONS(F) \
 	F(PFNGLACTIVETEXTUREPROC, ActiveTexture) F(PFNGLCOMPRESSEDTEXIMAGE2DPROC, CompressedTexImage2D) F(PFNGLGENBUFFERSPROC, GenBuffers) \
 	F(PFNGLDELETEBUFFERSPROC, DeleteBuffers) F(PFNGLBINDBUFFERPROC, BindBuffer) F(PFNGLBUFFERDATAPROC, BufferData) F(PFNGLBUFFERSUBDATAPROC, BufferSubData) \
+	F(PFNGLMAPBUFFERRANGEPROC, MapBufferRange) F(PFNGLUNMAPBUFFERPROC, UnmapBuffer) \
 	F(PFNGLGENVERTEXARRAYSPROC, GenVertexArrays) F(PFNGLBINDVERTEXARRAYPROC, BindVertexArray) F(PFNGLDELETEVERTEXARRAYSPROC, DeleteVertexArrays) \
 	F(PFNGLVERTEXATTRIBPOINTERPROC, VertexAttribPointer) F(PFNGLENABLEVERTEXATTRIBARRAYPROC, EnableVertexAttribArray) \
 	F(PFNGLDISABLEVERTEXATTRIBARRAYPROC, DisableVertexAttribArray) F(PFNGLVERTEXATTRIB4FPROC, VertexAttrib4f) \
@@ -89,11 +90,18 @@ template <class T> struct GlBuffer : MemoryBuffer<T>
 		{
 			if (this->m_discarded)
 				gl.BufferData(m_target, size, NULL, m_usage);
-			gl.BufferSubData(m_target, this->m_changedFrom, this->m_changedTo - this->m_changedFrom, this->m_memory.data() + this->m_changedFrom);
+			// A part that nothing reads yet can be written at once. BufferSubData waits for the card, on the Raspberry Pi for all that was drawn before
+			UINT changed = this->m_changedTo - this->m_changedFrom;
+			void *memory = this->m_overwritten ? NULL
+				: gl.MapBufferRange(m_target, this->m_changedFrom, changed, GL_MAP_WRITE_BIT | GL_MAP_UNSYNCHRONIZED_BIT | GL_MAP_INVALIDATE_RANGE_BIT);
+			if (memory)
+				memcpy(memory, this->m_memory.data() + this->m_changedFrom, changed);
+			if (!memory || !gl.UnmapBuffer(m_target))
+				gl.BufferSubData(m_target, this->m_changedFrom, changed, this->m_memory.data() + this->m_changedFrom);
 		}
 		this->m_changedFrom = ~0u;
 		this->m_changedTo = 0;
-		this->m_discarded = false;
+		this->m_discarded = this->m_overwritten = false;
 	}
 	GLenum m_target, m_usage;
 	GLuint m_buffer = 0;
@@ -224,7 +232,7 @@ struct ProgramKey
 
 GLuint Compile(GLenum type, const std::string &text)
 {
-	std::string complete = "#version 330\n" + text;
+	std::string complete = "#version 140\n" + text;
 	const char *source = complete.c_str();
 	GLuint shader = gl.CreateShader(type);
 	gl.ShaderSource(shader, 1, &source, NULL);
@@ -245,6 +253,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 	explicit GlDevice(const D3DPRESENT_PARAMETERS &parameters) : m_parameters(parameters)
 	{
 		GLfloat anisotropy = 1;
+		fprintf(stderr, "OpenGL %s, %s\n", (const char *)gl.GetString(GL_VERSION), (const char *)gl.GetString(GL_RENDERER));
 		gl.GetFloatv(0x84FF, &anisotropy);
 		gl.GetError();	// without the extension the last call is one
 		s_maxAnisotropy = (int)anisotropy;

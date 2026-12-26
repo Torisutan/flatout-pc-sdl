@@ -11,7 +11,8 @@ check() {
 	name=$(basename "$file" .bin); IFS=- read -r track car time <<< "$name"; track=${track#track}; car=${car#car}; time=${time%ms}
 	mkdir -p "$W/$name"; cp -r "$FROM/Savegame" "$W/$name/"; ln -s "$GAME"/* "$W/$name/" 2>/dev/null
 	{ echo "TRACE_CAR = $car TRACE_TRACK = $track"; cat "$HERE/race.lua"; } > "$W/$name.lua"
-	FO_SCRIPT=$W/$name.lua FO_INPUT=$HERE/input.txt FO_FRAMETIME=$time FO_STEPS=$(python3 "$HERE/compare.py" --steps "$file") FO_TRACE=$W/$name.out \
+	local keys=input.txt; case $track in 19|20|46|47|48|49) keys=stunt.txt;; 22|23|24) keys=derby.txt;; esac
+	FO_SCRIPT=$W/$name.lua FO_INPUT=$HERE/$keys FO_FRAMETIME=$time FO_STEPS=$(python3 "$HERE/compare.py" --steps "$file") FO_TRACE=$W/$name.out \
 		timeout "${LIMIT:-120}" "$BIN" --data "$W/$name" > "$W/$name.log" 2>&1
 	[ -s "$W/$name.out" ] || { echo "$name: no recording"; tail -5 "$W/$name.log"; return 1; }
 	echo "$name: $(python3 "$HERE/compare.py" "$file" "$W/$name.out")"

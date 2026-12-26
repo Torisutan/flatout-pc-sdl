@@ -28,7 +28,19 @@ bool OpenGlWindow(HWND window)
 	window->m_context = SDL_GL_CreateContext(window->m_window);
 	if (!window->m_context)
 	{
-		fprintf(stderr, "no OpenGL 3.3: %s\n", SDL_GetError());
+		// The renderer needs nothing of 3.3 but samplers, which cards like the one of the Raspberry Pi 4 have as an extension of 3.1
+		SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
+		SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, 0);
+		window->m_context = SDL_GL_CreateContext(window->m_window);
+		if (window->m_context && !SDL_GL_ExtensionSupported("GL_ARB_sampler_objects"))
+		{
+			SDL_GL_DestroyContext(window->m_context);
+			window->m_context = NULL;
+		}
+	}
+	if (!window->m_context)
+	{
+		fprintf(stderr, "no OpenGL 3.3, and no 3.1 with GL_ARB_sampler_objects: %s\n", SDL_GetError());
 		return false;
 	}
 	s_window = window;

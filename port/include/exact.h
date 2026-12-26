@@ -47,7 +47,10 @@ struct Rounded
 	explicit Rounded(double value) : m_value(value) {}
 	template <class T> operator T() const
 	{
-		return m_value > -2147483648.0 && m_value < 2147483647.0 ? (T)(int)lrint(m_value) : (T)llrint(m_value);
+		if (m_value > -2147483648.0 && m_value < 2147483647.0)
+			return (T)(int)lrint(m_value);
+		// The x87 stores 1 << 63 for what does not fit and for NaN. Other processors give something else
+		return m_value >= -9223372036854775808.0 && m_value < 9223372036854775808.0 ? (T)llrint(m_value) : (T)(-9223372036854775807LL - 1);
 	}
 	double m_value;
 };

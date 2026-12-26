@@ -99,7 +99,7 @@ void StartReplay()
 		for (size_t i = 0; i < line.size() && count < 2; i++)
 		{
 			char c = line[i];
-			int key = c == 'U' ? VK_UP : c == 'D' ? VK_DOWN : c == 'L' ? VK_LEFT : c == 'R' ? VK_RIGHT : c == 'E' ? VK_RETURN : 0;
+			int key = c == 'U' ? VK_UP : c == 'D' ? VK_DOWN : c == 'L' ? VK_LEFT : c == 'R' ? VK_RIGHT : c == 'E' ? VK_RETURN : c == 'N' ? VK_CONTROL : c == 'H' ? VK_SPACE : 0;
 			if (key)
 				input.m_keys[count++] = key;
 		}

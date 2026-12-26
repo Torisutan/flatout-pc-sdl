@@ -492,7 +492,7 @@ static void ReadInput()
 	for (u32 i = 0; i <= size; i++)
 	{
 		char c = i < size ? text[i] : '\n';
-		u8 key = c == 'U' ? VK_UP : c == 'D' ? VK_DOWN : c == 'L' ? VK_LEFT : c == 'R' ? VK_RIGHT : c == 'E' ? VK_RETURN : 0;
+		u8 key = c == 'U' ? VK_UP : c == 'D' ? VK_DOWN : c == 'L' ? VK_LEFT : c == 'R' ? VK_RIGHT : c == 'E' ? VK_RETURN : c == 'N' ? VK_CONTROL : c == 'H' ? VK_SPACE : 0;
 		if (c >= '0' && c <= '9')
 		{
 			step = step * 10 + c - '0';

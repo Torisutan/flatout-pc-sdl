@@ -28,12 +28,17 @@ Every item is ticked with a note on what was checked. For all of them: `tools/tr
   - Checked: 16 pictures and the sound of races on four tracks are equal byte for byte; a save written with 64 bits is equal to the one of the original
 - [x] Sanitizers find nothing in menus and races
   - Checked with address and undefined behaviour of clang, 64 bits: races on two tracks with picture, settings dialog, films, profiles, career, race selection, closing. Left out: alignment, shifts and signed overflow, which the original code relies on (`-fwrapv`), and memory that is never freed. Whole races follow below
-- [ ] The same on real ARM hardware (Raspberry Pi, AArch64): builds, all recordings bit-identical, menus and a race run
-- [ ] Nothing new relies on the byte order: files, packets and pixels are read by functions that a big-endian machine can have its own version of, and what the game itself reads as raw memory is listed in docs/PORTING.md
+- [x] The same on real ARM hardware (Raspberry Pi, AArch64): builds, all recordings bit-identical, menus and a race run
+  - Checked: Raspberry Pi 4 with Debian 13 and gcc 14. All 15 recordings are bit-identical. A replayed race on its graphics chip (OpenGL 3.1) has about 25 frames per second, the picture is off by 1 of 255 on average.
+    Settings dialog, profile, buying a car and the way to the start of a career race by hand, with drawing in software. Not checked: a real display, sound output, a race driven by hand
+- [x] Nothing new relies on the byte order: files, packets and pixels are read by functions that a big-endian machine can have its own version of, and what the game itself reads as raw memory is listed in docs/PORTING.md
+  - Checked by reading the code only, there is no such machine here
 
 ## Solid
-- [ ] Recordings of a derby and a stunt event of the original, compared with the port
-- [ ] Every track and every stunt event loads and runs for a while
+- [x] Recordings of a derby and a stunt event of the original, compared with the port
+  - Checked: all three derbies, one arena and all six stunts with 2500 steps each, with the driver flying out and up to 55 moving bodies. Equal with gcc and clang, 32 and 64 bits, and on ARM
+- [x] Every track and every stunt event loads and runs for a while
+  - Checked: all 48 levels of `levels.bed` (there is no 21) with 2000 steps and 16 different cars, with address and undefined behaviour sanitizers and no report. A picture of each was looked at
 - [ ] A whole race from the start to the results and back, several in a row, memory stays level
 - [ ] LAN games: they work, or the menu says that they do not
 - [ ] The newest state of the decompilation is merged

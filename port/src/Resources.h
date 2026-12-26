@@ -43,6 +43,7 @@ template <class T> struct MemoryBuffer : Counted<T>
 			m_changedFrom = min(m_changedFrom, offset);
 			m_changedTo = max(m_changedTo, offset + size);
 			m_discarded |= (flags & D3DLOCK_DISCARD) != 0;
+			m_overwritten |= !(flags & (D3DLOCK_DISCARD | D3DLOCK_NOOVERWRITE));
 		}
 		return D3D_OK;
 	}
@@ -51,6 +52,7 @@ template <class T> struct MemoryBuffer : Counted<T>
 	std::vector<char> m_memory;
 	UINT m_changedFrom = ~0u, m_changedTo = 0;	// what the graphics card does not have yet
 	bool m_discarded = false;					// the old content is not needed any more
+	bool m_overwritten = false;					// a part may have changed that the graphics card still reads
 };
 
 bool IsCompressed(D3DFORMAT format);

@@ -17,7 +17,10 @@ endif()
 add_compile_options(-fno-builtin-wcslen)
 
 # Single precision without extra bits, as the x87 of the original does it with its precision control, and no reordering or merging of operations.
-add_compile_options(-msse2 -mfpmath=sse -ffp-contract=off -fsigned-char -fwrapv -fno-strict-aliasing -fno-delete-null-pointer-checks)
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86|AMD64|i.86")
+	add_compile_options(-msse2 -mfpmath=sse)
+endif()
+add_compile_options(-ffp-contract=off -fsigned-char -fwrapv -fno-strict-aliasing -fno-delete-null-pointer-checks)
 
 file(GLOB LUA third_party/lua-5.0.2/src/*.c)
 add_library(lua STATIC ${LUA})

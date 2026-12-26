@@ -25,15 +25,15 @@ You need your own copy of the game. There are no game files in this repo.
 - [x] Videos
 - [x] A choice of language, resolution, antialiasing and sound device at the first start or with `-setup`
 - [ ] Splitscreen, which the original has in its files but never finished
-- [x] 64-bit Linux
-- [ ] ARM, Windows, macOS
+- [x] 64-bit Linux, also on ARM
+- [ ] Windows, macOS
 - [ ] Multiplayer and releases
 
 What is left for the first release is in [docs/RELEASE_0.1.md](docs/RELEASE_0.1.md), what comes later in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Building
 
-Needs CMake, Ninja, gcc or clang, and SDL3. The graphics card has to know OpenGL 3.3.
+Needs CMake, Ninja, gcc or clang, and SDL3. The graphics card has to know OpenGL 3.3, or 3.1 with `GL_ARB_sampler_objects` like the Raspberry Pi 4.
 
 ```
 cmake -B build -G Ninja
@@ -56,7 +56,7 @@ the game a fixed clock, starts a race, presses keys from a small script and writ
 |---|---|
 | `build.sh` | builds the DLL. Needs clang, lld and the headers and import libraries of Visual C++ 7.1 and the Platform SDK |
 | `record.sh` | records a race. Needs Wine, Xvfb and a copy of the game that it may write to |
-| `input.txt` | the keys: frame, then up to two of `U` `D` `L` `R` `E` (arrows, Enter) |
+| `input.txt`, `derby.txt`, `stunt.txt` | the keys: frame, then up to two of `U` `D` `L` `R` `E` `N` `H` (arrows, Enter, nitro, handbrake) |
 | `compare.py` | compares two recordings bit by bit and shows the first step that differs |
 | `test.sh` | runs all recorded races with the port and compares them |
 | `pictures.py` | compares pictures of the original and the port |

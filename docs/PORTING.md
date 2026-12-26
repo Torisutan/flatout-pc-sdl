@@ -49,7 +49,7 @@ The game draws with Direct3D 9 and with effect files of D3DX (`data/shader/*.sha
 | `Effect.cpp` | reads the effect files and sets their states |
 | `ShaderCode` | the assembly of the shaders (`vs.1.1`, `ps.1.1`) as a list of instructions |
 | `Pictures` | picture formats, with reading and writing of DXT |
-| `GlRenderer.cpp`, `GlShader` | OpenGL 3.3. Only these files know OpenGL |
+| `GlRenderer.cpp`, `GlShader` | OpenGL 3.3, or 3.1 with samplers. Only these files know OpenGL |
 | `NullRenderer.cpp` | draws nothing, for comparing the simulation |
 
 A new backend is a class behind `IDirect3DDevice9` that gets the shaders as instructions. The OpenGL one only uses what OpenGL ES 3.0 has too, but for the anisotropic
@@ -146,9 +146,28 @@ The same code builds with pointers of 32 and 64 bits, and both give the same rac
   structure. The leaves of `PlantTree` count in bytes of the file, 32 for a box.
 - Free blocks of `Heap` and `MemoryPool` hold pointers, so blocks are aligned to them. The heaps are twice as large, Lua needs that.
 - Structures of packets and saves have no pointers, their size is the same. When a decomp sync brings a new structure with one, compare the sizes of both builds (`-Xclang -fdump-record-layouts-complete`).
+- ARM: a cast of a number that does not fit an integer gives another result there, so `Rounded` handles these itself. The options for SSE are only set on x86. Contraction (`fma`) stays off.
+- The renderer writes to a part of a buffer that is not in use without waiting (`D3DLOCK_NOOVERWRITE`). Cards that draw in tiles were three times as slow without that.
 - `BUILD_32` with `ORIGINAL_LAYOUT` still gives the objects the layout of the original.
 
 ## Byte order
 
 Every machine so far is little-endian, but one like the Wii should stay possible. So new code reads files, packets and pixels byte by byte or with functions that have a place for swapping.
-The game itself reads whole structures from its files; which ones is not listed yet.
+The port layer does so: pictures, sound data, films and network numbers. The game itself reads numbers and whole structures from its files into memory. A big-endian machine has to swap them here:
+
+| Where | What |
+|---|---|
+| `Bfs.cpp`, `Bzf.cpp` | header, directory, hash table and entries of the archives; `DecryptBlock` works on numbers of 32 bits |
+| `TrackLoader.cpp`, `ModelFile.cpp` | numbers one by one; vertices (floats and colors, by their format), indices of 16 bits, colors of the weather, matrices |
+| `CarModel.cpp`, `ObjectParts.cpp`, `Ragdoll.cpp` | numbers, `PartPointData`, vertices of the parts, bones and their keys |
+| `TrackCollision.cpp` | numbers, `TrackTriangle`, `TrackCollisionNode`, packed vertices |
+| `SectorTree.cpp`, `ActiveNodes.cpp` | boxes, groups and `TreeNode`; the offsets, cells, rows and columns of `VisibilitySet` |
+| `Scene.cpp` | plants and their colors |
+| `Phrases.cpp`, `Font.cpp`, `LuaState.cpp` | offsets and texts of 16 bits, glyphs, compiled scripts |
+| `Image.cpp`, `DeviceTexture.cpp` | TGA and DDS headers, pixels of 16 and 32 bits |
+| `VideoPlayer.cpp`, `Sound.cpp` | chunks of AVI, 16-bit samples |
+| `SaveGame.cpp`, `SaveDevice.cpp`, `Setup.cpp`, `Controller.cpp` | saves, `device.cfg`, key bindings. Swapped, they stay the same as on a PC |
+| `NetworkMessage.h` and `Network.h` | packets: whole structures, also those of the original |
+
+Also: `Color` is a number of 32 bits with bit fields, whose order depends on the compiler. `FloatBits` and `TreeNode` look at a float as a number, which works either way. `ActiveNodes.cpp` looks at
+the bits of `m_changed` byte by byte. This list comes from reading the code, nothing has run on such a machine.
