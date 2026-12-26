@@ -42,11 +42,12 @@ Start with `-setup` and choose "Picture". The value of the original is always am
 | Motion | Smooth: a race is drawn as often as the screen can show it, also with more than 100 Hz. Original: only after a step of the game, with the shortest delay |
 | Pictures per second | a limit saves power |
 | Vertical sync | off: the picture may tear |
+| OpenGL | 3.3: for a graphics driver that shows wrong pictures with OpenGL 4.6, which is used where it is there |
 
 On a slow machine, half the distance and no shadows help most: a Raspberry Pi 4 shows about 34 instead of 25 pictures per second at 1280 x 720.
 
 None of this changes the driving, which is calculated in the same steps as in the original. The choices are in `Savegame/port.cfg`. For one start they can also be given in the environment, such as
-`FLATOUT_DISTANCE=2`, `FLATOUT_SHADOWS=512`, `FLATOUT_SMOOTH=0`, `FLATOUT_LIMIT=60` and `FLATOUT_VSYNC=0`.
+`FLATOUT_DISTANCE=2`, `FLATOUT_SHADOWS=512`, `FLATOUT_SMOOTH=0`, `FLATOUT_LIMIT=60`, `FLATOUT_VSYNC=0` and `FLATOUT_RENDERER=3.3`.
 
 ## Widescreen
 

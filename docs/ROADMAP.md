@@ -42,8 +42,9 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
   - [x] Are threads worth it? Not for the simulation, whose order decides the bits, and hardly for a pool of threads: all of the game together is a fifth of the time. Only one thread for the calls of
         OpenGL would help, and only where the processor is the limit: at 640x480 a third less time at best, at 1280x720 nothing. The one of Mesa does not work with the chip of the Pi.
   - [ ] Such a thread, best together with Vulkan, where the calls are made anew anyway
-  - [ ] Measure on the Pi: the constants in uniform buffers instead of one call each, and a vertex array for each layout instead of one that changes 100 to 150 times in a picture
-  - [ ] Less work for the graphics chip: comes with the graphics options (shadows, reflections, antialiasing)
+  - [x] Measured on the Pi and not taken over, as nothing was faster (two races each at 640x480, 40 to 42 pictures a second in all of them): the constants in a uniform buffer that stays
+        mapped, a vertex array for each layout, constants that did not change not sent again
+  - [x] Less work for the graphics chip: with the graphics options, no shadows and half the distance make 34 instead of 25 pictures a second on the Pi at 1280x720 (one race each)
 - **Longer draw distance**
   - [x] `FLATOUT_DISTANCE=2` in the environment doubles all distances at which something disappears or loses detail: small things, trees, plants, skid marks and the far plane, from 0.25 to 4.
         Far trees are whole ones then instead of flat pictures. It costs up to more than twice the calls that draw, so 1 stays the default. The simulation is the same with 4, also with pictures
@@ -55,9 +56,17 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
         All usual sizes and that of the desktop were there already. Reflections are fixed pictures in the original, there is nothing to choose
   - [x] The page in the languages of the game. Only Russian is in English, as the font of the dialog has no Russian letters
   - [ ] Larger textures or models in place of those of the game
-- **OpenGL 4.6**: a renderer that uses what is new since 3.1, before Vulkan, as it needs the same groundwork: constants in buffers that stay mapped, many calls that draw bundled into one
+- **OpenGL 4.6**
+  - [x] Used by itself where it is there, or off with the option "OpenGL": the constants of all draws in memory that stays mapped, and draws between which only constants change in one call.
+        220 to 670 calls instead of 850 to 2470 in a picture, a tenth fewer instructions of the processor. Checked on a Radeon only: 13 pictures of 6 tracks differ from those of 3.3
+        by one level in at most 12 pixels, no errors of OpenGL, nothing from ASan and UBSan. Not checked with the drivers of NVIDIA, Intel and Windows
+  - [ ] Textures without binding, and the layouts of the vertices read by the shader: 100 to 400 changes of them in a picture still end a bundle
+  - [ ] Seen when the X server is killed under the running game, with both renderers in 3 of about 20 races: `free(): corrupted unsorted chunks` in a thread of Mesa while the program ends.
+        The cause is not known
   (indirect), textures without binding, shaders compiled to SPIR-V. Chosen by itself where the driver has it. The present one stays for others, such as the Raspberry Pi 4 with OpenGL 3.1
-- **Vulkan**: another renderer behind the same interface as the one for OpenGL, probably with the GPU interface of SDL3, which also brings Metal for macOS and Direct3D 12 for Windows
+- **Vulkan** with the GPU interface of SDL3, which also brings Metal for macOS and Direct3D 12 for Windows. The Pi has what it needs, but for depth clamping, which can be left out
+  - [ ] The shaders of the game as SPIR-V, written by the port itself, so that it needs no compiler for shaders
+  - [ ] The renderer
 - **Button symbols that follow the input**: Xbox or PlayStation symbols as soon as a button of such a gamepad is pressed, Enter and Esc again with the keyboard.
   SDL knows the kind of gamepad, and the game knows which controller was used last. What is still in the game files and what has to be drawn:
   [HIDDEN_FEATURES.md](HIDDEN_FEATURES.md)

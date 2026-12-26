@@ -1,9 +1,11 @@
-// The renderer with OpenGL 3.3, or 3.1 with samplers. The game draws into a picture of its own size, which is then scaled to the window.
+// The renderer with OpenGL 3.3, or 3.1 with samplers. With 4.6 it draws the same in fewer calls (Collector). The game draws into a picture of its own size, which is then scaled to the window.
 //
 // Only what OpenGL ES 3.0 has as well is used, but for the anisotropic filter and the compressed textures, which are extensions there.
 #include <map>
 #include <stdio.h>
 #include <string>
+#include <type_traits>
+#include <vector>
 #include "GlShader.h"
 #include "Pictures.h"
 #include "Resources.h"
@@ -59,7 +61,43 @@ struct Functions { GL_FUNCTIONS(DECLARE) } gl;
 bool s_open;		// there is a context, objects can still go after its end
 int s_maxAnisotropy;
 
-struct Counts { unsigned m_pictures, m_draws, m_programs, m_constants, m_targets, m_textures, m_layouts, m_overwritten, m_uploads; } s_counts;	// for FLATOUT_STATS
+struct Counts { unsigned m_pictures, m_draws, m_calls, m_programs, m_constants, m_targets, m_textures, m_layouts, m_overwritten, m_uploads; } s_counts;	// for FLATOUT_STATS
+
+// With OpenGL 4.6 the calls that draw are collected and handed over together as long as nothing changes but the constants, the place in the buffers and the size.
+// The constants of a draw stand in memory that the card reads by itself, gl_BaseInstance says where: NUM_PIXEL_CONSTANTS for the pixels, then one with the size
+// of a pixel and the alpha test, then those for the vertices. Whoever changes a state of OpenGL that a collected draw needs has to call FlushDraws before.
+struct Collector
+{
+	enum { NUM_PARTS = 4, MAX_DRAWS = 1024 };
+	static const size_t PART = 8 << 20;		// of one the card is done before it is written again
+	struct Command { GLuint m_count, m_numInstances, m_first, m_vertex, m_constants; };		// in the order of OpenGL, without indices the last is in m_vertex
+
+	bool m_on = false, m_indexed;
+	GLenum m_type;
+	GLuint m_buffer = 0;
+	char *m_memory;
+	size_t m_place;
+	GLsync m_fences[NUM_PARTS];
+	std::vector<Command> m_commands;
+	PFNGLBUFFERSTORAGEPROC m_bufferStorage;
+	PFNGLBINDBUFFERBASEPROC m_bindBufferBase;
+	PFNGLMULTIDRAWELEMENTSINDIRECTPROC m_multiDrawElements;
+	PFNGLMULTIDRAWARRAYSINDIRECTPROC m_multiDrawArrays;
+	PFNGLFENCESYNCPROC m_fenceSync;
+	PFNGLCLIENTWAITSYNCPROC m_clientWaitSync;
+	PFNGLDELETESYNCPROC m_deleteSync;
+
+	void Open();
+	void Close();
+	void *Allocate(size_t size, size_t &place);
+	void Add(GLenum type, bool indexed, const Command &command);
+	void Flush();
+} s_collector;
+inline void FlushDraws()
+{
+	if (!s_collector.m_commands.empty())
+		s_collector.Flush();
+}
 
 // What is bound, so that OpenGL only hears of what changes. The Raspberry Pi spends most of a picture on these calls
 int s_unit;
@@ -77,6 +115,7 @@ void BindTexture(GLenum target, GLuint texture)
 	GLuint &bound = s_textures[s_unit][target == GL_TEXTURE_CUBE_MAP];
 	if (bound != texture)
 	{
+		FlushDraws();
 		gl.BindTexture(target, texture);
 		s_counts.m_textures++;
 	}
@@ -86,7 +125,11 @@ void BindBuffer(GLenum target, GLuint buffer)
 {
 	GLuint &bound = s_buffers[target == GL_ELEMENT_ARRAY_BUFFER];
 	if (bound != buffer)
+	{
+		if (target == GL_ELEMENT_ARRAY_BUFFER)
+			FlushDraws();
 		gl.BindBuffer(target, buffer);
+	}
 	bound = buffer;
 }
 
@@ -99,6 +142,100 @@ bool LoadFunctions()
 	return found;
 }
 
+void Collector::Open()
+{
+	bool found = true;
+	auto load = [&found](auto &function, const char *name)
+	{
+		function = (typename std::remove_reference<decltype(function)>::type)FindGlFunction(name);
+		found &= function != NULL;
+	};
+	load(m_bufferStorage, "glBufferStorage");
+	load(m_bindBufferBase, "glBindBufferBase");
+	load(m_multiDrawElements, "glMultiDrawElementsIndirect");
+	load(m_multiDrawArrays, "glMultiDrawArraysIndirect");
+	load(m_fenceSync, "glFenceSync");
+	load(m_clientWaitSync, "glClientWaitSync");
+	load(m_deleteSync, "glDeleteSync");
+	if (!found)
+		return;
+	const GLbitfield flags = GL_MAP_WRITE_BIT | GL_MAP_PERSISTENT_BIT | GL_MAP_COHERENT_BIT;
+	gl.GenBuffers(1, &m_buffer);
+	gl.BindBuffer(GL_SHADER_STORAGE_BUFFER, m_buffer);
+	m_bufferStorage(GL_SHADER_STORAGE_BUFFER, PART * NUM_PARTS, NULL, flags);
+	m_memory = (char *)gl.MapBufferRange(GL_SHADER_STORAGE_BUFFER, 0, PART * NUM_PARTS, flags);
+	if (!m_memory)
+	{
+		gl.DeleteBuffers(1, &m_buffer);
+		return;
+	}
+	m_bindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, m_buffer);
+	gl.BindBuffer(GL_DRAW_INDIRECT_BUFFER, m_buffer);
+	m_place = 0;
+	memset(m_fences, 0, sizeof(m_fences));
+	m_commands.reserve(MAX_DRAWS);
+	m_on = true;
+}
+void Collector::Close()
+{
+	FlushDraws();
+	if (!m_on)
+		return;
+	for (GLsync fence : m_fences)
+	{
+		if (fence)
+			m_deleteSync(fence);
+	}
+	gl.DeleteBuffers(1, &m_buffer);
+	m_on = false;
+}
+// The next part of the memory in whole constants
+void *Collector::Allocate(size_t size, size_t &place)
+{
+	size = (size + 15) & ~(size_t)15;
+	size_t part = m_place / PART;
+	if (m_place % PART + size + MAX_DRAWS * sizeof(Command) >= PART)	// Flush needs room for the commands, and m_place has to stay in this part
+	{
+		Flush();
+		m_fences[part] = m_fenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+		part = (part + 1) % NUM_PARTS;
+		if (m_fences[part])
+		{
+			m_clientWaitSync(m_fences[part], GL_SYNC_FLUSH_COMMANDS_BIT, 1000000000);
+			m_deleteSync(m_fences[part]);
+			m_fences[part] = NULL;
+		}
+		m_place = part * PART;
+	}
+	place = m_place;
+	m_place += size;
+	return m_memory + place;
+}
+void Collector::Add(GLenum type, bool indexed, const Command &command)
+{
+	if (!m_commands.empty() && (type != m_type || indexed != m_indexed || m_commands.size() == MAX_DRAWS))
+		Flush();
+	m_type = type;
+	m_indexed = indexed;
+	m_commands.push_back(command);
+}
+void Collector::Flush()
+{
+	if (m_commands.empty())
+		return;
+	size_t size = m_commands.size() * sizeof(Command);
+	const void *place = (const void *)m_place;
+	memcpy(m_memory + m_place, m_commands.data(), size);	// Allocate has left the room
+	m_place += (size + 15) & ~(size_t)15;
+	// Without indices the command has only four numbers, the fifth is skipped
+	if (m_indexed)
+		m_multiDrawElements(m_type, GL_UNSIGNED_SHORT, place, m_commands.size(), sizeof(Command));
+	else
+		m_multiDrawArrays(m_type, place, m_commands.size(), sizeof(Command));
+	s_counts.m_calls++;
+	m_commands.clear();
+}
+
 template <class T> struct GlBuffer : MemoryBuffer<T>
 {
 	GlBuffer(UINT size, GLenum target, DWORD usage) : MemoryBuffer<T>(size), m_target(target), m_usage(usage & D3DUSAGE_DYNAMIC ? GL_STREAM_DRAW : GL_STATIC_DRAW) {}
@@ -106,6 +243,7 @@ template <class T> struct GlBuffer : MemoryBuffer<T>
 	{
 		if (!m_buffer || !s_open)
 			return;
+		FlushDraws();
 		gl.DeleteBuffers(1, &m_buffer);
 		for (GLuint &bound : s_buffers)
 			bound = bound == m_buffer ? 0 : bound;
@@ -131,7 +269,10 @@ template <class T> struct GlBuffer : MemoryBuffer<T>
 				s_counts.m_overwritten++;
 			}
 			if (this->m_discarded || this->m_overwritten)
+			{
+				FlushDraws();
 				gl.BufferData(m_target, size, NULL, m_usage);
+			}
 			UINT changed = this->m_changedTo - this->m_changedFrom;
 			void *memory = gl.MapBufferRange(m_target, this->m_changedFrom, changed, GL_MAP_WRITE_BIT | GL_MAP_UNSYNCHRONIZED_BIT | GL_MAP_INVALIDATE_RANGE_BIT);
 			if (memory)
@@ -160,6 +301,7 @@ struct GlTexture
 	{
 		if (!m_texture || !s_open)
 			return;
+		FlushDraws();
 		gl.DeleteTextures(1, &m_texture);
 		for (auto &unit : s_textures)
 		{
@@ -190,6 +332,7 @@ struct GlTexture
 	}
 	void Upload(MemorySurface &surface, GLenum target, int level)
 	{
+		FlushDraws();
 		s_counts.m_uploads++;
 		const D3DSURFACE_DESC &desc = surface.m_desc;
 		if (surface.m_compressed)
@@ -279,7 +422,7 @@ struct ProgramKey
 
 GLuint Compile(GLenum type, const std::string &text)
 {
-	std::string complete = "#version 140\n" + text;
+	std::string complete = (s_collector.m_on ? "#version 460\n" : "#version 140\n") + text;
 	const char *source = complete.c_str();
 	GLuint shader = gl.CreateShader(type);
 	gl.ShaderSource(shader, 1, &source, NULL);
@@ -293,6 +436,37 @@ GLuint Compile(GLenum type, const std::string &text)
 		fprintf(stderr, "OpenGL: %s\n%s\n", log, source);
 	}
 	return shader;
+}
+
+// The same shader with the constants in the memory of the collector
+std::string UseCollectedConstants(std::string text, bool pixel)
+{
+	const std::string start = pixel ? "firstConstant" : "gl_BaseInstance", others = "constants[" + start + " + " + std::to_string(NUM_PIXEL_CONSTANTS) + "]";
+	auto replace = [&text](const std::string &from, const std::string &to)
+	{
+		for (size_t i = 0; (i = text.find(from, i)) != std::string::npos; i += to.size())
+			text.replace(i, from.size(), to);
+	};
+	auto removeLine = [&text](const char *begin)
+	{
+		size_t i = text.find(begin);
+		if (i != std::string::npos)
+			text.erase(i, text.find('\n', i) + 1 - i);
+	};
+	removeLine("uniform vec2 pixel");
+	removeLine("uniform vec4 vc[");
+	removeLine("uniform vec4 pc[");
+	removeLine("uniform int alphaFunction");
+	removeLine("uniform float alphaReference");
+	if (pixel)
+		replace("pc[", "constants[firstConstant + ");
+	else
+	{
+		replace("vc[", "constants[gl_BaseInstance + " + std::to_string(NUM_PIXEL_CONSTANTS + 1) + " + ");
+		replace("void main()\n{\n", "void main()\n{\n	firstConstant = gl_BaseInstance;\n");
+	}
+	return "layout(std430, binding = 0) readonly buffer Constants { vec4 constants[]; };\n" + std::string(pixel ? "flat in" : "flat out") + " int firstConstant;\n#define pixel " + others
+		+ ".xy\n#define alphaFunction int(" + others + ".z)\n#define alphaReference " + others + ".w\n" + text;
 }
 
 struct GlDevice : Counted<IDirect3DDevice9>
@@ -335,9 +509,15 @@ struct GlDevice : Counted<IDirect3DDevice9>
 			sampler[D3DSAMP_MAXANISOTROPY] = 1;
 		}
 		MakeScreen();
+		GLint version[2] = { 0, 0 };
+		gl.GetIntegerv(GL_MAJOR_VERSION, &version[0]);
+		gl.GetIntegerv(GL_MINOR_VERSION, &version[1]);
+		if (GetPortOption(OPTION_RENDERER) != 3.3f && version[0] * 10 + version[1] >= 46)
+			s_collector.Open();
 	}
 	~GlDevice()
 	{
+		s_collector.Close();
 		for (IDirect3DBaseTexture9 *&texture : m_textures)
 			SetReference(texture, (IDirect3DBaseTexture9 *)NULL);
 		SetReference(m_target, (IDirect3DSurface9 *)NULL);
@@ -360,6 +540,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 	// With antialiasing the card has to mix the samples of every pixel before the picture can be scaled or read
 	void Resolve()
 	{
+		FlushDraws();
 		if (!m_mixed)
 			return;
 		gl.Disable(GL_SCISSOR_TEST);
@@ -425,7 +606,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		if (++c.m_pictures < 100)
 			return;
 		if (on)
-			fprintf(stderr, "a picture: %.1f draws, %.1f programs, %.0f constants, %.1f targets, %.1f textures, %.1f layouts, %.2f buffers overwritten, %.2f pictures sent\n", c.m_draws * 0.01, c.m_programs * 0.01,
+			fprintf(stderr, "a picture: %.1f draws in %.1f calls, %.1f programs, %.0f constants, %.1f targets, %.1f textures, %.1f layouts, %.2f buffers overwritten, %.2f pictures sent\n", c.m_draws * 0.01, (s_collector.m_on ? c.m_calls : c.m_draws) * 0.01, c.m_programs * 0.01,
 				c.m_constants * 0.01, c.m_targets * 0.01, c.m_textures * 0.01, c.m_layouts * 0.01, c.m_overwritten * 0.01, c.m_uploads * 0.01);
 		c = Counts();
 	}
@@ -568,6 +749,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 	HRESULT Clear(DWORD, const RECT *, DWORD flags, D3DCOLOR color, float z, DWORD stencil)
 	{
 		UseTarget();
+		FlushDraws();
 		GLbitfield bits = 0;
 		if (flags & D3DCLEAR_TARGET)
 		{
@@ -579,6 +761,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 			gl.ClearDepthf(z);
 			gl.DepthMask(GL_TRUE);
 			m_statesChanged = true;
+			m_usedStates[0] = ~0u;
 			bits |= GL_DEPTH_BUFFER_BIT;
 		}
 		if (flags & D3DCLEAR_STENCIL && m_depth)
@@ -682,7 +865,10 @@ struct GlDevice : Counted<IDirect3DDevice9>
 	{
 		if (!count || !Prepare(0))
 			return D3DERR_INVALIDCALL;
-		gl.DrawArrays(GetPrimitive(type), start, GetNumVertices(type, count));
+		if (s_collector.m_on)
+			Collect(type, false, start, 0, count);
+		else
+			gl.DrawArrays(GetPrimitive(type), start, GetNumVertices(type, count));
 		return D3D_OK;
 	}
 	HRESULT DrawIndexedPrimitive(D3DPRIMITIVETYPE type, INT base, UINT, UINT, UINT start, UINT count)
@@ -691,11 +877,31 @@ struct GlDevice : Counted<IDirect3DDevice9>
 			return D3DERR_INVALIDCALL;
 		static_cast<GlIndexBuffer *>(m_indices)->Use();
 		const void *from = (const void *)(size_t)(start * 2);
-		if (m_drawFromVertex)
+		if (s_collector.m_on)
+			Collect(type, true, start, base, count);
+		else if (m_drawFromVertex)
 			m_drawFromVertex(GetPrimitive(type), GetNumVertices(type, count), GL_UNSIGNED_SHORT, from, base);
 		else
 			gl.DrawElements(GetPrimitive(type), GetNumVertices(type, count), GL_UNSIGNED_SHORT, from);
 		return D3D_OK;
+	}
+
+	void Collect(D3DPRIMITIVETYPE type, bool indexed, UINT start, INT base, UINT count)
+	{
+		size_t size = (NUM_PIXEL_CONSTANTS + 1 + m_program->m_numVertexConstants) * 16, place;
+		float (*constants)[4] = (float (*)[4])s_collector.Allocate(size, place);
+		memcpy(constants, m_pixelConstants, sizeof(m_pixelConstants));
+		float *others = constants[NUM_PIXEL_CONSTANTS];
+		others[0] = 1.0f / m_viewport.Width;
+		others[1] = 1.0f / m_viewport.Height;
+		others[2] = (float)(m_states[D3DRS_ALPHATESTENABLE] ? m_states[D3DRS_ALPHAFUNC] : D3DCMP_ALWAYS);
+		others[3] = (float)(m_states[D3DRS_ALPHAREF] & 255);
+		memcpy(constants + NUM_PIXEL_CONSTANTS + 1, m_vertexConstants, m_program->m_numVertexConstants * 16);
+		s_counts.m_constants += m_program->m_numVertexConstants;
+		Collector::Command command = { GetNumVertices(type, count), 1, start, (GLuint)base, (GLuint)(place / 16) };
+		if (!indexed)
+			command.m_vertex = command.m_constants;
+		s_collector.Add(GetPrimitive(type), indexed, command);
 	}
 
 	static GLenum GetPrimitive(D3DPRIMITIVETYPE type)
@@ -720,6 +926,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 	{
 		if (m_targetChanged)
 		{
+			FlushDraws();
 			gl.BindFramebuffer(GL_FRAMEBUFFER, m_drawFrame);
 			s_counts.m_targets++;
 			if (GlSurface *surface = dynamic_cast<GlSurface *>(m_target))
@@ -747,9 +954,11 @@ struct GlDevice : Counted<IDirect3DDevice9>
 			}
 			m_targetChanged = false;
 			m_statesChanged = true;
+			m_usedStates[0] = ~0u;
 		}
 		if (m_viewportChanged)
 		{
+			FlushDraws();
 			gl.Viewport(m_viewport.X, m_viewport.Y, m_viewport.Width, m_viewport.Height);
 			gl.Scissor(m_viewport.X, m_viewport.Y, m_viewport.Width, m_viewport.Height);
 			m_viewportChanged = false;
@@ -768,6 +977,13 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		if (!m_statesChanged)
 			return;
 		m_statesChanged = false;
+		// The game often sets a state and takes it back before it draws
+		const DWORD states[NUM_USED_STATES] = { m_states[D3DRS_ZENABLE] && m_depth, m_states[D3DRS_ZWRITEENABLE], m_states[D3DRS_ZFUNC], m_states[D3DRS_ALPHABLENDENABLE], m_states[D3DRS_SRCBLEND],
+			m_states[D3DRS_DESTBLEND], m_states[D3DRS_CULLMODE], m_states[D3DRS_DEPTHBIAS], m_states[D3DRS_SLOPESCALEDEPTHBIAS] };
+		if (!memcmp(states, m_usedStates, sizeof(states)))
+			return;
+		memcpy(m_usedStates, states, sizeof(states));
+		FlushDraws();
 		Enable(GL_DEPTH_TEST, m_states[D3DRS_ZENABLE] && m_depth);
 		gl.DepthMask(m_states[D3DRS_ZWRITEENABLE] != 0);
 		gl.DepthFunc(GetFunction(m_states[D3DRS_ZFUNC]));
@@ -785,6 +1001,10 @@ struct GlDevice : Counted<IDirect3DDevice9>
 	void UseSampler(int i)
 	{
 		const DWORD *states = m_samplerStates[i];
+		if (!memcmp(states, m_usedSamplerStates[i], sizeof(m_usedSamplerStates[i])))
+			return;
+		memcpy(m_usedSamplerStates[i], states, sizeof(m_usedSamplerStates[i]));
+		FlushDraws();
 		static const GLenum addresses[] = { GL_REPEAT, GL_REPEAT, GL_MIRRORED_REPEAT, GL_CLAMP_TO_EDGE };
 		GLuint sampler = m_samplers[i];
 		gl.SamplerParameteri(sampler, GL_TEXTURE_WRAP_S, addresses[states[D3DSAMP_ADDRESSU] & 3]);
@@ -804,8 +1024,13 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		Program &program = m_programs[key];
 		if (program.m_program)
 			return program;
-		GLuint vertex = Compile(GL_VERTEX_SHADER, onScreen ? WriteScreenVertexShader() : m_vertexShader->m_text);
-		GLuint pixel = Compile(GL_FRAGMENT_SHADER, WritePixelShader(m_pixelShader->m_code, cubes));
+		std::string vertexText = onScreen ? WriteScreenVertexShader() : m_vertexShader->m_text, pixelText = WritePixelShader(m_pixelShader->m_code, cubes);
+		if (s_collector.m_on)
+		{
+			vertexText = UseCollectedConstants(vertexText, false);
+			pixelText = UseCollectedConstants(pixelText, true);
+		}
+		GLuint vertex = Compile(GL_VERTEX_SHADER, vertexText), pixel = Compile(GL_FRAGMENT_SHADER, pixelText);
 		GLuint made = program.m_program = gl.CreateProgram();
 		gl.AttachShader(made, vertex);
 		gl.AttachShader(made, pixel);
@@ -823,6 +1048,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		}
 		gl.DeleteShader(vertex);
 		gl.DeleteShader(pixel);
+		FlushDraws();
 		gl.UseProgram(made);
 		m_program = NULL;
 		program.m_vertexConstants = gl.GetUniformLocation(made, "vc");
@@ -842,6 +1068,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 	// Where the inputs of the vertex shader are in the bound buffer
 	void UseLayout(const VertexDeclaration &declaration, int firstVertex)
 	{
+		FlushDraws();
 		m_layoutChanged = false;
 		m_firstVertex = firstVertex;
 		s_counts.m_layouts++;
@@ -908,10 +1135,13 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		Program &program = FindProgram(m_onScreen, cubes);
 		if (m_program != &program)
 		{
+			FlushDraws();
 			gl.UseProgram(program.m_program);
 			s_counts.m_programs++;
 			m_program = &program;
 		}
+		if (s_collector.m_on)
+			return true;
 		if (program.m_vertexVersion != m_vertexVersion && program.m_numVertexConstants)
 		{
 			gl.Uniform4fv(program.m_vertexConstants, program.m_numVertexConstants, m_vertexConstants[0]);
@@ -950,6 +1180,8 @@ struct GlDevice : Counted<IDirect3DDevice9>
 	PFNGLDRAWELEMENTSBASEVERTEXPROC m_drawFromVertex = NULL;
 	unsigned int m_samplersChanged = ~0u, m_inputs = 0;
 	DWORD m_states[NUM_RENDER_STATES] = {}, m_samplerStates[NUM_SAMPLERS][NUM_SAMPLER_STATES] = {};
+	enum { NUM_USED_STATES = 9 };
+	DWORD m_usedStates[NUM_USED_STATES] = { ~0u }, m_usedSamplerStates[NUM_SAMPLERS][NUM_SAMPLER_STATES] = { { ~0u }, { ~0u }, { ~0u }, { ~0u } };	// what OpenGL has
 	IDirect3DBaseTexture9 *m_textures[NUM_SAMPLERS] = {};
 	IDirect3DVertexBuffer9 *m_vertices = NULL;
 	IDirect3DIndexBuffer9 *m_indices = NULL;

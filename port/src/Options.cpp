@@ -16,6 +16,7 @@ const PortOption g_portOptions[NUM_PORT_OPTIONS] =
 	{ "limit", "Pictures per second", 0, { { 0, "As the screen" }, { 30, "30" }, { 40, "40" }, { 50, "50" }, { 60, "60" }, { 75, "75" }, { 90, "90" }, { 120, "120" }, { 144, "144" },
 		{ 165, "165" }, { 240, "240" }, { -1, "No limit" } } },
 	{ "vsync", "Vertical sync", 1, { { 1, "On" }, { 0, "Off" } } },
+	{ "renderer", "OpenGL", 0, { { 0, "Automatic" }, { 3.3f, "3.3" } } },
 };
 // English, French, German, Italian, Spanish, Czech, Polish and Hungarian. The font of the dialog has the letters of western Europe, others are without their accents
 static const char *const s_texts[][8] =
@@ -35,6 +36,7 @@ static const char *const s_texts[][8] =
 	{ "Very sharp", "Très nettes", "Sehr scharf", "Molto nitide", "Muy nítidas", "Velmi ostré", "Bardzo ostre", "Nagyon éles" },
 	{ "Smooth", "Fluide", "Flüssig", "Fluido", "Fluido", "Plynulý", "Plynny", "Folyamatos" },
 	{ "As the screen", "Comme l'écran", "Wie der Bildschirm", "Come lo schermo", "Como la pantalla", "Podle obrazovky", "Jak ekran", "Mint a képernyo" },
+	{ "Automatic", "Automatique", "Automatisch", "Automatico", "Automático", "Automaticky", "Automatyczny", "Automatikus" },
 	{ "No limit", "Sans limite", "Unbegrenzt", "Senza limite", "Sin límite", "Bez omezení", "Bez limitu", "Korlátlan" },
 };
 const char *TranslateOption(const char *text, int language)
