@@ -1,14 +1,14 @@
 # What the decompilation missed
 
 Things that came up while porting and that belong in [flatout-pc-decomp](https://github.com/Torisutan/flatout-pc-decomp). Addresses are those of `flatout.exe` 1.1.
-Bugs of the game itself are in [RETAIL_BUGS.md](RETAIL_BUGS.md). State: **open** (not sent back yet), **upstream** (in the decompilation).
+Bugs of the game itself are in [RETAIL_BUGS.md](RETAIL_BUGS.md). State: **open** (not in the decompilation yet, sent on 2026-12-26), **upstream** (in the decompilation).
 
 ## Behaviour that was not known
 
 | # | Address | What | State |
 |---|---|---|---|
-| 1 | 0x51c73e in `luaX_lex` | The game's Lua is not the unchanged 5.0.2: a line that starts with `#` is skipped like a comment. The script in the exe (`g_hostScript`) needs it for its `#ifdef` lines | open |
-| 2 | 0x50ff50 `stack_init`, 0x5159d5, 0x515cfe | `LUA_MINSTACK` is 500 instead of 20. `LoadPlaylist` (0x410ed0) overflows the stack of a normal Lua | open |
+| 1 | 0x51c73e in `luaX_lex` | The game's Lua is not the unchanged 5.0.2: a line that starts with `#` is skipped like a comment. The script in the exe (`g_hostScript`) needs it for its `#ifdef` lines | upstream |
+| 2 | 0x50ff50 `stack_init`, 0x5159d5, 0x515cfe | `LUA_MINSTACK` is 500 instead of 20. `LoadPlaylist` (0x410ed0) overflows the stack of a normal Lua | upstream |
 
 ## Declared, but without a body
 
