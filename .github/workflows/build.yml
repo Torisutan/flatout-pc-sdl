@@ -55,7 +55,7 @@ jobs:
       - name: The package starts on Windows, and says that the game is missing
         shell: bash
         run: |
-          unzip -q flatout-sdl-*.zip
+          powershell -Command "Expand-Archive (Get-Item flatout-sdl-*.zip) ."
           cd flatout-sdl-*-windows-x64
           ./flatout-sdl.exe --version | tee version.txt
           grep -q "FlatOut SDL" version.txt
