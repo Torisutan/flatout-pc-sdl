@@ -72,4 +72,6 @@ Every item is ticked with a note on what was checked. For all of them: `tools/tr
 - [x] A strict compiler run at the end: gcc and clang with all useful warnings (`-Wall -Wextra` and more, static analysis), every finding fixed or explained
   - docs/COMPILER_WARNINGS.md: seven findings fixed, the rest explained by kind. The warnings of the game's code were off before, `-DSTRICT=ON` shows them
   - Checked after that: all 15 recordings equal with gcc and clang, menus with sanitizers without reports
-- [ ] Version 0.1 is tagged and published with the package
+- [x] Version 0.1 is tagged and published with the package
+  - https://github.com/Torisutan/flatout-pc-sdl/releases/tag/v0.1, commit 45bf23a. The files are those that GitHub built from it, all 15 recordings are equal with them on a PC and on a Raspberry Pi 4
+  - Checked with that commit: a race in the network with the original and one between two ports
