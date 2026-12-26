@@ -3,7 +3,7 @@
 An SDL3 port of *FlatOut*, the PC game from 2004, based on my decompilation,
 [flatout-pc-decomp](https://github.com/Torisutan/flatout-pc-decomp).
 
-**Work in progress.** On 32-bit Linux the menus, the career and races run with picture, sound, music and keyboard. There is no gamepad and no video yet.
+**Work in progress.** On 32-bit Linux the menus, the career and races run with picture, sound, music, keyboard, gamepads and wheels. There are no videos yet.
 Its physics are bit-identical to the original in all recorded races: 9,300 steps on four tracks.
 
 You need your own copy of the game. There are no game files in this repo.
@@ -21,7 +21,8 @@ You need your own copy of the game. There are no game files in this repo.
 - [x] Same physics as the original, tested with the recordings
 - [x] Rendering with OpenGL, menus and races with the keyboard
 - [x] Sound and music
-- [ ] Gamepads and wheels, videos, a choice of resolution
+- [x] Gamepads with vibration, wheels with force feedback
+- [ ] Videos, a choice of resolution
 - [ ] 64-bit, Windows, macOS, ARM
 - [ ] Multiplayer and releases
 

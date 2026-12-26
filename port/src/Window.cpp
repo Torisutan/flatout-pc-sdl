@@ -105,6 +105,13 @@ static void FetchEvents()
 		case SDL_EVENT_WINDOW_FOCUS_LOST:
 			Post(WM_ACTIVATEAPP, event.type == SDL_EVENT_WINDOW_FOCUS_GAINED, 0);
 			break;
+		case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+		case SDL_EVENT_GAMEPAD_BUTTON_UP:
+			HandleGamepadButton(event.gbutton.button, event.gbutton.down);
+			break;
+		case SDL_EVENT_JOYSTICK_HAT_MOTION:
+			HandleHat(event.jhat.which, event.jhat.value);
+			break;
 		case SDL_EVENT_KEY_DOWN:
 		case SDL_EVENT_KEY_UP:
 			if (event.key.down && event.key.scancode == SDL_SCANCODE_RETURN && event.key.mod & SDL_KMOD_ALT)
@@ -134,15 +141,6 @@ unsigned long long GetPreciseClock()
 	static const auto start = std::chrono::steady_clock::now();
 	return IsReplay() ? (GetClock() - REPLAY_START) * 1000ull : std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count();
 }
-
-// No joysticks yet
-struct NoInput : IDirectInput8
-{
-	ULONG AddRef() { return 1; }
-	ULONG Release() { return 1; }
-	HRESULT CreateDevice(REFGUID, IDirectInputDevice8 **device, IUnknown *) { *device = NULL; return E_FAIL; }
-	HRESULT EnumDevices(DWORD, LPDIENUMDEVICESCALLBACK, LPVOID, DWORD) { return S_OK; }
-};
 
 extern "C"
 {
@@ -325,7 +323,4 @@ int ToAscii(UINT virtualKey, UINT, const BYTE *, WORD *characters, UINT)
 	return 0;
 }
 HINSTANCE ShellExecuteA(HWND, LPCSTR, LPCSTR, LPCSTR, LPCSTR, int) { return NULL; }
-
-HRESULT DirectInput8Create(HINSTANCE, DWORD, REFIID, LPVOID *out, IUnknown *) { static NoInput input; *out = &input; return S_OK; }
-extern const DIDATAFORMAT c_dfDIJoystick2 = { sizeof(DIDATAFORMAT), sizeof(DIOBJECTDATAFORMAT), 0, sizeof(DIJOYSTATE2), 0, NULL };
 }

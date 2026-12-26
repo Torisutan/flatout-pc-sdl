@@ -104,3 +104,14 @@ functions at every call, and `watchdiff.py` shows the first call that differs.
 
 Files of the game are read with casts at places that are not aligned. x86 does not mind, except where a compiler takes SSE for a `Matrix`: copy those with `memcpy`.
 Processors that cannot read an unaligned integer (PSP) will need more. `-fsanitize=alignment` finds the places, reports about `ObjectNode` are harmless: trees do not have its matrix.
+
+## Controllers
+
+`port/src/Joysticks.cpp` is DirectInput for the game, made with SDL. The game itself keeps its settings, bindings and force feedback.
+
+- Replays (`FO_INPUT`) open no devices.
+- A gamepad always has the same axes and buttons, whatever its maker. The triggers rest at 10000 and go to -10000, as the game expects of pedals.
+- The game makes its own bindings from `BuildActionMap`, for which DirectInput had a database of devices. The port has one list for gamepads and three for other devices, by the number of their axes.
+- The game asks for a saturation of 95000 of 10000. DirectInput refuses that, and so does the port.
+- Different from the original: the cross works as the arrow keys, and the button of `CONTROLLER_BUTTON_A` is also bound to `CONTROLLER_BUTTON_START`. Without these the menus need the keyboard.
+- A gamepad has no force to push with. Hits go to its heavy motor and rough ground to the light one; spring, damper and constant force are left out.

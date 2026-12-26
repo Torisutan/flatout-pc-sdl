@@ -675,6 +675,12 @@ void JoystickController::ResetActionMap()
 			}
 		}
 	}
+	// port: the button for A also starts, for which the original needs the keyboard
+	if (m_actionMap[CONTROLLER_BUTTON_A].m_type == BINDING_BUTTON)
+	{
+		m_actionMap[CONTROLLER_BUTTON_START] = m_actionMap[CONTROLLER_BUTTON_A];
+		m_actionMap[CONTROLLER_BUTTON_START].m_action = CONTROLLER_BUTTON_START;
+	}
 	for (int action = 0; action < MAX_ACTIONS; action++)
 		UpdateBindingName(action);
 }

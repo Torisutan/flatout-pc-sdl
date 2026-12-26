@@ -21,6 +21,9 @@ void StartReplay();
 // The keyboard hook of the game with a key of Windows
 void SendKey(int virtualKey, bool down, bool repeated = false);
 
+void HandleGamepadButton(int button, bool down);
+void HandleHat(unsigned joystick, int position);
+
 // False: the game runs without window and sound card, as the comparison with the recordings does
 bool HasPicture();
 void ChoosePicture(bool picture);
