@@ -129,6 +129,7 @@ struct PlayerMessage : public NetworkMessage
 	unsigned char m_unk3D : 1;		// bit 3 of the byte at +0x0A
 	unsigned char m_ready : 1;		// bit 4 of the byte at +0x0A
 	unsigned char m_unk40 : 1;		// bit 5 of the byte at +0x0A
+	unsigned char : 0;	// port: see PackedSessionInfo
 	unsigned char m_carSkin : 3;	// bits 0 to 2 of the byte at +0x0B
 	unsigned char m_unk38 : 1;		// bit 3 of the byte at +0x0B
 	unsigned char m_carNum;			// +0x0C

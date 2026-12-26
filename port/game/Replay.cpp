@@ -9,6 +9,9 @@
 // lead the car along the line of the computer drivers, presses Enter in the menus of the race and writes down their states and the memory in use.
 // FO_SCRIPT runs again for every race.
 //
+// FO_DRIVE=1 is for a game with picture, sound and menus as usual, as network games are: it only drives the car in the race and writes down
+// the states of its menu.
+//
 // FO_SCRIPT, FO_INPUT, FO_TRACE, FO_STEPS and FO_FRAMETIME have the same meaning as for tools/trace/trace.cpp.
 #include <unistd.h>
 #include "Application.h"
@@ -279,6 +282,29 @@ static void DriveRaces()
 	HoldKeys(keys);
 }
 
+static void DriveLive()
+{
+	static int lastState = -1;
+	static bool holding;
+	unsigned char keys[2] = { 0, 0 };
+	bool isRace = !g_game->m_gui && g_race && g_game->m_raceLoop.m_menu;
+	int state = isRace ? g_game->m_raceLoop.m_menu->m_state : -1;
+	if (state != lastState)
+	{
+		if (isRace)
+			fprintf(stderr, "drive: time %d, menu %d, lap %d\n", g_race->m_unk1E24C, state, g_race->GetLocalPlayer(0)->m_unk448);
+		else
+			fprintf(stderr, "drive: race over\n");
+		lastState = state;
+	}
+	bool drive = isRace && state == INGAMEMENU_NONE;
+	if (drive)
+		ChooseDriverKeys(keys);
+	if (drive || holding)
+		HoldKeys(keys);
+	holding = drive;
+}
+
 static void RunScript()
 {
 	if (s_script.empty() || !g_scriptHost || !g_scriptHost->m_lua || !g_scriptHost->m_lua->m_state)
@@ -324,7 +350,14 @@ static void SavePictures()
 
 void ReplayFrame()
 {
-	if (!s_replay || GetCurrentThreadId() != s_mainThread)
+	if (!s_replay)
+	{
+		static bool drive = getenv("FO_DRIVE") != NULL;
+		if (drive && g_game)
+			DriveLive();
+		return;
+	}
+	if (GetCurrentThreadId() != s_mainThread)
 		return;
 	SavePictures();
 	s_frame++;
