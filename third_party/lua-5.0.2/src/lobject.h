@@ -85,7 +85,7 @@ typedef struct lua_TObject {
 #define tsvalue(o)	check_exp(ttisstring(o), &(o)->value.gc->ts)
 #define uvalue(o)	check_exp(ttisuserdata(o), &(o)->value.gc->u)
 #define clvalue(o)	check_exp(ttisfunction(o), &(o)->value.gc->cl)
-#define hvalue(o)	check_exp(ttistable(o), &(o)->value.gc->h)
+#define hvalue(o)	check_exp(ttistable(o), cast(Table *, (o)->value.gc))	/* port: &gc->h, which must not be asked of NULL */
 #define bvalue(o)	check_exp(ttisboolean(o), (o)->value.b)
 #define thvalue(o)	check_exp(ttisthread(o), &(o)->value.gc->th)
 

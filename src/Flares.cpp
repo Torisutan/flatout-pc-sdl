@@ -219,11 +219,11 @@ void Flares::Unk4c7500(const CameraView *view, DrawLists *lists, VisibleList *vi
 	lists->Clear();
 	for (VisibleSector *next = (VisibleSector *)visible->m_begin; next != (VisibleSector *)visible->m_end; next++)
 	{
-		ObjectNode *node = next->m_node;
+		SceneNode *node = next->m_node;
 		switch (node->m_unk4)
 		{
 		case 6:
-			((const TrackModel *)(DrawnObject *)node)->DrawFar(lists->m_lists);
+			((const TrackModel *)node)->DrawFar(lists->m_lists);
 			break;
 		case 11:
 			node->Draw(&m_view, next->m_planes, lists->m_lists);

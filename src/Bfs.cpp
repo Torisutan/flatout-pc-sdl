@@ -800,7 +800,7 @@ void *BfsStream::AllocateZlib(unsigned int size)
 	unsigned int end = offset + size;
 	if (end > BFS_ZLIB_MEMORY)
 		FatalError("Out of ZLIB memory.");
-	end = (end + 3) & ~3;
+	end = (end + 15) & ~15;	// port: 3. Pointers have 8 bytes
 	m_zlibBlocks.Add(ZlibBlock(offset, size));
 	m_zlibUsed = end;
 	return m_zlibMemory + offset;
@@ -820,7 +820,7 @@ void BfsStream::FreeZlib(void *memory)
 			return;
 		}
 		ZlibBlock &last = m_zlibBlocks[m_zlibBlocks.GetCount() - 1];
-		m_zlibUsed = (last.m_offset + last.m_size + 3) & ~3;
+		m_zlibUsed = (last.m_offset + last.m_size + 15) & ~15;	// port: 3, as in AllocateZlib
 		return;
 	}
 	for (ZlibBlock *p = m_zlibBlocks.m_begin; p != m_zlibBlocks.m_end; p++)
@@ -895,7 +895,7 @@ BfsArchive::BfsArchive(const char *name)
 			entry->m_offset += m_base;
 			if (entry->m_numCopies > 0)
 			{
-				unsigned int *copies = (unsigned int *)(entry->m_name + entry->m_nameLength);
+				UnalignedInt *copies = (UnalignedInt *)(entry->m_name + entry->m_nameLength);
 				for (int j = 0; j < entry->m_numCopies; j++)
 					copies[j] += m_base;
 			}
@@ -928,7 +928,7 @@ unsigned int BfsEntry::GetNearestOffset(unsigned int position)
 	if (m_numCopies)
 	{
 		unsigned int distance = nearest - position;
-		unsigned int *copies = (unsigned int *)(m_name + m_nameLength);
+		UnalignedInt *copies = (UnalignedInt *)(m_name + m_nameLength);
 		for (int i = 0; i < m_numCopies; i++)
 		{
 			unsigned int d = copies[i] - position;

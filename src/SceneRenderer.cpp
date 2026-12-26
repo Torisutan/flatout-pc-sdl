@@ -206,10 +206,10 @@ void SceneRenderer::DrawRace(CameraView **views, int drawArrows, const float *fo
 		int count = m_visible.GetCount();
 		for (int j = 0; j < count; j++)
 		{
-			ObjectNode *node = visible->m_node;
+			SceneNode *node = visible->m_node;
 			if (node->m_unk4 == 1)
 			{
-				ObjectState *state = node->m_state;
+				ObjectState *state = ((ObjectNode *)node)->m_state;
 				if (state)
 				{
 					if (state->m_unk0 && shadowMap)
@@ -219,7 +219,7 @@ void SceneRenderer::DrawRace(CameraView **views, int drawArrows, const float *fo
 			}
 			else if (node->m_unk4 == 6)
 			{
-				TrackModel *drawn = (TrackModel *)(SceneNode *)node;
+				TrackModel *drawn = (TrackModel *)node;
 				ObjectState *state = drawn->m_state;
 				if (state)
 				{
@@ -459,10 +459,10 @@ void SceneRenderer::Draw(CameraView **views)
 		int count = m_visible.GetCount();
 		for (int j = 0; j < count; j++)
 		{
-			ObjectNode *node = visible->m_node;
+			SceneNode *node = visible->m_node;
 			if (node->m_unk4 == 1)
 			{
-				ObjectState *state = node->m_state;
+				ObjectState *state = ((ObjectNode *)node)->m_state;
 				if (state)
 				{
 					if (state->m_unk0 && shadowMap)
@@ -472,7 +472,7 @@ void SceneRenderer::Draw(CameraView **views)
 			}
 			else if (node->m_unk4 == 6)
 			{
-				TrackModel *drawn = (TrackModel *)(SceneNode *)node;
+				TrackModel *drawn = (TrackModel *)node;
 				ObjectState *state = drawn->m_state;
 				if (state)
 				{

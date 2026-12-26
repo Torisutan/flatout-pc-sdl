@@ -102,8 +102,11 @@ public:
 	unsigned int m_crc;					// +0x4020
 };
 
+// port: the entries follow each other without gaps, so their numbers can be anywhere
+typedef unsigned int __attribute__((aligned(1))) UnalignedInt;
+
 // name: inferred - directory entry of an archive, the name follows without a final zero, then the offsets of the copies
-struct BfsEntry
+struct __attribute__((packed)) BfsEntry
 {
 	unsigned int GetNearestOffset(unsigned int position);
 

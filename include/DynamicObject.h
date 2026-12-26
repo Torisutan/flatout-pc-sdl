@@ -413,7 +413,7 @@ struct NodePlace
 {
 	NodePlace *m_next;		// +0x00
 	NodePlace *m_previous;	// +0x04
-	ObjectNode *m_node;		// +0x08
+	SceneNode *m_node;		// +0x08, port: was ObjectNode, but it can be a TrackModel too, which has another alignment
 	unsigned int m_index;	// +0x0C, leaf of the tree or NO_LEAF
 	Vector3 m_center;		// +0x10
 	float m_radius;			// +0x1C

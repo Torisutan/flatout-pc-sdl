@@ -11,7 +11,7 @@ __forceinline int FloatToInt(const float &value)
 	int sign = bits >> 31;
 	int mantissa = (bits & 0x7FFFFF) | 0x800000;
 	int exponent = ((bits >> 23) & 0xFF) - 127;
-	int result = ((unsigned int)mantissa << 8) >> (31 - exponent);
+	int result = ((unsigned int)mantissa << 8) >> ((31 - exponent) & 31);	// port: x86 takes the lowest five bits itself
 	return ((result ^ sign) - sign) & ~(exponent >> 31);
 }
 
