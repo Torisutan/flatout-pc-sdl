@@ -11,7 +11,6 @@
 #include "Image.h"
 #include "LoadingScreen.h"
 #include "LuaTable.h"
-#include "Protection.h"
 #include "Random.h"
 #include "RenderDevice.h"
 #include "TrackCollision.h"
@@ -42,12 +41,12 @@ Scene::Scene()
 	m_flares = NULL;
 	m_physics = NULL;
 	// 0 to NUM_PLANT_KINDS in steps of 1
-	for (ProtectedInt4BDD00 i(0x75156AE2); i < ProtectedInt4BDD00(0x7606EADE); i.Increment())
+	for (int i = 0; i < 4; i++)
 	{
-		m_plants.m_minSizes[i.Decode()].x = 0.1f;
-		m_plants.m_minSizes[i.Decode()].y = 0.1f;
-		m_plants.m_maxSizes[i.Decode()].x = 1.0f;
-		m_plants.m_maxSizes[i.Decode()].y = 1.0f;
+		m_plants.m_minSizes[i].x = 0.1f;
+		m_plants.m_minSizes[i].y = 0.1f;
+		m_plants.m_maxSizes[i].x = 1.0f;
+		m_plants.m_maxSizes[i].y = 1.0f;
 	}
 	m_plants.m_x.m_min = 0.0f;
 	m_plants.m_x.m_max = 1.0f;
@@ -461,8 +460,8 @@ void Scene::Unk4bb7f0(const char *reflection)
 	const char *sides[6] = { "_rt.tga", "_lf.tga", "_up.tga", "_dn.tga", "_ft.tga", "_bk.tga" };
 	if (((GameApplication *)g_application)->m_unk38)
 	{
-		unsigned int width = Unk4BD710(0x685D39BC, 0x685D39BC);
-		unsigned int height = Unk4BD780(0x31CB1793, 0x31CB1793);
+		unsigned int width = 128;
+		unsigned int height = 128;
 		device->FitTextureSize(&width, &height, 4, 2);
 		int flags = TEXTURE_ONE_LEVEL | TEXTURE_TRUE_COLOR | TEXTURE_NOT_COMPRESSED;
 		int skyFormat = device->FindTextureFormat(FORMAT_A8R8G8B8, TEXTURE_CUBE, 0, flags);
@@ -473,9 +472,9 @@ void Scene::Unk4bb7f0(const char *reflection)
 		m_unk8 = device->CreateCubeTexture(NULL, width, 1, 0, waterFormat, D3DPOOL_MANAGED);
 		Vector3 light(-m_lightMatrix(2, 0), -m_lightMatrix(2, 1), -m_lightMatrix(2, 2));
 		// 0 to 6 in steps of 1
-		for (ProtectedInt4BD7F0 i(0, PROTECTED_PLAIN, 0); i < ProtectedInt4BD7F0(0, PROTECTED_ENCODED, 0x591305F9); i.Increment())
+		for (int i = 0; i < 6; i++)
 		{
-			int side = i.Decode();
+			int side = i;
 			String name = "data/tracks/shared/cubemaps/";
 			name += reflection;
 			name += sides[side];
@@ -581,8 +580,8 @@ void Scene::Unk4bb7f0(const char *reflection)
 	}
 	else
 	{
-		unsigned int width = Unk4BD7F0(0xDFFDEA3B, 0xDFFDEA3B);
-		unsigned int height = Unk4BD710(0x685D39BC, 0x685D39BC);
+		unsigned int width = 128;
+		unsigned int height = 128;
 		device->FitTextureSize(&width, &height, 4, 2);
 		int format = device->FindTextureFormat(FORMAT_DXT1, TEXTURE_CUBE, 0, TEXTURE_ONE_LEVEL | TEXTURE_COMPRESSED);
 		Texture *texture = device->CreateCubeTexture(NULL, width, 0, 0, format, D3DPOOL_MANAGED);
@@ -590,9 +589,9 @@ void Scene::Unk4bb7f0(const char *reflection)
 		if (texture)
 		{
 			// 0 to 6 in steps of 1
-			for (ProtectedInt4BD6A0 i(0, PROTECTED_PLAIN, 0); i < ProtectedInt4BD6A0(0, PROTECTED_ENCODED, 0xB247631C); i.Increment())
+			for (int i = 0; i < 6; i++)
 			{
-				int side = i.Decode();
+				int side = i;
 				String name = "data/tracks/shared/cubemaps/";
 				name += reflection;
 				name += sides[side];
@@ -652,7 +651,7 @@ void Scene::LoadShadowMap(const char *name)
 	File file(name, STREAM_READ | FILE_UNK8);
 	int size = file.GetSize();
 	int edge = FloatToInt(sqrtf((float)size));
-	Image *image = new Image(edge, edge, Unk4BD7F0(0x0ACAE39C, 0x0ACAE39C));
+	Image *image = new Image(edge, edge, 19);
 	file.Read(image->m_pixels, size);
 	file.Close();
 	m_shadowMap = image;
@@ -680,9 +679,9 @@ void Scene::LoadPlants()
 	m_plants.m_material.m_texture = texture;
 	texture->m_unk44 += 0.25f;
 	texture->m_unk48 += 1.5f;
-	m_plants.m_material.m_flags = Unk4BD710(0x05925081, 0x05925081);
-	m_plants.m_material.m_unk14 = Unk4BD780(0xB0C8972A, 0xB0C8972A);
-	m_plants.m_material.m_unk18 = Unk4BD7F0(0xEA1E8033, 0xEA1E8033);
+	m_plants.m_material.m_flags = 67;
+	m_plants.m_material.m_unk14 = 1;
+	m_plants.m_material.m_unk18 = 8;
 	m_plants.m_material.m_shader = g_renderDevice->GetShader(18);
 
 	String treeName = m_unk111C + "geometry/plant_vdb.gen";
@@ -732,99 +731,6 @@ void Scene::LoadPlants()
 	for (i = 0; i < numBoxes; i++)
 		m_nodes.m_plantTree.m_boxes[i].m_sector = &sectors[i];
 	m_plants.m_sectors = sectors;
-}
-
-// FUNCTION: FLATOUT 0x004bd2b0
-// name: inferred - calls the function that the copy protection registered, otherwise the plain one
-int Unk4BD2B0(int a, int b)
-{
-	if (g_unk691958.m_object.IsRegistered())
-	{
-		ProtectedFunction function = g_unk691958.m_object.m_function;
-		__int64 context = g_unk691958.m_object.m_context;
-		Arguments4BD2B0 arguments(&a, &b);
-		return function(context, (__int64)&arguments);
-	}
-	return Unk4BD8F0(a, b);
-}
-
-// FUNCTION: FLATOUT 0x004bd320
-// name: inferred - calls the function that the copy protection registered, otherwise the plain one
-int Unk4BD320(int a, int b)
-{
-	if (g_unk690118.m_object.IsRegistered())
-	{
-		ProtectedFunction function = g_unk690118.m_object.m_function;
-		__int64 context = g_unk690118.m_object.m_context;
-		Arguments4BD320 arguments(&a, &b);
-		return function(context, (__int64)&arguments);
-	}
-	return Unk4BDA90(a, b);
-}
-
-// FUNCTION: FLATOUT 0x004bd6a0
-// name: inferred - calls the function that the copy protection registered, otherwise the plain one
-int Unk4BD6A0(int a, int b)
-{
-	if (g_unk691958.m_object.IsRegistered())
-	{
-		ProtectedFunction function = g_unk691958.m_object.m_function;
-		__int64 context = g_unk691958.m_object.m_context;
-		Arguments4BD6A0 arguments(&a, &b);
-		return function(context, (__int64)&arguments);
-	}
-	return Unk4BDD90(a, b);
-}
-
-// FUNCTION: FLATOUT 0x004bd710
-// name: inferred - calls the function that the copy protection registered, otherwise the plain one
-int Unk4BD710(int a, int b)
-{
-	if (g_unk68C904.m_object.IsRegistered())
-	{
-		ProtectedFunction function = g_unk68C904.m_object.m_function;
-		__int64 context = g_unk68C904.m_object.m_context;
-		Arguments4BD710 arguments(&a, &b);
-		return function(context, (__int64)&arguments);
-	}
-	return Unk4BDF10(a, b);
-}
-
-// FUNCTION: FLATOUT 0x004bd780
-// name: inferred - calls the function that the copy protection registered, otherwise the plain one
-int Unk4BD780(int a, int b)
-{
-	if (g_unk68DE3C.m_object.IsRegistered())
-	{
-		ProtectedFunction function = g_unk68DE3C.m_object.m_function;
-		__int64 context = g_unk68DE3C.m_object.m_context;
-		Arguments4BD780 arguments(&a, &b);
-		return function(context, (__int64)&arguments);
-	}
-	return Unk4BE090(a, b);
-}
-
-// FUNCTION: FLATOUT 0x004bd7f0
-// name: inferred - calls the function that the copy protection registered, otherwise the plain one
-int Unk4BD7F0(int a, int b)
-{
-	if (g_unk690118.m_object.IsRegistered())
-	{
-		ProtectedFunction function = g_unk690118.m_object.m_function;
-		__int64 context = g_unk690118.m_object.m_context;
-		Arguments4BD7F0 arguments(&a, &b);
-		return function(context, (__int64)&arguments);
-	}
-	return Unk4BE390(a, b);
-}
-
-static const unsigned int g_unk6959A4[4] = { 0xBD1ABA18, 0x91D66198, 0x8FD61518, 0x35CEEE98 };	// 0x006959a4
-static const unsigned int g_unk6959B4[4] = { 0xE91AF89C, 0xC5F2711C, 0xCFF25D9C, 0x39CAB41C };	// 0x006959b4
-// FUNCTION: FLATOUT 0x004be000
-// name: inferred - packs both arguments for the protection; the original reads esp with inline assembly, see PackArguments
-Arguments4BD780::Arguments4BD780(int *a, int *b)
-{
-	PackArguments(m_unk0, g_unk6959A4, g_unk6959B4, 0x18241885, 0x18241881, 0x58885A89, a, b);
 }
 
 // FUNCTION: FLATOUT 0x004c6860

@@ -104,6 +104,71 @@ static void HoldKeys(u32 frame)
 	held[1] = wanted[1];
 }
 
+static u32 ReadAll(const char *variable, char *buffer, u32 size)
+{
+	char path[MAX_PATH];
+	DWORD done = 0;
+	if (!GetEnvironmentVariableA(variable, path, sizeof(path)))
+		return 0;
+	HANDLE file = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+	if (file == INVALID_HANDLE_VALUE || !ReadFile(file, buffer, size, &done, NULL))
+		Log("cannot read %s, error %u\r\n", path, GetLastError());
+	CloseHandle(file);
+	return done;
+}
+
+// FO_PROBE names a file with one call per line: address, first and second argument, all hexadecimal. An argument is a number, $n for the
+// result of line n (from 0) or @x for what stands at address x, @$n+x for what stands x behind the address
+// that line n gave. Address 0 only gives the
+// first argument. The results go to the log, then the game ends. The calls are made in the menu, or with
+// FO_PROBE_RACE=1 before the first step of the race.
+static u32 ProbeValue(const char *&p, const u32 *results)
+{
+	while (*p == ' ')
+		p++;
+	bool read = *p == '@';
+	if (read)
+		p++;
+	bool result = *p == '$';
+	if (result)
+		p++;
+	u32 value = 0;
+	for (;; p++)
+	{
+		if (*p >= '0' && *p <= '9')
+			value = value * 16 + *p - '0';
+		else if (*p >= 'a' && *p <= 'f')
+			value = value * 16 + *p - 'a' + 10;
+		else
+			break;
+	}
+	if (result)
+		value = results[value];
+	if (*p == '+')
+		value += ProbeValue(++p, results);
+	return read ? AT(u32, value) : value;
+}
+
+static void Probe()
+{
+	static char text[16384];
+	static u32 results[1024];
+	u32 size = ReadAll("FO_PROBE", text, sizeof(text) - 1), line = 0;
+	if (!size)
+		return;
+	for (const char *p = text; *p && line < 1024; line++)
+	{
+		u32 address = ProbeValue(p, results), a = ProbeValue(p, results), b = ProbeValue(p, results);
+		results[line] = address ? ((u32 (__cdecl *)(u32, u32))address)(a, b) : a;
+		Log("probe %x %x %x = %x\r\n", address, a, b, results[line]);
+		while (*p && *p != '\n')
+			p++;
+		if (*p)
+			p++;
+	}
+	TerminateProcess(GetCurrentProcess(), 0);
+}
+
 // Record: step, race time, frame, hash of the Mersenne Twister, hash and number of the active bodies, number of cars, state of rand(),
 // then per car matrix (64 bytes), rotation (16), speed (12) and turning speed (12)
 extern "C" void __cdecl BeforeStep(u8 *world)
@@ -139,6 +204,7 @@ extern "C" void __cdecl BeforeStep(u8 *world)
 	}
 	if (g_step == 0)
 	{
+		Probe();
 		g_firstFrame = g_frame;
 		Log("first step, %u cars, %u active bodies\r\n", header[6], header[5]);
 	}
@@ -181,6 +247,8 @@ static void RunScript()
 	const char *text = lua_tostring(L, -1);
 	if (failed || (text && text[0] != 'w'))
 	{
+		if (!ReadSetting("FO_PROBE_RACE", 0))
+			Probe();
 		Log("script: %s\r\n", text ? text : "(no text)");
 		g_scriptSize = 0;
 		if (failed)
@@ -249,19 +317,6 @@ static void Patch(u32 address, u32 value)
 	VirtualProtect((void *)address, 4, PAGE_EXECUTE_READWRITE, &old);
 	AT(u32, address) = value;
 	VirtualProtect((void *)address, 4, old, &old);
-}
-
-static u32 ReadAll(const char *variable, char *buffer, u32 size)
-{
-	char path[MAX_PATH];
-	DWORD done = 0;
-	if (!GetEnvironmentVariableA(variable, path, sizeof(path)))
-		return 0;
-	HANDLE file = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
-	if (file == INVALID_HANDLE_VALUE || !ReadFile(file, buffer, size, &done, NULL))
-		Log("cannot read %s, error %u\r\n", path, GetLastError());
-	CloseHandle(file);
-	return done;
 }
 
 static void ReadInput()

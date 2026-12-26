@@ -2,7 +2,6 @@
 #include "DeviceTexture.h"
 #include "File.h"
 #include "Image.h"
-#include "Protection.h"
 #include "RenderDevice.h"
 
 BlockList<DeviceTexture *> g_deviceTextures;
@@ -893,7 +892,7 @@ Texture *RenderDevice::ReloadTexture(Texture *texture, const char *name, int fla
 		file.Open(fileName, STREAM_READ | FILE_UNK8);
 		DWORD magic;
 		file.Read(&magic, sizeof(magic));
-		if (magic != (DWORD)Unk50C690(0x69F597B4, 0x69F597B4))
+		if (magic != (DWORD)0x20534444)
 		{
 			file.Close();
 			return NULL;
@@ -950,7 +949,7 @@ Texture *RenderDevice::LoadTextureFromMemory(Texture *texture, const void *data,
 	Texture *result = NULL;
 	const DWORD *words = (const DWORD *)data;
 	DWORD magic = *words++;
-	if (magic != (DWORD)Unk50C700(0xA3922F58, 0xA3922F58))
+	if (magic != (DWORD)0x20534444)
 	{
 		FatalError("Cannot create texture from memory!!");
 		return NULL;
@@ -1511,41 +1510,4 @@ int FindFileFormat(const DDPIXELFORMAT &format)
 		}
 	}
 	return result;
-}
-
-// FUNCTION: FLATOUT 0x0050c690
-// name: inferred - calls the function that the copy protection registered, otherwise the plain one
-int Unk50C690(int a, int b)
-{
-	if (g_unk68D6A8.m_object.IsRegistered())
-	{
-		ProtectedFunction function = g_unk68D6A8.m_object.m_function;
-		__int64 context = g_unk68D6A8.m_object.m_context;
-		Arguments50C690 arguments(&a, &b);
-		return function(context, (__int64)&arguments);
-	}
-	return Unk50C820(a, b);
-}
-
-// FUNCTION: FLATOUT 0x0050c700
-// name: inferred - calls the function that the copy protection registered, otherwise the plain one
-int Unk50C700(int a, int b)
-{
-	if (g_unk691650.m_object.IsRegistered())
-	{
-		ProtectedFunction function = g_unk691650.m_object.m_function;
-		__int64 context = g_unk691650.m_object.m_context;
-		Arguments50C700 arguments(&a, &b);
-		return function(context, (__int64)&arguments);
-	}
-	return Unk50C9A0(a, b);
-}
-
-static const unsigned int g_unk695ECC[4] = { 0x4618453A, 0x619DCB7A, 0xE89FB6BA, 0x446B44BA };	// 0x00695ecc
-static const unsigned int g_unk695EDC[4] = { 0x5E1055BA, 0x613983FA, 0xF4BBFC3A, 0x18EB4E3A };	// 0x00695edc
-// FUNCTION: FLATOUT 0x0050c910
-// name: inferred - packs both arguments for the protection; the original reads ebp with inline assembly, see PackArguments
-Arguments50C700::Arguments50C700(int *a, int *b)
-{
-	PackArguments(m_unk0, g_unk695ECC, g_unk695EDC, 0x188450C1, 0x58AC4886, 0x1424408D, a, b);
 }

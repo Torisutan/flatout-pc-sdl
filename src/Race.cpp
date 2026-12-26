@@ -17,7 +17,6 @@
 #include "RaceLoop.h"
 #include "Scoring.h"
 #include "Settings.h"
-#include "Protection.h"
 #include "SkidMarks.h"
 #include "Sound.h"
 #include "TrackObject.h"
@@ -43,7 +42,7 @@ Race::Race()
 	m_localPlayers.Reserve(8);
 	m_numViewports = -1;
 	SetNumViewports(1);
-	m_unk1E1D4 = Unk44D360(0x31985034, 0x31985034);
+	m_unk1E1D4 = 10;
 	m_loadingScreen = NULL;
 }
 
@@ -64,8 +63,8 @@ void Race::SetNumViewports(int count)
 {
 	if (count == m_numViewports)
 		return;
-	for (ProtectedInt44D440 i(0x190AA5A0); i < ProtectedInt44D440(0x9A58219C); i.Increment())
-		m_viewports[i.Decode()].m_player = NULL;
+	for (int i = 0; i < 4; i++)
+		m_viewports[i].m_player = NULL;
 	int width = g_renderDevice->m_width;
 	int height = g_renderDevice->m_height;
 	m_numViewports = count;
@@ -726,78 +725,4 @@ void Race::DrawNames(CameraView *view, Player *player, int maxCount, float maxDi
 	font->m_scaleY = scaleY;
 	font->m_color = color;
 	device->Unk44();
-}
-
-// FUNCTION: FLATOUT 0x0044d260
-// name: inferred - calls the function that the copy protection registered, otherwise the plain one
-int Unk44D260(int a, int b)
-{
-	if (g_unk690728.m_object.IsRegistered())
-	{
-		ProtectedFunction function = g_unk690728.m_object.m_function;
-		__int64 context = g_unk690728.m_object.m_context;
-		Arguments44D260 arguments(&a, &b);
-		return function(context, (__int64)&arguments);
-	}
-	return Unk4D0190(a, b);
-}
-
-static const unsigned int g_unk695908[4] = { 0x234C517D, 0x73C6FCBD, 0xE697B0FD, 0x4532063D };	// 0x00695908
-static const unsigned int g_unk695918[4] = { 0x3FE819FD, 0x77CABE3D, 0xE237AA7D, 0x4DB204BD };	// 0x00695918
-// FUNCTION: FLATOUT 0x0044d2d0
-// name: inferred - packs both arguments for the protection; the original reads esp with inline assembly, see PackArguments
-Arguments44D260::Arguments44D260(int *a, int *b)
-{
-	PackArguments(m_unk0, g_unk695908, g_unk695918, 0x5CAC1AC1, 0x5CAC1AC5, 0x1C80528E, a, b);
-}
-
-// FUNCTION: FLATOUT 0x0044d360
-// name: inferred - calls the function that the copy protection registered, otherwise the plain one
-int Unk44D360(int a, int b)
-{
-	if (g_unk68D098.m_object.IsRegistered())
-	{
-		ProtectedFunction function = g_unk68D098.m_object.m_function;
-		__int64 context = g_unk68D098.m_object.m_context;
-		Arguments44D360 arguments(&a, &b);
-		return function(context, (__int64)&arguments);
-	}
-	return Unk4C4D70(a, b);
-}
-
-// FUNCTION: FLATOUT 0x0044d3d0
-// name: inferred - calls the function that the copy protection registered, otherwise the plain one
-int Unk44D3D0(int a, int b)
-{
-	if (g_unk690728.m_object.IsRegistered())
-	{
-		ProtectedFunction function = g_unk690728.m_object.m_function;
-		__int64 context = g_unk690728.m_object.m_context;
-		Arguments44D3D0 arguments(&a, &b);
-		return function(context, (__int64)&arguments);
-	}
-	return Unk44D5E0(a, b);
-}
-
-// FUNCTION: FLATOUT 0x0044d440
-// name: inferred - calls the function that the copy protection registered, otherwise the plain one
-int Unk44D440(int a, int b)
-{
-	if (g_unk690728.m_object.IsRegistered())
-	{
-		ProtectedFunction function = g_unk690728.m_object.m_function;
-		__int64 context = g_unk690728.m_object.m_context;
-		Arguments44D440 arguments(&a, &b);
-		return function(context, (__int64)&arguments);
-	}
-	return Unk4D0790(a, b);
-}
-
-static const unsigned int g_unk6958C8[4] = { 0x13095BBD, 0x2F6C943D, 0xDC34D13D, 0x1514873D };	// 0x006958c8
-static const unsigned int g_unk6958D8[4] = { 0x4F2D133D, 0x3FE896BD, 0x88B899BD, 0x45B497BD };	// 0x006958d8
-// FUNCTION: FLATOUT 0x0044d550
-// name: inferred - packs both arguments for the protection; the original reads esp with inline assembly, see PackArguments
-Arguments44D3D0::Arguments44D3D0(int *a, int *b)
-{
-	PackArguments(m_unk0, g_unk6958C8, g_unk6958D8, 0x5CAC1AC1, 0x5CAC1AC5, 0x48A04002, a, b);
 }

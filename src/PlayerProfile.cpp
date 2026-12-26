@@ -6,7 +6,6 @@
 #include "LuaObject.h"
 #include "LuaScript.h"
 #include "PlayerProfile.h"
-#include "Protection.h"
 #include "ScriptHost.h"
 #include "Window.h"
 
@@ -135,8 +134,7 @@ unsigned int PlayerProfile::AddMoney(int money)
 {
 	m_data.m_money += money;
 	m_data.m_totalMoneyCollected += money;
-	if (Unk44F330(0x33BA69D, 0x33BA69D))
-		m_data.m_money = 0;
+	// the original takes the money away here when its copy protection finds something wrong
 	return m_data.m_money;
 }
 
@@ -729,17 +727,3 @@ const luaL_reg g_playerProfileFunctions[] =
 	{ "FinishedClass", FinishedClass },
 	{ NULL, NULL }
 };
-
-// FUNCTION: FLATOUT 0x0044f330
-// name: inferred - calls the function that the copy protection registered, otherwise the plain one
-int Unk44F330(int a, int b)
-{
-	if (g_unk691348.m_object.IsRegistered())
-	{
-		ProtectedFunction function = g_unk691348.m_object.m_function;
-		__int64 context = g_unk691348.m_object.m_context;
-		Arguments44F330 arguments(&a, &b);
-		return function(context, (__int64)&arguments);
-	}
-	return Unk44F440(a, b);
-}

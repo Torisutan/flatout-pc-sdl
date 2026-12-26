@@ -5,7 +5,6 @@
 #include "File.h"
 #include "LuaTable.h"
 #include "Material.h"
-#include "Protection.h"
 #include "Random.h"
 #include "NodeTree.h"
 #include "VectorTools.h"
@@ -708,15 +707,15 @@ void RagdollTemplate::Load(const char *name)
 	m_name = name;
 	LuaState lua("unnamed");
 	lua.RunFile(name, 0);
-	m_numBodies = Unk4D0290(0x604DEBA3, 0x604DEBA3);
-	m_numConstraints = Unk4D0300(0xE8DA75EA, 0xE8DA75EA);
+	m_numBodies = 11;
+	m_numConstraints = 10;
 
 	LuaValue bones = lua["Bones"];
-	for (ProtectedInt4D0290 boneNumber(0xE0403A6C); boneNumber != ProtectedInt4D0290(0x604DEBA3); boneNumber.Increment())
+	for (int boneNumber = 0; boneNumber != 11; boneNumber++)
 	{
 		LuaStackGuard guard(lua);
-		m_matrices[1][boneNumber.Decode()].SetIdentity();
-		LuaValue bone = bones[boneNumber.GetNext()];
+		m_matrices[1][boneNumber].SetIdentity();
+		LuaValue bone = bones[boneNumber + 1];
 		Vector3 position = bone.GetVector3("Position");
 		Vector4 orientation = bone.GetVector4("Orientation");
 		Quaternion rotation;
@@ -724,10 +723,10 @@ void RagdollTemplate::Load(const char *name)
 		rotation.y = orientation.y;
 		rotation.z = orientation.z;
 		rotation.w = orientation.w;
-		m_matrices[1][boneNumber.Decode()].SetFromQuaternion(rotation);
-		m_matrices[1][boneNumber.Decode()].SetPosition(position);
+		m_matrices[1][boneNumber].SetFromQuaternion(rotation);
+		m_matrices[1][boneNumber].SetPosition(position);
 		LuaValue modelToBone = bone["ModelToBone"];
-		Matrix &matrix = m_matrices[1][boneNumber.Decode()];
+		Matrix &matrix = m_matrices[1][boneNumber];
 		*(Vector4 *)matrix.m[0] = modelToBone[1].ToVector4();
 		*(Vector4 *)matrix.m[1] = modelToBone[2].ToVector4();
 		*(Vector4 *)matrix.m[2] = modelToBone[3].ToVector4();
@@ -735,11 +734,11 @@ void RagdollTemplate::Load(const char *name)
 	}
 
 	LuaValue segments = lua["Segments"];
-	for (ProtectedInt4D0300 segmentNumber(0, PROTECTED_PLAIN, 0); segmentNumber != ProtectedInt4D0300(0, PROTECTED_ENCODED, 0x4A99F0C3); segmentNumber.Increment())
+	for (int segmentNumber = 0; segmentNumber != 11; segmentNumber++)
 	{
 		LuaStackGuard guard(lua);
-		int index = g_ragdollBodyNames[segmentNumber.Decode()].m_index;
-		LuaValue segment = segments[g_ragdollBodyNames[segmentNumber.Decode()].m_name];
+		int index = g_ragdollBodyNames[segmentNumber].m_index;
+		LuaValue segment = segments[g_ragdollBodyNames[segmentNumber].m_name];
 		Matrix &matrix = m_matrices[0][index];
 		matrix.SetIdentity();
 		Vector4 orientation = segment.GetVector4("Orientation");
@@ -777,10 +776,10 @@ void RagdollTemplate::Load(const char *name)
 		{
 			LuaStackGuard guard(lua);
 			LuaValue pose = poses[i + 1];
-			for (ProtectedInt4D0300 segmentNumber(0, PROTECTED_PLAIN, 0); segmentNumber != ProtectedInt4D0300(0, PROTECTED_ENCODED, 0x4A99F0C3); segmentNumber.Increment())
+			for (int segmentNumber = 0; segmentNumber != 11; segmentNumber++)
 			{
-				int index = g_ragdollBodyNames[segmentNumber.Decode()].m_index;
-				LuaValue segment = pose[g_ragdollBodyNames[segmentNumber.Decode()].m_name];
+				int index = g_ragdollBodyNames[segmentNumber].m_index;
+				LuaValue segment = pose[g_ragdollBodyNames[segmentNumber].m_name];
 				Matrix &matrix = m_matrices[FIRST_RAGDOLL_POSE + i][index];
 				matrix.SetIdentity();
 				Vector4 orientation = segment.GetVector4("Orientation");
@@ -828,46 +827,4 @@ void RagdollTemplate::Load(const char *name)
 		}
 	}
 	m_skeleton = new Skeleton(lua.GetString("InteriorDriverAnimationFile"));
-}
-
-// FUNCTION: FLATOUT 0x004cfd70
-// name: inferred - calls the function that the copy protection registered, otherwise the plain one
-int Unk4CFD70(int a, int b)
-{
-	if (g_unk690728.m_object.IsRegistered())
-	{
-		ProtectedFunction function = g_unk690728.m_object.m_function;
-		__int64 context = g_unk690728.m_object.m_context;
-		Arguments4CFD70 arguments(&a, &b);
-		return function(context, (__int64)&arguments);
-	}
-	return Unk4D0400(a, b);
-}
-
-// FUNCTION: FLATOUT 0x004d0290
-// name: inferred - calls the function that the copy protection registered, otherwise the plain one
-int Unk4D0290(int a, int b)
-{
-	if (g_unk68DB34.m_object.IsRegistered())
-	{
-		ProtectedFunction function = g_unk68DB34.m_object.m_function;
-		__int64 context = g_unk68DB34.m_object.m_context;
-		Arguments4D0290 arguments(&a, &b);
-		return function(context, (__int64)&arguments);
-	}
-	return Unk4D0580(a, b);
-}
-
-// FUNCTION: FLATOUT 0x004d0300
-// name: inferred - calls the function that the copy protection registered, otherwise the plain one
-int Unk4D0300(int a, int b)
-{
-	if (g_unk690728.m_object.IsRegistered())
-	{
-		ProtectedFunction function = g_unk690728.m_object.m_function;
-		__int64 context = g_unk690728.m_object.m_context;
-		Arguments4D0300 arguments(&a, &b);
-		return function(context, (__int64)&arguments);
-	}
-	return Unk4D0790(a, b);
 }

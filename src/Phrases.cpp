@@ -7,7 +7,6 @@
 #include "GameString.h"
 #include "LuaTable.h"
 #include "Phrases.h"
-#include "Protection.h"
 #include "ScriptHost.h"
 #include "VirtualKeyboard.h"
 
@@ -68,10 +67,10 @@ void LoadPhrases(int language)
 	g_phrases = phrases;
 	for (int i = 0; i < count; i++)
 		phrases->m_phrases[i].m_text = (const wchar_t *)((char *)phrases + (int)phrases->m_phrases[i].m_text);
-	g_accentsKeyText = GetPhrase(Unk43B380(0xD8C45BE1, 0xD8C45BE1));
-	g_lettersKeyText = GetPhrase(Unk43B3F0(0xD3A620B9, 0xD3A620B9));
-	g_deleteKeyText = GetPhrase(Unk43B460(0x95E640C3, 0x95E640C3));
-	g_doneKeyText = GetPhrase(Unk43B4D0(0x3B64BA4A, 0x3B64BA4A));
+	g_accentsKeyText = GetPhrase(852);
+	g_lettersKeyText = GetPhrase(853);
+	g_deleteKeyText = GetPhrase(851);
+	g_doneKeyText = GetPhrase(850);
 }
 
 // FUNCTION: FLATOUT 0x0043aae0
@@ -119,78 +118,4 @@ static int WStringConcat(lua_State *L)
 	const wchar_t *result = text.c_str();
 	lua_pushlstring(L, (const char *)result, (wcslen(result) + 1) * sizeof(wchar_t));
 	return 1;
-}
-
-// FUNCTION: FLATOUT 0x0043b380
-// name: inferred - calls the function that the copy protection registered, otherwise the plain one
-int Unk43B380(int a, int b)
-{
-	if (g_unk68E8D8.m_object.IsRegistered())
-	{
-		ProtectedFunction function = g_unk68E8D8.m_object.m_function;
-		__int64 context = g_unk68E8D8.m_object.m_context;
-		Arguments43B380 arguments(&a, &b);
-		return function(context, (__int64)&arguments);
-	}
-	return Unk43B5F0(a, b);
-}
-
-// FUNCTION: FLATOUT 0x0043b3f0
-// name: inferred - calls the function that the copy protection registered, otherwise the plain one
-int Unk43B3F0(int a, int b)
-{
-	if (g_unk68DB34.m_object.IsRegistered())
-	{
-		ProtectedFunction function = g_unk68DB34.m_object.m_function;
-		__int64 context = g_unk68DB34.m_object.m_context;
-		Arguments43B3F0 arguments(&a, &b);
-		return function(context, (__int64)&arguments);
-	}
-	return Unk4D0580(a, b);
-}
-
-// FUNCTION: FLATOUT 0x0043b460
-// name: inferred - calls the function that the copy protection registered, otherwise the plain one
-int Unk43B460(int a, int b)
-{
-	if (g_unk68BFEC.m_object.IsRegistered())
-	{
-		ProtectedFunction function = g_unk68BFEC.m_object.m_function;
-		__int64 context = g_unk68BFEC.m_object.m_context;
-		Arguments43B460 arguments(&a, &b);
-		return function(context, (__int64)&arguments);
-	}
-	return Unk43B800(a, b);
-}
-
-// FUNCTION: FLATOUT 0x0043b4d0
-// name: inferred - calls the function that the copy protection registered, otherwise the plain one
-int Unk43B4D0(int a, int b)
-{
-	if (g_unk691650.m_object.IsRegistered())
-	{
-		ProtectedFunction function = g_unk691650.m_object.m_function;
-		__int64 context = g_unk691650.m_object.m_context;
-		Arguments43B4D0 arguments(&a, &b);
-		return function(context, (__int64)&arguments);
-	}
-	return Unk436AD0(a, b);
-}
-
-static const unsigned int g_unk695628[4] = { 0xEC83A10D, 0x94CE8F0D, 0xC7B45DCD, 0x7846320D };	// 0x00695628
-static const unsigned int g_unk695638[4] = { 0xE027ABCD, 0xD866C5CD, 0xD3B0170D, 0x30E630CD };	// 0x00695638
-// FUNCTION: FLATOUT 0x0043b770
-// name: inferred - packs both arguments for the protection; the original reads esp with inline assembly, see PackArguments
-Arguments43B460::Arguments43B460(int *a, int *b)
-{
-	PackArguments(m_unk0, g_unk695628, g_unk695638, 0x402C52C1, 0x402C52C5, 0x040C02CD, a, b);
-}
-
-static const unsigned int g_unk695608[4] = { 0xC1D6585A, 0xD9EF081A, 0xD5B9E7DA, 0x87E95BDA };	// 0x00695608
-static const unsigned int g_unk695618[4] = { 0xD9DE421A, 0xD96B125A, 0x919DAF9A, 0x93411B9A };	// 0x00695618
-// FUNCTION: FLATOUT 0x0043b8f0
-// name: inferred - packs both arguments for the protection; the original reads ebp with inline assembly, see PackArguments
-Arguments43B4D0::Arguments43B4D0(int *a, int *b)
-{
-	PackArguments(m_unk0, g_unk695608, g_unk695618, 0x188450C1, 0x188450C5, 0x1424408D, a, b);
 }

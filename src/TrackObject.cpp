@@ -8,7 +8,6 @@
 #include "File.h"
 #include "Image.h"
 #include "LoadingScreen.h"
-#include "Protection.h"
 #include "Ragdoll.h"
 #include "RenderDevice.h"
 #include "Scoring.h"
@@ -204,7 +203,7 @@ void TrackObject::Init(const char *name, LuaState *lua, const LuaValue &script, 
 	if (!category["5"].IsNil())
 		categories |= 16;
 	m_body.m_shape.m_category = categories & ~1;
-	m_body.m_shape.m_mask = Unk4C5EE0(0x476C036C, 0x476C036C);
+	m_body.m_shape.m_mask = 28;
 
 	Vector3 size = boxSize;
 	Vector3 inertia;
@@ -284,9 +283,9 @@ void ApplyTrackObjectForces(float time, void *object)
 void ClearSmashValues()
 {
 	// 0 to 10 in steps of 1
-	for (ProtectedInt4C62E0 i(0xCF0A02C1); i < ProtectedInt4C62E0(0x9D5FB49F); i.Increment())
+	for (int i = 0; i < 10; i++)
 	{
-		int index = i.Decode();
+		int index = i;
 		g_smashNitro[index] = 0.01f;
 		g_smashMoney[index] = 1.0f;
 		g_unk6BD9E0[index] = 0;
@@ -299,9 +298,9 @@ void ClearSmashValues()
 void ResetSmashObjects()
 {
 	// 0 to 10 in steps of 1
-	for (ProtectedInt4C65E0 i(0, PROTECTED_PLAIN, 0); i < ProtectedInt4C65E0(0, PROTECTED_ENCODED, 0x95831F34); i.Increment())
+	for (int i = 0; i < 10; i++)
 	{
-		int index = i.Decode();
+		int index = i;
 		g_smashObjects[index] = g_unk6BD9E0[index];
 	}
 }
@@ -319,43 +318,6 @@ void UpdateTrackObject(float time, void *object)
 	TransformPoint(trackObject->m_state.m_unk8, trackObject->m_body.m_box.m_center, trackObject->m_body.m_matrix);
 }
 
-// FUNCTION: FLATOUT 0x004c5b50
-// name: inferred - calls the function that the copy protection registered, otherwise the plain one
-int Unk4C5B50(int a, int b)
-{
-	if (g_unk690A30.m_object.IsRegistered())
-	{
-		ProtectedFunction function = g_unk690A30.m_object.m_function;
-		__int64 context = g_unk690A30.m_object.m_context;
-		Arguments4C5B50 arguments(&a, &b);
-		return function(context, (__int64)&arguments);
-	}
-	return Unk4C5FE0(a, b);
-}
-
-// FUNCTION: FLATOUT 0x004c5ee0
-// name: inferred - calls the function that the copy protection registered, otherwise the plain one
-int Unk4C5EE0(int a, int b)
-{
-	if (g_unk68D6A8.m_object.IsRegistered())
-	{
-		ProtectedFunction function = g_unk68D6A8.m_object.m_function;
-		__int64 context = g_unk68D6A8.m_object.m_context;
-		Arguments4C5EE0 arguments(&a, &b);
-		return function(context, (__int64)&arguments);
-	}
-	return Unk4C6760(a, b);
-}
-
-static const unsigned int g_unk695BA4[4] = { 0xAD76A9BF, 0x20F2053F, 0x672BD1BF, 0x758726BF };	// 0x00695ba4
-static const unsigned int g_unk695BB4[4] = { 0xA172E93B, 0x20F205BB, 0x7F27913B, 0x3923343B };	// 0x00695bb4
-// FUNCTION: FLATOUT 0x004c5f50
-// name: inferred - packs both arguments for the protection; the original reads ebp with inline assembly, see PackArguments
-Arguments4C5B50::Arguments4C5B50(int *a, int *b)
-{
-	PackArguments(m_unk0, g_unk695BA4, g_unk695BB4, 0x480018C5, 0x480018C1, 0x480018C5, a, b);
-}
-
 // FUNCTION: FLATOUT 0x004c8b50
 // name: inferred - constructor. The numbers of the loop and the pointers it stores are encoded
 TrackObjects::TrackObjects()
@@ -371,12 +333,12 @@ TrackObjects::TrackObjects()
 	m_leafColors = NULL;
 	m_treePictures = NULL;
 	// 0 to 2 in steps of 1, each pointer is NULL
-	for (ProtectedInt4C9F90 i(0x2968FE6F); i < ProtectedInt4C9F90(0x533D5FED); i.Increment())
+	for (int i = 0; i < 2; i++)
 	{
-		m_trunkMaterials[i.Decode()] = ProtectedMaterial(0x0E5CE61B).Decode();
-		m_branchMaterials[i.Decode()] = ProtectedMaterial(0x0E5CE61B).Decode();
-		m_leafMaterials[i.Decode()] = ProtectedMaterial(0x0E5CE61B).Decode();
-		m_farTreeMaterials[i.Decode()] = ProtectedMaterial(0x0E5CE61B).Decode();
+		m_trunkMaterials[i] = NULL;
+		m_branchMaterials[i] = NULL;
+		m_leafMaterials[i] = NULL;
+		m_farTreeMaterials[i] = NULL;
 	}
 	m_groups = NULL;
 }
@@ -519,210 +481,6 @@ const char *ReadLevelString(File *file)
 	return text;
 }
 
-
-// FUNCTION: FLATOUT 0x004cd7e0
-// name: inferred - copies only the number. The linker kept one copy for all three kinds
-ProtectedInt4CD8D0::ProtectedInt4CD8D0(const ProtectedInt4CD8D0 &other)
-{
-	m_encoded = other.m_encoded;
-}
-
-// FUNCTION: FLATOUT 0x004cd7f0
-// name: inferred - decodes the number
-int ProtectedInt4CD800::Decode() const
-{
-	return Unk4CDC50(m_encoded, m_encoded);
-}
-
-// FUNCTION: FLATOUT 0x004cd800
-// name: inferred - constructor, its callers in 0x4ca150 pass 0, 2 and an encoded number
-ProtectedInt4CD800::ProtectedInt4CD800(int value, int mode, int encoded)
-{
-	if (mode == PROTECTED_ENCODED)
-		m_encoded = encoded;
-	else if (mode == PROTECTED_PLAIN)
-		m_encoded = Unk4CD970(value, value);
-}
-
-// FUNCTION: FLATOUT 0x004cd830
-// name: inferred - decodes the number
-int ProtectedInt4CD840::Decode() const
-{
-	return Unk4CDCC0(m_encoded, m_encoded);
-}
-
-// FUNCTION: FLATOUT 0x004cd840
-// name: inferred - constructor, its callers in 0x4ca150 pass 0, 2 and an encoded number
-ProtectedInt4CD840::ProtectedInt4CD840(int value, int mode, int encoded)
-{
-	if (mode == PROTECTED_ENCODED)
-		m_encoded = encoded;
-	else if (mode == PROTECTED_PLAIN)
-		m_encoded = Unk4CD9E0(value, value);
-}
-
-// FUNCTION: FLATOUT 0x004cd870
-// name: inferred - decodes the number
-int ProtectedInt4CD8D0::Decode() const
-{
-	return Unk4CDDA0(m_encoded, m_encoded);
-}
-
-// FUNCTION: FLATOUT 0x004cd880
-// name: inferred - the comparison answers with an encoded number too
-bool ProtectedInt4CD8D0::operator!=(const ProtectedInt4CD8D0 &other) const
-{
-	return Unk4CD900(m_encoded, other.m_encoded) != 0x0A59AB60;
-}
-
-// FUNCTION: FLATOUT 0x004cd8a0
-// name: inferred - counts the loop of 0x4ca150 that starts at 0x4cd487, returns the number before
-ProtectedInt4CD8D0 ProtectedInt4CD8D0::Increment()
-{
-	ProtectedInt4CD8D0 old = *this;
-	m_encoded = Unk4CDD30(m_encoded, 0x0A5A8A63);
-	return old;
-}
-
-// FUNCTION: FLATOUT 0x004cd8d0
-// name: inferred - constructor, its callers in 0x4ca150 pass 0, 2 and an encoded number
-ProtectedInt4CD8D0::ProtectedInt4CD8D0(int value, int mode, int encoded)
-{
-	if (mode == PROTECTED_ENCODED)
-		m_encoded = encoded;
-	else if (mode == PROTECTED_PLAIN)
-		m_encoded = Unk4CDA50(value, value);
-}
-
-// FUNCTION: FLATOUT 0x004cd900
-// name: inferred - calls the function that the copy protection registered, otherwise the plain one
-int Unk4CD900(int a, int b)
-{
-	if (g_unk68F984.m_object.IsRegistered())
-	{
-		ProtectedFunction function = g_unk68F984.m_object.m_function;
-		__int64 context = g_unk68F984.m_object.m_context;
-		Arguments4CD900 arguments(&a, &b);
-		return function(context, (__int64)&arguments);
-	}
-	return Unk4CDB60(a, b);
-}
-
-// FUNCTION: FLATOUT 0x004cd970
-// name: inferred - calls the function that the copy protection registered, otherwise the plain one
-int Unk4CD970(int a, int b)
-{
-	if (g_unk68BE68.m_object.IsRegistered())
-	{
-		ProtectedFunction function = g_unk68BE68.m_object.m_function;
-		__int64 context = g_unk68BE68.m_object.m_context;
-		Arguments4CD970 arguments(&a, &b);
-		return function(context, (__int64)&arguments);
-	}
-	return Unk432AA0(a, b);
-}
-
-// FUNCTION: FLATOUT 0x004cd9e0
-// name: inferred - calls the function that the copy protection registered, otherwise the plain one
-int Unk4CD9E0(int a, int b)
-{
-	if (g_unk68F1F0.m_object.IsRegistered())
-	{
-		ProtectedFunction function = g_unk68F1F0.m_object.m_function;
-		__int64 context = g_unk68F1F0.m_object.m_context;
-		Arguments4CD9E0 arguments(&a, &b);
-		return function(context, (__int64)&arguments);
-	}
-	return Unk4C4BF0(a, b);
-}
-
-// FUNCTION: FLATOUT 0x004cda50
-// name: inferred - calls the function that the copy protection registered, otherwise the plain one
-int Unk4CDA50(int a, int b)
-{
-	if (g_unk68F984.m_object.IsRegistered())
-	{
-		ProtectedFunction function = g_unk68F984.m_object.m_function;
-		__int64 context = g_unk68F984.m_object.m_context;
-		Arguments4CDA50 arguments(&a, &b);
-		return function(context, (__int64)&arguments);
-	}
-	return Unk4CDFE0(a, b);
-}
-
-// FUNCTION: FLATOUT 0x004cdc50
-// name: inferred - calls the function that the copy protection registered, otherwise the plain one
-int Unk4CDC50(int a, int b)
-{
-	if (g_unk68BE68.m_object.IsRegistered())
-	{
-		ProtectedFunction function = g_unk68BE68.m_object.m_function;
-		__int64 context = g_unk68BE68.m_object.m_context;
-		Arguments4CDC50 arguments(&a, &b);
-		return function(context, (__int64)&arguments);
-	}
-	return Unk432DA0(a, b);
-}
-
-// FUNCTION: FLATOUT 0x004cdcc0
-// name: inferred - calls the function that the copy protection registered, otherwise the plain one
-int Unk4CDCC0(int a, int b)
-{
-	if (g_unk68F1F0.m_object.IsRegistered())
-	{
-		ProtectedFunction function = g_unk68F1F0.m_object.m_function;
-		__int64 context = g_unk68F1F0.m_object.m_context;
-		Arguments4CDCC0 arguments(&a, &b);
-		return function(context, (__int64)&arguments);
-	}
-	return Unk4CE1F0(a, b);
-}
-
-// FUNCTION: FLATOUT 0x004cdd30
-// name: inferred - calls the function that the copy protection registered, otherwise the plain one
-int Unk4CDD30(int a, int b)
-{
-	if (g_unk68F984.m_object.IsRegistered())
-	{
-		ProtectedFunction function = g_unk68F984.m_object.m_function;
-		__int64 context = g_unk68F984.m_object.m_context;
-		Arguments4CDD30 arguments(&a, &b);
-		return function(context, (__int64)&arguments);
-	}
-	return Unk4CE370(a, b);
-}
-
-// FUNCTION: FLATOUT 0x004cdda0
-// name: inferred - calls the function that the copy protection registered, otherwise the plain one
-int Unk4CDDA0(int a, int b)
-{
-	if (g_unk68F984.m_object.IsRegistered())
-	{
-		ProtectedFunction function = g_unk68F984.m_object.m_function;
-		__int64 context = g_unk68F984.m_object.m_context;
-		Arguments4CDDA0 arguments(&a, &b);
-		return function(context, (__int64)&arguments);
-	}
-	return Unk4CE4F0(a, b);
-}
-
-static const unsigned int g_unk695D24[4] = { 0x0F5FA038, 0xA828C2B8, 0xB3C00338, 0xBEC74BB8 };	// 0x00695d24
-static const unsigned int g_unk695D34[4] = { 0x4F7FEAB8, 0xFC248838, 0xEB4003B8, 0xEECF4B38 };	// 0x00695d34
-// FUNCTION: FLATOUT 0x004cdec0
-// name: inferred - packs both arguments for the protection; the original reads ebp with inline assembly, see PackArguments
-Arguments4CD9E0::Arguments4CD9E0(int *a, int *b)
-{
-	PackArguments(m_unk0, g_unk695D24, g_unk695D34, 0x44AC5041, 0x44AC5045, 0x44AC5041, a, b);
-}
-
-static const unsigned int g_unk695CC4[4] = { 0x4D15CEB8, 0x1F1713B8, 0x07E71138, 0xCDBCEA38 };	// 0x00695cc4
-static const unsigned int g_unk695CD4[4] = { 0x4199C438, 0x0F1F1338, 0x0FEF11B8, 0x9D94A0B8 };	// 0x00695cd4
-// FUNCTION: FLATOUT 0x004ce160
-// name: inferred - packs both arguments for the protection; the original reads ebp with inline assembly, see PackArguments
-Arguments4CDCC0::Arguments4CDCC0(int *a, int *b)
-{
-	PackArguments(m_unk0, g_unk695CC4, g_unk695CD4, 0x44AC5041, 0x44AC5045, 0x180C1ACD, a, b);
-}
 
 // FUNCTION: FLATOUT 0x004d2e90
 // name: inferred - draws the wires the camera can see as flat strips in one call, 18 pairs of points each.

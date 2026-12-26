@@ -8,7 +8,6 @@
 #include "DeviceBuffers.h"
 #include "File.h"
 #include "LoadingScreen.h"
-#include "Protection.h"
 #include "Ragdoll.h"
 #include "RenderDevice.h"
 #include "Scoring.h"
@@ -134,8 +133,8 @@ void TrackObjects::Load(ActiveNodes *nodes, const char *stage, const char *objec
 		record.m_unk7C[0] = unk7C;
 		record.m_unk7C[1] = unk80;
 		record.m_unk7C[2] = unk84;
-		ProtectedInt4CD800 skipped(ProtectedInt4CD800(0, 2, 0x44219fe4));
-		file.Seek(skipped.Decode(), 0);
+		const int skipped = 24;
+		file.Seek(skipped, 0);
 		file.Read(record.m_unk90, sizeof(record.m_unk90));
 		file.Read(record.m_unkA0, sizeof(record.m_unkA0));
 		file.Read(record.m_unkB0, sizeof(record.m_unkB0));
@@ -233,8 +232,8 @@ void TrackObjects::Load(ActiveNodes *nodes, const char *stage, const char *objec
 		file.Read(&type, sizeof(type));
 		if (type == BUFFER_VERTICES)
 		{
-			ProtectedInt4CD840 pool(ProtectedInt4CD840(0, 2, 0x2d6f6774));
-			D3DPOOL vertexPool = (D3DPOOL)pool.Decode();
+			const int pool = 1;
+			D3DPOOL vertexPool = (D3DPOOL)pool;
 			file.Read(header, 4 * sizeof(int));
 			int count = header[1];
 			int size = header[2];
@@ -470,8 +469,8 @@ void TrackObjects::Load(ActiveNodes *nodes, const char *stage, const char *objec
 		file.Read(&unk[0], sizeof(unk[0]));
 		file.Read(&unk[1], sizeof(unk[1]));
 		String name = ReadLevelString(&file);
-		ProtectedInt4CD8D0 boxSize(ProtectedInt4CD8D0(0, 2, 0x99651b78));
-		file.Read(box, boxSize.Decode());
+		const int boxSize = 24;
+		file.Read(box, boxSize);
 		file.Seek(4, 0);
 		model.m_bounds.m_min.SetDifference(box[0], box[1]);
 		model.m_bounds.m_max.SetSum(box[0], box[1]);
@@ -492,8 +491,8 @@ void TrackObjects::Load(ActiveNodes *nodes, const char *stage, const char *objec
 	Dummy *dummies = NULL;
 	if (numDummies)
 	{
-		ProtectedInt4CD800 matrixSize(ProtectedInt4CD800(0, 2, 0xe33db1fc));
-		int size = matrixSize.Decode();
+		const int matrixSize = 64;
+		int size = matrixSize;
 		dummies = new Dummy[numDummies];
 		for (i = 0; (unsigned int)i < numDummies; i++)
 		{
@@ -587,9 +586,9 @@ void TrackObjects::Load(ActiveNodes *nodes, const char *stage, const char *objec
 	int numSmashObjects = 0;	// not used afterwards
 	LuaValue nitro = lua["BonusTypeMayhem"];
 	LuaValue money = lua["BonusTypePrice"];
-	for (ProtectedInt4CD8D0 kind(ProtectedInt4CD8D0(0, 2, 0x0a5a8a63)); kind != ProtectedInt4CD8D0(0, 2, 0x99d5ef4e); kind.Increment())
+	for (int kind = 1; kind != 10; kind++)
 	{
-		int number = kind.Decode();
+		int number = kind;
 		if (!nitro.IsNil())
 		{
 			LuaStackGuard guard(lua);

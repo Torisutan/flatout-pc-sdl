@@ -1,7 +1,6 @@
 // File name: inferred (0x4c3290 reads the model files and is the only caller of 0x4c31c0).
 #include "File.h"
 #include "DeviceBuffers.h"
-#include "Protection.h"
 #include "Ragdoll.h"
 #include "RenderDevice.h"
 
@@ -65,7 +64,7 @@ void ModelFile::Load(const char *name)
 		record.m_unk7C[0] = unk7C;
 		record.m_unk7C[1] = unk80;
 		record.m_unk7C[2] = unk84;
-		file.Skip(ProtectedInt4C4CE0(0x77A86472).Decode());	// 6 * sizeof(int)
+		file.Skip(24);	// 6 * sizeof(int)
 		file.Read(record.m_unk90, sizeof(record.m_unk90));
 		file.Read(record.m_unkA0, sizeof(record.m_unkA0));
 		file.Read(record.m_unkB0, sizeof(record.m_unkB0));
@@ -85,8 +84,7 @@ void ModelFile::Load(const char *name)
 		ModelBuffer &buffer = m_buffers[j];
 		int type;
 		file.Read(&type, sizeof(type));
-		ProtectedInt4C4B60 encoded(type, PROTECTED_PLAIN, 0);
-		if (encoded == ProtectedInt4C4B60(0, PROTECTED_ENCODED, 0x2D6F6774))	// BUFFER_VERTICES
+		if (type == BUFFER_VERTICES)
 		{
 			file.Read(header, 4 * sizeof(int));
 			int count = header[1];
@@ -106,7 +104,7 @@ void ModelFile::Load(const char *name)
 			buffer.m_format = format;
 			buffer.m_vertices = vertices;
 		}
-		else if (encoded == ProtectedInt4C4B60(0, PROTECTED_ENCODED, 0x64E12B83))	// BUFFER_INDICES
+		else if (type == BUFFER_INDICES)
 		{
 			file.Read(header, 2 * sizeof(int));
 			int count = header[1];
@@ -125,7 +123,7 @@ void ModelFile::Load(const char *name)
 			buffer.m_format = 0;
 			buffer.m_indices = indices;
 		}
-		else if (encoded == ProtectedInt4C4B60(0, PROTECTED_ENCODED, 0xC6F10EB2))	// BUFFER_MEMORY
+		else if (type == BUFFER_MEMORY)
 		{
 			file.Read(header, 3 * sizeof(int));
 			int count = header[1];

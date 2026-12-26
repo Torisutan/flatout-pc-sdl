@@ -18,7 +18,6 @@
 #include "Network.h"
 #include "NetworkMessage.h"
 #include "NodeTree.h"
-#include "Protection.h"
 #include "Race.h"
 #include "RaceLoop.h"
 #include "Random.h"
@@ -1140,43 +1139,6 @@ void Car::Unk419810(PhysicsWorld *world)
 	UpdateWheelAxes(time);
 }
 
-// FUNCTION: FLATOUT 0x0041ee50
-// name: inferred - calls the function that the copy protection registered, otherwise the plain one
-int Unk41EE50(int a, int b)
-{
-	if (g_unk68FF94.m_object.IsRegistered())
-	{
-		ProtectedFunction function = g_unk68FF94.m_object.m_function;
-		__int64 context = g_unk68FF94.m_object.m_context;
-		Arguments41EE50 arguments(&a, &b);
-		return function(context, (__int64)&arguments);
-	}
-	return Unk41F5F0(a, b);
-}
-
-// FUNCTION: FLATOUT 0x0041eec0
-// name: inferred - calls the function that the copy protection registered, otherwise the plain one
-int Unk41EEC0(int a, int b)
-{
-	if (g_unk690420.m_object.IsRegistered())
-	{
-		ProtectedFunction function = g_unk690420.m_object.m_function;
-		__int64 context = g_unk690420.m_object.m_context;
-		Arguments41EEC0 arguments(&a, &b);
-		return function(context, (__int64)&arguments);
-	}
-	return Unk41F770(a, b);
-}
-
-static const unsigned int g_unk695304[4] = { 0xC306FA3B, 0x0B28733B, 0xA9E0D7BB, 0x92EFA0BB };	// 0x00695304
-static const unsigned int g_unk695314[4] = { 0xDF8ABAFE, 0x13A433FE, 0xA148977E, 0xDEE3E07E };	// 0x00695314
-// FUNCTION: FLATOUT 0x0041f6e0
-// name: inferred - packs both arguments for the protection; the original reads ebp with inline assembly, see PackArguments
-Arguments41EEC0::Arguments41EEC0(int *a, int *b)
-{
-	PackArguments(m_unk0, g_unk695304, g_unk695314, 0x18A04000, 0x18A04004, 0x18A04000, a, b);
-}
-
 // FUNCTION: FLATOUT 0x0042f100
 // name: inferred - smoke of the exhausts and the burning engine, stronger the more the car is damaged
 void Car::Unk42f100()
@@ -2057,8 +2019,8 @@ void Car::LoadTextures(const String &directory)
 void Car::Reset()
 {
 	// 0 to 4 in steps of 1
-	for (ProtectedInt4202E0 i(0x633CB0BC); i < ProtectedInt4202E0(0xE17C10B0); i.Increment())
-		m_skidMarks[i.Decode()].Clear();
+	for (int i = 0; i < 4; i++)
+		m_skidMarks[i].Clear();
 	m_unk37BC = 0;
 	m_unk12A0 = 0.0f;
 	m_forceTime = 0;
@@ -2078,10 +2040,10 @@ void Car::Reset()
 	m_unk4FEC.Clear();
 	m_unk37A4 = NULL;
 	// 0 to 8 in steps of 1
-	for (ProtectedInt41FFE0 i(0, PROTECTED_PLAIN, 0); i < ProtectedInt41FFE0(0, PROTECTED_ENCODED, 0x2F89C283); i.Increment())
+	for (int i = 0; i < 8; i++)
 	{
-		m_hits[i.Decode()].m_nitro = 0.0f;
-		m_hits[i.Decode()].m_time = -1000;
+		m_hits[i].m_nitro = 0.0f;
+		m_hits[i].m_time = -1000;
 	}
 	memset(m_unk0, 0, sizeof(m_unk0));
 }
@@ -2568,8 +2530,8 @@ Car::Car(Player *player, int flags, LoadingScreen *screen)
 	m_unk3784 = 0;
 	m_unk378C = 0;
 	// 0 to 4 in steps of 1, as in the two other loops
-	for (ProtectedInt41F9E0 i(0, PROTECTED_PLAIN, 0); i < ProtectedInt41F9E0(0, PROTECTED_ENCODED, 0xB41241C0); i.Increment())
-		m_unk376C[i.Decode()] = 0.0f;
+	for (int i = 0; i < 4; i++)
+		m_unk376C[i] = 0.0f;
 	m_unk377C = 0.0f;
 	m_lids[0] = NULL;
 	m_lids[1] = NULL;
@@ -2586,11 +2548,11 @@ Car::Car(Player *player, int flags, LoadingScreen *screen)
 	m_suspension[0] = NULL;
 	m_suspension[1] = NULL;
 	m_springs[0] = m_springs[1] = m_springs[2] = m_springs[3] = NULL;
-	for (ProtectedInt41FCE0 i(0x802D0674); i < ProtectedInt41FCE0(0x223C8278); i.Increment())
+	for (int i = 0; i < 4; i++)
 	{
-		m_shocks[i.Decode()] = NULL;
-		m_springShape[i.Decode()].Clear();
-		m_shockShape[i.Decode()].Clear();
+		m_shocks[i] = NULL;
+		m_springShape[i].Clear();
+		m_shockShape[i].Clear();
 	}
 	m_driveshaftShape.Clear();
 	m_unk1D30 = NULL;
@@ -2639,10 +2601,10 @@ Car::Car(Player *player, int flags, LoadingScreen *screen)
 	m_centerOfDownForce -= m_centerOfMass;
 	m_performance.m_gearbox.CalculateShiftSpeeds(m_axleTires[1].m_radius);
 	m_suspension[1] = NULL;
-	for (ProtectedInt41FFE0 i(0, PROTECTED_ENCODED, 0x1F7C450B); i < ProtectedInt41FFE0(0, PROTECTED_ENCODED, 0x3C3C6427); i.Increment())
+	for (int i = 0; i < 4; i++)
 	{
-		m_wheelHubs[i.Decode()] = NULL;
-		m_springs[i.Decode()] = NULL;
+		m_wheelHubs[i] = NULL;
+		m_springs[i] = NULL;
 	}
 }
 

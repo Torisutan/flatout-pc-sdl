@@ -10,7 +10,6 @@
 #include "LoadingScreen.h"
 #include "NetworkPlayer.h"
 #include "Player.h"
-#include "Protection.h"
 #include "Race.h"
 #include "RaceLoop.h"
 #include "Scoring.h"
@@ -430,12 +429,7 @@ void Player::Unk10(int a, int b)
 		m_analogSteering = 0.0f;
 	else
 	{
-		if (Unk44A6D0(0xA9C8C681, 0xA9C8C681) && (m_unk2C4 == 15 || m_unk2C4 == 9) && a > 120000)
-		{
-			m_steerLeft = controller->IsMenuButtonDown(0) || controller->IsMenuButtonDown(1);
-			m_steerRight = 0;
-		}
-		else
+		// the original spoils the steering here when its copy protection finds something wrong
 		{
 			m_steerLeft = controller->IsMenuButtonDown(0);
 			m_steerRight = controller->IsMenuButtonDown(1);
@@ -1191,27 +1185,4 @@ void Player::UpdateNoise()
 	}
 	float old = m_unk4C0 * 0.95f;
 	m_unk4C0 = old + amount * 0.05f;
-}
-
-// FUNCTION: FLATOUT 0x0044a6d0
-// name: inferred - calls the function that the copy protection registered, otherwise the plain one
-int Unk44A6D0(int a, int b)
-{
-	if (g_unk68D82C.m_object.IsRegistered())
-	{
-		ProtectedFunction function = g_unk68D82C.m_object.m_function;
-		__int64 context = g_unk68D82C.m_object.m_context;
-		Arguments44A6D0 arguments(&a, &b);
-		return function(context, (__int64)&arguments);
-	}
-	return Unk447290(a, b);
-}
-
-static const unsigned int g_unk695888[4] = { 0x9C65E529, 0x03029F29, 0x5E0AD929, 0x5C80BD29 };	// 0x00695888
-static const unsigned int g_unk695898[4] = { 0xDCEDAF69, 0x17A6D569, 0x0E8EC369, 0x5CACF769 };	// 0x00695898
-// FUNCTION: FLATOUT 0x0044a750
-// name: inferred - packs both arguments for the protection; the original reads esp with inline assembly, see PackArguments
-Arguments44A6D0::Arguments44A6D0(int *a, int *b)
-{
-	PackArguments(m_unk0, g_unk695888, g_unk695898, 0x442852C1, 0x442852C5, 0x442040CD, a, b);
 }

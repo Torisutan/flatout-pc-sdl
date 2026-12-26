@@ -14,7 +14,6 @@
 #include "NetworkRace.h"
 #include "NetworkScript.h"
 #include "Phrases.h"
-#include "Protection.h"
 #include "Race.h"
 #include "Random.h"
 #include "SaveScript.h"
@@ -28,8 +27,6 @@
 
 unsigned int g_palette[256];
 Game *g_game;
-int g_unk68BC58[23] = { 0x69241641, 0, 1, 5, 16, 6, 1, 7, 24, 0, 4, 2, 1, 1, 2, 3, 4, 5, 6, 7, 8, 0, 0x73872468 };
-int g_unk68BCB4[10] = { 5, 7, 16, 16, 8, 6, 7, 0, 1, 2 };
 int g_unk6BFFD0;
 float g_resetTimeAir = 5.0f;
 float g_resetTimeJam = 1.0f;
@@ -76,22 +73,12 @@ Game::Game() : m_unk290C(8)
 	m_unk2944 = 1;
 	m_unk2C90 = 0;
 	m_unk2C84 = 5;
-	int *values = g_unk68BCB4;
-	int number = Unk442D30(0x6CFB0113, Unk442E80(4, 4));
-	ProtectedRequest request;
-	request.m_unk0 = g_unk68BC58;
-	request.m_unk4 = &values;
-	Unk442E10(0x6CFB0113, Unk4434E0((int)&request, (int)&request));
-	int size = Unk443470(0x26859EB1, 0x26859EB1);
-	number = Unk442CC0(number, Unk442E80((int)values, (int)values));
-	Unk442E10(0xCDBA003F, Unk4434E0(0x10, 0x10));
-	m_scriptsLoaded = Unk443390(0x633CB0BC, 0x633CB0BC);
-	number = Unk442DA0(number, 0x8A5C3575);
-	m_race = (Race *)Unk443400(0xFC6E7ED0, 0xFC6E7ED0);
-	m_unk291C = Unk443400(0xA1F34B21, 0xA1F34B21);
-	m_unk2928 = Unk443390(0x633CB0BC, 0x633CB0BC);
-	m_unk2920 = Unk443470(number, number);
-	memset(m_saveGameInfo, 0, size);
+	m_scriptsLoaded = 0;
+	m_race = NULL;
+	m_unk291C = 0x1F;
+	m_unk2928 = 0;
+	m_unk2920 = 0;	// place of the mask for the cars, encoded; the port does not need it
+	memset(m_saveGameInfo, 0, sizeof(m_saveGameInfo));
 	m_unk2C7C = 0;
 	m_saveFlowResult = 0;
 	m_saveFlowState = 0;
@@ -452,16 +439,12 @@ int Game::LoadLevel()
 	lua_State *L = g_scriptHost->m_lua->m_state;
 	LuaStackGuard guard(L);
 	g_playerInventory->m_unk6C = 0;
-	int number = Unk442E80(m_unk2920, m_unk2920);
-	Unk442E10(0x419A0EBD, Unk4434E0(1, 1));
 	int numberMask = m_unk291C;
-	number = Unk442DA0(number, 0x8A5C3575);
-	Unk442E10(0x43CB2EBE, Unk4434E0(6, 6));
-	int carMask = *(const int *)Unk443470(number, number);
-	g_numPlayers = Unk443390(0xA469F7F4, 0xA469F7F4);
+	int carMask = 0x1F;
+	g_numPlayers = 8;
 	int numPlayers = g_numPlayers;
 	int numLocalPlayers = 1;
-	int startNumber = Unk443400(0xFC6E7ED0, 0xFC6E7ED0);
+	int startNumber = 0;
 	m_profile.m_lastRaceFinished = 0;
 	m_profile.m_lastRacePosition = 0;
 	m_profile.m_lastRaceWinning = 0;
