@@ -34,6 +34,18 @@ __forceinline void SetCross(Vector3 &result, const Vector3 &a, const Vector3 &b)
 	result.z = z;
 }
 
+// name: inferred - adds the vector at right angles to both, the torque of a force
+// evidence: inline assembly - the same instructions in the same registers, always expanded: 7 places in 5 functions, 0x00418510 and 0x00419b80 among them
+__forceinline void AddCross(Vector3 &result, const Vector3 &a, const Vector3 &b)
+{
+	float x = a.y * b.z - a.z * b.y;
+	float y = a.z * b.x - a.x * b.z;
+	float z = a.x * b.y - a.y * b.x;
+	result.x += x;
+	result.y += y;
+	result.z += z;
+}
+
 // name: inferred - moves a point into the space of the matrix, also in place (0x485cb0)
 // The original has inline assembly here. The order of the sums is that of its instructions
 __forceinline void TransformPoint(Vector3 &result, const Vector3 &v, const Matrix &matrix)

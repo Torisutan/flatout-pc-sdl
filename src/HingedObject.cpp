@@ -1,5 +1,6 @@
 // File name: inferred, see HingedObject.h.
 #include "HingedObject.h"
+#include "Car.h"
 #include "VectorTools.h"
 #include <math.h>
 
@@ -164,11 +165,8 @@ void HingedObject::Unk24(const Array<Contact> &contacts)
 				m_node->Detach();
 				m_node->m_flags &= ~2;
 				m_body.SetMatrix(m_node->m_worldMatrix);
-				const RigidBody &carBody = m_car->m_body;
-				Vector3 distance = *(const Vector3 *)m_node->m_worldMatrix.m[3] - *(const Vector3 *)carBody.m_matrix.m[3];
 				Vector3 speed;
-				SetCross(speed, carBody.m_unk120, distance);
-				speed += carBody.m_speed;
+				GetSpeedAt(speed, m_car->m_body, *(const Vector3 *)m_node->m_worldMatrix.m[3]);
 				m_body.m_speed = speed;
 				m_body.ClearFlags(4);
 				m_body.m_links.Add(&m_joint.m_links[1]);

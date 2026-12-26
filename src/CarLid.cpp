@@ -127,11 +127,8 @@ void CarLid::Unk20(PhysicsWorld *world, float time)
 		Vector3 direction;
 		Rotate(direction, m_direction, carBody.m_matrix);
 		float wind = direction.Dot(carBody.m_speed);
-		Vector3 arm;
-		Rotate(arm, m_startPosition, carBody.m_matrix);
 		Vector3 speed;
-		SetCross(speed, carBody.m_unk120, arm);
-		speed += carBody.m_speed;
+		GetRelSpeedAt(speed, carBody, m_startPosition);
 		Vector3 acceleration = (speed - m_previousSpeed) * (1.0f / time);
 		m_previousSpeed = speed;
 		float push = normal.Dot(acceleration);
@@ -185,8 +182,7 @@ void CarLid::Unk20(PhysicsWorld *world, float time)
 }
 
 // FUNCTION: FLATOUT 0x0042d1b0
-// name: inferred - a lid that has been open for a quarter of a second tears off and flies up and back.
-// The original has inline assembly for the cross product, written in C++, stays OPEN
+// name: inferred - a lid that has been open for a quarter of a second tears off and flies up and back
 void CarLid::Unk42d1b0()
 {
 	if (m_openTime > 0.25f)
@@ -197,12 +193,12 @@ void CarLid::Unk42d1b0()
 		m_node->Detach();
 		m_node->m_flags &= ~2;
 		m_body.SetMatrix(m_node->m_worldMatrix);
-		const RigidBody &carBody = m_car->m_body;
-		Vector3 distance = *(const Vector3 *)m_node->m_worldMatrix.m[3] - *(const Vector3 *)carBody.m_matrix.m[3];
 		Vector3 speed;
-		SetCross(speed, carBody.m_unk120, distance);
-		speed += carBody.m_speed;
-		speed += *(const Vector3 *)m_node->m_worldMatrix.m[1] * 3.0f - *(const Vector3 *)m_node->m_worldMatrix.m[2] * 2.0f;
+		GetSpeedAt(speed, m_car->m_body, *(const Vector3 *)m_node->m_worldMatrix.m[3]);
+		const Vector3 &up = *(const Vector3 *)m_node->m_worldMatrix.m[1];
+		const Vector3 &ahead = *(const Vector3 *)m_node->m_worldMatrix.m[2];
+		Vector3 push = up * 3.0f;
+		speed += Vector3(push.x - ahead.x * 2.0f, push.y - ahead.y * 2.0f, push.z - ahead.z * 2.0f);
 		world->SetStartShape(&m_car->m_body.m_shape);
 		world->Add(&m_body);
 		world->Activate(&m_body);
@@ -235,11 +231,8 @@ void CarLid::Unk24(const Array<Contact> &contacts)
 				world->SetStartShape(&m_car->m_body.m_shape);
 				world->Add(&m_body);
 				world->Activate(&m_body);
-				const RigidBody &carBody = m_car->m_body;
-				Vector3 distance = *(const Vector3 *)m_node->m_worldMatrix.m[3] - *(const Vector3 *)carBody.m_matrix.m[3];
 				Vector3 speed;
-				SetCross(speed, carBody.m_unk120, distance);
-				speed += carBody.m_speed;
+				GetSpeedAt(speed, m_car->m_body, *(const Vector3 *)m_node->m_worldMatrix.m[3]);
 				m_body.m_speed = speed;
 				m_node->m_state = &m_state;
 				break;
@@ -247,10 +240,7 @@ void CarLid::Unk24(const Array<Contact> &contacts)
 			if (m_unk10 == 0 && m_damage > m_unlockMomentum.x)
 			{
 				const RigidBody &carBody = m_car->m_body;
-				Vector3 arm;
-				Rotate(arm, m_startPosition, carBody.m_matrix);
-				SetCross(m_previousSpeed, carBody.m_unk120, arm);
-				m_previousSpeed += carBody.m_speed;
+				GetRelSpeedAt(m_previousSpeed, carBody, m_startPosition);
 				m_unk10 = 1;
 			}
 		}

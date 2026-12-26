@@ -54,12 +54,17 @@ void Car::Unk4133b0()
 		else
 			strength = (sqrtf(speedSquared) - 0.1f) * 2.5f;
 	}
-	Vector3 place = m_unk278C + m_driverPlace;
+	Vector3 place = m_unk278C;
+	place += m_driverPlace;
 	Vector3 position;
-	TransformPoint(position, place, m_body.m_matrix);
-	Vector3 distance = position - *(const Vector3 *)m_body.m_matrix.m[3];
+	const RigidBody &body = m_body;
+	TransformPoint(position, place, body.m_matrix);
 	Vector3 speed;
-	SetCross(speed, m_body.m_unk120, distance);
+	{
+		Vector3 distance;
+		distance.SetDifference(position, *(const Vector3 *)body.m_matrix.m[3]);
+		SetCross(speed, body.m_unk120, distance);
+	}
 	m_unk12E8 = speed - m_unk12E8;
 	m_unk12E8 *= m_unk12C0;
 	m_unk12E8 += m_acceleration;
@@ -1265,10 +1270,8 @@ void Car::Unk418510(PhysicsWorld *world, bool a)
 		numInAir++;
 	if (numInAir == 4)
 		weight *= 1.2f;
-	Vector3 force = m_body.m_force;
-	force.y += weight;
 	RigidBody *body = &m_body;
-	body->m_force = force;
+	body->m_force += Vector3(0.0f, weight, 0.0f);
 
 	Vector3 direction = m_body.m_speed;
 	float speedSquared = direction.LengthSquaredLastX();
@@ -1276,9 +1279,9 @@ void Car::Unk418510(PhysicsWorld *world, bool a)
 	if (speedSquared > 1.0f)
 	{
 		direction *= 1.0f / sqrtf(speedSquared);
-		float x = direction.Dot(*(const Vector3 *)body->m_matrix.m[0]);
-		float y = direction.Dot(*(const Vector3 *)body->m_matrix.m[1]);
-		float z = direction.Dot(*(const Vector3 *)body->m_matrix.m[2]);
+		float x = direction.Dot(*(const Vector3 *)m_body.m_matrix.m[0]);
+		float y = direction.Dot(*(const Vector3 *)m_body.m_matrix.m[1]);
+		float z = direction.Dot(*(const Vector3 *)m_body.m_matrix.m[2]);
 		float drag = (z * m_aeroDrag.z * z + y * m_aeroDrag.y * y + x * m_aeroDrag.x * x) * (m_unk377C * 0.4f + 1.0f) * speedSquared;
 		Vector3 place;
 		TransformPoint(place, m_aeroDragPlace, body->m_matrix);
@@ -1291,10 +1294,7 @@ void Car::Unk418510(PhysicsWorld *world, bool a)
 	engine->m_unkFC = engine->m_unk104 * m_throttle + engine->m_unk100;
 	engine->CalculateTorque();
 	for (int i = 0; i < 4; i++)
-	{
-		DrivetrainPart *wheel = &m_wheels[i];
-		wheel->CalculateTorque();
-	}
+		m_wheels[i].CalculateTorque();
 	Unk4189d0();
 	m_performance.CalculateTorque();
 }
@@ -1398,13 +1398,9 @@ void Car::Unk4189d0()
 	Rotate(rearAxis, *(const Vector3 *)m_wheels[3].m_matrix.m[0], body.m_matrix);
 	Vector3 arm;
 	Vector3 placeSpeed;
-	Rotate(arm, frontPlace, body.m_matrix);
-	SetCross(placeSpeed, body.m_unk120, arm);
-	placeSpeed += body.m_speed;
+	GetRelSpeedAt(placeSpeed, body, frontPlace);
 	float frontSlide = placeSpeed.Dot(frontAxis);
-	Rotate(arm, rearPlace, body.m_matrix);
-	SetCross(placeSpeed, body.m_unk120, arm);
-	placeSpeed += body.m_speed;
+	GetRelSpeedAt(placeSpeed, body, rearPlace);
 	float rearSlide = placeSpeed.Dot(rearAxis);
 	if (speed > m_steerBalanceFactor.x)
 	{
@@ -1459,8 +1455,7 @@ void Car::Unk4189d0()
 
 // FUNCTION: FLATOUT 0x00419b80
 // name: inferred - forces of the springs, dampers and roll bars on the body, a wheel in the air only pulls with its weight.
-// The original has inline assembly for the places of the wheels and the torque, written in C++, stays OPEN. It also turns the second row of the
-// matrix of the wheel into the world and does not use the result, this step is left out here
+// The exe turns the second row of the matrix of the wheel into the world and never reads the result, the inline assembly keeps it there
 void Car::Unk419b80()
 {
 	float front = (m_wheelSuspension[1].m_length - m_wheelSuspension[0].m_length) * m_axleSuspension[0].m_rollBarStiffness;
@@ -1468,9 +1463,8 @@ void Car::Unk419b80()
 	float rollForces[4];
 	rollForces[0] = front;
 	rollForces[1] = -front;
-	rollForces[2] = -rear;
 	rollForces[3] = rear;
-	RigidBody *body = &m_body;
+	rollForces[2] = -rear;
 	for (int i = 0; i < 4; i++)
 	{
 		CarWheel &wheel = m_wheels[i];
@@ -1497,15 +1491,16 @@ void Car::Unk419b80()
 				if (damp > limit)
 					damp = limit;
 			}
-			force += damp;
-			force += rollForces[i];
+			force = force + damp + rollForces[i];
 			if (IsNegative(force))
 				force = 0.0f;
+			Vector3 axis;
+			Rotate(axis, *(const Vector3 *)wheel.m_matrix.m[1], m_body.m_matrix);
 			Vector3 push = *(const Vector3 *)m_body.m_matrix.m[1] * force;
 			Vector3 place(wheel.m_matrix.m[3][0], 0.0f, wheel.m_matrix.m[3][2]);
 			Vector3 position;
-			TransformPoint(position, place, body->m_matrix);
-			AddForceAt(*body, push, position);
+			TransformPoint(position, place, m_body.m_matrix);
+			AddForceAt(m_body, push, position);
 			wheel.m_unk180 = wheel.m_mass * 9.81f + force;
 		}
 		else
@@ -1513,8 +1508,8 @@ void Car::Unk419b80()
 			wheel.m_unk180 = 0.0f;
 			Vector3 weight(0.0f, wheel.m_mass * -9.81f, 0.0f);
 			Vector3 position;
-			TransformPoint(position, *(const Vector3 *)wheel.m_matrix.m[3], body->m_matrix);
-			AddForceAt(*body, weight, position);
+			TransformPoint(position, *(const Vector3 *)wheel.m_matrix.m[3], m_body.m_matrix);
+			AddForceAt(m_body, weight, position);
 		}
 	}
 }

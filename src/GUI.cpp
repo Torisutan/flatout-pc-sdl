@@ -115,7 +115,8 @@ void Background::Load(const char *name)
 
 // FUNCTION: FLATOUT 0x0045ff50
 // name: inferred - looks whether the file that Load asked for has been read.
-// The original reads the time counter of the processor with inline assembly before and after Close and does not use it. That part is missing, stays OPEN
+// Before and after Close it reads the time counter of the processor and does not use it
+// evidence: inline assembly - rdtsc, which this compiler has no other way to make, twice here and twice more where 0x00457a10 expands the function
 void Background::Update()
 {
 	if (m_fileState == BACKGROUND_LOADING && m_file.IsReadAllDone())
@@ -1429,3 +1430,10 @@ const luaL_reg g_guiFunctions[] =
 	{ "CheckControllerDisconnect", CheckControllerDisconnect },
 	{ NULL, NULL }
 };
+
+// FOLDED: FLATOUT 0x00618e80 ?SetMenuController@@YAHPAUlua_State@@@Z
+// name: inferred - registered for the scripts as "SetMenuController" with this address, does nothing
+int SetMenuController(lua_State *L)
+{
+	return 0;
+}

@@ -1183,3 +1183,21 @@ void Player::UpdateNoise()
 	float old = m_unk4C0 * 0.95f;
 	m_unk4C0 = old + amount * 0.05f;
 }
+
+// FOLDED: FLATOUT 0x00448f60 ?Unk18@Player@@UAEXPAVPhysicsWorld@@H@Z
+// name: inferred - does nothing here, the vtable of Player has this address in the slot at 0x18
+void Player::Unk18(PhysicsWorld *world, int b)
+{
+}
+
+// FOLDED: FLATOUT 0x00448f60 ?Unk1C@Player@@UAEXPAVPhysicsWorld@@H@Z
+// name: inferred - does nothing here, the vtable of Player has this address in the slot at 0x1C
+void Player::Unk1C(PhysicsWorld *world, int b)
+{
+}
+
+// FOLDED: FLATOUT 0x00448f60 ?Unk20@Player@@UAEXPAVPhysicsWorld@@H@Z
+// name: inferred - does nothing here, the vtable of Player has this address in the slot at 0x20
+void Player::Unk20(PhysicsWorld *world, int b)
+{
+}

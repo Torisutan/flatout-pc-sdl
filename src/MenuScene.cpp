@@ -367,8 +367,9 @@ void MenuScene::Update(float frameTime)
 	Vector3 &front = *(Vector3 *)m_camera->m_matrix.m[2];
 	Vector3 position = m_cameraPositionOffset;
 	Vector3 target;
-	float side = sqrtf((1.0f - 0.999f * 0.999f) * 0.5f);
-	Vector3 above(side, 0.999f, side);
+	float height = 0.999f;
+	float side = sqrtf((1.0f - height * height) * 0.5f);	// evidence: the exe has the number under the root as a double, 0.00099948713827124891
+	Vector3 above(side, height, side);
 	if (m_coordinateMode == 0)
 	{
 		position = m_spline.GetPoint((cosf(m_gui->m_unk18 * 0.31415927f - 1.5707964f) + 1.0f) * 0.5f);
@@ -486,4 +487,11 @@ void MenuScene::StartFadeOn()
 	m_fadeTarget = 0.0f;
 	m_fadeTime = (1.0f - m_fade) * 0.3f;
 	m_fading = 1;
+}
+
+// FOLDED: FLATOUT 0x00618e80 ?MakeMenuMaterial@@YAPAVMaterial@@PBUMaterialRecord@@PAX@Z
+// name: inferred - the scene of the menu gets this address as the function that makes materials, it makes none
+Material *MakeMenuMaterial(const MaterialRecord *record, void *object)
+{
+	return NULL;
 }
