@@ -1094,6 +1094,7 @@ void Car::UpdateWheelAxes(float time)
 
 	Matrix &matrix2 = m_wheels[2].m_matrix;
 	Matrix &matrix3 = m_wheels[3].m_matrix;
+	// 0x42b920 fills all members of the suspension except this one, it holds what was in the memory before
 	if (rear.m_unk0 == 0)
 	{
 		// both wheels sit on one axle
@@ -1275,7 +1276,8 @@ void Car::Unk418510(PhysicsWorld *world, bool a)
 
 	Vector3 direction = m_body.m_speed;
 	float speedSquared = direction.LengthSquaredLastX();
-	body->m_force += *(const Vector3 *)m_body.m_matrix.m[1] * -(speedSquared * m_unk1130 * (0.0012f * 9.81f * 0.1f));
+	// The product of the constants is the one in the exe to the last bit, how it was split into factors is not known
+	body->m_force += *(const Vector3 *)m_body.m_matrix.m[1] * -(speedSquared * m_unk1130 * (9.81f * 0.12f * 0.001f));
 	if (speedSquared > 1.0f)
 	{
 		direction *= 1.0f / sqrtf(speedSquared);

@@ -39,10 +39,10 @@ Found by comparing the simulation with recordings of the original.
 
 | # | Address | What | State |
 |---|---|---|---|
-| 12 | 0x41c1d0 | The inertia of the car is multiplied with the mass of the body alone (`m_bodyMass`), not with `m_mass` | open |
-| 13 | 0x68b780 | The factor of the grip of all tires is 0.5 in the exe, but 1.0 while the game runs. The copy protection corrects it | open |
-| 14 | 0x40a360 | The time for steering is a product: `(distance - 3.0f) * (-1.0f / approach)`. The division is off by one bit in some cases | open |
-| 15 | 0x418510 | Constant of the downforce: the exe has the value of `0.0012f * 9.81f * 0.1f`, one bit away from `9.81f * 0.00012f` | open |
+| 12 | 0x41c1d0 | The inertia of the car is multiplied with the mass of the body alone (`m_bodyMass`), not with `m_mass` | in the decompilation |
+| 13 | 0x68b780 | The factor of the grip of all tires is 0.5 in the exe, but 1.0 while the game runs. The copy protection corrects it | in the decompilation |
+| 14 | 0x40a360 | The time for steering is a product: `(distance - 3.0f) * (-1.0f / approach)`. The division is off by one bit in some cases | only other compilers, stays in the port |
+| 15 | 0x418510 | Constant of the downforce: the exe has the value of `0.0012f * 9.81f * 0.1f`, one bit away from `9.81f * 0.00012f` | in the decompilation |
 
 ## Globals that are members of another object
 
@@ -50,15 +50,24 @@ Their address lies inside a larger object. As globals of their own they are a se
 
 | # | Address | Global | Member | State |
 |---|---|---|---|---|
-| 16 | 0x6bee18 and the two next to it | `g_digitalCenteringSpeed` and the highest and lowest speed of the digital steering | `g_selectedController` | open |
-| 17 | 0x6c0294 and next to it, 0x6c029c | `g_numPlayers`, `g_numCars`, `g_unk6C029C` | `g_settings` (players, cars, camera) | open |
-| 18 | 0x695138 | `g_unk695138` | `g_lineMaterial.m_flags` | open |
-| 19 | 0x694f30 | `g_flareTexture` | `g_lampMaterial.m_texture` | open |
+| 16 | 0x6bee18 and the two next to it | `g_digitalCenteringSpeed` and the highest and lowest speed of the digital steering | `g_selectedController` | in the decompilation |
+| 17 | 0x6c0294 and next to it, 0x6c029c | `g_numPlayers`, `g_numCars`, `g_unk6C029C` | `g_settings` (players, cars, camera) | in the decompilation |
+| 18 | 0x695138 | `g_unk695138` | `g_lineMaterial.m_flags` | in the decompilation |
+| 19 | 0x694f30 | `g_flareTexture` | `g_lampMaterial.m_texture` | in the decompilation |
 
 ## Never set
 
 | # | Address | What | State |
 |---|---|---|---|
-| 20 | `Car` +0x1218 | Kind of the rear axle, read by 0x417bd0 and never written, so it depends on what the heap held. Bug 4 in [RETAIL_BUGS.md](RETAIL_BUGS.md) | open |
-| 21 | 0x4ab650 | The pairs of a shape are ordered by address, so the race depends on the heap. Bug 5 | open |
+| 20 | `Car` +0x1218 | Kind of the rear axle, read by 0x417bd0 and never written, so it depends on what the heap held. Bug 4 in [RETAIL_BUGS.md](RETAIL_BUGS.md) | as in the exe, stays in the port |
+| 21 | 0x4ab650 | The pairs of a shape are ordered by address, so the race depends on the heap. Bug 5 | as in the exe, stays in the port |
 | 22 | 0x694d90 | `g_packetLock` is never initialized. It is the member of a global `LockedObject` at 0x694d8c: the initializer 0x62f3f0 calls `InitializeCriticalSection`, and 0x630220 at the end sets the vtable 0x660590. Without it every network game hangs | open |
+
+## Only other compilers
+
+Visual C++ makes the code of the exe out of the source, gcc and clang do not. Stays in the port, found with the recordings.
+
+| # | Address | What |
+|---|---|---|
+| 23 | 0x4b7c00 | `-w / delta_w` is a division and then a product in the exe (0x4b80bd, 0x4b81d5): `-1.0f / delta_w * w`. One rounding more |
+| 24 | many | The order in which three products are added: `DotLastX`, `DotLastZ` and the functions that use them |

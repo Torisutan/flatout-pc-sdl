@@ -6,6 +6,7 @@
 #include "Application.h"
 #include "Camera.h"
 #include "Car.h"
+#include "CarLights.h"
 #include "CollisionSound.h"
 #include "CarLights.h"
 #include "Controller.h"

@@ -46,7 +46,8 @@ Every item is ticked with a note on what was checked. For all of them: `tools/tr
   - Checked in a network of its own: port with port over a whole race with results and back to the lobby, 64 with 32 bits, the host or another player leaves.
     Port with the original, each as the host: search, lobby, choice of the car, race, leaving. No reports from sanitizers
   - Not checked: more than two players, a game between a PC and the Raspberry Pi, internet games (GameSpy is gone)
-- [ ] The newest state of the decompilation is merged
+- [x] The newest state of the decompilation is merged
+  - 3f4be3b of 26 December 2026. All recordings equal. Look once more before the release
 
 ## Hidden features
 - [ ] A list of what the original contains but never finished or never shows (docs/HIDDEN_FEATURES.md): menu entries, scripts, settings, code without a caller

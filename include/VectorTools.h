@@ -58,6 +58,18 @@ __forceinline void TransformPoint(Vector3 &result, const Vector3 &v, const Matri
 	result.z = z;
 }
 
+// name: inferred - turns a point by the matrix and adds a vector of its own instead of the place in the matrix
+// evidence: inline assembly - the same instructions in the same registers, four pointers go through the frame, the last one in ebx: 0x0046b370, 0x0046ca80 and 0x00481850
+__forceinline void TransformPoint(Vector3 &result, const Vector3 &v, const Matrix &matrix, const Vector3 &shift)
+{
+	float x = v.x * matrix.m[0][0] + v.y * matrix.m[1][0] + v.z * matrix.m[2][0] + shift.x;
+	float y = v.x * matrix.m[0][1] + v.y * matrix.m[1][1] + v.z * matrix.m[2][1] + shift.y;
+	float z = v.x * matrix.m[0][2] + v.y * matrix.m[1][2] + v.z * matrix.m[2][2] + shift.z;
+	result.x = x;
+	result.y = y;
+	result.z = z;
+}
+
 // name: inferred - the same for one point in place, a form of its own with two pointers
 // The original has inline assembly here. The order of the sums is that of its instructions
 __forceinline void TransformPoint(Vector3 &v, const Matrix &matrix)

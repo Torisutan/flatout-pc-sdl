@@ -5,12 +5,11 @@
 #include "FloatToInt.h"
 #include "VectorTools.h"
 
-// port: the exe holds 0.5, a trap of the copy protection. The original has 1 here when it runs
-float g_unk68B780 = 1.0f;	// 0x0068b780
+// port: the exe holds 0.5, and the first wheel gets 1 from the copy protection
+WheelGrip g_wheelGrip = { 0, 1, 0.5f, 1.0f };	// 0x0068b774
 
 // FUNCTION: FLATOUT 0x00434a30
-// name: inferred - constructor. The copy protection holds the values of m_node and m_unkC.
-// Missing: the calls of 0x435e40 to 0x436350 in front of them, which work on data of the protection
+// name: inferred - constructor. The copy protection holds the values of m_node and m_unkC, the first wheel also asks it for the grip of all tires
 CarWheel::CarWheel()
 {
 	m_node = NULL;
@@ -189,7 +188,7 @@ void CarWheel::CalculateTorque()
 			balance = (half + 0.5f) - (0.5f - half) * cosf(totalSlip * 0.5f);
 		}
 		float u = totalSlip * 0.714f;
-		float grip = cosf(atanf(1.2f * u - atanf(u) * 0.2f) * 1.4f - 1.57079637f) * g_unk68B780;
+		float grip = cosf(atanf(1.2f * u - atanf(u) * 0.2f) * 1.4f - 1.57079637f) * g_wheelGrip.m_grip;
 		float length = sqrtf(balance * balance * tangent * tangent + m_unk1C0 * m_unk1C0);
 		if (length < 0.001f)
 			length = 0.001f;
