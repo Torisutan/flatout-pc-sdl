@@ -4,7 +4,7 @@
 #include "DynamicObject.h"
 #include <malloc.h>
 
-// port: the original compares the addresses of the shapes, which depend on the heap
+// RETAIL BUG 5: the original compares the addresses of the shapes, which depend on the heap
 static bool IsBehind(const CollisionShape *a, const CollisionShape *b) { return a->m_body->m_order > b->m_body->m_order; }
 
 // FUNCTION: FLATOUT 0x004aa7f0
