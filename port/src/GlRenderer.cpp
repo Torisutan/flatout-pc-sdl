@@ -34,7 +34,7 @@
 	F(PFNGLGENFRAMEBUFFERSPROC, GenFramebuffers) F(PFNGLDELETEFRAMEBUFFERSPROC, DeleteFramebuffers) F(PFNGLBINDFRAMEBUFFERPROC, BindFramebuffer) \
 	F(PFNGLFRAMEBUFFERTEXTURE2DPROC, FramebufferTexture2D) F(PFNGLFRAMEBUFFERRENDERBUFFERPROC, FramebufferRenderbuffer) \
 	F(PFNGLCHECKFRAMEBUFFERSTATUSPROC, CheckFramebufferStatus) F(PFNGLBLITFRAMEBUFFERPROC, BlitFramebuffer) F(PFNGLGENRENDERBUFFERSPROC, GenRenderbuffers) \
-	F(PFNGLDELETERENDERBUFFERSPROC, DeleteRenderbuffers) F(PFNGLBINDRENDERBUFFERPROC, BindRenderbuffer) F(PFNGLRENDERBUFFERSTORAGEPROC, RenderbufferStorage) \
+	F(PFNGLDELETERENDERBUFFERSPROC, DeleteRenderbuffers) F(PFNGLBINDRENDERBUFFERPROC, BindRenderbuffer) F(PFNGLRENDERBUFFERSTORAGEMULTISAMPLEPROC, RenderbufferStorageMultisample) \
 	F(PFNGLGENSAMPLERSPROC, GenSamplers) F(PFNGLDELETESAMPLERSPROC, DeleteSamplers) F(PFNGLBINDSAMPLERPROC, BindSampler) \
 	F(PFNGLSAMPLERPARAMETERIPROC, SamplerParameteri) F(PFNGLCLEARDEPTHFPROC, ClearDepthf) \
 	/* of OpenGL 1.1 */ \
@@ -48,7 +48,7 @@
 	F(decltype(&glTexImage2D), TexImage2D) \
 	F(decltype(&glReadPixels), ReadPixels) \
 	F(decltype(&glDrawElements), DrawElements) F(decltype(&glDrawArrays), DrawArrays) \
-	F(decltype(&glGetError), GetError) F(decltype(&glGetString), GetString) F(decltype(&glGetFloatv), GetFloatv)
+	F(decltype(&glGetError), GetError) F(decltype(&glGetString), GetString) F(decltype(&glGetFloatv), GetFloatv) F(decltype(&glGetIntegerv), GetIntegerv)
 
 namespace
 {
@@ -177,11 +177,11 @@ GlTexture *GetGlTexture(IDirect3DBaseTexture9 *texture)
 // A picture or a depth buffer that is no texture
 struct GlSurface : MemorySurface
 {
-	GlSurface(UINT width, UINT height, D3DFORMAT format, DWORD usage) : MemorySurface(width, height, format, usage)
+	GlSurface(UINT width, UINT height, D3DFORMAT format, DWORD usage, int samples = 0) : MemorySurface(width, height, format, usage)
 	{
 		gl.GenRenderbuffers(1, &m_buffer);
 		gl.BindRenderbuffer(GL_RENDERBUFFER, m_buffer);
-		gl.RenderbufferStorage(GL_RENDERBUFFER, usage & D3DUSAGE_DEPTHSTENCIL ? GL_DEPTH24_STENCIL8 : GL_RGBA8, width, height);
+		gl.RenderbufferStorageMultisample(GL_RENDERBUFFER, samples, usage & D3DUSAGE_DEPTHSTENCIL ? GL_DEPTH24_STENCIL8 : GL_RGBA8, width, height);
 	}
 	~GlSurface()
 	{
@@ -252,6 +252,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		gl.BindVertexArray(m_vertexArray);
 		gl.GenFramebuffers(1, &m_drawFrame);
 		gl.GenFramebuffers(1, &m_screenFrame);
+		gl.GenFramebuffers(1, &m_mixedFrame);
 		gl.GenSamplers(NUM_SAMPLERS, m_samplers);
 		for (int i = 0; i < NUM_SAMPLERS; i++)
 			gl.BindSampler(i, m_samplers[i]);
@@ -284,23 +285,52 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		SetReference(m_indices, (IDirect3DIndexBuffer9 *)NULL);
 		SetReference(m_declaration, (IDirect3DVertexDeclaration9 *)NULL);
 		m_screen->Release();
+		if (m_mixed)
+			m_mixed->Release();
 		for (auto &entry : m_programs)
 			gl.DeleteProgram(entry.second.m_program);
 		gl.DeleteSamplers(NUM_SAMPLERS, m_samplers);
 		gl.DeleteFramebuffers(1, &m_drawFrame);
 		gl.DeleteFramebuffers(1, &m_screenFrame);
+		gl.DeleteFramebuffers(1, &m_mixedFrame);
 		gl.DeleteVertexArrays(1, &m_vertexArray);
 		s_open = false;
 	}
+	// With antialiasing the card has to mix the samples of every pixel before the picture can be scaled or read
+	void Resolve()
+	{
+		if (!m_mixed)
+			return;
+		gl.Disable(GL_SCISSOR_TEST);
+		gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, m_mixedFrame);
+		gl.BindFramebuffer(GL_READ_FRAMEBUFFER, m_screenFrame);
+		gl.BlitFramebuffer(0, 0, m_parameters.BackBufferWidth, m_parameters.BackBufferHeight, 0, 0, m_parameters.BackBufferWidth, m_parameters.BackBufferHeight, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+		gl.Enable(GL_SCISSOR_TEST);
+	}
+	int GetSamples(D3DMULTISAMPLE_TYPE wanted)
+	{
+		GLint most = 0;
+		gl.GetIntegerv(GL_MAX_SAMPLES, &most);
+		return min((int)wanted, most);
+	}
 	void MakeScreen()
 	{
-		m_screen = new GlSurface(m_parameters.BackBufferWidth, m_parameters.BackBufferHeight, m_parameters.BackBufferFormat, D3DUSAGE_RENDERTARGET);
-		GlSurface *depth = new GlSurface(m_parameters.BackBufferWidth, m_parameters.BackBufferHeight, m_parameters.AutoDepthStencilFormat, D3DUSAGE_DEPTHSTENCIL);
+		int samples = GetSamples(m_parameters.MultiSampleType);
+		m_screen = new GlSurface(m_parameters.BackBufferWidth, m_parameters.BackBufferHeight, m_parameters.BackBufferFormat, D3DUSAGE_RENDERTARGET, samples);
+		GlSurface *depth = new GlSurface(m_parameters.BackBufferWidth, m_parameters.BackBufferHeight, m_parameters.AutoDepthStencilFormat, D3DUSAGE_DEPTHSTENCIL, samples);
 		SetReference(m_target, (IDirect3DSurface9 *)m_screen);
 		SetReference(m_depth, (IDirect3DSurface9 *)depth);
 		depth->Release();
 		gl.BindFramebuffer(GL_FRAMEBUFFER, m_screenFrame);
 		gl.FramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, m_screen->m_buffer);
+		if (m_mixed)
+			m_mixed->Release();
+		m_mixed = samples > 1 ? new GlSurface(m_parameters.BackBufferWidth, m_parameters.BackBufferHeight, m_parameters.BackBufferFormat, D3DUSAGE_RENDERTARGET) : NULL;
+		if (m_mixed)
+		{
+			gl.BindFramebuffer(GL_FRAMEBUFFER, m_mixedFrame);
+			gl.FramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, m_mixed->m_buffer);
+		}
 		m_viewport.X = m_viewport.Y = 0;
 		m_viewport.Width = m_parameters.BackBufferWidth;
 		m_viewport.Height = m_parameters.BackBufferHeight;
@@ -335,11 +365,12 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		// The game always draws for a screen of 4 to 3, a mode of 5 to 4 has pixels that are not square
 		int shownWidth = min(width, height * 4 / 3), shownHeight = min(height, width * 3 / 4);
 		int left = (width - shownWidth) / 2, bottom = (height - shownHeight) / 2;
+		Resolve();
 		gl.Disable(GL_SCISSOR_TEST);
 		gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
 		gl.ClearColor(0, 0, 0, 1);
 		gl.Clear(GL_COLOR_BUFFER_BIT);
-		gl.BindFramebuffer(GL_READ_FRAMEBUFFER, m_screenFrame);
+		gl.BindFramebuffer(GL_READ_FRAMEBUFFER, m_mixed ? m_mixedFrame : m_screenFrame);
 		gl.BlitFramebuffer(0, 0, from[0], from[1], left, bottom + shownHeight, left + shownWidth, bottom, GL_COLOR_BUFFER_BIT, GL_LINEAR);
 		gl.Enable(GL_SCISSOR_TEST);
 		SwapWindow();
@@ -360,7 +391,8 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		surface->GetDesc(&desc);
 		if (desc.Width != m_parameters.BackBufferWidth || desc.Height != m_parameters.BackBufferHeight || desc.Format != D3DFMT_A8R8G8B8 || FAILED(surface->LockRect(&locked, NULL, 0)))
 			return D3DERR_INVALIDCALL;
-		gl.BindFramebuffer(GL_READ_FRAMEBUFFER, m_screenFrame);
+		Resolve();
+		gl.BindFramebuffer(GL_READ_FRAMEBUFFER, m_mixed ? m_mixedFrame : m_screenFrame);
 		gl.PixelStorei(GL_PACK_ALIGNMENT, 1);
 		gl.ReadPixels(0, 0, desc.Width, desc.Height, GL_RGBA, GL_UNSIGNED_BYTE, locked.pBits);
 		unsigned char *pixel = (unsigned char *)locked.pBits;
@@ -390,9 +422,9 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		*buffer = new GlIndexBuffer(size, GL_ELEMENT_ARRAY_BUFFER, usage);
 		return D3D_OK;
 	}
-	HRESULT CreateDepthStencilSurface(UINT width, UINT height, D3DFORMAT format, D3DMULTISAMPLE_TYPE, DWORD, BOOL, IDirect3DSurface9 **surface, HANDLE *)
+	HRESULT CreateDepthStencilSurface(UINT width, UINT height, D3DFORMAT format, D3DMULTISAMPLE_TYPE samples, DWORD, BOOL, IDirect3DSurface9 **surface, HANDLE *)
 	{
-		*surface = new GlSurface(width, height, format, D3DUSAGE_DEPTHSTENCIL);
+		*surface = new GlSurface(width, height, format, D3DUSAGE_DEPTHSTENCIL, GetSamples(samples));
 		return D3D_OK;
 	}
 	HRESULT CreateOffscreenPlainSurface(UINT width, UINT height, D3DFORMAT format, D3DPOOL pool, IDirect3DSurface9 **surface, HANDLE *)
@@ -784,8 +816,8 @@ struct GlDevice : Counted<IDirect3DDevice9>
 
 	static const int NUM_RENDER_STATES = 210, NUM_SAMPLER_STATES = 14;
 	D3DPRESENT_PARAMETERS m_parameters;
-	GlSurface *m_screen = NULL;
-	GLuint m_vertexArray = 0, m_drawFrame = 0, m_screenFrame = 0, m_samplers[NUM_SAMPLERS];
+	GlSurface *m_screen = NULL, *m_mixed = NULL;
+	GLuint m_vertexArray = 0, m_drawFrame = 0, m_screenFrame = 0, m_mixedFrame = 0, m_samplers[NUM_SAMPLERS];
 	IDirect3DSurface9 *m_target = NULL, *m_depth = NULL;
 	D3DVIEWPORT9 m_viewport = {};
 	bool m_targetChanged = true, m_viewportChanged = true, m_statesChanged = true;

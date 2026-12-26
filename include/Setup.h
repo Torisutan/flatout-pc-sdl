@@ -99,6 +99,8 @@ extern Array<DisplayDevice> g_displayDevices;	// 0x006c0220
 
 extern "C" size_t wcstombs(char *destination, const wchar_t *source, size_t size);	// 0x005e6b87
 
+void SetFullScreen(int fullScreen);				// port: for the next window that opens
+void ChooseDisplayMode(int *width, int *height);	// port: changes them to what suits the desktop
 int ReadDeviceConfig(const char *fileName);		// 0x00436e20
 int CheckDeviceConfig();						// 0x00436f80
 BOOL CALLBACK SetupDialogProc(HWND dialog, UINT message, WPARAM wParam, LPARAM lParam);	// 0x00437a30

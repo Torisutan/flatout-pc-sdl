@@ -7,8 +7,9 @@
 #include <dinput.h>
 #include <windows.h>
 #include "Port.h"
+#include "Window.h"
 
-struct HWND__ { WNDPROC m_procedure; std::string m_class; int m_width, m_height; SDL_Window *m_window; SDL_GLContext m_context; };
+static bool s_fullScreen = true;
 static WNDCLASSA s_class;
 static std::string s_className;
 static std::deque<MSG> s_messages;
@@ -142,6 +143,27 @@ unsigned long long GetPreciseClock()
 	return IsReplay() ? (GetClock() - REPLAY_START) * 1000ull : std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count();
 }
 
+void SetFullScreen(int fullScreen) { s_fullScreen = fullScreen != 0; }
+
+// The largest mode of the game that the desktop has room for
+void ChooseDisplayMode(int *width, int *height)
+{
+	static const int modes[][2] = { { 1920, 1440 }, { 1600, 1200 }, { 1440, 1080 }, { 1280, 960 }, { 1024, 768 }, { 800, 600 }, { 640, 480 } };
+	if (!s_picture || IsReplay() || !SDL_InitSubSystem(SDL_INIT_VIDEO))
+		return;
+	const SDL_DisplayMode *desktop = SDL_GetDesktopDisplayMode(SDL_GetPrimaryDisplay());
+	for (const int (&mode)[2] : modes)
+	{
+		if (desktop && mode[0] <= desktop->w * desktop->pixel_density && mode[1] <= desktop->h * desktop->pixel_density)
+		{
+			*width = mode[0];
+			*height = mode[1];
+			break;
+		}
+	}
+	SDL_QuitSubSystem(SDL_INIT_VIDEO);
+}
+
 extern "C"
 {
 BOOL QueryPerformanceCounter(LARGE_INTEGER *value) { value->QuadPart = GetPreciseClock(); return TRUE; }
@@ -175,7 +197,6 @@ BOOL GetVersionExA(OSVERSIONINFOA *info)
 	info->szCSDVersion[0] = 0;
 	return TRUE;
 }
-LANGID GetUserDefaultLangID() { return 0x0409; }
 HMODULE GetModuleHandleA(LPCSTR) { return NULL; }
 HRESULT CoInitializeEx(LPVOID, DWORD) { return S_OK; }
 void CoUninitialize() {}
@@ -194,12 +215,6 @@ LONG RegQueryValueExA(HKEY, LPCSTR, LPDWORD, LPDWORD, LPBYTE data, LPDWORD size)
 LONG RegCloseKey(HKEY) { return ERROR_SUCCESS; }
 
 int MessageBoxA(HWND, LPCSTR text, LPCSTR title, UINT) { fprintf(stderr, "%s: %s\n", title, text); return IDOK; }
-// A dialog counts as confirmed with the settings that it would show
-INT_PTR DialogBoxParamA(HINSTANCE, LPCSTR, HWND, DLGPROC, LPARAM) { return IDOK; }
-BOOL EndDialog(HWND, INT_PTR) { return TRUE; }
-HWND GetDlgItem(HWND, int) { return NULL; }
-LRESULT SendDlgItemMessageA(HWND, int, UINT, WPARAM, LPARAM) { return 0; }
-LRESULT SendDlgItemMessageW(HWND, int, UINT, WPARAM, LPARAM) { return 0; }
 
 ATOM RegisterClassA(const WNDCLASSA *window) { s_class = *window; s_className = window->lpszClassName; return 1; }
 BOOL UnregisterClassA(LPCSTR, HINSTANCE) { return TRUE; }
@@ -219,7 +234,7 @@ HWND CreateWindowExA(DWORD, LPCSTR, LPCSTR title, DWORD, int, int, int width, in
 		SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
 		SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 0);
 		SDL_WindowFlags flags = SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
-		if (!getenv("FLATOUT_WINDOW") && !IsReplay())
+		if (s_fullScreen && !getenv("FLATOUT_WINDOW") && !IsReplay())
 			flags |= SDL_WINDOW_FULLSCREEN;
 		window->m_window = SDL_CreateWindow(title, width, height, flags);
 		if (!window->m_window)

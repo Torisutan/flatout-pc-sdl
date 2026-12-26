@@ -116,6 +116,16 @@ Processors that cannot read an unaligned integer (PSP) will need more. `-fsaniti
 - Different from the original: the cross works as the arrow keys, and the button of `CONTROLLER_BUTTON_A` is also bound to `CONTROLLER_BUTTON_START`. Without these the menus need the keyboard.
 - A gamepad has no force to push with. Hits go to its heavy motor and rough ground to the light one; spring, damper and constant force are left out.
 
+## Settings dialog
+
+The dialog of the original for display, sound and language is driven by the game's own code (`src/Setup.cpp`). `port/src/Dialog.cpp` is what it needs of Windows: the items with their content,
+drawn as a list. It leaves out what means nothing here (display adapter, refresh rate, speakers, hardware sound).
+
+- The check box for triple buffering is one for the full screen. It keeps its place in `device.cfg`.
+- The resolution suggested at the first start is the largest that fits the desktop. The original suggests 1024 x 768.
+- "Direct Sound" is SDL. A `device.cfg` with a sound driver that does not exist opens the dialog again, as in the original.
+- The font of SDL only has western letters, others lose their accents.
+
 ## Films
 
 The game reads the AVI files and plays their sound itself. `port/src/VideoDecoder.cpp` only decodes the pictures. They are VP3, which libtheora decodes as Theora: it gets the tables of VP3

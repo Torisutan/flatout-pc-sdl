@@ -8,7 +8,9 @@ Every item is ticked with a note on what was checked. For all of them: `tools/tr
   - Not checked: real devices, two at once, binding an action to another button
 - [x] Intro videos
   - Checked, 32-bit: all frames of the five films against ffmpeg (at most 3 of 255 apart); the logo of nvidia on the screen against the original in Wine (at most 4 of 255); the sound of two films against the original's (same volume); speed; skipping with Return
-- [ ] A choice of resolution, sound and language, as the original has a dialog for them
+- [x] A choice of resolution, sound and language, as the original has a dialog for them
+  - Checked, 32-bit: first start without settings, with keyboard and mouse; language of the desktop (French); switching the language; no sound; antialiasing in a race; settings are kept after a restart; `-setup` only shows the dialog
+  - Not checked: a gamepad in the dialog, a real second sound device
 - [ ] Window: Alt+Enter, minimise, losing the focus, closing it, leaving the game from the menu
 - [ ] Saves: written, read again after a restart, those of the original are read
 

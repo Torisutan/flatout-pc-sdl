@@ -1,6 +1,7 @@
 // The sound card, by SDL.
 #include <SDL3/SDL.h>
 #include <stdio.h>
+#include <string>
 #include <vector>
 #include "Port.h"
 
@@ -18,12 +19,35 @@ static void SDLCALL Fill(void *, SDL_AudioStream *stream, int needed, int)
 	SDL_PutAudioStreamData(stream, &buffer[0], count * 2 * sizeof(float));
 }
 
-bool OpenSoundDevice(int frequency, MixFunction mix)
+static std::vector<std::string> s_names;
+static std::vector<SDL_AudioDeviceID> s_devices;
+
+int CountSoundDevices()
+{
+	if (s_names.empty())
+	{
+		s_names.push_back("Primary Sound Driver");		// as in the settings that the original saves
+		s_devices.push_back(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK);
+		int count = 0;
+		SDL_AudioDeviceID *devices = !IsReplay() && SDL_InitSubSystem(SDL_INIT_AUDIO) ? SDL_GetAudioPlaybackDevices(&count) : NULL;
+		for (int i = 0; i < count; i++)
+		{
+			const char *name = SDL_GetAudioDeviceName(devices[i]);
+			s_names.push_back(std::string(name ? name : "?").substr(0, 79));		// the settings have room for 80
+			s_devices.push_back(devices[i]);
+		}
+		SDL_free(devices);
+	}
+	return (int)s_names.size();
+}
+const char *GetSoundDeviceName(int device) { return device >= 0 && device < CountSoundDevices() ? s_names[device].c_str() : ""; }
+
+bool OpenSoundDevice(int frequency, MixFunction mix, int device)
 {
 	SDL_AudioSpec format = { SDL_AUDIO_F32, 2, frequency };
 	s_mix = mix;
 	if (SDL_InitSubSystem(SDL_INIT_AUDIO))
-		s_stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &format, Fill, NULL);
+		s_stream = SDL_OpenAudioDeviceStream(device > 0 && device < CountSoundDevices() ? s_devices[device] : SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &format, Fill, NULL);
 	if (!s_stream)
 	{
 		fprintf(stderr, "no sound: %s\n", SDL_GetError());

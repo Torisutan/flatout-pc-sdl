@@ -292,6 +292,9 @@ static void SetDefaults(FSOUND_SAMPLE &sample, SoundSource *source, unsigned int
 
 static int LimitVolume(int volume) { return std::max(0, std::min(255, volume)); }
 
+static int s_output = 2;	// 2 is Direct Sound in FMOD and SDL here, 0 no sound; the others are not there
+static int s_driver;
+
 extern "C"
 {
 FSOUND_STREAM *FSOUND_Stream_Create(FSOUND_STREAMCALLBACK callback, int length, unsigned int mode, int frequency, void *user)
@@ -455,11 +458,11 @@ void FSOUND_Close()
 		fclose(s_file);
 	s_file = NULL;
 }
-signed char FSOUND_SetOutput(int) { return 1; }
-int FSOUND_GetOutput() { return 0; }
-int FSOUND_GetNumDrivers() { return 1; }
-const char *FSOUND_GetDriverName(int) { return "Primary Sound Driver"; }	// as in the settings that the original saves
-signed char FSOUND_SetDriver(int) { return 1; }
+signed char FSOUND_SetOutput(int output) { s_output = output == 0 ? 0 : output == -1 || output == 2 ? 2 : 1; return 1; }
+int FSOUND_GetOutput() { return s_output; }
+int FSOUND_GetNumDrivers() { return s_output == 0 ? 1 : s_output == 2 ? CountSoundDevices() : 0; }
+const char *FSOUND_GetDriverName(int driver) { return s_output == 0 ? "NoSound" : GetSoundDeviceName(driver); }
+signed char FSOUND_SetDriver(int driver) { s_driver = driver; return 1; }
 void FSOUND_SetSpeakerMode(unsigned int) {}
 signed char FSOUND_SetMinHardwareChannels(int) { return 1; }
 signed char FSOUND_SetMaxHardwareChannels(int) { return 1; }
@@ -468,7 +471,7 @@ signed char FSOUND_Init(int mixRate, int, unsigned int)
 {
 	s_mixRate = mixRate;
 	s_lastClock = GetClock();
-	s_hasDevice = !IsReplay() && OpenSoundDevice(mixRate, Mix);
+	s_hasDevice = !IsReplay() && s_output && OpenSoundDevice(mixRate, Mix, s_driver);
 	const char *file = getenv("FO_SOUND");		// a replay writes what it plays as 32-bit floats for two sides
 	if (file && !s_hasDevice)
 		s_file = fopen(file, "wb");

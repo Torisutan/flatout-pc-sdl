@@ -178,7 +178,10 @@ static void UpdateDialogTexts(HWND dialog)
 	SendDlgItemText(dialog, 1033, WM_SETTEXT, 0, GetPhrase(934));
 	SendDlgItemText(dialog, 1120, WM_SETTEXT, 0, GetPhrase(935));
 	SendDlgItemText(dialog, 1121, WM_SETTEXT, 0, GetPhrase(925));
-	SendDlgItemText(dialog, 1003, WM_SETTEXT, 0, GetPhrase(922));
+	// port: the check box for triple buffering, which OpenGL decides itself, is one for the full screen
+	static const wchar_t *const fullScreen[] = { L"Full screen", L"Plein \x00E9" L"cran", L"Vollbild", L"Schermo intero", L"Pantalla completa",
+		L"\x041F\x043E\x043B\x043D\x044B\x0439 \x044D\x043A\x0440\x0430\x043D", L"Cel\x00E1 obrazovka", L"Full screen", L"Pe\x0142ny ekran", L"Teljes k\x00E9perny\x0151" };
+	SendDlgItemText(dialog, 1003, WM_SETTEXT, 0, fullScreen[(unsigned int)g_deviceConfig.m_language < 10 ? g_deviceConfig.m_language : 0]);
 	SendDlgItemText(dialog, 1102, WM_SETTEXT, 0, GetPhrase(936));
 	SendDlgItemMessageA(dialog, 1014, CB_RESETCONTENT, 0, 0);
 	for (unsigned int i = 0; i < 6; i++)
@@ -307,7 +310,7 @@ BOOL CALLBACK SetupDialogProc(HWND dialog, UINT message, WPARAM wParam, LPARAM l
 	{
 		SendDlgItemMessageA(dialog, 1000, CB_RESETCONTENT, 0, 0);
 		int outputs[4] = { 2, 1, 7, 0 };
-		const char *outputNames[4] = { "Direct Sound", "Windows Multimedia Waveout", "ASIO", "NoSound" };
+		const char *outputNames[4] = { "SDL", "Windows Multimedia Waveout", "ASIO", "NoSound" };
 		int selectedOutput = 0;
 		for (unsigned int i = 0; i < 4; i++)
 		{
@@ -537,6 +540,7 @@ void SetDefaultConfig(RenderDevice *adapter)
 	default:
 		__assume(0);	// evidence: 0x4383ba jumps through the table without a range check
 	}
+	ChooseDisplayMode(&g_deviceConfig.m_width, &g_deviceConfig.m_height);
 	g_deviceConfig.m_unk90 = 2;
 	g_settings.Save("SaveGame/options.cfg");
 }
@@ -638,6 +642,7 @@ int GameApplication::Start(HINSTANCE instance, int showDialog, int dialogOnly)
 	int flags = 0;
 	if (g_deviceConfig.m_unk94)
 		flags = 1;
+	SetFullScreen(g_deviceConfig.m_unk94);
 	m_unk3C = 1;
 	flags |= 0x10;
 	if (device.m_caps.m_flags & 8)

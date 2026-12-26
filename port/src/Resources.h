@@ -132,7 +132,7 @@ struct Adapter : Counted<IDirect3D9>
 	HRESULT GetAdapterDisplayMode(UINT adapter, D3DDISPLAYMODE *mode) { return EnumAdapterModes(adapter, D3DFMT_X8R8G8B8, 2, mode); }
 	HRESULT CheckDeviceType(UINT, D3DDEVTYPE, D3DFORMAT, D3DFORMAT, BOOL) { return D3D_OK; }
 	HRESULT CheckDeviceFormat(UINT adapter, D3DDEVTYPE type, D3DFORMAT adapterFormat, DWORD usage, D3DRESOURCETYPE resource, D3DFORMAT format);
-	HRESULT CheckDeviceMultiSampleType(UINT, D3DDEVTYPE, D3DFORMAT, BOOL, D3DMULTISAMPLE_TYPE, DWORD *) { return D3DERR_NOTAVAILABLE; }
+	HRESULT CheckDeviceMultiSampleType(UINT, D3DDEVTYPE, D3DFORMAT, BOOL, D3DMULTISAMPLE_TYPE samples, DWORD *) { return samples == 2 || samples == 4 || samples == 8 ? D3D_OK : D3DERR_NOTAVAILABLE; }
 	HRESULT CheckDepthStencilMatch(UINT, D3DDEVTYPE, D3DFORMAT, D3DFORMAT, D3DFORMAT) { return D3D_OK; }
 	HRESULT GetDeviceCaps(UINT, D3DDEVTYPE, D3DCAPS9 *caps) { GetCaps(caps); return D3D_OK; }
 	HRESULT CreateDevice(UINT adapter, D3DDEVTYPE type, HWND window, DWORD flags, D3DPRESENT_PARAMETERS *parameters, IDirect3DDevice9 **device);

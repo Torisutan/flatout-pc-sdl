@@ -23,7 +23,7 @@ You need your own copy of the game. There are no game files in this repo.
 - [x] Sound and music
 - [x] Gamepads with vibration, wheels with force feedback
 - [x] Videos
-- [ ] A choice of resolution
+- [x] A choice of language, resolution, antialiasing and sound device at the first start or with `-setup`
 - [ ] Splitscreen, which the original has in its files but never finished
 - [ ] 64-bit, Windows, macOS, ARM
 - [ ] Multiplayer and releases
