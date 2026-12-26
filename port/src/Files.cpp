@@ -23,6 +23,7 @@ std::string FindPath(const char *name)
 		if (c == '\\')
 			c = '/';
 	}
+	path = GetFolderOf(path) + path;
 	if (Exists(path))
 		return path;
 	std::string found = path[0] == '/' ? "/" : "";
@@ -83,9 +84,12 @@ HANDLE CreateFileA(LPCSTR name, DWORD access, DWORD, SECURITY_ATTRIBUTES *, DWOR
 		flags |= O_CREAT | O_EXCL;
 	else if (disposition == OPEN_ALWAYS)
 		flags |= O_CREAT;
-	int file = open(FindPath(name).c_str(), flags | O_CLOEXEC, 0666);
+	std::string path = FindPath(name);
+	int file = open(path.c_str(), flags | O_CLOEXEC, 0666);
 	if (file < 0)
 	{
+		if (access & GENERIC_WRITE)
+			ReportWriteError(path, errno);
 		SetLastError(errno);
 		return INVALID_HANDLE_VALUE;
 	}
@@ -134,6 +138,8 @@ BOOL WriteFile(HANDLE handle, LPCVOID buffer, DWORD size, LPDWORD done, LPOVERLA
 			continue;
 		if (result < 0)
 		{
+			if (file >= 0)		// else opening it has been reported
+				ReportWriteError("", errno);
 			SetLastError(errno);
 			return FALSE;
 		}

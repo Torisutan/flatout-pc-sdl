@@ -1,0 +1,50 @@
+# FlatOut SDL
+
+*FlatOut* from 2004 as a native program for Linux. The races are calculated bit by bit as in version 1.1 of the original for Windows.
+Source, news and bug reports: https://github.com/Torisutan/flatout-pc-sdl
+
+**You need your own copy of the game.** Nothing of it is in this package.
+
+## What you need
+
+- Linux with 64 bits (x86-64 or ARM), glibc 2.35 or newer: Ubuntu 22.04, Debian 12, Fedora 36, SteamOS 3 and everything after them
+- Graphics with OpenGL 3.3, or 3.1 with `GL_ARB_sampler_objects`, like the Raspberry Pi 4
+- The files of the game with the patch 1.1
+
+## Starting
+
+1. Install the game. The one on Steam works. Steam on Linux only downloads it when Proton is turned on for it (Properties, Compatibility).
+2. The game on Steam is version 1.0. Put the files of the patch 1.1 into its folder: `patch1.bfs`, `patch.ini` and its `flatout.exe`. Copies from a disc need the patch as well.
+3. Start `./flatout-sdl`. It looks for the game in the current folder, next to itself and in the folders of Steam. If it finds nothing, it asks for the folder. `--data FOLDER` names it directly.
+4. The first start asks for language, resolution and sound. `./flatout-sdl -setup` shows this window again.
+
+Saved games, options and pictures (F12) are in `~/.local/share/flatout-sdl`. Saved games that are in the folder of the game are copied there at the first start, the
+folder of the game itself is never changed. Both programs read each other's saved games.
+
+## Keys
+
+| | |
+|---|---|
+| Alt+Enter | full screen or window. `FLATOUT_WINDOW=1` starts in a window |
+| F12 | picture |
+| Arrows, space, Ctrl | drive, handbrake, nitro. The rest and gamepads can be set in the options |
+
+## Splitscreen
+
+The original has it in its files, but not in the menu of the PC. Here it is under Multiplayer. Each player drives with the device that chooses their car. When both use
+the keyboard, the second player has W, A, S, D, Shift for the handbrake, Q for the nitro, E for the camera and T to get back to the track.
+
+## Network games
+
+Games in the local network work, also together with the original version 1.1 on Windows. The search for games on the internet does not, because its service was switched off.
+
+## Known problems
+
+- The picture is 4:3 as in the original. Widescreen, more frames per second than the simulation has steps and more options are planned for later versions.
+- On a gamepad the prompts still show Enter and Esc.
+- Not tested yet: two real gamepads in splitscreen, more than two players in a network game, more than one screen, a real steering wheel.
+- On a Raspberry Pi 4 a race has about 25 frames per second.
+
+If something goes wrong, start the program in a terminal and add what it writes to the bug report.
+
+FlatOut is a trademark of its respective holder. This project isn't affiliated with or endorsed by Bugbear Entertainment or the game's publishers.

@@ -7,10 +7,14 @@
 | `src`, `include` | The game from the decompilation, changed as little as possible, so that later versions can be merged (branch `upstream`) |
 | `port/include` | Headers with the names of Windows, Direct3D 9, DirectInput 8 and Winsock, only what the game uses. `compat.h` comes in front of every file of the game |
 | `port/src` | What stands behind those names. A renderer is a class behind the interfaces of `d3d9.h` |
-| `port/game` | Parts of the port that know the classes of the game: `Replay.cpp`, `Missing.cpp` |
+| `port/game` | Parts of the port that know the classes of the game: `Replay.cpp`, `SplitScreen.cpp`, `Missing.cpp` |
 | `third_party` | Lua and zlib in the versions of the exe |
 
 Two scripts of the game are in `flatout.exe` and not in the archives. The port reads them from the exe of the player.
+
+`port/src/Folders.cpp` finds the game: `--data` or `FLATOUT_DATA`, else the folder the player chose last, the current one, that of the program, and those of Steam. The first one with
+all archives of `filesystem.ini` and `patch.ini` and the exe of version 1.1 is taken. That folder is the current one and only read. `Savegame` and `Screenshots` go to `--user`,
+`FLATOUT_USER` or `~/.local/share/flatout-sdl`. Saved games in the folder of the game are copied there at the first start. Replays use the folder of the game for both.
 
 ## Numbers
 

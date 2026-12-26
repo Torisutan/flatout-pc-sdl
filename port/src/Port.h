@@ -6,6 +6,16 @@
 
 // Finds a file whose name differs in case or slashes, as Windows does. A name that does not exist keeps its last parts as they are.
 std::string FindPath(const char *name);
+// The folder of the game is the current one and only read. Saved games and pictures go to a folder of the user, in Folders.cpp.
+// Both arguments may be NULL. False: the game is not complete, the player has been told what is missing
+bool ChooseFolders(const char *gameFolder, const char *userFolder);
+// The folder of the user for the names that belong there, else empty
+std::string GetFolderOf(const std::string &path);
+// Something could not be written. The player is told once, by the thread of the window
+void ReportWriteError(const std::string &path, int error);
+void ShowWriteError();
+// A window, or only a line on the console when there is no picture
+void ShowMessage(const char *title, const char *text);
 
 // Clock in milliseconds. A replay counts frames instead of the real time
 bool IsReplay();

@@ -112,6 +112,7 @@ static void UpdateActivity()
 
 static void FetchEvents()
 {
+	ShowWriteError();
 	SDL_Event event;
 	while (SDL_PollEvent(&event))
 	{
@@ -243,7 +244,7 @@ LONG RegQueryValueExA(HKEY, LPCSTR, LPDWORD, LPDWORD, LPBYTE data, LPDWORD size)
 }
 LONG RegCloseKey(HKEY) { return ERROR_SUCCESS; }
 
-int MessageBoxA(HWND, LPCSTR text, LPCSTR title, UINT) { fprintf(stderr, "%s: %s\n", title, text); return IDOK; }
+int MessageBoxA(HWND, LPCSTR text, LPCSTR title, UINT) { ShowMessage(title, text); return IDOK; }
 
 ATOM RegisterClassA(const WNDCLASSA *window) { s_class = *window; s_className = window->lpszClassName; return 1; }
 BOOL UnregisterClassA(LPCSTR, HINSTANCE) { return TRUE; }

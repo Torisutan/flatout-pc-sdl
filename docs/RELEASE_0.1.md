@@ -16,7 +16,7 @@ Every item is ticked with a note on what was checked. For all of them: `tools/tr
   - Under Wayland only start and end. Not checked: more than one screen, focus loss in a network game
 - [x] Saves: written, read again after a restart, those of the original are read
   - Checked, 32-bit: a profile with a bought car is there after a restart; the original under Wine continues the career of the port and the port that of the original; the files of both are the same but for the name typed in
-  - A damaged, empty or cut file and a folder that cannot be written do not stop the game. It does not say so when nothing could be saved, which belongs to the user folder below
+  - A damaged, empty or cut file and a folder that cannot be written do not stop the game. When nothing could be saved, it says so
 
 ## 64 bits
 - [x] Builds and starts with 64 bits
@@ -59,7 +59,9 @@ Every item is ticked with a note on what was checked. For all of them: `tools/tr
 - [x] A decision for each of the others: made to work, or why not
 
 ## Release
-- [ ] Finds the game folder, says clearly what is missing, writes to a folder of the user
+- [x] Finds the game folder, says clearly what is missing, writes to a folder of the user
+  - Checked in empty home folders: nothing found, a part of the files, a wrong folder, a second Steam library, choosing the folder and starting again; saved games of the original are copied and the folder of the game stays as it was;
+    a folder for saved games that is read-only gives a message. Not checked: the folder dialog of a desktop, only a stand-in for it
 - [ ] A package that runs on other distributions, with SDL3 inside, built and tested by CI
 - [ ] README for players, licences, known problems
 - [ ] A strict compiler run at the end: gcc and clang with all useful warnings (`-Wall -Wextra` and more, static analysis), every finding fixed or explained

@@ -94,3 +94,10 @@ Bugs of the retail game (v1.1) that came up while porting. Each one gets an entr
 - **What happens:** it writes every address of the machine into an array for four. With more, as virtual machines and tunnels add them, it writes behind the object.
 - **Seen:** in the code only.
 - **Fix:** `gethostbyname` of the port returns at most four, those that can reach a whole network first.
+
+## 10. No word when a game cannot be saved
+
+- **Where:** `Game::AdvanceSavePlayerProfile` 0x444620 and the files of the options.
+- **What happens:** when the disk is full or the folder cannot be written, the game goes on as if it had saved.
+- **Seen:** with a folder that is read-only.
+- **Fix:** the port shows a message once, with the file and the reason.
