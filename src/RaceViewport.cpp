@@ -33,6 +33,14 @@ int GetScreenArea(const Player *player, RaceViewport *area)
 			}
 			if ((float)(area->m_y + area->m_height) > height)
 				area->m_height = (int)(Rounded)(height - (float)area->m_y);
+			// port: the displays stay at the edges of a wider screen
+			if (area->m_x + area->m_width >= g_renderDevice->m_width - 1)
+				area->m_width += g_sideWidth;
+			if (area->m_x == 0)
+			{
+				area->m_x -= g_sideWidth;
+				area->m_width += g_sideWidth;
+			}
 			return 1;
 		}
 	}

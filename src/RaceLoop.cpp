@@ -611,6 +611,7 @@ void RaceLoop::DrawSong(int time, int duration)
 	else if (time > duration - 1000)
 		shown = cosf((float)(duration - time) * (3.14159265f / 2000.0f) - 3.14159265f / 2.0f);
 	float x = shown * 399.0f - 256.0f;
+	x -= g_sideWidth / scaleX * (1.0f - shown);	// port: comes in from the edge
 
 	Quad quad;
 	quad.m_color.m_value = 0xFFFFFFFF;

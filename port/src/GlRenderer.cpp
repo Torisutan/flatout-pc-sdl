@@ -371,8 +371,11 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		int width, height;
 		GetWindowPixels(width, height);
 		int from[2] = { (int)m_parameters.BackBufferWidth, (int)m_parameters.BackBufferHeight };
-		// The game always draws for a screen of 4 to 3, a mode of 5 to 4 has pixels that are not square
-		int shownWidth = min(width, height * 4 / 3), shownHeight = min(height, width * 3 / 4);
+		// The game draws for a screen of 4 to 3, a mode of 5 to 4 has pixels that are not square. Wider modes are shown as they are
+		int shape[2] = { 4, 3 };
+		if (from[0] * 3 > from[1] * 4)
+			shape[0] = from[0], shape[1] = from[1];
+		int shownWidth = min(width, height * shape[0] / shape[1]), shownHeight = min(height, width * shape[1] / shape[0]);
 		int left = (width - shownWidth) / 2, bottom = (height - shownHeight) / 2;
 		Resolve();
 		gl.Disable(GL_SCISSOR_TEST);

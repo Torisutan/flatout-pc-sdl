@@ -3,6 +3,7 @@
 #define PORT_PORT_H
 
 #include <string>
+#include <vector>
 
 // Finds a file whose name differs in case or slashes, as Windows does. A name that does not exist keeps its last parts as they are.
 std::string FindPath(const char *name);
@@ -35,6 +36,8 @@ void HandleGamepadButton(int button, bool down);
 void HandleHat(unsigned joystick, int position);
 
 // False: the game runs without window and sound card, as the comparison with the recordings does
+struct ScreenSize { int m_width, m_height; };
+const std::vector<ScreenSize> &GetScreenSizes();	// what the game can draw
 bool HasPicture();
 void ChoosePicture(bool picture);
 // Shows what the renderer has drawn. The window and everything of SDL is in Window.cpp

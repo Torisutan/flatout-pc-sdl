@@ -25,6 +25,12 @@ public:
 		m_far = farDistance;
 		m_orthographic = 0;
 	}
+	// port: more to see at the sides, for screens that are wider than 4 to 3
+	void Widen(float factor)
+	{
+		m_right *= factor;
+		m_left *= factor;
+	}
 
 	float m_left;			// +0x00, the edges at the near plane
 	float m_right;			// +0x04

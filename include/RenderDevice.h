@@ -330,6 +330,11 @@ extern UINT g_adapter;						// 0x006c00e4
 extern int g_unk6C0104;						// 0x006c0104
 extern IDirect3DVertexDeclaration9 *g_vertexDeclaration;	// 0x006c0108
 extern int g_unk6C010C;						// 0x006c010c
+// port: the game draws for a screen of 4 to 3, whose size are m_width and m_height of the device. On a wider one this lies in the middle: views of the
+// scene take the whole width, and there is room of g_sideWidth pixels on both sides of what is drawn in pixels.
+extern float g_widening;					// width of the whole screen divided by m_width
+extern int g_sideWidth;
+extern bool g_keepShape;					// a film or picture is drawn, which must not get wider
 extern DWORD g_viewportX;					// 0x006bfd94
 extern DWORD g_viewportY;					// 0x006bfd98
 extern DWORD g_viewportWidth;				// 0x006bfd9c

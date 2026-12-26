@@ -562,7 +562,7 @@ void LocalScoring::Unk24()
 	font->m_scaleX = scaleX;
 	font->m_scaleY = scaleY;
 	font->SetAlignment(0);
-	font->DrawFormatted(4.0f * scaleX, 4.0f * scaleY, GetPhrase(0x309));
+	font->DrawFormatted(4.0f * scaleX - g_sideWidth, 4.0f * scaleY, GetPhrase(0x309));	// port: g_sideWidth
 	font->m_scaleX = oldScaleX;
 	font->m_scaleY = oldScaleY;
 
@@ -580,7 +580,7 @@ void LocalScoring::Unk24()
 	font->SetAlignment(0);
 	if (subEventType == SUBEVENTTYPE_RACE_TIMETRIAL && g_scoringManager->AreLocalPlayersFinished())
 		time = GetResults()[0]->GetEndTime() / 10;
-	font->DrawFormatted(4.0f * scaleX, 20.0f * scaleY, L"%02d'%02d''%02d", time / 6000, time / 100 % 60, time % 100);
+	font->DrawFormatted(4.0f * scaleX - g_sideWidth, 20.0f * scaleY, L"%02d'%02d''%02d", time / 6000, time / 100 % 60, time % 100);
 	font->m_scaleX = oldScaleX;
 	font->m_scaleY = oldScaleY;
 	device->Unk44();

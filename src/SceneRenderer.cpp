@@ -76,6 +76,7 @@ void SceneRenderer::SetFixedView(int index, const CameraView *view)
 	float ratio = GetAspectRatio(device, m_numViewports);
 	ViewVolume volume;
 	volume.SetPerspective(1.4486198f, 1.0f / ratio, view->m_nearClipping, view->m_farClipping);
+	volume.Widen(g_widening);	// port
 	const RaceViewport &viewport = g_race->m_viewports[index];
 	device->SetViewport(viewport.m_x, viewport.m_y, viewport.m_width, viewport.m_height, index);
 	device->SetCameraMatrix(view->m_worldMatrix);
@@ -168,6 +169,7 @@ void SceneRenderer::DrawRace(CameraView **views, int drawArrows, const float *fo
 			view->m_aspectRatio = ratio;
 		view->m_unk11C = atanf(view->m_fov * 0.5f) * 1.2820513f;
 		view->m_volume.SetPerspective(view->m_fov, 1.0f / view->m_aspectRatio, view->m_nearClipping, view->m_farClipping);
+		view->m_volume.Widen(g_widening);	// port
 	}
 	device->Unk80();
 	device->SetSun(&m_light, 0);
@@ -426,6 +428,7 @@ void SceneRenderer::Draw(CameraView **views)
 	view->m_aspectRatio = ratio;
 	view->m_unk11C = atanf(view->m_fov * 0.5f) * 1.2820513f;
 	view->m_volume.SetPerspective(view->m_fov, 1.0f / view->m_aspectRatio, view->m_nearClipping, view->m_farClipping);
+	view->m_volume.Widen(g_widening);	// port
 	device->Unk80();
 	device->SetSun(&m_light, 0);
 	device->SetLight(m_unk150[1], m_unk150[0]);

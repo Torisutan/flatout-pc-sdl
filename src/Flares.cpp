@@ -289,7 +289,7 @@ void Flares::DrawSun(const CameraView *view)
 	float scale = 1.0f / m_projected.w;
 	float middleX = (float)(width >> 1);
 	float middleY = (float)(height >> 1);
-	float centerX = (m_projected.x * scale + 1.0f) * middleX + (float)x;
+	float centerX = (m_projected.x * scale * g_widening + 1.0f) * middleX + (float)x;	// port: g_widening
 	float centerY = (1.0f - m_projected.y * scale) * middleY + (float)y;
 	float pixelsPerRadian = PI / 2 / view->m_fov;
 	float size = pixelsPerRadian * width;
@@ -299,7 +299,8 @@ void Flares::DrawSun(const CameraView *view)
 	float right = centerX + halfWidth;
 	float top = centerY - halfHeight;
 	float bottom = centerY + halfHeight;
-	if (right < x - 10.0f || left > x + width + 10.0f || bottom < y - 10.0f || top > y + height + 10.0f)
+	if (right < x - g_sideWidth - 10.0f || left > x + width + g_sideWidth + 10.0f ||	// port: g_sideWidth
+	    bottom < y - 10.0f || top > y + height + 10.0f)
 		return;
 
 	device->Unk40();
@@ -354,7 +355,8 @@ void Flares::Draw(const CameraView *view)
 
 	Vector2 center((float)(width >> 1), (float)(height >> 1));
 	float scale = 1.0f / m_projected.w;
-	Vector2 sun(m_projected.x * scale * (float)(width >> 1) + center.x, center.y - m_projected.y * scale * (float)(height >> 1));
+	Vector2 sun(m_projected.x * scale * g_widening * (float)(width >> 1) + center.x,	// port: g_widening
+		 center.y - m_projected.y * scale * (float)(height >> 1));
 	Vector2 offset = center - sun;
 	float brightness = fabsf(direction.z);
 	float distance = 1.0f - brightness;

@@ -24,6 +24,10 @@ UINT g_adapter;
 int g_unk6C0104;
 IDirect3DVertexDeclaration9 *g_vertexDeclaration;
 int g_unk6C010C;
+float g_widening = 1.0f;	// port
+int g_sideWidth;			// port
+bool g_keepShape;			// port
+static bool s_targetIsTexture;	// port
 DWORD g_viewportX;
 DWORD g_viewportY;
 DWORD g_viewportWidth;
@@ -115,6 +119,14 @@ void RenderDevice::SetViewport(int x, int y, int width, int height, int unused)
 	viewport.Height = height;
 	viewport.MinZ = 0.0f;
 	viewport.MaxZ = 1.0f;
+	// port: the part of the whole screen
+	if (g_sideWidth && !s_targetIsTexture)
+	{
+		int screenWidth = g_presentParameters.BackBufferWidth;
+		int right = (x + width) * screenWidth / m_width;
+		viewport.X = x * screenWidth / m_width;
+		viewport.Width = right - viewport.X;
+	}
 	g_direct3DDevice->SetViewport(&viewport);
 }
 
@@ -320,6 +332,16 @@ HWND RenderDevice::Open(HWND parent, HINSTANCE instance, const char *title, HICO
 	m_unk1C[0] = 1;
 	m_width = width = mode->m_width;
 	m_height = height = mode->m_height;
+	// port: wider than 4 to 3
+	g_sideWidth = 0;
+	g_widening = 1.0f;
+	if (width * 3 > height * 4)
+	{
+		g_sideWidth = (width - height * 4 / 3) / 2;
+		m_width = width - 2 * g_sideWidth;
+		g_widening = (float)width / m_width;
+		width = m_width;
+	}
 	m_unk10[0] = mode->m_colorDepth;
 	g_direct3DDevice->SetTransform(D3DTS_WORLD, (const D3DMATRIX *)&g_worldMatrix);
 	g_direct3DDevice->SetTransform(D3DTS_VIEW, (const D3DMATRIX *)&g_worldMatrix);
@@ -876,6 +898,7 @@ void RenderDevice::SaveRenderTarget()
 void RenderDevice::RestoreRenderTarget()
 {
 	g_direct3DDevice->SetRenderTarget(0, g_savedTarget);
+	s_targetIsTexture = false;	// port
 	g_direct3DDevice->SetDepthStencilSurface(g_savedDepth);
 	if (g_savedTarget)
 		g_savedTarget->Release();
@@ -907,6 +930,7 @@ void RenderDevice::SetRenderTarget(Texture *target, Texture *depth, int face, in
 	if (depth)
 		depthSurface = (IDirect3DSurface9 *)((DeviceTexture *)depth)->m_texture;
 	g_direct3DDevice->SetRenderTarget(0, surface);
+	s_targetIsTexture = true;	// port
 	g_direct3DDevice->SetDepthStencilSurface(depthSurface);
 	if (!depthTest)
 		g_direct3DDevice->SetRenderState(D3DRS_ZENABLE, FALSE);
@@ -1041,6 +1065,11 @@ void RenderDevice::Unk40()
 		float bottom = (float)g_displayMode->m_height;
 		float right = (float)g_displayMode->m_width;
 		float left = 0.0f;
+		if (!s_targetIsTexture)	// port: room at the sides
+		{
+			left = (float)-g_sideWidth;
+			right -= g_sideWidth;
+		}
 		float top = 0.0f;
 		Matrix projection;
 		projection.m[0][0] = 2.0f / (right - left);
@@ -1108,6 +1137,19 @@ void RenderDevice::DrawQuad(const Quad &quad)
 	if (g_numSprites >= MAX_SPRITES)
 		DrawSprites();
 	SpriteVertex *vertex = g_nextSprite;
+	// port: what goes from side to side also covers the room there, but a picture of the whole screen keeps its shape
+	if (g_sideWidth && !g_keepShape && !s_targetIsTexture && quad.m_left <= 0.0f && quad.m_right >= m_width - 1.0f
+		&& (!g_spriteMaterial->m_texture || quad.m_top > 0.0f || quad.m_bottom < m_height - 1.0f))
+	{
+		Quad wide = quad;
+		wide.m_left = (float)-g_sideWidth;
+		wide.m_right = (float)(m_width + g_sideWidth);
+		if (wide.m_left != quad.m_left || wide.m_right != quad.m_right)
+		{
+			DrawQuad(wide);
+			return;
+		}
+	}
 	vertex[0].m_position.x = quad.m_left;
 	vertex[0].m_position.y = quad.m_top;
 	vertex[0].m_position.z = 1.0f;

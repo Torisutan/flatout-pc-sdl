@@ -713,7 +713,7 @@ void Race::DrawNames(CameraView *view, Player *player, int maxCount, float maxDi
 				textColor |= 0x60000000;
 			font->m_color.m_value = textColor;
 			float scale = 1.0f / point.w;
-			float textX = (point.x * scale + 1.0f) * halfWidth + x;
+			float textX = (point.x * scale * g_widening + 1.0f) * halfWidth + x;	// port: g_widening
 			float textY = (1.0f - point.y * scale) * halfHeight + y;
 			float textWidth = 0.0f;
 			float textHeight = 0.0f;

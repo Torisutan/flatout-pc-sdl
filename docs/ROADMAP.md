@@ -20,7 +20,10 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
   - [x] `recomplauncher.json` in every package, valid by the schema of RecompLauncher, and everything the game writes goes to `RECOMPLAUNCHER_DATA` when it is set
   - [x] An AppImage for PCs and ARM, which also runs unpacked. Tried the way the launcher does it, from another folder and without `APPIMAGE`, up to the film at the start
   - [ ] Tried with RecompLauncher itself. It comes with the next release, listing the project there needs an account of the owner
-- **Widescreen**: more to see at the sides instead of a stretched picture, menus and displays keep their shape
+- **Widescreen**
+  - [x] Sizes such as 1920 x 1080 and 3440 x 1440 in the settings, the first start takes the shape of the desktop. The view gets wider and is not stretched, for one player and with
+        splitscreen, in the menus and the garage. Times, position, map and gauges are at the edges. Films, loading pictures and the background of "Select race" stay 4 to 3.
+        Pictures of 16 to 9 and 21 to 9 looked at, and a race with a wide picture is calculated bit by bit as one without
 - **Frame rate apart from the simulation**: the simulation keeps its steps of 10 ms, the picture is drawn as often as the screen can show it, with positions between two steps
 - **Longer draw distance**: the game files let small things vanish between 50 and 450 m and plants at 150 m, and the far plane follows the option for the visibility. A factor on top,
   for the picture only: what the physics simulates must not depend on it

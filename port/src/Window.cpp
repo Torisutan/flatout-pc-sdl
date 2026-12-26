@@ -175,23 +175,62 @@ unsigned long long GetPreciseClock()
 
 void SetFullScreen(int fullScreen) { s_fullScreen = fullScreen != 0; }
 
-// The largest mode of the game that the desktop has room for
-void ChooseDisplayMode(int *width, int *height)
+static ScreenSize GetDesktopSize()
 {
-	static const int modes[][2] = { { 1920, 1440 }, { 1600, 1200 }, { 1440, 1080 }, { 1280, 960 }, { 1024, 768 }, { 800, 600 }, { 640, 480 } };
+	ScreenSize size = { 0, 0 };
 	if (!s_picture || IsReplay() || !SDL_InitSubSystem(SDL_INIT_VIDEO))
-		return;
-	const SDL_DisplayMode *desktop = SDL_GetDesktopDisplayMode(SDL_GetPrimaryDisplay());
-	for (const int (&mode)[2] : modes)
+		return size;
+	if (const SDL_DisplayMode *desktop = SDL_GetDesktopDisplayMode(SDL_GetPrimaryDisplay()))
 	{
-		if (desktop && mode[0] <= desktop->w * desktop->pixel_density && mode[1] <= desktop->h * desktop->pixel_density)
-		{
-			*width = mode[0];
-			*height = mode[1];
-			break;
-		}
+		size.m_width = (int)lroundf(desktop->w * desktop->pixel_density);
+		size.m_height = (int)lroundf(desktop->h * desktop->pixel_density);
 	}
 	SDL_QuitSubSystem(SDL_INIT_VIDEO);
+	return size;
+}
+
+// Those of 4 to 3 like the original first, then wide ones and that of the desktop
+const std::vector<ScreenSize> &GetScreenSizes()
+{
+	static std::vector<ScreenSize> sizes;
+	if (sizes.empty())
+	{
+		sizes = { { 640, 480 }, { 800, 600 }, { 1024, 768 }, { 1152, 864 }, { 1280, 960 }, { 1280, 1024 }, { 1440, 1080 }, { 1600, 1200 }, { 1920, 1440 }, { 2880, 2160 },
+			{ 1280, 720 }, { 1280, 800 }, { 1600, 900 }, { 1920, 1080 }, { 1920, 1200 }, { 2560, 1080 }, { 2560, 1440 }, { 3440, 1440 }, { 3840, 2160 } };
+		ScreenSize desktop = GetDesktopSize();
+		bool found = desktop.m_width < 640 || desktop.m_height < 480;
+		for (const ScreenSize &size : sizes)
+			found |= size.m_width == desktop.m_width && size.m_height == desktop.m_height;
+		if (!found)
+			sizes.push_back(desktop);
+		// and one with its shape that is not too large for the first start
+		ScreenSize smaller = { desktop.m_width * 1440 / max(desktop.m_height, 1) & ~1, 1440 };
+		if (desktop.m_height > 1440 && smaller.m_width >= 640 && !(smaller.m_width == 2560 || smaller.m_width == 3440 || smaller.m_width == 1920))
+			sizes.push_back(smaller);
+	}
+	return sizes;
+}
+
+// For the first start: the size of the desktop, or the largest one that it has room for when it is very large or upright
+void ChooseDisplayMode(int *width, int *height)
+{
+	ScreenSize desktop = GetDesktopSize();
+	bool isWide = desktop.m_width * 3 > desktop.m_height * 4;
+	int best = 0;
+	for (const ScreenSize &size : GetScreenSizes())
+	{
+		if (size.m_width > desktop.m_width || size.m_height > min(desktop.m_height, 1440) || (size.m_width * 3 > size.m_height * 4) != isWide)
+			continue;
+		// The shape has to be about that of the desktop, bars at the sides are better than a small picture
+		if (isWide && abs(size.m_width * desktop.m_height - desktop.m_width * size.m_height) > size.m_width * desktop.m_height / 50)
+			continue;
+		if (size.m_width * size.m_height > best)
+		{
+			best = size.m_width * size.m_height;
+			*width = size.m_width;
+			*height = size.m_height;
+		}
+	}
 }
 
 extern "C"

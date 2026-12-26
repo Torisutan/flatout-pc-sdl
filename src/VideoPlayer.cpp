@@ -748,6 +748,7 @@ void VideoPlayer::Draw()
 	Quad quad;
 	quad.m_color.m_value = 0xffffffff;
 	g_renderDevice->Unk40();
+	g_keepShape = true;		// port
 	float scaleX = (float)g_renderDevice->m_width / m_width;
 	float scaleY = (float)g_renderDevice->m_height / m_height;
 	float height = (float)g_renderDevice->m_height;
@@ -773,6 +774,7 @@ void VideoPlayer::Draw()
 		}
 		g_renderDevice->DrawQuad(quad);
 	}
+	g_keepShape = false;	// port
 	g_renderDevice->Unk44();
 }
 

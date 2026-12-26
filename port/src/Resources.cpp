@@ -130,17 +130,15 @@ HRESULT Adapter::GetAdapterIdentifier(UINT, DWORD, D3DADAPTER_IDENTIFIER9 *ident
 	return D3D_OK;
 }
 
-// The picture is scaled to the window, so every size is possible. All are 4 to 3 like the picture of the game
-static const UINT s_modes[][2] = { { 640, 480 }, { 800, 600 }, { 1024, 768 }, { 1152, 864 }, { 1280, 960 }, { 1280, 1024 }, { 1440, 1080 }, { 1600, 1200 }, { 1920, 1440 }, { 2880, 2160 } };
-
-UINT Adapter::GetAdapterModeCount(UINT, D3DFORMAT format) { return format == D3DFMT_X8R8G8B8 ? sizeof(s_modes) / sizeof(s_modes[0]) : 0; }
+// The picture is scaled to the window, so every size is possible
+UINT Adapter::GetAdapterModeCount(UINT, D3DFORMAT format) { return format == D3DFMT_X8R8G8B8 ? GetScreenSizes().size() : 0; }
 
 HRESULT Adapter::EnumAdapterModes(UINT adapter, D3DFORMAT format, UINT mode, D3DDISPLAYMODE *displayMode)
 {
 	if (mode >= GetAdapterModeCount(adapter, format))
 		return D3DERR_INVALIDCALL;
-	displayMode->Width = s_modes[mode][0];
-	displayMode->Height = s_modes[mode][1];
+	displayMode->Width = GetScreenSizes()[mode].m_width;
+	displayMode->Height = GetScreenSizes()[mode].m_height;
 	displayMode->RefreshRate = 60;
 	displayMode->Format = format;
 	return D3D_OK;

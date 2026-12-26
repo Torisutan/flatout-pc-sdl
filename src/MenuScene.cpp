@@ -170,6 +170,7 @@ void MenuScene::Load(GUI *gui, LoadingScreen *loadingScreen)
 	view = m_camera;
 	view->m_farClipping = scene->m_unkDD4;
 	view->m_volume.SetPerspective(view->m_fov, height / width, view->m_nearClipping, view->m_farClipping);
+	view->m_volume.Widen(g_widening);	// port
 	g_displayAdapter->SetProjection(view->m_volume);
 	m_unk1EE4 = 0;
 	m_loaded = 1;
@@ -413,6 +414,7 @@ void MenuScene::Draw()
 		g_renderDevice->GetAspectRatio(&width, &height);
 		m_camera->m_fov = m_cameraFov;
 		m_camera->m_volume.SetPerspective(m_camera->m_fov, height / width, m_camera->m_nearClipping, m_camera->m_farClipping);
+		m_camera->m_volume.Widen(g_widening);	// port
 		g_displayAdapter->SetProjection(m_camera->m_volume);
 		if (m_smoke)
 		{

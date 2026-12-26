@@ -47,6 +47,11 @@ void IngameMap::Draw(Race *race)
 	position.y *= scale.y;
 	size.x *= scale.x;
 	size.y *= scale.y;
+	// port: at the edge of a wider screen
+	if (position.x + size.x * 0.5f < device->m_width * 0.4f)
+		position.x -= g_sideWidth;
+	else if (position.x + size.x * 0.5f > device->m_width * 0.6f)
+		position.x += g_sideWidth;
 
 	Quad quad;
 	quad.m_left = position.x;

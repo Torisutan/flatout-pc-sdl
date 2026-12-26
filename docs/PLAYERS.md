@@ -31,6 +31,11 @@ With [RecompLauncher](https://recomplauncher.com) choose the folder of the game 
 | F12 | saves a picture, in a race |
 | Arrows, space, Ctrl | drive, handbrake, nitro. The rest and gamepads can be set in the options |
 
+## Widescreen
+
+The settings (`-setup`) have wide sizes such as 1920 x 1080. The view gets wider and nothing is stretched. The films and a few pictures are 4:3 and keep their shape.
+Choose 1440 x 1080 or another size of 4:3 for the picture of the original.
+
 ## Splitscreen
 
 The original has it in its files, but not in the menu of the PC. Here it is under Multiplayer. Each player drives with the device that chooses their car. When both use
@@ -52,7 +57,7 @@ Games in the local network work, also together with the original version 1.1 (te
 
 ## Known problems
 
-- The picture is 4:3 as in the original. Widescreen, more frames per second than the simulation has steps and more options are planned for later versions.
+- More frames per second than the simulation has steps and more options are planned for later versions.
 - On a gamepad the prompts still show Enter and Esc.
 - The version for Windows is new. All recorded races are the same there, but sound, gamepads and network games were only tried with Wine or not at all.
 - Not tested yet: two real gamepads in splitscreen, more than two players in a network game, more than one screen, a real steering wheel.

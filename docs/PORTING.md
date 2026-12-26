@@ -190,6 +190,12 @@ The port layer does so: pictures, sound data, films and network numbers. The gam
 Also: `Color` is a number of 32 bits with bit fields, whose order depends on the compiler. `FloatBits` and `TreeNode` look at a float as a number, which works either way. `ActiveNodes.cpp` looks at
 the bits of `m_changed` byte by byte. This list comes from reading the code, nothing has run on such a machine.
 
+## Widescreen
+
+The game keeps drawing for a screen of 4 to 3: `m_width` and `m_height` of the device are the size of this part, `g_sideWidth` is the room on each side in the same pixels, and
+`g_widening` the whole width divided by `m_width`. `RenderDevice::SetViewport` and the projection of `Unk40` (drawing in pixels) are the two places that know the whole screen, and
+`ViewVolume::Widen` makes a view of the scene wider. `GetScreenArea` includes the room at the sides, so that displays go to the edges. With 4 to 3 all of this does nothing.
+
 ## Windows
 
 The build for Windows uses the same headers of `port/include`, not those of Windows. Functions that Windows has too get other names (`port/include/names.h`), because the libraries of the compiler

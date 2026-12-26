@@ -64,6 +64,7 @@ void SkyDomeOwner::Draw(CameraView *view, int time, float aspectRatio, int parts
 	RenderDevice *device = g_renderDevice;
 	ViewVolume volume;
 	volume.SetPerspective(view->m_fov, 1.0f / aspectRatio, 5.0f, 50000.0f);
+	volume.Widen(g_widening);	// port
 	device->SetProjection(volume);
 	device->SetState(2, 0);
 	device->SetState(3, 8);

@@ -365,13 +365,13 @@ void Player::Unk450260()
 		if (area.m_y >= 0 && !manyPlayers)
 		{
 			y = scaleY * 22.0f + area.m_y;
-			x = scaleX * 217.0f + area.m_x;
+			x = scaleX * 217.0f + area.m_x + g_sideWidth;	// port: g_sideWidth
 		}
 		else
 		{
 			y = scaleY * 2.0f + area.m_y;
 			if (!manyPlayers)
-				x = scaleX * 217.0f + area.m_x;
+				x = scaleX * 217.0f + area.m_x + g_sideWidth;	// port: g_sideWidth
 			else if (left)
 				x = scaleX * 82.0f + area.m_x;
 			else
@@ -477,13 +477,13 @@ void Player::Unk4505b0()
 		if (area.m_y >= 0 && !manyPlayers)
 		{
 			y = scaleY * 22.0f + area.m_y;
-			x = scaleX * 217.0f + area.m_x;
+			x = scaleX * 217.0f + area.m_x + g_sideWidth;	// port: g_sideWidth
 		}
 		else
 		{
 			y = scaleY * 2.0f + area.m_y;
 			if (!manyPlayers)
-				x = scaleX * 217.0f + area.m_x;
+				x = scaleX * 217.0f + area.m_x + g_sideWidth;	// port: g_sideWidth
 			else if (left)
 				x = scaleX * 82.0f + area.m_x;
 			else

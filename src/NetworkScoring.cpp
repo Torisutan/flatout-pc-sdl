@@ -391,7 +391,7 @@ void NetworkRaceScoring::Unk24()
 	font->m_scaleX = scaleX;
 	font->m_scaleY = scaleY;
 	font->SetAlignment(0);
-	font->DrawFormatted(4.0f * scaleX, 4.0f * scaleY, GetPhrase(0x309));
+	font->DrawFormatted(4.0f * scaleX - g_sideWidth, 4.0f * scaleY, GetPhrase(0x309));	// port: g_sideWidth
 	font->m_scaleX = oldScaleX;
 	font->m_scaleY = oldScaleY;
 
@@ -406,7 +406,7 @@ void NetworkRaceScoring::Unk24()
 		time = 300000 - time;
 	time /= 10;
 	font->SetAlignment(0);
-	font->DrawFormatted(4.0f * scaleX, 18.0f * scaleY, L"%02d'%02d''%02d", time / 6000, time / 100 % 60, time % 100);
+	font->DrawFormatted(4.0f * scaleX - g_sideWidth, 18.0f * scaleY, L"%02d'%02d''%02d", time / 6000, time / 100 % 60, time % 100);	// port: g_sideWidth
 	font->m_scaleX = oldScaleX;
 	font->m_scaleY = oldScaleY;
 	device->Unk44();
@@ -442,7 +442,7 @@ void NetworkRaceScoring::Draw(Player *player)
 	font->SetAlignment(0);
 	font->Draw(area.m_x + 4.0f * scaleX, 48.0f * scaleY + area.m_y, 0, 0.0f, GetPhrase(0x30A));
 	if (!result->IsFinished() && result->m_timeLimit && !result->m_timeLimitSent)
-		font->Draw(4.0f * scaleX, 92.0f * scaleY, 0, 0.0f, GetPhrase(0x18E));
+		font->Draw(4.0f * scaleX - g_sideWidth, 92.0f * scaleY, 0, 0.0f, GetPhrase(0x18E));
 	float width = font->GetTextWidth(GetPhrase(0x30C));
 	font->DrawFormatted(area.m_x + area.m_width - 16.0f * scaleX - width, 4.0f * scaleY + area.m_y, GetPhrase(0x30C));
 	width = font->GetTextWidth(GetPhrase(0x30E));
@@ -491,7 +491,7 @@ void NetworkRaceScoring::Draw(Player *player)
 	if (!result->IsFinished() && result->m_timeLimit && !result->m_timeLimitSent)
 	{
 		font->m_color.m_value = g_palette[6];
-		font->DrawFormatted(4.0f * scaleX, 109.0f * scaleY, L"%02d'%02d''%02d", time / 6000, time / 100 % 60, time % 100);
+		font->DrawFormatted(4.0f * scaleX - g_sideWidth, 109.0f * scaleY, L"%02d'%02d''%02d", time / 6000, time / 100 % 60, time % 100);	// port: g_sideWidth
 		font->m_color.m_value = g_palette[3];
 	}
 	font->m_scaleX = oldScaleX;
@@ -809,7 +809,7 @@ void NetworkDerbyScoring::Unk24()
 	font->m_scaleX = scaleX;
 	font->m_scaleY = scaleY;
 	font->SetAlignment(0);
-	font->DrawFormatted(4.0f * scaleX, 4.0f * scaleY, GetPhrase(0x18E));
+	font->DrawFormatted(4.0f * scaleX - g_sideWidth, 4.0f * scaleY, GetPhrase(0x18E));	// port: g_sideWidth
 	font->m_scaleX = oldScaleX;
 	font->m_scaleY = oldScaleY;
 
@@ -824,7 +824,7 @@ void NetworkDerbyScoring::Unk24()
 	if (time < 0)
 		time = 0;
 	font->m_color.m_value = g_palette[6];
-	font->DrawFormatted(4.0f * scaleX, 18.0f * scaleY, L"%02d'%02d''%02d", time / 6000, time / 100 % 60, time % 100);
+	font->DrawFormatted(4.0f * scaleX - g_sideWidth, 18.0f * scaleY, L"%02d'%02d''%02d", time / 6000, time / 100 % 60, time % 100);	// port: g_sideWidth
 	font->m_color.m_value = g_palette[3];
 	font->m_scaleX = oldScaleX;
 	font->m_scaleY = oldScaleY;
@@ -987,7 +987,7 @@ void NetworkDoubleSmashScoring::Unk24()
 	font->m_scaleY = fontScaleY;
 	font->m_color.m_value = 0xFFFFC800;
 	font->SetAlignment(0);
-	font->DrawFormatted(4.0f * scaleX, 4.0f * scaleY, L"TOTAL TIME");
+	font->DrawFormatted(4.0f * scaleX - g_sideWidth, 4.0f * scaleY, L"TOTAL TIME");	// port: g_sideWidth
 	font->m_scaleX = oldScaleX;
 	font->m_scaleY = oldScaleY;
 
@@ -999,7 +999,7 @@ void NetworkDoubleSmashScoring::Unk24()
 	if (time < 0)
 		time = 0;
 	font->SetAlignment(0);
-	font->DrawFormatted(4.0f * scaleX, 18.0f * scaleY, L"%02d'%02d''%02d", time / 6000, time / 100 % 60, time % 100);
+	font->DrawFormatted(4.0f * scaleX - g_sideWidth, 18.0f * scaleY, L"%02d'%02d''%02d", time / 6000, time / 100 % 60, time % 100);	// port: g_sideWidth
 	font->m_scaleX = oldScaleX;
 	font->m_scaleY = oldScaleY;
 	device->Unk44();
