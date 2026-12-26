@@ -35,13 +35,18 @@ target_include_directories(vorbis PUBLIC third_party/stb)
 target_compile_definitions(vorbis PRIVATE STB_VORBIS_NO_STDIO STB_VORBIS_NO_PUSHDATA_API)
 target_compile_options(vorbis PRIVATE -w)
 
+file(GLOB THEORA third_party/theora/lib/*.c)
+add_library(theora STATIC ${THEORA})
+target_include_directories(theora PUBLIC third_party/theora/include)
+target_compile_options(theora PRIVATE -w)
+
 # The game. src/lmem.c is its own version of a file of Lua
 file(GLOB GAME src/*.cpp src/lmem.c port/game/*.cpp)
 add_library(game OBJECT ${GAME})
 target_include_directories(game PRIVATE port/include include third_party/lua-5.0.2/src)
 target_link_libraries(game PRIVATE lua zlib114)
 # The game moves objects with strings as plain memory. The new string of libstdc++ has a pointer into itself, the old one does not
-target_compile_definitions(game PRIVATE PORT_NO_VIDEO _GLIBCXX_USE_CXX11_ABI=0)
+target_compile_definitions(game PRIVATE _GLIBCXX_USE_CXX11_ABI=0)
 option(ORIGINAL_LAYOUT "Give the objects of the game the layout of the original, to compare them with tools/trace/watch.py" OFF)
 if(ORIGINAL_LAYOUT)
 	target_compile_definitions(game PRIVATE PORT_ORIGINAL_LAYOUT)
@@ -56,7 +61,7 @@ target_precompile_headers(game PRIVATE $<$<COMPILE_LANGUAGE:CXX>:${CMAKE_CURRENT
 file(GLOB PORT port/src/*.cpp)
 add_executable(flatout ${PORT} $<TARGET_OBJECTS:game>)
 target_include_directories(flatout PRIVATE port/include include)
-target_link_libraries(flatout PRIVATE lua zlib114 vorbis)
+target_link_libraries(flatout PRIVATE lua zlib114 vorbis theora)
 target_compile_options(flatout PRIVATE -std=gnu++17 -Wall -Wno-attributes $<$<CXX_COMPILER_ID:GNU>:-Wno-class-memaccess> -Wno-exceptions -Wno-overloaded-virtual -fshort-wchar -include compat.h)
 if(ORIGINAL_LAYOUT)
 	target_compile_definitions(flatout PRIVATE PORT_ORIGINAL_LAYOUT)

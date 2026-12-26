@@ -115,3 +115,13 @@ Processors that cannot read an unaligned integer (PSP) will need more. `-fsaniti
 - The game asks for a saturation of 95000 of 10000. DirectInput refuses that, and so does the port.
 - Different from the original: the cross works as the arrow keys, and the button of `CONTROLLER_BUTTON_A` is also bound to `CONTROLLER_BUTTON_START`. Without these the menus need the keyboard.
 - A gamepad has no force to push with. Hits go to its heavy motor and rough ground to the light one; spring, damper and constant force are left out.
+
+## Films
+
+The game reads the AVI files and plays their sound itself. `port/src/VideoDecoder.cpp` only decodes the pictures. They are VP3, which libtheora decodes as Theora: it gets the tables of VP3
+as a setup header, and every frame gets the bits in front that Theora has and VP3 does not. Films are not shown in replays, without a window, or with `FLATOUT_NO_VIDEO=1`.
+
+## Byte order
+
+Every machine so far is little-endian, but one like the Wii should stay possible. So new code reads files, packets and pixels byte by byte or with functions that have a place for swapping.
+The game itself reads whole structures from its files; which ones is not listed yet.

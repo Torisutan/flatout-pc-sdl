@@ -14,6 +14,7 @@
 // The library that decodes VP3 pictures. Its headers are not among our assets: the names are descriptions of ours, from what the code does.
 extern "C"
 {
+int CanPlayVideos();						// port: not in replays and without a window
 void InitColorConversion(int processor);	// 0x00618ec0, -1: finds out the processor and takes the functions for it
 int InitVideoDecoder(int numDecoders, int numScreens);	// 0x00618590
 int RegisterVp3Decoder();					// 0x0061a5b0, passes 'VP31' on

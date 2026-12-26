@@ -791,9 +791,8 @@ int Video::Open(const char *fileName, int unk)
 {
 	if (!g_unk6C0018)
 		return 0;
-#ifdef PORT_NO_VIDEO
-	return 0;
-#endif
+	if (!CanPlayVideos())
+		return 0;
 	RiffChunk headers;
 	RiffChunk chunk;
 	VideoPlayer *film;

@@ -6,7 +6,8 @@ Every item is ticked with a note on what was checked. For all of them: `tools/tr
 - [x] Gamepads and wheels, with force feedback, through the game's own controller settings
   - Checked with a virtual gamepad and a virtual wheel (uinput), 32-bit: menus, choice of the controller, saved bindings, races, pause; vibration when hitting a wall; the wheel gets constant force, spring, damper and hits; pulling the gamepad out and in during a race
   - Not checked: real devices, two at once, binding an action to another button
-- [ ] Intro videos
+- [x] Intro videos
+  - Checked, 32-bit: all frames of the five films against ffmpeg (at most 3 of 255 apart); the logo of nvidia on the screen against the original in Wine (at most 4 of 255); the sound of two films against the original's (same volume); speed; skipping with Return
 - [ ] A choice of resolution, sound and language, as the original has a dialog for them
 - [ ] Window: Alt+Enter, minimise, losing the focus, closing it, leaving the game from the menu
 - [ ] Saves: written, read again after a restart, those of the original are read
@@ -16,6 +17,8 @@ Every item is ticked with a note on what was checked. For all of them: `tools/tr
 - [ ] All recordings are bit-identical with 64 bits, with gcc and clang
 - [ ] Pictures and sound are the same as with 32 bits
 - [ ] Sanitizers find nothing in menus and races
+- [ ] The same on real ARM hardware (Raspberry Pi, AArch64): builds, all recordings bit-identical, menus and a race run
+- [ ] Nothing new relies on the byte order: files, packets and pixels are read by functions that a big-endian machine can have its own version of, and what the game itself reads as raw memory is listed in docs/PORTING.md
 
 ## Solid
 - [ ] Recordings of a derby and a stunt event of the original, compared with the port
@@ -23,6 +26,11 @@ Every item is ticked with a note on what was checked. For all of them: `tools/tr
 - [ ] A whole race from the start to the results and back, several in a row, memory stays level
 - [ ] LAN games: they work, or the menu says that they do not
 - [ ] The newest state of the decompilation is merged
+
+## Hidden features
+- [ ] A list of what the original contains but never finished or never shows (docs/HIDDEN_FEATURES.md): menu entries, scripts, settings, code without a caller
+- [ ] Splitscreen: an entry in the menu, two players with their own controllers, two views, results. The entry is added when the script is loaded, no changed game file is published. Off or invisible to the simulation of a normal race
+- [ ] A decision for each of the others: made to work, or why not
 
 ## Release
 - [ ] Finds the game folder, says clearly what is missing, writes to a folder of the user
