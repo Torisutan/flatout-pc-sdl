@@ -135,6 +135,9 @@ static void Stop(int code)
 // Of the process, 0 where the system has no such file
 static long GetMemoryInUse()
 {
+#ifdef _WIN32
+	return 0;
+#else
 	long pages = 0, resident = 0;
 	if (FILE *file = fopen("/proc/self/statm", "r"))
 	{
@@ -143,6 +146,7 @@ static long GetMemoryInUse()
 		fclose(file);
 	}
 	return resident * sysconf(_SC_PAGESIZE);
+#endif
 }
 
 static const int MAX_KEYS = 4;	// two for each player

@@ -9,6 +9,7 @@
 #include <windows.h>
 #include <SDL3/SDL.h>
 #include "Port.h"
+#include "System.h"
 
 // Two scripts are part of the exe and not of the archives. They belong to the game, so they are read from the exe that the player owns.
 extern char g_hostScript[3468];
@@ -160,18 +161,24 @@ static std::vector<std::string> ListFolders()
 		folders.push_back(std::string(image, strrchr(image, '/') - image));
 	if (const char *program = SDL_GetBasePath())
 		folders.push_back(program);
+#ifdef _WIN32
+	std::vector<std::string> steams(1, GetSteamFolder());
+#else
+	std::vector<std::string> steams;
 	if (const char *home = getenv("HOME"))
 	{
 		for (const char *steam : { "/.local/share/Steam", "/.steam/steam", "/.var/app/com.valvesoftware.Steam/.local/share/Steam" })
+			steams.push_back(std::string(home) + steam);
+	}
+#endif
+	for (const std::string &base : steams)
+	{
+		folders.push_back(base + "/steamapps/common/FlatOut");
+		std::vector<std::string> parts = GetQuoted(ReadText(base + "/steamapps/libraryfolders.vdf"));
+		for (size_t i = 0; i + 1 < parts.size(); i++)
 		{
-			std::string base = std::string(home) + steam;
-			folders.push_back(base + "/steamapps/common/FlatOut");
-			std::vector<std::string> parts = GetQuoted(ReadText(base + "/steamapps/libraryfolders.vdf"));
-			for (size_t i = 0; i + 1 < parts.size(); i++)
-			{
-				if (parts[i] == "path")
-					folders.push_back(parts[i + 1] + "/steamapps/common/FlatOut");
-			}
+			if (parts[i] == "path")
+				folders.push_back(parts[i + 1] + "/steamapps/common/FlatOut");
 		}
 	}
 	return folders;

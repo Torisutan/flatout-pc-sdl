@@ -11,6 +11,14 @@
 #include <time.h>
 #include <sys/stat.h>
 #include <wchar.h>
+#ifdef _WIN32
+// before the names below, which would change them
+#include <float.h>
+#include <intrin.h>
+#include <malloc.h>
+#include <pthread.h>
+#include <sys/timeb.h>
+#endif
 #ifdef __cplusplus
 // before the macros below, which would change them
 #include <algorithm>
@@ -25,6 +33,11 @@
 #include <vector>
 #endif
 
+#undef __int64
+#undef __cdecl
+#undef __stdcall
+#undef __fastcall
+#undef __declspec
 #define __int64 long long
 #define __cdecl
 #define __stdcall
@@ -36,10 +49,29 @@
 #define PORT_DECLSPEC_noinline __attribute__((noinline))
 #define PORT_DECLSPEC_noreturn __attribute__((noreturn))
 #define PORT_DECLSPEC_novtable
+#ifdef _WIN32
+#include "names.h"
+#define PORT_DECLSPEC_selectany __attribute__((selectany))
+#define PORT_DECLSPEC_dllimport __attribute__((dllimport))
+#define PORT_DECLSPEC_dllexport __attribute__((dllexport))
+#undef _stat
+#undef _ftime
+#undef _timeb
+#undef _strlwr
+#undef _snprintf
+#undef _vsnprintf
+#define _stat PortStat
+#define _ftime PortFtime
+#define _timeb PortTimeb
+#define _strlwr PortStrlwr
+#else
 #define PORT_DECLSPEC_selectany __attribute__((weak))
+#endif
+#undef __debugbreak
 #define __debugbreak() abort()
 #define __assume(x) ((void)0)
 #undef alloca
+#undef _alloca
 #define _alloca __builtin_alloca
 #define alloca __builtin_alloca
 
@@ -135,6 +167,9 @@ struct PortWideTraits : std::char_traits<wchar_t>
 	}
 };
 #endif
+#undef swprintf
+#undef vswprintf
+#undef _swprintf
 #define swprintf PortSwprintf
 #define _swprintf PortSwprintf
 #define vswprintf PortVswprintf
@@ -144,6 +179,13 @@ struct PortWideTraits : std::char_traits<wchar_t>
 #endif
 
 // Precision and rounding of the x87. The port calculates with single precision instead (see docs/PORTING.md)
+#undef _MCW_PC
+#undef _MCW_EM
+#undef _MCW_RC
+#undef _PC_24
+#undef _PC_53
+#undef _RC_NEAR
+#undef _RC_CHOP
 #define _MCW_PC 0x00030000
 #define _MCW_EM 0x0008001F
 #define _MCW_RC 0x00000300

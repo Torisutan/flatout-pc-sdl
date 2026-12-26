@@ -2,7 +2,6 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
-#include <fnmatch.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <vector>
@@ -24,6 +23,9 @@ std::string FindPath(const char *name)
 			c = '/';
 	}
 	path = GetFolderOf(path) + path;
+#ifdef _WIN32
+	return path;		// Windows does not care about upper and lower case itself
+#endif
 	if (Exists(path))
 		return path;
 	std::string found = path[0] == '/' ? "/" : "";

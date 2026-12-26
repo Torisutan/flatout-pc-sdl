@@ -2,9 +2,11 @@
 #include <string>
 #include <windows.h>
 #include "Port.h"
+#include "System.h"
 
 int main(int count, char **arguments)
 {
+	UseConsole();
 	std::string commandLine;
 	const char *folder = getenv("FLATOUT_DATA"), *userFolder = getenv("FLATOUT_USER");
 	for (int i = 1; i < count; i++)

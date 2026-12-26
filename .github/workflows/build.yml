@@ -33,3 +33,32 @@ jobs:
         with:
           name: flatout-sdl-${{ matrix.name }}
           path: output/*
+  windows:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build for Windows in Debian 13
+        run: |
+          mkdir -p output
+          docker run --rm -v "$PWD":/source:ro -v "$PWD/output":/output debian:trixie bash /source/tools/package-windows.sh /output
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flatout-sdl-windows-x64
+          path: output/*
+  windows-start:
+    needs: windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: flatout-sdl-windows-x64
+      - name: The package starts on Windows, and says that the game is missing
+        shell: bash
+        run: |
+          unzip -q flatout-sdl-*.zip
+          cd flatout-sdl-*-windows-x64
+          ./flatout-sdl.exe --version | tee version.txt
+          grep -q "FlatOut SDL" version.txt
+          if FO_SCRIPT=none.lua ./flatout-sdl.exe --data nowhere 2> message.txt; then echo "no error without the game"; exit 1; fi
+          cat message.txt
+          grep -q "Cannot open the folder" message.txt

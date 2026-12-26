@@ -104,8 +104,8 @@ Game::~Game()
 		m_race = NULL;
 	}
 }
-Heap g_stringHeap(0x10000, 0x4000);
-Heap g_wideStringHeap(0x8000, 0x1000);
+Heap g_stringHeap __attribute__((init_priority(101)))(0x10000, 0x4000);	// port: before all strings
+Heap g_wideStringHeap __attribute__((init_priority(101)))(0x8000, 0x1000);	// port: before all strings
 const char *g_compileDate = "Version 0.28  build 2004.09.20";	// 0x0068bdf0
 
 // FUNCTION: FLATOUT 0x0043d550

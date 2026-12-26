@@ -9,6 +9,7 @@
 | `port/src` | What stands behind those names. A renderer is a class behind the interfaces of `d3d9.h` |
 | `port/game` | Parts of the port that know the classes of the game: `Replay.cpp`, `SplitScreen.cpp`, `Missing.cpp` |
 | `third_party` | Lua and zlib in the versions of the exe |
+| `port/windows` | For the build for Windows: what needs its real headers, the manifest and the settings for MinGW |
 
 Two scripts of the game are in `flatout.exe` and not in the archives. The port reads them from the exe of the player.
 
@@ -188,3 +189,9 @@ The port layer does so: pictures, sound data, films and network numbers. The gam
 
 Also: `Color` is a number of 32 bits with bit fields, whose order depends on the compiler. `FloatBits` and `TreeNode` look at a float as a number, which works either way. `ActiveNodes.cpp` looks at
 the bits of `m_changed` byte by byte. This list comes from reading the code, nothing has run on such a machine.
+
+## Windows
+
+The build for Windows uses the same headers of `port/include`, not those of Windows. Functions that Windows has too get other names (`port/include/names.h`), because the libraries of the compiler
+call the real ones. If the port gets a new function with a name of Windows, it has to be added there, else the linker reports it twice. Global objects are set up in the opposite order of the files
+with MinGW, so `CMakeLists.txt` turns the list round, and the heap of the strings has a fixed first place. To run the recordings with Wine, give `tools/trace/test.sh` a script that calls `wine flatout.exe "$@"`.

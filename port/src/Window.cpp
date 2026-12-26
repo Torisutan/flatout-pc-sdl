@@ -207,7 +207,11 @@ void GetSystemTime(SYSTEMTIME *time)
 {
 	time_t now = GetTimeOfDay();
 	tm parts;
+#ifdef _WIN32
+	gmtime_s(&parts, &now);
+#else
 	gmtime_r(&now, &parts);
+#endif
 	time->wYear = parts.tm_year + 1900;
 	time->wMonth = parts.tm_mon + 1;
 	time->wDayOfWeek = parts.tm_wday;
