@@ -1,0 +1,23 @@
+// The options that only the port has. Its values are in GetPortOption of Port.h, this is for the dialog.
+#ifndef PORT_OPTIONLIST_H
+#define PORT_OPTIONLIST_H
+
+#include <vector>
+
+struct PortChoice
+{
+	float m_value;
+	const char *m_text;
+};
+struct PortOption
+{
+	const char *m_name;		// in the file, and in capitals behind FLATOUT_ in the environment
+	const char *m_label;
+	float m_standard;
+	std::vector<PortChoice> m_choices;	// a file may have other values
+};
+extern const PortOption g_portOptions[];
+float GetSavedOption(int option);	// without the environment
+void SaveOptions(const float *values);
+
+#endif

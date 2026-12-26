@@ -46,7 +46,7 @@ bool OpenGlWindow(HWND window)
 		return false;
 	}
 	s_window = window;
-	s_waitsForScreen = !IsReplay() && SDL_GL_SetSwapInterval(1);
+	s_waitsForScreen = !IsReplay() && GetPortOption(OPTION_VSYNC) != 0.0f && SDL_GL_SetSwapInterval(1);
 	if (!s_waitsForScreen)
 		SDL_GL_SetSwapInterval(0);
 	return true;

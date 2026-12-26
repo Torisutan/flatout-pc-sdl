@@ -206,6 +206,11 @@ The game keeps drawing for a screen of 4 to 3: `m_width` and `m_height` of the d
 of the computer drivers. So `CountVisible` asks the view of the original again: the exact place of the camera and 4 to 3. Whoever changes what is drawn, compares the recordings
 with it: a `device.cfg` with a wide size in the folder `Savegame` of the recordings, and `FO_BETWEEN`.
 
+## Options of the port
+
+`port/src/Options.cpp` has the list, `port/include/options.h` the numbers and `GetPortOption`. The dialog shows what is in the list. A replay does not read the file, so that its pictures are always the same.
+Nothing in the simulation may ask for an option.
+
 ## Draw distance
 
 `g_drawDistance` is a factor for everything that depends on the distance while a race is drawn. `CameraView::m_farClipping` stays without it, as the particles read it and the random numbers of the

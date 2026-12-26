@@ -31,12 +31,22 @@ With [RecompLauncher](https://recomplauncher.com) choose the folder of the game 
 | F12 | saves a picture, in a race |
 | Arrows, space, Ctrl | drive, handbrake, nitro. The rest and gamepads can be set in the options |
 
-## Frame rate
+## Picture
 
-A race is drawn as often as the screen can show it, also with more than 100 Hz. The driving itself is calculated in the same steps as in the original and does not change.
-The input still arrives earlier on the screen than in the original. Start with `FLATOUT_SMOOTH=0` in the environment for the shortest way, the picture is less even then.
+Start with `-setup` and choose "Picture". The value of the original is always among the choices.
 
-`FLATOUT_DISTANCE=2` lets you see trees, plants and small things from twice the distance (0.25 to 4). It needs more computing power, 1 is the original.
+| | |
+| --- | --- |
+| Draw distance | from how far away trees, plants and small things are drawn. More needs more computing power |
+| Car shadows | off helps slow machines, the sharp ones have two or four times as many pixels |
+| Motion | Smooth: a race is drawn as often as the screen can show it, also with more than 100 Hz. Original: only after a step of the game, with the shortest delay |
+| Pictures per second | a limit saves power |
+| Vertical sync | off: the picture may tear |
+
+On a slow machine, half the distance and no shadows help most: a Raspberry Pi 4 shows about 34 instead of 25 pictures per second at 1280 x 720.
+
+None of this changes the driving, which is calculated in the same steps as in the original. The choices are in `Savegame/port.cfg`. For one start they can also be given in the environment, such as
+`FLATOUT_DISTANCE=2`, `FLATOUT_SHADOWS=512`, `FLATOUT_SMOOTH=0`, `FLATOUT_LIMIT=60` and `FLATOUT_VSYNC=0`.
 
 ## Widescreen
 

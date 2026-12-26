@@ -4,6 +4,7 @@
 
 #include <string>
 #include <vector>
+#include "../include/options.h"
 
 // Finds a file whose name differs in case or slashes, as Windows does. A name that does not exist keeps its last parts as they are.
 std::string FindPath(const char *name);

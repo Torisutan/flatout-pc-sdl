@@ -1,0 +1,80 @@
+// The options that only the port has: how the picture looks and how often it is drawn. They are lines such as "distance = 2" in Savegame/port.cfg, the dialog of the settings
+// changes them, and variables such as FLATOUT_DISTANCE go before the file. Nothing in the simulation may depend on them.
+#include <algorithm>
+#include <cctype>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include "OptionList.h"
+#include "Port.h"
+
+const PortOption g_portOptions[NUM_PORT_OPTIONS] =
+{
+	{ "distance", "Draw distance", 1, { { 0.5f, "Half" }, { 1, "Original" }, { 1.5f, "1.5x" }, { 2, "2x" }, { 3, "3x" }, { 4, "4x" } } },
+	{ "shadows", "Car shadows", 256, { { 0, "Off" }, { 256, "Original" }, { 512, "Sharp" }, { 1024, "Very sharp" } } },
+	{ "smooth", "Motion", 1, { { 1, "Smooth" }, { 0, "Original" } } },
+	{ "limit", "Pictures per second", 0, { { 0, "As the screen" }, { 30, "30" }, { 40, "40" }, { 50, "50" }, { 60, "60" }, { 75, "75" }, { 90, "90" }, { 120, "120" }, { 144, "144" },
+		{ 165, "165" }, { 240, "240" }, { -1, "No limit" } } },
+	{ "vsync", "Vertical sync", 1, { { 1, "On" }, { 0, "Off" } } },
+};
+static float s_values[NUM_PORT_OPTIONS];
+static bool s_read;
+
+static std::string GetFileName() { return FindPath((GetFolderOf("Savegame") + "Savegame/port.cfg").c_str()); }
+
+static void ReadOptions()
+{
+	if (s_read)
+		return;
+	s_read = true;
+	for (int i = 0; i < NUM_PORT_OPTIONS; i++)
+		s_values[i] = g_portOptions[i].m_standard;
+	FILE *file = IsReplay() ? NULL : fopen(GetFileName().c_str(), "r");
+	if (!file)
+		return;
+	char line[200], name[32];
+	float value;
+	while (fgets(line, sizeof(line), file))
+	{
+		if (sscanf(line, " %31[a-z] = %f", name, &value) != 2 || !(value >= -1.0f && value <= 100000.0f))
+			continue;
+		for (int i = 0; i < NUM_PORT_OPTIONS; i++)
+		{
+			if (!strcmp(name, g_portOptions[i].m_name))
+				s_values[i] = value;
+		}
+	}
+	fclose(file);
+}
+
+float GetSavedOption(int option)
+{
+	ReadOptions();
+	return s_values[option];
+}
+
+float GetPortOption(int option)
+{
+	std::string name = "FLATOUT_";
+	for (const char *c = g_portOptions[option].m_name; *c; c++)
+		name += (char)toupper(*c);
+	const char *text = getenv(name.c_str());
+	return text && *text ? (float)atof(text) : GetSavedOption(option);
+}
+
+void SaveOptions(const float *values)
+{
+	ReadOptions();
+	if (std::equal(values, values + NUM_PORT_OPTIONS, s_values))
+		return;
+	std::copy(values, values + NUM_PORT_OPTIONS, s_values);
+	std::string name = GetFileName();
+	FILE *file = fopen(name.c_str(), "w");
+	bool written = file != NULL;
+	for (int i = 0; i < NUM_PORT_OPTIONS && file; i++)
+		written &= fprintf(file, "%s = %g\n", g_portOptions[i].m_name, s_values[i]) > 0;
+	if (file)
+		written &= fclose(file) == 0;
+	if (!written)
+		fprintf(stderr, "cannot write %s\n", name.c_str());
+}

@@ -22,7 +22,7 @@ int main(int count, char **arguments)
 			printf("FlatOut SDL " PORT_VERSION "\n\n"
 				"  --data FOLDER   the game with patch 1.1, also FLATOUT_DATA. Without it: the folder chosen last, this one, that of the program, Steam\n"
 				"  --user FOLDER   for saved games, options and pictures, also FLATOUT_USER\n"
-				"  -setup          language, resolution and sound device\n");
+				"  -setup          language, resolution, picture and sound\n");
 			return 0;
 		}
 		else

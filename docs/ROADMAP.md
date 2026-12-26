@@ -48,8 +48,13 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
   - [x] `FLATOUT_DISTANCE=2` in the environment doubles all distances at which something disappears or loses detail: small things, trees, plants, skid marks and the far plane, from 0.25 to 4.
         Far trees are whole ones then instead of flat pictures. It costs up to more than twice the calls that draw, so 1 stays the default. The simulation is the same with 4, also with pictures
         between the steps, the pictures with 1 are the same as before, and the sanitizers find nothing with 4. Lists of a fixed size that the original does not check grow now
-  - [ ] A choice in the settings, together with the graphics options
-- **More graphics options**: every size of the desktop, quality of shadows, reflections and textures, vertical sync, limit of the frame rate
+  - [x] A choice in the settings
+- **More graphics options**
+  - [x] `flatout-sdl -setup` has a page "Picture": draw distance, car shadows (off, as in the original, two and four times as sharp), motion, pictures per second (30 to 240, as the screen, no limit)
+        and vertical sync. They are in `Savegame/port.cfg`. Operated in a virtual screen; 30, 60 and 550 pictures per second measured; the recordings are the same.
+        All usual sizes and that of the desktop were there already. Reflections are fixed pictures in the original, there is nothing to choose
+  - [ ] The page in all languages of the game
+  - [ ] Larger textures or models in place of those of the game
 - **OpenGL 4.6**: a renderer that uses what is new since 3.1, before Vulkan, as it needs the same groundwork: constants in buffers that stay mapped, many calls that draw bundled into one
   (indirect), textures without binding, shaders compiled to SPIR-V. Chosen by itself where the driver has it. The present one stays for others, such as the Raspberry Pi 4 with OpenGL 3.1
 - **Vulkan**: another renderer behind the same interface as the one for OpenGL, probably with the GPU interface of SDL3, which also brings Metal for macOS and Direct3D 12 for Windows

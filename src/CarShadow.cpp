@@ -1,5 +1,6 @@
 // Shadow of a car on the ground.
 // File name: inferred (0x473670..0x475d00 work on the object that 0x4737d0 constructs).
+#include "options.h"	// port
 #include "CarShadow.h"
 #include "Camera.h"
 #include "CollisionQuery.h"
@@ -84,6 +85,9 @@ CarShadow::~CarShadow()
 void CarShadow::Init(int flags, int size)
 {
 	m_flags = flags;
+	int wanted = (int)GetPortOption(OPTION_SHADOWS);	// port: the original always has 256
+	if (wanted > 0)
+		size = max(64, min(2048, wanted));
 	if (!(g_displayAdapter->GetCaps()->m_flags & ADAPTER_UNK4))
 		m_flags &= ~SHADOW_TEXTURE;
 	if (m_flags & SHADOW_TEXTURE)

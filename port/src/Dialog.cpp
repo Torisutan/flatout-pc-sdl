@@ -6,11 +6,13 @@
 #include <SDL3/SDL.h>
 #include <windows.h>
 #include <commctrl.h>
+#include "OptionList.h"
 #include "Port.h"
 #include "Window.h"
 
 namespace
 {
+enum { MORE = 3000, BACK, FIRST_OPTION = 3100, FIRST_OPTION_LABEL = 3200 };
 enum Kind { TITLE, CHOICE, SLIDER, CHECK, BUTTON };
 
 struct Row
@@ -21,14 +23,20 @@ struct Row
 	int m_y;
 };
 // Items of the dialog 101 of the game. Those are left out that mean nothing here: the display adapter, the refresh rate, the type of speakers and hardware sound
-const Row s_rows[] =
+const std::vector<Row> s_settings =
 {
 	{ 1011, 1037, CHOICE, 74 },
 	{ 0, 1113, TITLE, 108 }, { 1001, 1115, CHOICE, 134 }, { 1013, 1027, CHOICE, 160 }, { 1085, 1116, SLIDER, 186 }, { 1003, 1003, CHECK, 212 },
 	{ 0, 1118, TITLE, 250 }, { 1010, 1121, CHOICE, 276 }, { 1101, 1120, CHOICE, 302 }, { 1028, 1033, CHOICE, 328 },
-	{ 1, 1, BUTTON, 380 }, { 2, 2, BUTTON, 414 }
+	{ MORE, MORE, BUTTON, 362 }, { 1, 1, BUTTON, 396 }, { 2, 2, BUTTON, 424 }
 };
-const int NUM_ROWS = sizeof(s_rows) / sizeof(s_rows[0]), ROW_HEIGHT = 24, WIDTH = 640, HEIGHT = 480, LEFT = 40, VALUE = 300, RIGHT = WIDTH - 40;
+// The second page has the options of the port, which the game does not know
+const std::vector<Row> s_portSettings =
+{
+	{ 0, MORE, TITLE, 74 }, { FIRST_OPTION, FIRST_OPTION_LABEL, CHOICE, 100 }, { FIRST_OPTION + 1, FIRST_OPTION_LABEL + 1, CHOICE, 126 }, { FIRST_OPTION + 2, FIRST_OPTION_LABEL + 2, CHOICE, 152 },
+	{ FIRST_OPTION + 3, FIRST_OPTION_LABEL + 3, CHOICE, 178 }, { FIRST_OPTION + 4, FIRST_OPTION_LABEL + 4, CHOICE, 204 }, { BACK, BACK, BUTTON, 396 }
+};
+const int ROW_HEIGHT = 24, WIDTH = 640, HEIGHT = 480, LEFT = 40, VALUE = 300, RIGHT = WIDTH - 40;
 
 struct Entry
 {
@@ -53,6 +61,7 @@ struct Dialog : HWND__
 	INT_PTR m_result = 0;
 	bool m_open = true;
 	int m_row = 0;
+	const std::vector<Row> *m_rows = &s_settings;
 
 	Item &GetItem(int id)
 	{
@@ -69,19 +78,62 @@ struct Dialog : HWND__
 	}
 	bool IsUsable(int row)
 	{
-		const Row &entry = s_rows[row];
+		const Row &entry = (*m_rows)[row];
 		return entry.m_kind != TITLE && (entry.m_kind != CHOICE || GetItem(entry.m_id).m_entries.size() > 1);
 	}
 	void Move(int step)
 	{
 		do
-			m_row = (m_row + step + NUM_ROWS) % NUM_ROWS;
+			m_row = (m_row + step + (int)m_rows->size()) % (int)m_rows->size();
 		while (!IsUsable(m_row));
+	}
+	void Show(const std::vector<Row> &rows, int id)
+	{
+		m_rows = &rows;
+		m_row = 0;
+		while ((*m_rows)[m_row].m_id != id)
+			m_row++;
+	}
+	void Cancel()
+	{
+		if (m_rows == &s_portSettings)
+			Show(s_settings, MORE);
+		else
+			Send(WM_COMMAND, IDCANCEL, 0);
+	}
+	void FillOptions()
+	{
+		GetItem(MORE).m_text = "Picture";
+		GetItem(BACK).m_text = "Back";
+		for (int i = 0; i < NUM_PORT_OPTIONS; i++)
+		{
+			const PortOption &option = g_portOptions[i];
+			Item &item = GetItem(FIRST_OPTION + i);
+			GetItem(FIRST_OPTION_LABEL + i).m_text = option.m_label;
+			float value = GetSavedOption(i);
+			for (const PortChoice &choice : option.m_choices)
+			{
+				if (choice.m_value == value)
+					item.m_selected = (int)item.m_entries.size();
+				item.m_entries.push_back({ choice.m_text, 0 });
+			}
+		}
+	}
+	// A value of the file that is not among the choices stays when nothing else was chosen
+	void TakeOptions()
+	{
+		float values[NUM_PORT_OPTIONS];
+		for (int i = 0; i < NUM_PORT_OPTIONS; i++)
+		{
+			int selected = GetItem(FIRST_OPTION + i).m_selected;
+			values[i] = selected < 0 ? GetSavedOption(i) : g_portOptions[i].m_choices[selected].m_value;
+		}
+		SaveOptions(values);
 	}
 	void Send(UINT message, WPARAM wParam, LPARAM lParam) { m_handler(this, message, wParam, lParam); }
 	void Change(int step)
 	{
-		const Row &row = s_rows[m_row];
+		const Row &row = (*m_rows)[m_row];
 		Item &item = GetItem(row.m_id);
 		if (row.m_kind == CHECK)
 			item.m_selected = !item.m_selected;
@@ -89,7 +141,8 @@ struct Dialog : HWND__
 		{
 			int count = (int)item.m_entries.size();
 			item.m_selected = (std::max(item.m_selected, 0) + step + count) % count;
-			Send(WM_COMMAND, MAKELONG(item.m_id, CBN_SELENDOK), (LPARAM)(HWND)&item);
+			if (item.m_id < MORE)
+				Send(WM_COMMAND, MAKELONG(item.m_id, CBN_SELENDOK), (LPARAM)(HWND)&item);
 		}
 		else if (row.m_kind == SLIDER)
 		{
@@ -101,8 +154,12 @@ struct Dialog : HWND__
 	}
 	void Press()
 	{
-		const Row &row = s_rows[m_row];
-		if (row.m_kind == BUTTON)
+		const Row &row = (*m_rows)[m_row];
+		if (row.m_id == MORE)
+			Show(s_portSettings, FIRST_OPTION);
+		else if (row.m_id == BACK)
+			Show(s_settings, MORE);
+		else if (row.m_kind == BUTTON)
 			Send(WM_COMMAND, row.m_id, 0);
 		else
 			Change(1);
@@ -218,9 +275,9 @@ void Draw(Painter &painter, Dialog &dialog)
 	painter.Fill(0, 0, WIDTH, HEIGHT, BACK);
 	painter.Write(LEFT, 20, "FLATOUT", LINE, 0, 4);
 	painter.Fill(LEFT, 60, WIDTH - 2 * LEFT, 2, LINE);
-	for (int i = 0; i < NUM_ROWS; i++)
+	for (int i = 0; i < (int)dialog.m_rows->size(); i++)
 	{
-		const Row &row = s_rows[i];
+		const Row &row = (*dialog.m_rows)[i];
 		Item &item = dialog.GetItem(row.m_id);
 		std::string label = dialog.GetItem(row.m_labelId).m_text;
 		bool active = i == dialog.m_row;
@@ -271,7 +328,7 @@ void Handle(Dialog &dialog, const SDL_Event &event)
 		case SDLK_LEFT: dialog.Change(-1); break;
 		case SDLK_RIGHT: dialog.Change(1); break;
 		case SDLK_RETURN: case SDLK_KP_ENTER: case SDLK_SPACE: dialog.Press(); break;
-		case SDLK_ESCAPE: dialog.Send(WM_COMMAND, IDCANCEL, 0); break;
+		case SDLK_ESCAPE: dialog.Cancel(); break;
 		}
 		break;
 	case SDL_EVENT_GAMEPAD_ADDED:
@@ -285,19 +342,19 @@ void Handle(Dialog &dialog, const SDL_Event &event)
 		case SDL_GAMEPAD_BUTTON_DPAD_LEFT: dialog.Change(-1); break;
 		case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: dialog.Change(1); break;
 		case SDL_GAMEPAD_BUTTON_SOUTH: case SDL_GAMEPAD_BUTTON_START: dialog.Press(); break;
-		case SDL_GAMEPAD_BUTTON_EAST: dialog.Send(WM_COMMAND, IDCANCEL, 0); break;
+		case SDL_GAMEPAD_BUTTON_EAST: dialog.Cancel(); break;
 		}
 		break;
 	case SDL_EVENT_MOUSE_MOTION: case SDL_EVENT_MOUSE_BUTTON_DOWN:
 	{
 		bool pressed = event.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
 		float x = pressed ? event.button.x : event.motion.x, y = pressed ? event.button.y : event.motion.y;
-		for (int i = 0; i < NUM_ROWS; i++)
+		for (int i = 0; i < (int)dialog.m_rows->size(); i++)
 		{
-			if (y < s_rows[i].m_y || y >= s_rows[i].m_y + ROW_HEIGHT || !dialog.IsUsable(i))
+			if (y < (*dialog.m_rows)[i].m_y || y >= (*dialog.m_rows)[i].m_y + ROW_HEIGHT || !dialog.IsUsable(i))
 				continue;
 			dialog.m_row = i;
-			if (pressed && (s_rows[i].m_kind == BUTTON || s_rows[i].m_kind == CHECK))
+			if (pressed && ((*dialog.m_rows)[i].m_kind == BUTTON || (*dialog.m_rows)[i].m_kind == CHECK))
 				dialog.Press();
 			else if (pressed)
 				dialog.Change(x < (VALUE + RIGHT) / 2 ? -1 : 1);
@@ -331,8 +388,8 @@ INT_PTR DialogBoxParamA(HINSTANCE, LPCSTR name, HWND, DLGPROC procedure, LPARAM 
 	dialog.m_handler = procedure;
 	s_dialog = &dialog;
 	dialog.Send(WM_INITDIALOG, 0, parameter);
-	while (s_rows[dialog.m_row].m_id != IDOK)		// so that Enter starts the game
-		dialog.m_row++;
+	dialog.FillOptions();
+	dialog.Show(s_settings, IDOK);		// so that Enter starts the game
 	while (dialog.m_open)
 	{
 		Draw(painter, dialog);
@@ -348,6 +405,8 @@ INT_PTR DialogBoxParamA(HINSTANCE, LPCSTR name, HWND, DLGPROC procedure, LPARAM 
 		while (dialog.m_open && SDL_PollEvent(&event));
 	}
 	s_dialog = NULL;
+	if (dialog.m_result == IDOK)
+		dialog.TakeOptions();
 	for (Item *item : dialog.m_items)
 		delete item;
 	SDL_DestroyRenderer(painter.m_renderer);

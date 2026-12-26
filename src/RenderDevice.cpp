@@ -1,4 +1,5 @@
 // File name: inferred, see RenderDevice.h.
+#include "options.h"	// port
 #include "RenderDevice.h"
 #include "DeviceTexture.h"
 #include "Application.h"
@@ -336,9 +337,7 @@ HWND RenderDevice::Open(HWND parent, HINSTANCE instance, const char *title, HICO
 	// port: wider than 4 to 3
 	g_sideWidth = 0;
 	g_widening = 1.0f;
-	const char *distance = getenv("FLATOUT_DISTANCE");	// port
-	if (distance)
-		g_drawDistance = max(0.25f, min(4.0f, (float)atof(distance)));
+	g_drawDistance = max(0.25f, min(4.0f, GetPortOption(OPTION_DISTANCE)));	// port
 	if (width * 3 > height * 4)
 	{
 		g_sideWidth = (width - height * 4 / 3) / 2;

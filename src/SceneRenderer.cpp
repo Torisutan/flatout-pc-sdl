@@ -1,5 +1,6 @@
 // Drawing of a scene with its light and shadows.
 // File name: inferred, see SceneRenderer.h.
+#include "options.h"	// port
 #include <windows.h>
 #include <math.h>
 #include <stdlib.h>
@@ -39,6 +40,12 @@ PlantRange SceneRenderer::s_plantY;
 PlantRange SceneRenderer::s_plantZ;
 Vector3 SceneRenderer::s_plantSways[16];
 float SceneRenderer::s_plantCorners[5] = { 0.0f, 0.25f, 0.5f, 0.75f, 1.0f };
+
+// port: the end of the list when the option turns the shadows off
+static CarShadow **GetFirstShadow()
+{
+	return GetPortOption(OPTION_SHADOWS) > 0.0f ? g_carShadows.Begin() : g_carShadows.End();
+}
 
 // FUNCTION: FLATOUT 0x0047bf60
 // name: inferred - constructor
@@ -181,7 +188,7 @@ void SceneRenderer::DrawRace(CameraView **views, int drawArrows, const float *fo
 	device->SaveRenderTarget();
 	device->SetState(2, 0);
 	device->SetState(3, 8);
-	for (CarShadow **shadow = g_carShadows.Begin(); shadow != g_carShadows.End(); shadow++)
+	for (CarShadow **shadow = GetFirstShadow(); shadow != g_carShadows.End(); shadow++)
 		(*shadow)->DrawTexture();
 	if (g_scene->m_flares)
 		g_scene->m_flares->Unk4c7500(views[0], m_drawLists, &m_visible);
@@ -240,7 +247,7 @@ void SceneRenderer::DrawRace(CameraView **views, int drawArrows, const float *fo
 	{
 		CameraView *view = views[i];
 		SetViewport(i, view);
-		for (CarShadow **shadow = g_carShadows.Begin(); shadow != g_carShadows.End(); shadow++)
+		for (CarShadow **shadow = GetFirstShadow(); shadow != g_carShadows.End(); shadow++)
 			(*shadow)->Draw(view, 63, m_drawLists[i].m_lists);
 	}
 	device->SetState(2, 1);
@@ -447,7 +454,7 @@ void SceneRenderer::Draw(CameraView **views)
 	device->SaveRenderTarget();
 	device->SetState(2, 0);
 	device->SetState(3, 8);
-	for (CarShadow **shadow = g_carShadows.Begin(); shadow != g_carShadows.End(); shadow++)
+	for (CarShadow **shadow = GetFirstShadow(); shadow != g_carShadows.End(); shadow++)
 		(*shadow)->DrawTexture();
 	device->RestoreRenderTarget();
 	g_displayAdapter->Clear(0, 1.0f, CLEAR_COLOR | CLEAR_DEPTH);

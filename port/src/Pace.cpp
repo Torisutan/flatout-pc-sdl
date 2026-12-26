@@ -113,7 +113,22 @@ void WaitForNextPicture(float delay)
 	Time now = GetPreciseClock();
 	bool waits;
 	unsigned period = GetScreenPeriod(waits);
+	static const float limit = GetPortOption(OPTION_LIMIT);
+	if (limit >= 10.0f && 1000000.0f / limit > period * 1.01f)
+	{
+		period = (unsigned)(1000000.0f / limit);
+		waits = false;
+	}
+	else if (!waits && limit >= 10.0f)
+		period = (unsigned)(1000000.0f / limit);
 	Count(now, period, delay);
+	if (!waits && limit < 0.0f)
+	{
+		s_waitedFor = 0;
+		s_isLate = false;
+		s_shown = s_started = now;
+		return;
+	}
 	if (waits)
 	{
 		unsigned left = GetTimeLeft(now, period);

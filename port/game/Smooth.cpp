@@ -125,8 +125,7 @@ bool IsMovement(const Matrix &before, const Matrix &now)
 
 void StartSmoothing()
 {
-	const char *text = getenv("FLATOUT_SMOOTH");
-	g_smoothing = !text || atoi(text);
+	g_smoothing = GetPortOption(OPTION_SMOOTH) != 0.0f;
 	s_nodes.clear();
 	s_moved.clear();
 	s_numViews = 0;
