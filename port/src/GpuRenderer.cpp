@@ -1,7 +1,8 @@
 // The renderer with the GPU interface of SDL, which draws with Vulkan.
 //
-// A picture is two lists of commands: one with everything that is copied to the card, which runs first, and one that draws. When something is overwritten that an
-// earlier draw of the same picture still reads, SDL gives it new memory ("cycle").
+// What draws is collected and handed over at the end of the picture, so that everything that is copied to the card can stand before it in the same list of commands.
+// In a list of its own it came too late for the first stage of the Raspberry Pi 4 (V3DV of Mesa 26.2), which then missed the newest vertices. When something is
+// overwritten that a draw of the same picture still reads, it gets new memory.
 #include <map>
 #include <stdio.h>
 #include <string.h>
@@ -13,7 +14,7 @@
 namespace
 {
 SDL_GPUDevice *s_gpu;			// as long as the window
-SDL_Window *s_gpuWindow;
+SDL_Window *s_gpuWindow;		// NULL without a screen, where only the pictures that are saved can be seen
 unsigned int s_lastVersion;		// everything that can be bound has another number whenever it has other memory
 bool s_opened;					// there is a device, so that something can be copied and drawn
 
@@ -47,6 +48,19 @@ struct Uploader
 		info.size = size;
 		return SDL_CreateGPUTransferBuffer(s_gpu, &info);
 	}
+	// The list of the picture, with everything copied
+	SDL_GPUCommandBuffer *Finish()
+	{
+		if (!m_commands)
+			m_commands = SDL_AcquireGPUCommandBuffer(s_gpu);
+		else if (m_pass)
+			SDL_EndGPUCopyPass(m_pass);
+		SDL_GPUCommandBuffer *commands = m_commands;
+		m_commands = NULL;
+		m_pass = NULL;
+		m_place = 0;
+		return commands;
+	}
 	// Memory that the card can copy from, with these bytes. Release has to follow after the copy
 	SDL_GPUTransferBuffer *Put(const void *data, Uint32 size, Uint32 &place)
 	{
@@ -70,20 +84,8 @@ struct Uploader
 		if (buffer != m_buffer)
 			SDL_ReleaseGPUTransferBuffer(s_gpu, buffer);
 	}
-	void Submit()
-	{
-		if (m_commands)
-		{
-			SDL_EndGPUCopyPass(m_pass);
-			if (!SDL_SubmitGPUCommandBuffer(m_commands))
-				ShowError("copy");
-		}
-		m_commands = NULL;
-		m_place = 0;
-	}
 	void Close()
 	{
-		Submit();
 		SDL_ReleaseGPUTransferBuffer(s_gpu, m_buffer);
 		m_buffer = NULL;
 	}
@@ -94,21 +96,44 @@ struct Uploader
 	Uint32 m_place = 0;
 } s_uploader;
 
+// What the draws of this picture may still use
+std::vector<SDL_GPUBuffer *> s_oldBuffers;
+std::vector<SDL_GPUTexture *> s_oldTextures;
+void Free(SDL_GPUBuffer *buffer)
+{
+	if (s_gpu && buffer)
+		s_opened ? s_oldBuffers.push_back(buffer) : SDL_ReleaseGPUBuffer(s_gpu, buffer);
+}
+void Free(SDL_GPUTexture *texture)
+{
+	if (s_gpu && texture)
+		s_opened ? s_oldTextures.push_back(texture) : SDL_ReleaseGPUTexture(s_gpu, texture);
+}
+void FreeOld()
+{
+	for (SDL_GPUBuffer *buffer : s_oldBuffers)
+		SDL_ReleaseGPUBuffer(s_gpu, buffer);
+	for (SDL_GPUTexture *texture : s_oldTextures)
+		SDL_ReleaseGPUTexture(s_gpu, texture);
+	s_oldBuffers.clear();
+	s_oldTextures.clear();
+}
+
 template <class T> struct GpuBuffer : MemoryBuffer<T>
 {
 	GpuBuffer(UINT size, SDL_GPUBufferUsageFlags usage) : MemoryBuffer<T>(size), m_usage(usage) {}
-	~GpuBuffer()
-	{
-		if (s_gpu && m_buffer)
-			SDL_ReleaseGPUBuffer(s_gpu, m_buffer);
-	}
+	~GpuBuffer() { Free(m_buffer); }
 	// Gives it what the game has written since
 	void Use()
 	{
 		Uint32 size = (Uint32)this->m_memory.size();
 		bool made = !m_buffer;
-		if (made)
+		if (!made && this->m_changedFrom >= this->m_changedTo)
+			return;
+		// As in GlRenderer: a part that nothing reads yet is written at once, else everything moves to new memory
+		if (made || this->m_discarded || this->m_overwritten)
 		{
+			Free(m_buffer);
 			SDL_GPUBufferCreateInfo info = {};
 			info.usage = m_usage;
 			info.size = max(size, (Uint32)4);
@@ -117,10 +142,6 @@ template <class T> struct GpuBuffer : MemoryBuffer<T>
 				ShowError("no buffer");
 			m_version = ++s_lastVersion;
 		}
-		if (!made && this->m_changedFrom >= this->m_changedTo)
-			return;
-		// As in GlRenderer: a part that nothing reads yet is written at once, else everything moves to new memory
-		bool moved = !made && (this->m_discarded || this->m_overwritten);
 		if (made || (this->m_overwritten && !this->m_discarded))
 		{
 			this->m_changedFrom = 0;
@@ -132,10 +153,8 @@ template <class T> struct GpuBuffer : MemoryBuffer<T>
 			SDL_GPUTransferBufferLocation from = {};
 			SDL_GPUBufferRegion to = { m_buffer, this->m_changedFrom, this->m_changedTo - this->m_changedFrom };
 			from.transfer_buffer = s_uploader.Put(this->m_memory.data() + to.offset, to.size, from.offset);
-			SDL_UploadToGPUBuffer(s_uploader.GetPass(), &from, &to, moved);
+			SDL_UploadToGPUBuffer(s_uploader.GetPass(), &from, &to, false);
 			s_uploader.Release(from.transfer_buffer);
-			if (moved)
-				m_version = ++s_lastVersion;
 		}
 		this->m_changedFrom = ~0u;
 		this->m_changedTo = 0;
@@ -155,19 +174,17 @@ struct GpuTexture
 		for (MemorySurface *surface : levels.m_surfaces)
 			surface->m_owner = this;
 	}
-	~GpuTexture()
-	{
-		if (s_gpu && m_texture)
-			SDL_ReleaseGPUTexture(s_gpu, m_texture);
-	}
+	~GpuTexture() { Free(m_texture); }
 	void Use()
 	{
 		bool made = !m_texture;
 		if (!made && !m_levels.IsChanged())
 			return;
+		// New memory has nothing of the old levels, so all of them are copied again. One that is drawn into keeps its memory
 		const D3DSURFACE_DESC &desc = m_levels.m_surfaces[0]->m_desc;
-		if (made)
+		if (made || !(desc.Usage & D3DUSAGE_RENDERTARGET))
 		{
+			Free(m_texture);
 			SDL_GPUTextureCreateInfo info = {};
 			info.type = m_cube ? SDL_GPU_TEXTURETYPE_CUBE : SDL_GPU_TEXTURETYPE_2D;
 			info.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
@@ -191,21 +208,16 @@ struct GpuTexture
 				return ShowError("no texture");
 			m_version = ++s_lastVersion;
 		}
-		// New memory has nothing of the old levels, so all of them are copied again
-		bool moved = !made;
 		for (size_t i = 0; i < m_levels.m_surfaces.size(); i++)
 		{
 			MemorySurface &surface = *m_levels.m_surfaces[i];
 			surface.m_changed = false;
 			if (surface.m_memory.empty())
 				continue;
-			Upload(surface, (Uint32)i / m_levels.m_count, (Uint32)i % m_levels.m_count, moved);
-			if (moved)
-				m_version = ++s_lastVersion;
-			moved = false;
+			Upload(surface, (Uint32)i / m_levels.m_count, (Uint32)i % m_levels.m_count);
 		}
 	}
-	void Upload(MemorySurface &surface, Uint32 face, Uint32 level, bool moved)
+	void Upload(MemorySurface &surface, Uint32 face, Uint32 level)
 	{
 		s_counts.m_uploads++;
 		const D3DSURFACE_DESC &desc = surface.m_desc;
@@ -231,7 +243,7 @@ struct GpuTexture
 		to.w = desc.Width;
 		to.h = desc.Height;
 		to.d = 1;
-		SDL_UploadToGPUTexture(s_uploader.GetPass(), &from, &to, moved);
+		SDL_UploadToGPUTexture(s_uploader.GetPass(), &from, &to, false);
 		s_uploader.Release(from.transfer_buffer);
 	}
 	SurfaceLevels &m_levels;
@@ -286,11 +298,7 @@ struct GpuSurface : MemorySurface
 		if (!m_texture)
 			ShowError("no picture to draw into");
 	}
-	~GpuSurface()
-	{
-		if (s_gpu && m_texture)
-			SDL_ReleaseGPUTexture(s_gpu, m_texture);
-	}
+	~GpuSurface() { Free(m_texture); }
 	SDL_GPUSampleCount m_samples;
 	SDL_GPUTexture *m_texture;
 };
@@ -355,6 +363,91 @@ struct PipelineKey
 	bool operator<(const PipelineKey &other) const { return memcmp(this, &other, sizeof(*this)) < 0; }
 };
 
+// The draws of a picture until it is handed over
+struct Command
+{
+	enum Type { PASS, END, PIPELINE, VIEWPORT, VERTICES, INDICES, TEXTURE, VERTEX_DATA, PIXEL_DATA, DRAW, DRAW_INDEXED } m_type;
+	Uint32 m_a, m_b;
+	Sint32 m_c;
+	const void *m_object, *m_other;
+};
+struct Pass
+{
+	SDL_GPUColorTargetInfo m_color;
+	SDL_GPUDepthStencilTargetInfo m_depth;
+	bool m_hasDepth;
+};
+struct CommandList
+{
+	void Add(Command::Type type, const void *object = NULL, Uint32 a = 0, Uint32 b = 0, Sint32 c = 0, const void *other = NULL) { m_commands.push_back({ type, a, b, c, object, other }); }
+	void AddData(Command::Type type, const void *data, Uint32 size)
+	{
+		Add(type, NULL, (Uint32)m_data.size(), size);
+		m_data.insert(m_data.end(), (const char *)data, (const char *)data + size);
+	}
+	void Run(SDL_GPUCommandBuffer *commands)
+	{
+		SDL_GPURenderPass *pass = NULL;
+		for (const Command &command : m_commands)
+		{
+			switch (command.m_type)
+			{
+			case Command::PASS:
+			{
+				const Pass &start = m_passes[command.m_a];
+				pass = SDL_BeginGPURenderPass(commands, &start.m_color, 1, start.m_hasDepth ? &start.m_depth : NULL);
+				if (!pass)
+					return ShowError("cannot draw into this picture");
+				break;
+			}
+			case Command::END: SDL_EndGPURenderPass(pass); break;
+			case Command::PIPELINE: SDL_BindGPUGraphicsPipeline(pass, (SDL_GPUGraphicsPipeline *)command.m_object); break;
+			case Command::VIEWPORT:
+			{
+				D3DVIEWPORT9 place;
+				memcpy(&place, &m_data[command.m_a], sizeof(place));
+				SDL_GPUViewport viewport = { (float)place.X, (float)place.Y, (float)place.Width, (float)place.Height, 0, 1 };
+				SDL_Rect scissor = { (int)place.X, (int)place.Y, (int)place.Width, (int)place.Height };
+				SDL_SetGPUViewport(pass, &viewport);
+				SDL_SetGPUScissor(pass, &scissor);
+				break;
+			}
+			case Command::VERTICES:
+			{
+				SDL_GPUBufferBinding bindings[2] = { { (SDL_GPUBuffer *)command.m_object, command.m_a }, { (SDL_GPUBuffer *)command.m_other, 0 } };
+				SDL_BindGPUVertexBuffers(pass, 0, bindings, 2);
+				break;
+			}
+			case Command::INDICES:
+			{
+				SDL_GPUBufferBinding binding = { (SDL_GPUBuffer *)command.m_object, 0 };
+				SDL_BindGPUIndexBuffer(pass, &binding, SDL_GPU_INDEXELEMENTSIZE_16BIT);
+				break;
+			}
+			case Command::TEXTURE:
+			{
+				SDL_GPUTextureSamplerBinding binding = { (SDL_GPUTexture *)command.m_object, (SDL_GPUSampler *)command.m_other };
+				SDL_BindGPUFragmentSamplers(pass, command.m_a, &binding, 1);
+				break;
+			}
+			case Command::VERTEX_DATA: SDL_PushGPUVertexUniformData(commands, 0, &m_data[command.m_a], command.m_b); break;
+			case Command::PIXEL_DATA: SDL_PushGPUFragmentUniformData(commands, 0, &m_data[command.m_a], command.m_b); break;
+			case Command::DRAW: SDL_DrawGPUPrimitives(pass, command.m_b, 1, command.m_a, 0); break;
+			case Command::DRAW_INDEXED: SDL_DrawGPUIndexedPrimitives(pass, command.m_b, 1, command.m_a, command.m_c, 0); break;
+			}
+		}
+	}
+	void Clear()
+	{
+		m_commands.clear();
+		m_passes.clear();
+		m_data.clear();
+	}
+	std::vector<Command> m_commands;
+	std::vector<Pass> m_passes;
+	std::vector<char> m_data;
+};
+
 struct GpuDevice : Counted<IDirect3DDevice9>
 {
 	static const int NUM_RENDER_STATES = 210, NUM_SAMPLER_STATES = 14, CLEAR_STRIDE = 20;
@@ -396,6 +489,12 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 		m_clearShader = new GpuPixelShader(color);
 		m_clearVertices = new GpuVertexBuffer(3 * CLEAR_STRIDE, SDL_GPU_BUFFERUSAGE_VERTEX);
 		MakeScreen();
+		if (!s_gpuWindow)
+		{
+			int width, height;
+			GetWindowPixels(width, height);
+			m_noWindow = new GpuSurface(width, height, D3DFMT_A8R8G8B8, D3DUSAGE_RENDERTARGET);
+		}
 	}
 	~GpuDevice()
 	{
@@ -410,6 +509,10 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 		m_screen->Release();
 		if (m_mixed)
 			m_mixed->Release();
+		if (m_noWindow)
+			m_noWindow->Release();
+		if (m_shown)
+			SDL_ReleaseGPUFence(s_gpu, m_shown);
 		m_screenShader->Release();
 		m_clearShader->Release();
 		m_clearVertices->Release();
@@ -471,28 +574,27 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 	}
 
 	// ---- The commands of a picture ----
-	SDL_GPUCommandBuffer *GetCommands()
-	{
-		if (!m_commands)
-		{
-			m_commands = SDL_AcquireGPUCommandBuffer(s_gpu);
-			m_vertexPushed = m_pixelPushed = false;
-		}
-		return m_commands;
-	}
 	void EndPass()
 	{
-		if (m_pass)
-			SDL_EndGPURenderPass(m_pass);
-		m_pass = NULL;
+		if (m_inPass)
+			m_list.Add(Command::END);
+		m_inPass = false;
+	}
+	// Everything so far as commands of the card, which the caller hands over before Done
+	SDL_GPUCommandBuffer *Finish()
+	{
+		EndPass();
+		SDL_GPUCommandBuffer *commands = s_uploader.Finish();
+		m_list.Run(commands);
+		m_list.Clear();
+		m_vertexPushed = m_pixelPushed = false;
+		return commands;
 	}
 	void Submit()
 	{
-		EndPass();
-		s_uploader.Submit();
-		if (m_commands && !SDL_SubmitGPUCommandBuffer(m_commands))
+		if (!SDL_SubmitGPUCommandBuffer(Finish()))
 			ShowError("draw");
-		m_commands = NULL;
+		FreeOld();
 	}
 	// The picture that is drawn into, bound until something else is. clear: D3DCLEAR_ flags
 	bool BeginPass(DWORD clear = 0, D3DCOLOR color = 0, float z = 1)
@@ -539,15 +641,15 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 			depth.clear_depth = z;
 		}
 		m_key.m_hasDepth = depthSurface != NULL;
-		m_pass = SDL_BeginGPURenderPass(GetCommands(), &target, 1, depthSurface ? &depth : NULL);
+		m_list.Add(Command::PASS, NULL, (Uint32)m_list.m_passes.size());
+		m_list.m_passes.push_back({ target, depth, depthSurface != NULL });
+		m_inPass = true;
 		s_counts.m_passes++;
 		m_pipelineChanged = m_viewportChanged = true;
 		m_pipeline = NULL;
 		m_boundVertices = m_boundIndices = 0;
 		memset(m_boundTextures, 0, sizeof(m_boundTextures));
-		if (!m_pass)
-			ShowError("cannot draw into this picture");
-		return m_pass != NULL;
+		return true;
 	}
 
 	HRESULT Present(const RECT *, const RECT *, HWND, const RGNDATA *)
@@ -561,7 +663,13 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 		SDL_GPUCommandBuffer *commands = SDL_AcquireGPUCommandBuffer(s_gpu);
 		SDL_GPUTexture *window = NULL;
 		Uint32 width, height;
-		if (!SDL_WaitAndAcquireGPUSwapchainTexture(commands, s_gpuWindow, &window, &width, &height))
+		if (!s_gpuWindow)
+		{
+			width = m_noWindow->m_desc.Width;
+			height = m_noWindow->m_desc.Height;
+			window = m_noWindow->m_texture;
+		}
+		else if (!SDL_WaitAndAcquireGPUSwapchainTexture(commands, s_gpuWindow, &window, &width, &height))
 			ShowError("window");
 		if (window)
 		{
@@ -583,7 +691,18 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 			blit.filter = SDL_GPU_FILTER_LINEAR;
 			SDL_BlitGPUTexture(commands, &blit);
 		}
-		if (!SDL_SubmitGPUCommandBuffer(commands))
+		if (!s_gpuWindow)
+		{
+			// Also at most one picture behind
+			SDL_GPUFence *shown = SDL_SubmitGPUCommandBufferAndAcquireFence(commands);
+			if (m_shown)
+			{
+				SDL_WaitForGPUFences(s_gpu, true, &m_shown, 1);
+				SDL_ReleaseGPUFence(s_gpu, m_shown);
+			}
+			m_shown = shown;
+		}
+		else if (!SDL_SubmitGPUCommandBuffer(commands))
 			ShowError("picture");
 		static const bool on = getenv("FLATOUT_STATS") != NULL;
 		Counts &c = s_counts;
@@ -607,8 +726,9 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 		target.load_op = SDL_GPU_LOADOP_LOAD;
 		target.store_op = SDL_GPU_STOREOP_RESOLVE_AND_STORE;
 		target.resolve_texture = m_mixed->m_texture;
-		m_pass = SDL_BeginGPURenderPass(GetCommands(), &target, 1, NULL);
-		EndPass();
+		m_list.Add(Command::PASS, NULL, (Uint32)m_list.m_passes.size());
+		m_list.m_passes.push_back({ target, {}, false });
+		m_list.Add(Command::END);
 	}
 	HRESULT GetFrontBufferData(UINT, IDirect3DSurface9 *surface)
 	{
@@ -618,7 +738,7 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 		if (desc.Width != m_parameters.BackBufferWidth || desc.Height != m_parameters.BackBufferHeight || desc.Format != D3DFMT_A8R8G8B8 || FAILED(surface->LockRect(&locked, NULL, 0)))
 			return D3DERR_INVALIDCALL;
 		Resolve();
-		s_uploader.Submit();
+		SDL_GPUCommandBuffer *commands = Finish();
 		Uint32 size = desc.Width * desc.Height * 4;
 		SDL_GPUTextureRegion from = {};
 		SDL_GPUTextureTransferInfo to = {};
@@ -627,11 +747,11 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 		from.h = desc.Height;
 		from.d = 1;
 		to.transfer_buffer = Uploader::Make(size, SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD);
-		SDL_GPUCopyPass *pass = SDL_BeginGPUCopyPass(GetCommands());
+		SDL_GPUCopyPass *pass = SDL_BeginGPUCopyPass(commands);
 		SDL_DownloadFromGPUTexture(pass, &from, &to);
 		SDL_EndGPUCopyPass(pass);
-		SDL_GPUFence *fence = SDL_SubmitGPUCommandBufferAndAcquireFence(m_commands);
-		m_commands = NULL;
+		SDL_GPUFence *fence = SDL_SubmitGPUCommandBufferAndAcquireFence(commands);
+		FreeOld();
 		SDL_WaitForGPUFences(s_gpu, true, &fence, 1);
 		SDL_ReleaseGPUFence(s_gpu, fence);
 		const unsigned char *pixels = (const unsigned char *)SDL_MapGPUTransferBuffer(s_gpu, to.transfer_buffer, false);
@@ -736,7 +856,7 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 	// Only the viewport, with a triangle around it
 	HRESULT ClearPart(DWORD flags, D3DCOLOR color, float z)
 	{
-		if (!m_pass && !BeginPass())
+		if (!m_inPass && !BeginPass())
 			return D3DERR_INVALIDCALL;
 		float width = (float)m_viewport.Width * 2 + 2, height = (float)m_viewport.Height * 2 + 2;
 		const float corners[3][4] = { { -1, -1, z, 1 }, { width, -1, z, 1 }, { -1, height, z, 1 } };
@@ -765,15 +885,14 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 		SDL_GPUGraphicsPipeline *pipeline = GetPipeline(key, m_screenShader->m_inputs);
 		if (!pipeline)
 			return D3DERR_INVALIDCALL;
-		SDL_BindGPUGraphicsPipeline(m_pass, pipeline);
+		m_list.Add(Command::PIPELINE, pipeline);
 		UseViewport();
-		SDL_GPUBufferBinding bindings[2] = { { m_clearVertices->m_buffer, 0 }, { m_noInput->m_buffer, 0 } };
-		SDL_BindGPUVertexBuffers(m_pass, 0, bindings, 2);
+		m_list.Add(Command::VERTICES, m_clearVertices->m_buffer, 0, 0, 0, m_noInput->m_buffer);
 		const float vertexData[8] = { 1.0f / m_viewport.Width, 1.0f / m_viewport.Height };
 		float pixelData[1 + NUM_PIXEL_CONSTANTS][4] = { { (float)D3DCMP_ALWAYS } };
-		SDL_PushGPUVertexUniformData(GetCommands(), 0, vertexData, sizeof(vertexData));
-		SDL_PushGPUFragmentUniformData(GetCommands(), 0, pixelData, sizeof(pixelData));
-		SDL_DrawGPUPrimitives(m_pass, 3, 1, 0, 0);
+		m_list.AddData(Command::VERTEX_DATA, vertexData, sizeof(vertexData));
+		m_list.AddData(Command::PIXEL_DATA, pixelData, sizeof(pixelData));
+		m_list.Add(Command::DRAW, NULL, 0, 3);
 		m_vertexPushed = m_pixelPushed = false;
 		m_pipelineChanged = true;
 		m_pipeline = NULL;
@@ -913,7 +1032,7 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 	{
 		if (!count || !Prepare(type))
 			return D3DERR_INVALIDCALL;
-		SDL_DrawGPUPrimitives(m_pass, GetNumVertices(type, count), 1, start, 0);
+		m_list.Add(Command::DRAW, NULL, start, GetNumVertices(type, count));
 		return D3D_OK;
 	}
 	HRESULT DrawIndexedPrimitive(D3DPRIMITIVETYPE type, INT base, UINT, UINT, UINT start, UINT count)
@@ -926,11 +1045,10 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 			return D3DERR_INVALIDCALL;
 		if (m_boundIndices != indices->m_version)
 		{
-			SDL_GPUBufferBinding binding = { indices->m_buffer, 0 };
-			SDL_BindGPUIndexBuffer(m_pass, &binding, SDL_GPU_INDEXELEMENTSIZE_16BIT);
+			m_list.Add(Command::INDICES, indices->m_buffer);
 			m_boundIndices = indices->m_version;
 		}
-		SDL_DrawGPUIndexedPrimitives(m_pass, GetNumVertices(type, count), 1, start, base, 0);
+		m_list.Add(Command::DRAW_INDEXED, NULL, start, GetNumVertices(type, count), base);
 		return D3D_OK;
 	}
 	static UINT GetNumVertices(D3DPRIMITIVETYPE type, UINT count)
@@ -1048,10 +1166,7 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 
 	void UseViewport()
 	{
-		SDL_GPUViewport viewport = { (float)m_viewport.X, (float)m_viewport.Y, (float)m_viewport.Width, (float)m_viewport.Height, 0, 1 };
-		SDL_Rect scissor = { (int)m_viewport.X, (int)m_viewport.Y, (int)m_viewport.Width, (int)m_viewport.Height };
-		SDL_SetGPUViewport(m_pass, &viewport);
-		SDL_SetGPUScissor(m_pass, &scissor);
+		m_list.AddData(Command::VIEWPORT, &m_viewport, sizeof(m_viewport));
 		float pixel[2] = { 1.0f / m_viewport.Width, 1.0f / m_viewport.Height };
 		if (memcmp(m_vertexData[0], pixel, sizeof(pixel)))
 		{
@@ -1081,7 +1196,7 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 		}
 		GpuVertexBuffer *vertices = static_cast<GpuVertexBuffer *>(m_vertices);
 		vertices->Use();
-		if (!m_pass && !BeginPass())
+		if (!m_inPass && !BeginPass())
 			return false;
 
 		GpuVertexShader *vertexShader = m_onScreen ? m_screenShader : m_vertexShader;
@@ -1107,7 +1222,7 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 				return false;
 			if (m_pipeline != pipeline)
 			{
-				SDL_BindGPUGraphicsPipeline(m_pass, pipeline);
+				m_list.Add(Command::PIPELINE, pipeline);
 				s_counts.m_pipelines++;
 			}
 			m_pipeline = pipeline;
@@ -1117,8 +1232,7 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 			UseViewport();
 		if (m_boundVertices != vertices->m_version)
 		{
-			SDL_GPUBufferBinding bindings[2] = { { vertices->m_buffer, m_streamOffset }, { m_noInput->m_buffer, 0 } };
-			SDL_BindGPUVertexBuffers(m_pass, 0, bindings, 2);
+			m_list.Add(Command::VERTICES, vertices->m_buffer, m_streamOffset, 0, 0, m_noInput->m_buffer);
 			m_boundVertices = vertices->m_version;
 		}
 		for (int i = 0; i < m_numSamplers; i++)
@@ -1128,15 +1242,14 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 				continue;
 			if (!sampler)
 				sampler = GetSampler(m_samplerStates[i]);
-			SDL_GPUTextureSamplerBinding binding = { textures[i]->m_texture, sampler };
-			SDL_BindGPUFragmentSamplers(m_pass, i, &binding, 1);
+			m_list.Add(Command::TEXTURE, textures[i]->m_texture, i, 0, 0, sampler);
 			m_boundTextures[i] = textures[i]->m_version;
 			m_boundSamplers[i] = sampler;
 		}
 		int numConstants = vertexShader->m_numConstants;
 		if (!m_vertexPushed || m_numPushed < numConstants)
 		{
-			SDL_PushGPUVertexUniformData(m_commands, 0, m_vertexData, (1 + numConstants) * 16);
+			m_list.AddData(Command::VERTEX_DATA, m_vertexData, (1 + numConstants) * 16);
 			m_vertexPushed = true;
 			m_numPushed = numConstants;
 		}
@@ -1144,16 +1257,17 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 		{
 			m_pixelData[0][0] = (float)(m_states[D3DRS_ALPHATESTENABLE] ? m_states[D3DRS_ALPHAFUNC] : D3DCMP_ALWAYS);
 			m_pixelData[0][1] = (float)(m_states[D3DRS_ALPHAREF] & 255);
-			SDL_PushGPUFragmentUniformData(m_commands, 0, m_pixelData, sizeof(m_pixelData));
+			m_list.AddData(Command::PIXEL_DATA, m_pixelData, sizeof(m_pixelData));
 			m_pixelPushed = true;
 		}
 		return true;
 	}
 
 	D3DPRESENT_PARAMETERS m_parameters;
-	SDL_GPUCommandBuffer *m_commands = NULL;
-	SDL_GPURenderPass *m_pass = NULL;
-	GpuSurface *m_screen = NULL, *m_mixed = NULL;
+	CommandList m_list;
+	bool m_inPass = false;
+	SDL_GPUFence *m_shown = NULL;		// only without a window
+	GpuSurface *m_screen = NULL, *m_mixed = NULL, *m_noWindow = NULL;
 	IDirect3DSurface9 *m_target = NULL, *m_depth = NULL;
 	D3DVIEWPORT9 m_viewport = {};
 	DWORD m_states[NUM_RENDER_STATES] = {}, m_samplerStates[NUM_SAMPLERS][NUM_SAMPLER_STATES] = {};
@@ -1195,7 +1309,9 @@ bool OpenGpuWindow(SDL_Window *window)
 #endif
 	s_gpu = SDL_CreateGPUDeviceWithProperties(wanted);
 	SDL_DestroyProperties(wanted);
-	if (!s_gpu || !SDL_ClaimWindowForGPUDevice(s_gpu, window))
+	const char *driver = SDL_GetCurrentVideoDriver();
+	bool claimed = s_gpu && SDL_ClaimWindowForGPUDevice(s_gpu, window);
+	if (!claimed && (!s_gpu || !driver || strcmp(driver, "offscreen")))
 	{
 		fprintf(stderr, "no Vulkan, so OpenGL: %s\n", SDL_GetError());
 		if (s_gpu)
@@ -1203,11 +1319,13 @@ bool OpenGpuWindow(SDL_Window *window)
 		s_gpu = NULL;
 		return false;
 	}
-	s_gpuWindow = window;
+	s_gpuWindow = claimed ? window : NULL;
 	return true;
 }
 bool SetGpuVsync(bool wanted)
 {
+	if (!s_gpuWindow)
+		return false;
 	SDL_SetGPUAllowedFramesInFlight(s_gpu, 1);	// the card is at most one picture behind
 	if (!wanted)
 	{
@@ -1225,7 +1343,8 @@ void CloseGpuWindow()
 	if (!s_gpu)
 		return;
 	SDL_WaitForGPUIdle(s_gpu);
-	SDL_ReleaseWindowFromGPUDevice(s_gpu, s_gpuWindow);
+	if (s_gpuWindow)
+		SDL_ReleaseWindowFromGPUDevice(s_gpu, s_gpuWindow);
 	SDL_DestroyGPUDevice(s_gpu);
 	s_gpu = NULL;
 	s_gpuWindow = NULL;
