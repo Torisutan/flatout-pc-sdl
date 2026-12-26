@@ -1,0 +1,1236 @@
+// The renderer with the GPU interface of SDL, which draws with Vulkan.
+//
+// A picture is two lists of commands: one with everything that is copied to the card, which runs first, and one that draws. When something is overwritten that an
+// earlier draw of the same picture still reads, SDL gives it new memory ("cycle").
+#include <map>
+#include <stdio.h>
+#include <string.h>
+#include "Pictures.h"
+#include "Resources.h"
+#include "SpirvShader.h"
+#include "Window.h"
+
+namespace
+{
+SDL_GPUDevice *s_gpu;			// as long as the window
+SDL_Window *s_gpuWindow;
+unsigned int s_lastVersion;		// everything that can be bound has another number whenever it has other memory
+bool s_opened;					// there is a device, so that something can be copied and drawn
+
+struct Counts { unsigned int m_pictures, m_draws, m_pipelines, m_passes, m_uploads, m_overwritten; } s_counts;
+
+void ShowError(const char *what)
+{
+	static int shown;
+	if (shown++ < 10)
+		fprintf(stderr, "Vulkan: %s: %s\n", what, SDL_GetError());
+}
+
+// Copies to the card
+struct Uploader
+{
+	enum { SIZE = 8 << 20 };
+
+	SDL_GPUCopyPass *GetPass()
+	{
+		if (!m_commands)
+		{
+			m_commands = SDL_AcquireGPUCommandBuffer(s_gpu);
+			m_pass = SDL_BeginGPUCopyPass(m_commands);
+		}
+		return m_pass;
+	}
+	static SDL_GPUTransferBuffer *Make(Uint32 size, SDL_GPUTransferBufferUsage usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD)
+	{
+		SDL_GPUTransferBufferCreateInfo info = {};
+		info.usage = usage;
+		info.size = size;
+		return SDL_CreateGPUTransferBuffer(s_gpu, &info);
+	}
+	// Memory that the card can copy from, with these bytes. Release has to follow after the copy
+	SDL_GPUTransferBuffer *Put(const void *data, Uint32 size, Uint32 &place)
+	{
+		bool own = size > SIZE - m_place;
+		if (!own && !m_buffer)
+			m_buffer = Make(SIZE);
+		SDL_GPUTransferBuffer *buffer = own ? Make(size) : m_buffer;
+		place = own ? 0 : m_place;
+		char *memory = (char *)SDL_MapGPUTransferBuffer(s_gpu, buffer, !own && !m_place);
+		if (memory)
+			memcpy(memory + place, data, size);
+		else
+			ShowError("no memory for a copy");
+		SDL_UnmapGPUTransferBuffer(s_gpu, buffer);
+		if (!own)
+			m_place = min((m_place + size + 255) & ~255u, (Uint32)SIZE);
+		return buffer;
+	}
+	void Release(SDL_GPUTransferBuffer *buffer)
+	{
+		if (buffer != m_buffer)
+			SDL_ReleaseGPUTransferBuffer(s_gpu, buffer);
+	}
+	void Submit()
+	{
+		if (m_commands)
+		{
+			SDL_EndGPUCopyPass(m_pass);
+			if (!SDL_SubmitGPUCommandBuffer(m_commands))
+				ShowError("copy");
+		}
+		m_commands = NULL;
+		m_place = 0;
+	}
+	void Close()
+	{
+		Submit();
+		SDL_ReleaseGPUTransferBuffer(s_gpu, m_buffer);
+		m_buffer = NULL;
+	}
+
+	SDL_GPUCommandBuffer *m_commands = NULL;
+	SDL_GPUCopyPass *m_pass = NULL;
+	SDL_GPUTransferBuffer *m_buffer = NULL;
+	Uint32 m_place = 0;
+} s_uploader;
+
+template <class T> struct GpuBuffer : MemoryBuffer<T>
+{
+	GpuBuffer(UINT size, SDL_GPUBufferUsageFlags usage) : MemoryBuffer<T>(size), m_usage(usage) {}
+	~GpuBuffer()
+	{
+		if (s_gpu && m_buffer)
+			SDL_ReleaseGPUBuffer(s_gpu, m_buffer);
+	}
+	// Gives it what the game has written since
+	void Use()
+	{
+		Uint32 size = (Uint32)this->m_memory.size();
+		bool made = !m_buffer;
+		if (made)
+		{
+			SDL_GPUBufferCreateInfo info = {};
+			info.usage = m_usage;
+			info.size = max(size, (Uint32)4);
+			m_buffer = SDL_CreateGPUBuffer(s_gpu, &info);
+			if (!m_buffer)
+				ShowError("no buffer");
+			m_version = ++s_lastVersion;
+		}
+		if (!made && this->m_changedFrom >= this->m_changedTo)
+			return;
+		// As in GlRenderer: a part that nothing reads yet is written at once, else everything moves to new memory
+		bool moved = !made && (this->m_discarded || this->m_overwritten);
+		if (made || (this->m_overwritten && !this->m_discarded))
+		{
+			this->m_changedFrom = 0;
+			this->m_changedTo = size;
+			s_counts.m_overwritten += !made;
+		}
+		if (this->m_changedFrom < this->m_changedTo && m_buffer)
+		{
+			SDL_GPUTransferBufferLocation from = {};
+			SDL_GPUBufferRegion to = { m_buffer, this->m_changedFrom, this->m_changedTo - this->m_changedFrom };
+			from.transfer_buffer = s_uploader.Put(this->m_memory.data() + to.offset, to.size, from.offset);
+			SDL_UploadToGPUBuffer(s_uploader.GetPass(), &from, &to, moved);
+			s_uploader.Release(from.transfer_buffer);
+			if (moved)
+				m_version = ++s_lastVersion;
+		}
+		this->m_changedFrom = ~0u;
+		this->m_changedTo = 0;
+		this->m_discarded = this->m_overwritten = false;
+	}
+	SDL_GPUBufferUsageFlags m_usage;
+	SDL_GPUBuffer *m_buffer = NULL;
+	unsigned int m_version = 0;
+};
+typedef GpuBuffer<IDirect3DVertexBuffer9> GpuVertexBuffer;
+typedef GpuBuffer<IDirect3DIndexBuffer9> GpuIndexBuffer;
+
+struct GpuTexture
+{
+	GpuTexture(SurfaceLevels &levels, bool cube) : m_levels(levels), m_cube(cube)
+	{
+		for (MemorySurface *surface : levels.m_surfaces)
+			surface->m_owner = this;
+	}
+	~GpuTexture()
+	{
+		if (s_gpu && m_texture)
+			SDL_ReleaseGPUTexture(s_gpu, m_texture);
+	}
+	void Use()
+	{
+		bool made = !m_texture;
+		if (!made && !m_levels.IsChanged())
+			return;
+		const D3DSURFACE_DESC &desc = m_levels.m_surfaces[0]->m_desc;
+		if (made)
+		{
+			SDL_GPUTextureCreateInfo info = {};
+			info.type = m_cube ? SDL_GPU_TEXTURETYPE_CUBE : SDL_GPU_TEXTURETYPE_2D;
+			info.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+			info.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
+			if (desc.Usage & D3DUSAGE_RENDERTARGET)
+				info.usage |= SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
+			else if (m_levels.m_surfaces[0]->m_compressed)
+			{
+				SDL_GPUTextureFormat format = desc.Format == D3DFMT_DXT1 ? SDL_GPU_TEXTUREFORMAT_BC1_RGBA_UNORM : desc.Format == D3DFMT_DXT2 || desc.Format == D3DFMT_DXT3
+					? SDL_GPU_TEXTUREFORMAT_BC2_RGBA_UNORM : SDL_GPU_TEXTUREFORMAT_BC3_RGBA_UNORM;
+				m_compressed = SDL_GPUTextureSupportsFormat(s_gpu, format, info.type, info.usage);
+				if (m_compressed)
+					info.format = format;
+			}
+			info.width = desc.Width;
+			info.height = desc.Height;
+			info.layer_count_or_depth = m_cube ? 6 : 1;
+			info.num_levels = m_levels.m_count;
+			m_texture = SDL_CreateGPUTexture(s_gpu, &info);
+			if (!m_texture)
+				return ShowError("no texture");
+			m_version = ++s_lastVersion;
+		}
+		// New memory has nothing of the old levels, so all of them are copied again
+		bool moved = !made;
+		for (size_t i = 0; i < m_levels.m_surfaces.size(); i++)
+		{
+			MemorySurface &surface = *m_levels.m_surfaces[i];
+			surface.m_changed = false;
+			if (surface.m_memory.empty())
+				continue;
+			Upload(surface, (Uint32)i / m_levels.m_count, (Uint32)i % m_levels.m_count, moved);
+			if (moved)
+				m_version = ++s_lastVersion;
+			moved = false;
+		}
+	}
+	void Upload(MemorySurface &surface, Uint32 face, Uint32 level, bool moved)
+	{
+		s_counts.m_uploads++;
+		const D3DSURFACE_DESC &desc = surface.m_desc;
+		std::vector<unsigned char> pixels;
+		const void *data = surface.m_memory.data();
+		Uint32 size = surface.m_pitch * surface.GetNumRows();
+		if (m_compressed)
+			surface.m_memory.resize(size), data = surface.m_memory.data();
+		else
+		{
+			DecodePicture(data, desc.Format, surface.m_pitch, desc.Width, desc.Height, NULL, pixels);
+			for (size_t i = 3; desc.Format == D3DFMT_X8R8G8B8 && i < pixels.size(); i += 4)
+				pixels[i] = 255;
+			data = pixels.data();
+			size = (Uint32)pixels.size();
+		}
+		SDL_GPUTextureTransferInfo from = {};
+		SDL_GPUTextureRegion to = {};
+		from.transfer_buffer = s_uploader.Put(data, size, from.offset);
+		to.texture = m_texture;
+		to.mip_level = level;
+		to.layer = face;
+		to.w = desc.Width;
+		to.h = desc.Height;
+		to.d = 1;
+		SDL_UploadToGPUTexture(s_uploader.GetPass(), &from, &to, moved);
+		s_uploader.Release(from.transfer_buffer);
+	}
+	SurfaceLevels &m_levels;
+	bool m_cube, m_compressed = false;
+	SDL_GPUTexture *m_texture = NULL;
+	unsigned int m_version = 0;
+};
+struct GpuFlatTexture : MemoryTexture, GpuTexture
+{
+	GpuFlatTexture(UINT width, UINT height, UINT levels, DWORD usage, D3DFORMAT format, D3DPOOL pool) : MemoryTexture(width, height, levels, usage, format, pool), GpuTexture(m_levels, false) {}
+	using MemoryTexture::m_levels;
+};
+struct GpuCubeTexture : MemoryCubeTexture, GpuTexture
+{
+	GpuCubeTexture(UINT edge, UINT levels, DWORD usage, D3DFORMAT format, D3DPOOL pool) : MemoryCubeTexture(edge, levels, usage, format, pool), GpuTexture(m_levels, true) {}
+	using MemoryCubeTexture::m_levels;
+};
+GpuTexture *GetGpuTexture(IDirect3DBaseTexture9 *texture)
+{
+	if (!texture)
+		return NULL;
+	if (texture->GetType() == D3DRTYPE_CUBETEXTURE)
+		return static_cast<GpuCubeTexture *>(texture);
+	return static_cast<GpuFlatTexture *>(texture);
+}
+
+SDL_GPUTextureFormat GetDepthFormat()
+{
+	static const SDL_GPUTextureFormat format = SDL_GPUTextureSupportsFormat(s_gpu, SDL_GPU_TEXTUREFORMAT_D24_UNORM, SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET)
+		? SDL_GPU_TEXTUREFORMAT_D24_UNORM : SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
+	return format;
+}
+
+// A picture or a depth buffer that is no texture
+struct GpuSurface : MemorySurface
+{
+	GpuSurface(UINT width, UINT height, D3DFORMAT format, DWORD usage, SDL_GPUSampleCount samples = SDL_GPU_SAMPLECOUNT_1) : MemorySurface(width, height, format, usage), m_samples(samples)
+	{
+		bool depth = (usage & D3DUSAGE_DEPTHSTENCIL) != 0;
+		SDL_GPUTextureCreateInfo info = {};
+		info.type = SDL_GPU_TEXTURETYPE_2D;
+		info.format = depth ? GetDepthFormat() : SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+		info.usage = depth ? SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET : SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
+		if (!depth && samples == SDL_GPU_SAMPLECOUNT_1)
+			info.usage |= SDL_GPU_TEXTUREUSAGE_SAMPLER;		// to scale it to the window
+		info.width = width;
+		info.height = height;
+		info.layer_count_or_depth = 1;
+		info.num_levels = 1;
+		info.sample_count = samples;
+		m_texture = SDL_CreateGPUTexture(s_gpu, &info);
+		if (!m_texture)
+			ShowError("no picture to draw into");
+	}
+	~GpuSurface()
+	{
+		if (s_gpu && m_texture)
+			SDL_ReleaseGPUTexture(s_gpu, m_texture);
+	}
+	SDL_GPUSampleCount m_samples;
+	SDL_GPUTexture *m_texture;
+};
+
+SDL_GPUShader *MakeShader(const SpirvShader &code, bool pixel)
+{
+	SDL_GPUShaderCreateInfo info = {};
+	info.code = (const Uint8 *)code.m_words.data();
+	info.code_size = code.m_words.size() * 4;
+	info.entrypoint = "main";
+	info.format = SDL_GPU_SHADERFORMAT_SPIRV;
+	info.stage = pixel ? SDL_GPU_SHADERSTAGE_FRAGMENT : SDL_GPU_SHADERSTAGE_VERTEX;
+	info.num_samplers = code.m_numSamplers;
+	info.num_uniform_buffers = 1;
+	SDL_GPUShader *shader = SDL_CreateGPUShader(s_gpu, &info);
+	if (!shader)
+		ShowError("shader");
+	return shader;
+}
+void FreeShader(SDL_GPUShader *shader)
+{
+	if (s_gpu && shader)
+		SDL_ReleaseGPUShader(s_gpu, shader);
+}
+struct GpuVertexShader : Counted<IDirect3DVertexShader9>
+{
+	explicit GpuVertexShader(const SpirvShader &code) : m_inputs(code.m_inputs), m_numConstants(code.m_numConstants), m_shader(MakeShader(code, false)) {}
+	~GpuVertexShader() { FreeShader(m_shader); }
+	unsigned int m_inputs;
+	int m_numConstants;
+	SDL_GPUShader *m_shader;
+};
+struct GpuPixelShader : Counted<IDirect3DPixelShader9>
+{
+	explicit GpuPixelShader(const ShaderCode &code) : m_code(code) {}
+	~GpuPixelShader()
+	{
+		for (auto &entry : m_variants)
+			FreeShader(entry.second.m_shader);
+	}
+	struct Variant { SDL_GPUShader *m_shader; int m_numSamplers; };
+	const Variant &Get(unsigned int cubes)
+	{
+		auto found = m_variants.find(cubes);
+		if (found != m_variants.end())
+			return found->second;
+		SpirvShader code = WriteSpirvPixelShader(m_code, cubes);
+		Variant variant = { MakeShader(code, true), code.m_numSamplers };
+		return m_variants[cubes] = variant;
+	}
+	ShaderCode m_code;
+	std::map<unsigned int, Variant> m_variants;		// by the textures that are cubes
+};
+
+// Everything that Vulkan has in one object. Only numbers, so that it can be compared as memory
+struct PipelineKey
+{
+	Uint64 m_vertex, m_pixel;
+	DWORD m_type, m_stride, m_inputs[NUM_INPUTS];	// type and offset of each, 0 when there is none
+	DWORD m_cull, m_bias, m_slope, m_depthTest, m_depthWrite, m_depthFunction, m_blend, m_source, m_destination;
+	DWORD m_samples, m_hasDepth, m_mask;
+	bool operator<(const PipelineKey &other) const { return memcmp(this, &other, sizeof(*this)) < 0; }
+};
+
+struct GpuDevice : Counted<IDirect3DDevice9>
+{
+	static const int NUM_RENDER_STATES = 210, NUM_SAMPLER_STATES = 14, CLEAR_STRIDE = 20;
+
+	explicit GpuDevice(const D3DPRESENT_PARAMETERS &parameters) : m_parameters(parameters)
+	{
+		fprintf(stderr, "SDL GPU with %s, %s\n", SDL_GetGPUDeviceDriver(s_gpu), SDL_GetStringProperty(SDL_GetGPUDeviceProperties(s_gpu), "SDL.gpu.device.name", "unknown card"));
+		s_opened = true;
+		m_states[D3DRS_ZENABLE] = 1;
+		m_states[D3DRS_ZWRITEENABLE] = 1;
+		m_states[D3DRS_ZFUNC] = D3DCMP_LESSEQUAL;
+		m_states[D3DRS_CULLMODE] = D3DCULL_CCW;
+		m_states[D3DRS_SRCBLEND] = D3DBLEND_ONE;
+		m_states[D3DRS_DESTBLEND] = D3DBLEND_ZERO;
+		m_states[D3DRS_ALPHAFUNC] = D3DCMP_ALWAYS;
+		for (DWORD (&sampler)[NUM_SAMPLER_STATES] : m_samplerStates)
+		{
+			sampler[D3DSAMP_ADDRESSU] = sampler[D3DSAMP_ADDRESSV] = sampler[D3DSAMP_ADDRESSW] = D3DTADDRESS_WRAP;
+			sampler[D3DSAMP_MAGFILTER] = sampler[D3DSAMP_MINFILTER] = D3DTEXF_POINT;
+			sampler[D3DSAMP_MAXANISOTROPY] = 1;
+		}
+		m_screenShader = new GpuVertexShader(WriteSpirvScreenVertexShader());
+		// What a vertex has when its buffer does not say: 0, 0, 0, 1. And a black texture where there is none
+		static const float nothing[4] = { 0, 0, 0, 1 };
+		m_noInput = new GpuVertexBuffer(sizeof(nothing), SDL_GPU_BUFFERUSAGE_VERTEX);
+		memcpy(m_noInput->m_memory.data(), nothing, sizeof(nothing));
+		m_noInput->Use();
+		m_noTexture = new GpuFlatTexture(1, 1, 1, 0, D3DFMT_X8R8G8B8, D3DPOOL_MANAGED);
+		D3DLOCKED_RECT locked;
+		m_noTexture->LockRect(0, &locked, NULL, 0);
+		memset(locked.pBits, 0, 4);
+		m_noTexture->Use();
+		// For parts of a picture that are cleared
+		ShaderCode color;
+		color.m_pixel = true;
+		color.m_instructions.resize(1);
+		color.m_instructions[0].m_numSources = 1;
+		color.m_instructions[0].m_sources[0].m_file = FILE_INPUT;
+		m_clearShader = new GpuPixelShader(color);
+		m_clearVertices = new GpuVertexBuffer(3 * CLEAR_STRIDE, SDL_GPU_BUFFERUSAGE_VERTEX);
+		MakeScreen();
+	}
+	~GpuDevice()
+	{
+		Submit();
+		for (IDirect3DBaseTexture9 *&texture : m_textures)
+			SetReference(texture, (IDirect3DBaseTexture9 *)NULL);
+		SetReference(m_target, (IDirect3DSurface9 *)NULL);
+		SetReference(m_depth, (IDirect3DSurface9 *)NULL);
+		SetReference(m_vertices, (IDirect3DVertexBuffer9 *)NULL);
+		SetReference(m_indices, (IDirect3DIndexBuffer9 *)NULL);
+		SetReference(m_declaration, (IDirect3DVertexDeclaration9 *)NULL);
+		m_screen->Release();
+		if (m_mixed)
+			m_mixed->Release();
+		m_screenShader->Release();
+		m_clearShader->Release();
+		m_clearVertices->Release();
+		m_noInput->Release();
+		m_noTexture->Release();
+		for (auto &entry : m_pipelines)
+			SDL_ReleaseGPUGraphicsPipeline(s_gpu, entry.second);
+		for (auto &entry : m_samplers)
+			SDL_ReleaseGPUSampler(s_gpu, entry.second);
+		s_uploader.Close();
+		s_opened = false;
+		g_pictureDevice = NULL;
+	}
+	static SDL_GPUSampleCount GetSamples(D3DMULTISAMPLE_TYPE wanted)
+	{
+		SDL_GPUSampleCount samples = (int)wanted >= 8 ? SDL_GPU_SAMPLECOUNT_8 : (int)wanted >= 4 ? SDL_GPU_SAMPLECOUNT_4 : (int)wanted >= 2 ? SDL_GPU_SAMPLECOUNT_2 : SDL_GPU_SAMPLECOUNT_1;
+		while (samples != SDL_GPU_SAMPLECOUNT_1 && (!SDL_GPUTextureSupportsSampleCount(s_gpu, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, samples)
+			|| !SDL_GPUTextureSupportsSampleCount(s_gpu, GetDepthFormat(), samples)))
+			samples = (SDL_GPUSampleCount)(samples - 1);
+		return samples;
+	}
+	void MakeScreen()
+	{
+		UINT width = m_parameters.BackBufferWidth, height = m_parameters.BackBufferHeight;
+		SDL_GPUSampleCount samples = GetSamples(m_parameters.MultiSampleType);
+		m_screen = new GpuSurface(width, height, m_parameters.BackBufferFormat, D3DUSAGE_RENDERTARGET, samples);
+		GpuSurface *depth = new GpuSurface(width, height, m_parameters.AutoDepthStencilFormat, D3DUSAGE_DEPTHSTENCIL, samples);
+		SetReference(m_target, (IDirect3DSurface9 *)m_screen);
+		SetReference(m_depth, (IDirect3DSurface9 *)depth);
+		depth->Release();
+		if (m_mixed)
+			m_mixed->Release();
+		m_mixed = samples != SDL_GPU_SAMPLECOUNT_1 ? new GpuSurface(width, height, m_parameters.BackBufferFormat, D3DUSAGE_RENDERTARGET) : NULL;
+		m_viewport.X = m_viewport.Y = 0;
+		m_viewport.Width = width;
+		m_viewport.Height = height;
+		m_viewport.MaxZ = 1.0f;
+	}
+
+	HRESULT TestCooperativeLevel() { return D3D_OK; }
+	UINT GetAvailableTextureMem() { return 256u << 20; }
+	HRESULT EvictManagedResources() { return D3D_OK; }
+	HRESULT GetDeviceCaps(D3DCAPS9 *caps) { Adapter::GetCaps(caps); return D3D_OK; }
+	HRESULT GetDisplayMode(UINT, D3DDISPLAYMODE *mode)
+	{
+		mode->Width = m_parameters.BackBufferWidth;
+		mode->Height = m_parameters.BackBufferHeight;
+		mode->RefreshRate = 60;
+		mode->Format = m_parameters.BackBufferFormat;
+		return D3D_OK;
+	}
+	HRESULT Reset(D3DPRESENT_PARAMETERS *parameters)
+	{
+		EndPass();
+		m_parameters = *parameters;
+		m_screen->Release();
+		MakeScreen();
+		return D3D_OK;
+	}
+
+	// ---- The commands of a picture ----
+	SDL_GPUCommandBuffer *GetCommands()
+	{
+		if (!m_commands)
+		{
+			m_commands = SDL_AcquireGPUCommandBuffer(s_gpu);
+			m_vertexPushed = m_pixelPushed = false;
+		}
+		return m_commands;
+	}
+	void EndPass()
+	{
+		if (m_pass)
+			SDL_EndGPURenderPass(m_pass);
+		m_pass = NULL;
+	}
+	void Submit()
+	{
+		EndPass();
+		s_uploader.Submit();
+		if (m_commands && !SDL_SubmitGPUCommandBuffer(m_commands))
+			ShowError("draw");
+		m_commands = NULL;
+	}
+	// The picture that is drawn into, bound until something else is. clear: D3DCLEAR_ flags
+	bool BeginPass(DWORD clear = 0, D3DCOLOR color = 0, float z = 1)
+	{
+		SDL_GPUColorTargetInfo target = {};
+		GpuSurface *surface = dynamic_cast<GpuSurface *>(m_target);
+		MemorySurface *memory = static_cast<MemorySurface *>(m_target);
+		if (surface)
+			target.texture = surface->m_texture;
+		else if (GpuTexture *texture = (GpuTexture *)memory->m_owner)
+		{
+			texture->Use();
+			target.texture = texture->m_texture;
+			for (size_t i = 0; i < texture->m_levels.m_surfaces.size(); i++)
+			{
+				if (texture->m_levels.m_surfaces[i] == memory)
+				{
+					target.layer_or_depth_plane = (Uint32)i / texture->m_levels.m_count;
+					target.mip_level = (Uint32)i % texture->m_levels.m_count;
+				}
+			}
+		}
+		if (!target.texture)
+			return false;
+		// A texture without alpha reads as if it were 1
+		m_key.m_mask = !surface && memory->m_desc.Format == D3DFMT_X8R8G8B8 ? 7 : 15;
+		m_key.m_samples = surface ? surface->m_samples : SDL_GPU_SAMPLECOUNT_1;
+		target.load_op = clear & D3DCLEAR_TARGET ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD;
+		target.store_op = SDL_GPU_STOREOP_STORE;
+		target.clear_color.r = (color >> 16 & 255) / 255.0f;
+		target.clear_color.g = (color >> 8 & 255) / 255.0f;
+		target.clear_color.b = (color & 255) / 255.0f;
+		target.clear_color.a = m_key.m_mask == 15 ? (color >> 24) / 255.0f : 1.0f;
+
+		GpuSurface *depthSurface = dynamic_cast<GpuSurface *>(m_depth);
+		SDL_GPUDepthStencilTargetInfo depth = {};
+		if (depthSurface)
+		{
+			depth.texture = depthSurface->m_texture;
+			depth.load_op = clear & D3DCLEAR_ZBUFFER ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD;
+			depth.store_op = SDL_GPU_STOREOP_STORE;
+			depth.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
+			depth.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
+			depth.clear_depth = z;
+		}
+		m_key.m_hasDepth = depthSurface != NULL;
+		m_pass = SDL_BeginGPURenderPass(GetCommands(), &target, 1, depthSurface ? &depth : NULL);
+		s_counts.m_passes++;
+		m_pipelineChanged = m_viewportChanged = true;
+		m_pipeline = NULL;
+		m_boundVertices = m_boundIndices = 0;
+		memset(m_boundTextures, 0, sizeof(m_boundTextures));
+		if (!m_pass)
+			ShowError("cannot draw into this picture");
+		return m_pass != NULL;
+	}
+
+	HRESULT Present(const RECT *, const RECT *, HWND, const RGNDATA *)
+	{
+		Resolve();
+		Submit();
+		// Before the window is touched: its next buffer may only be free when the screen has shown the last one
+		if (IsPictureFinishedFirst())
+			SDL_WaitForGPUIdle(s_gpu);
+		PictureDrawn();
+		SDL_GPUCommandBuffer *commands = SDL_AcquireGPUCommandBuffer(s_gpu);
+		SDL_GPUTexture *window = NULL;
+		Uint32 width, height;
+		if (!SDL_WaitAndAcquireGPUSwapchainTexture(commands, s_gpuWindow, &window, &width, &height))
+			ShowError("window");
+		if (window)
+		{
+			// As in GlRenderer: the game draws for a screen of 4 to 3, wider modes are shown as they are
+			Uint32 from[2] = { m_parameters.BackBufferWidth, m_parameters.BackBufferHeight }, shape[2] = { 4, 3 };
+			if (from[0] * 3 > from[1] * 4)
+				shape[0] = from[0], shape[1] = from[1];
+			SDL_GPUBlitInfo blit = {};
+			blit.source.texture = (m_mixed ? m_mixed : m_screen)->m_texture;
+			blit.source.w = from[0];
+			blit.source.h = from[1];
+			blit.destination.texture = window;
+			blit.destination.w = min(width, height * shape[0] / shape[1]);
+			blit.destination.h = min(height, width * shape[1] / shape[0]);
+			blit.destination.x = (width - blit.destination.w) / 2;
+			blit.destination.y = (height - blit.destination.h) / 2;
+			blit.load_op = SDL_GPU_LOADOP_CLEAR;
+			blit.clear_color.a = 1;
+			blit.filter = SDL_GPU_FILTER_LINEAR;
+			SDL_BlitGPUTexture(commands, &blit);
+		}
+		if (!SDL_SubmitGPUCommandBuffer(commands))
+			ShowError("picture");
+		static const bool on = getenv("FLATOUT_STATS") != NULL;
+		Counts &c = s_counts;
+		if (++c.m_pictures == 100)
+		{
+			if (on)
+				fprintf(stderr, "a picture: %.1f draws, %.1f pipelines, %.1f targets, %.2f buffers overwritten, %.2f pictures sent\n", c.m_draws * 0.01, c.m_pipelines * 0.01, c.m_passes * 0.01,
+					c.m_overwritten * 0.01, c.m_uploads * 0.01);
+			c = Counts();
+		}
+		return D3D_OK;
+	}
+	// With antialiasing the card has to mix the samples of every pixel before the picture can be scaled or read
+	void Resolve()
+	{
+		EndPass();
+		if (!m_mixed)
+			return;
+		SDL_GPUColorTargetInfo target = {};
+		target.texture = m_screen->m_texture;
+		target.load_op = SDL_GPU_LOADOP_LOAD;
+		target.store_op = SDL_GPU_STOREOP_RESOLVE_AND_STORE;
+		target.resolve_texture = m_mixed->m_texture;
+		m_pass = SDL_BeginGPURenderPass(GetCommands(), &target, 1, NULL);
+		EndPass();
+	}
+	HRESULT GetFrontBufferData(UINT, IDirect3DSurface9 *surface)
+	{
+		D3DSURFACE_DESC desc;
+		D3DLOCKED_RECT locked;
+		surface->GetDesc(&desc);
+		if (desc.Width != m_parameters.BackBufferWidth || desc.Height != m_parameters.BackBufferHeight || desc.Format != D3DFMT_A8R8G8B8 || FAILED(surface->LockRect(&locked, NULL, 0)))
+			return D3DERR_INVALIDCALL;
+		Resolve();
+		s_uploader.Submit();
+		Uint32 size = desc.Width * desc.Height * 4;
+		SDL_GPUTextureRegion from = {};
+		SDL_GPUTextureTransferInfo to = {};
+		from.texture = (m_mixed ? m_mixed : m_screen)->m_texture;
+		from.w = desc.Width;
+		from.h = desc.Height;
+		from.d = 1;
+		to.transfer_buffer = Uploader::Make(size, SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD);
+		SDL_GPUCopyPass *pass = SDL_BeginGPUCopyPass(GetCommands());
+		SDL_DownloadFromGPUTexture(pass, &from, &to);
+		SDL_EndGPUCopyPass(pass);
+		SDL_GPUFence *fence = SDL_SubmitGPUCommandBufferAndAcquireFence(m_commands);
+		m_commands = NULL;
+		SDL_WaitForGPUFences(s_gpu, true, &fence, 1);
+		SDL_ReleaseGPUFence(s_gpu, fence);
+		const unsigned char *pixels = (const unsigned char *)SDL_MapGPUTransferBuffer(s_gpu, to.transfer_buffer, false);
+		for (Uint32 i = 0; pixels && i < size; i++)
+			((unsigned char *)locked.pBits)[i] = pixels[(i & 1) ? i : i ^ 2];	// red and blue change places
+		SDL_UnmapGPUTransferBuffer(s_gpu, to.transfer_buffer);
+		SDL_ReleaseGPUTransferBuffer(s_gpu, to.transfer_buffer);
+		surface->UnlockRect();
+		return pixels ? D3D_OK : D3DERR_INVALIDCALL;
+	}
+
+	HRESULT CreateTexture(UINT width, UINT height, UINT levels, DWORD usage, D3DFORMAT format, D3DPOOL pool, IDirect3DTexture9 **texture, HANDLE *)
+	{
+		*texture = new GpuFlatTexture(width, height, levels, usage, format, pool);
+		return D3D_OK;
+	}
+	HRESULT CreateCubeTexture(UINT edge, UINT levels, DWORD usage, D3DFORMAT format, D3DPOOL pool, IDirect3DCubeTexture9 **texture, HANDLE *)
+	{
+		*texture = new GpuCubeTexture(edge, levels, usage, format, pool);
+		return D3D_OK;
+	}
+	HRESULT CreateVertexBuffer(UINT size, DWORD, DWORD, D3DPOOL, IDirect3DVertexBuffer9 **buffer, HANDLE *)
+	{
+		*buffer = new GpuVertexBuffer(size, SDL_GPU_BUFFERUSAGE_VERTEX);
+		return D3D_OK;
+	}
+	HRESULT CreateIndexBuffer(UINT size, DWORD, D3DFORMAT, D3DPOOL, IDirect3DIndexBuffer9 **buffer, HANDLE *)
+	{
+		*buffer = new GpuIndexBuffer(size, SDL_GPU_BUFFERUSAGE_INDEX);
+		return D3D_OK;
+	}
+	HRESULT CreateDepthStencilSurface(UINT width, UINT height, D3DFORMAT format, D3DMULTISAMPLE_TYPE samples, DWORD, BOOL, IDirect3DSurface9 **surface, HANDLE *)
+	{
+		*surface = new GpuSurface(width, height, format, D3DUSAGE_DEPTHSTENCIL, GetSamples(samples));
+		return D3D_OK;
+	}
+	HRESULT CreateOffscreenPlainSurface(UINT width, UINT height, D3DFORMAT format, D3DPOOL pool, IDirect3DSurface9 **surface, HANDLE *)
+	{
+		*surface = new MemorySurface(width, height, format, 0, pool);
+		return D3D_OK;
+	}
+	HRESULT UpdateTexture(IDirect3DBaseTexture9 *source, IDirect3DBaseTexture9 *destination)
+	{
+		if (!source || !destination || source->GetType() != destination->GetType())
+			return D3DERR_INVALIDCALL;
+		GetGpuTexture(destination)->m_levels.CopyFrom(GetGpuTexture(source)->m_levels);
+		return D3D_OK;
+	}
+
+	HRESULT SetRenderTarget(DWORD, IDirect3DSurface9 *surface)
+	{
+		if (!surface)
+			return D3DERR_INVALIDCALL;
+		if (surface != m_target)
+			EndPass();
+		SetReference(m_target, surface);
+		D3DSURFACE_DESC desc;
+		surface->GetDesc(&desc);
+		m_viewport.X = m_viewport.Y = 0;	// Direct3D does this as well
+		m_viewport.Width = desc.Width;
+		m_viewport.Height = desc.Height;
+		m_viewport.MinZ = 0.0f;
+		m_viewport.MaxZ = 1.0f;
+		m_viewportChanged = true;
+		return D3D_OK;
+	}
+	HRESULT GetRenderTarget(DWORD, IDirect3DSurface9 **surface) { m_target->AddRef(); *surface = m_target; return D3D_OK; }
+	HRESULT SetDepthStencilSurface(IDirect3DSurface9 *surface)
+	{
+		if (surface != m_depth)
+			EndPass();
+		SetReference(m_depth, surface);
+		m_pipelineChanged = true;
+		return D3D_OK;
+	}
+	HRESULT GetDepthStencilSurface(IDirect3DSurface9 **surface)
+	{
+		*surface = m_depth;
+		if (!m_depth)
+			return D3DERR_NOTFOUND;
+		m_depth->AddRef();
+		return D3D_OK;
+	}
+	HRESULT BeginScene() { return D3D_OK; }
+	HRESULT EndScene() { return D3D_OK; }
+	// Nothing in the game reads the stencil
+	HRESULT Clear(DWORD, const RECT *, DWORD flags, D3DCOLOR color, float z, DWORD)
+	{
+		if (!m_depth)
+			flags &= ~D3DCLEAR_ZBUFFER;
+		if (!(flags & (D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER)))
+			return D3D_OK;
+		D3DSURFACE_DESC desc;
+		m_target->GetDesc(&desc);
+		if (!m_viewport.X && !m_viewport.Y && m_viewport.Width >= desc.Width && m_viewport.Height >= desc.Height)
+		{
+			EndPass();
+			return BeginPass(flags, color, z) ? D3D_OK : D3DERR_INVALIDCALL;
+		}
+		return ClearPart(flags, color, z);
+	}
+	// Only the viewport, with a triangle around it
+	HRESULT ClearPart(DWORD flags, D3DCOLOR color, float z)
+	{
+		if (!m_pass && !BeginPass())
+			return D3DERR_INVALIDCALL;
+		float width = (float)m_viewport.Width * 2 + 2, height = (float)m_viewport.Height * 2 + 2;
+		const float corners[3][4] = { { -1, -1, z, 1 }, { width, -1, z, 1 }, { -1, height, z, 1 } };
+		void *data;
+		m_clearVertices->Lock(0, 0, &data, D3DLOCK_DISCARD);
+		for (int i = 0; i < 3; i++)
+		{
+			memcpy((char *)data + i * CLEAR_STRIDE, corners[i], 16);
+			memcpy((char *)data + i * CLEAR_STRIDE + 16, &color, 4);
+		}
+		m_clearVertices->Use();
+		PipelineKey key = {};
+		const GpuPixelShader::Variant &pixel = m_clearShader->Get(0);
+		key.m_vertex = (size_t)m_screenShader->m_shader;
+		key.m_pixel = (size_t)pixel.m_shader;
+		key.m_type = D3DPT_TRIANGLELIST;
+		key.m_stride = CLEAR_STRIDE;
+		key.m_inputs[INPUT_POSITION] = PackInput(D3DDECLTYPE_FLOAT4, 0);
+		key.m_inputs[INPUT_COLOR] = PackInput(D3DDECLTYPE_D3DCOLOR, 16);
+		key.m_cull = D3DCULL_NONE;
+		key.m_depthTest = key.m_depthWrite = (flags & D3DCLEAR_ZBUFFER) != 0;
+		key.m_depthFunction = D3DCMP_ALWAYS;
+		key.m_samples = m_key.m_samples;
+		key.m_hasDepth = m_key.m_hasDepth;
+		key.m_mask = flags & D3DCLEAR_TARGET ? m_key.m_mask : 0;
+		SDL_GPUGraphicsPipeline *pipeline = GetPipeline(key, m_screenShader->m_inputs);
+		if (!pipeline)
+			return D3DERR_INVALIDCALL;
+		SDL_BindGPUGraphicsPipeline(m_pass, pipeline);
+		UseViewport();
+		SDL_GPUBufferBinding bindings[2] = { { m_clearVertices->m_buffer, 0 }, { m_noInput->m_buffer, 0 } };
+		SDL_BindGPUVertexBuffers(m_pass, 0, bindings, 2);
+		const float vertexData[8] = { 1.0f / m_viewport.Width, 1.0f / m_viewport.Height };
+		float pixelData[1 + NUM_PIXEL_CONSTANTS][4] = { { (float)D3DCMP_ALWAYS } };
+		SDL_PushGPUVertexUniformData(GetCommands(), 0, vertexData, sizeof(vertexData));
+		SDL_PushGPUFragmentUniformData(GetCommands(), 0, pixelData, sizeof(pixelData));
+		SDL_DrawGPUPrimitives(m_pass, 3, 1, 0, 0);
+		m_vertexPushed = m_pixelPushed = false;
+		m_pipelineChanged = true;
+		m_pipeline = NULL;
+		m_boundVertices = 0;
+		return D3D_OK;
+	}
+
+	HRESULT SetViewport(const D3DVIEWPORT9 *viewport) { m_viewport = *viewport; m_viewportChanged = true; return D3D_OK; }
+	HRESULT GetViewport(D3DVIEWPORT9 *viewport) { *viewport = m_viewport; return D3D_OK; }
+	HRESULT SetRenderState(D3DRENDERSTATETYPE state, DWORD value)
+	{
+		if (state >= NUM_RENDER_STATES)
+			return D3DERR_INVALIDCALL;
+		if (m_states[state] != value)
+		{
+			m_states[state] = value;
+			if (state == D3DRS_ALPHATESTENABLE || state == D3DRS_ALPHAFUNC || state == D3DRS_ALPHAREF)
+				m_pixelPushed = false;
+			else
+				m_pipelineChanged = true;
+		}
+		return D3D_OK;
+	}
+	HRESULT GetRenderState(D3DRENDERSTATETYPE state, DWORD *value)
+	{
+		if (state >= NUM_RENDER_STATES)
+			return D3DERR_INVALIDCALL;
+		*value = m_states[state];
+		return D3D_OK;
+	}
+	HRESULT SetTexture(DWORD stage, IDirect3DBaseTexture9 *texture)
+	{
+		if (stage >= NUM_SAMPLERS)
+			return D3DERR_INVALIDCALL;
+		SetReference(m_textures[stage], texture);
+		return D3D_OK;
+	}
+	HRESULT SetSamplerState(DWORD sampler, D3DSAMPLERSTATETYPE type, DWORD value)
+	{
+		if (sampler >= NUM_SAMPLERS || type >= NUM_SAMPLER_STATES)
+			return D3DERR_INVALIDCALL;
+		if (m_samplerStates[sampler][type] != value)
+		{
+			m_samplerStates[sampler][type] = value;
+			m_usedSamplers[sampler] = NULL;
+		}
+		return D3D_OK;
+	}
+	HRESULT GetSamplerState(DWORD sampler, D3DSAMPLERSTATETYPE type, DWORD *value)
+	{
+		if (sampler >= NUM_SAMPLERS || type >= NUM_SAMPLER_STATES)
+			return D3DERR_INVALIDCALL;
+		*value = m_samplerStates[sampler][type];
+		return D3D_OK;
+	}
+	// The shaders do all of this
+	HRESULT SetTransform(D3DTRANSFORMSTATETYPE, const D3DMATRIX *) { return D3D_OK; }
+	HRESULT SetMaterial(const D3DMATERIAL9 *) { return D3D_OK; }
+	HRESULT SetLight(DWORD, const D3DLIGHT9 *) { return D3D_OK; }
+	HRESULT LightEnable(DWORD, BOOL) { return D3D_OK; }
+	HRESULT SetTextureStageState(DWORD, D3DTEXTURESTAGESTATETYPE, DWORD) { return D3D_OK; }
+	HRESULT SetFVF(DWORD) { return D3DERR_INVALIDCALL; }
+
+	HRESULT CreateVertexDeclaration(const D3DVERTEXELEMENT9 *elements, IDirect3DVertexDeclaration9 **declaration) { *declaration = new VertexDeclaration(elements); return D3D_OK; }
+	HRESULT SetVertexDeclaration(IDirect3DVertexDeclaration9 *declaration)
+	{
+		if (m_declaration == declaration)
+			return D3D_OK;
+		SetReference(m_declaration, declaration);
+		m_onScreen = false;
+		memset(m_key.m_inputs, 0, sizeof(m_key.m_inputs));
+		for (size_t i = 0; declaration && i < static_cast<VertexDeclaration *>(declaration)->m_elements.size(); i++)
+		{
+			const D3DVERTEXELEMENT9 &element = static_cast<VertexDeclaration *>(declaration)->m_elements[i];
+			int input;
+			switch (element.Usage)
+			{
+			case D3DDECLUSAGE_POSITIONT: m_onScreen = true;	// falls through
+			case D3DDECLUSAGE_POSITION: input = INPUT_POSITION; break;
+			case D3DDECLUSAGE_NORMAL: input = INPUT_NORMAL; break;
+			case D3DDECLUSAGE_COLOR: input = INPUT_COLOR; break;
+			case D3DDECLUSAGE_TEXCOORD: input = INPUT_TEXCOORD0 + element.UsageIndex; break;
+			default: continue;
+			}
+			if (input < NUM_INPUTS)
+				m_key.m_inputs[input] = PackInput(element.Type, element.Offset);
+		}
+		m_pipelineChanged = true;
+		return D3D_OK;
+	}
+	HRESULT CreateVertexShader(const ShaderCode &code, IDirect3DVertexShader9 **shader) { *shader = new GpuVertexShader(WriteSpirvVertexShader(code)); return D3D_OK; }
+	HRESULT CreatePixelShader(const ShaderCode &code, IDirect3DPixelShader9 **shader) { *shader = new GpuPixelShader(code); return D3D_OK; }
+	// An effect that goes takes its shaders with it. The game frees effects only together with the device
+	HRESULT SetVertexShader(IDirect3DVertexShader9 *shader)
+	{
+		m_pipelineChanged |= m_vertexShader != shader;
+		m_vertexShader = static_cast<GpuVertexShader *>(shader);
+		return D3D_OK;
+	}
+	HRESULT SetPixelShader(IDirect3DPixelShader9 *shader)
+	{
+		m_pipelineChanged |= m_pixelShader != shader;
+		m_pixelShader = static_cast<GpuPixelShader *>(shader);
+		return D3D_OK;
+	}
+	HRESULT SetVertexShaderConstantF(UINT start, const float *data, UINT count)
+	{
+		if (start + count > NUM_VERTEX_CONSTANTS)
+			return D3DERR_INVALIDCALL;
+		memcpy(m_vertexData[1 + start], data, count * sizeof(m_vertexData[0]));
+		m_vertexPushed = false;
+		return D3D_OK;
+	}
+	HRESULT SetPixelShaderConstantF(UINT start, const float *data, UINT count)
+	{
+		if (start + count > NUM_PIXEL_CONSTANTS)
+			return D3DERR_INVALIDCALL;
+		// The versions 1.x only have numbers from -1 to 1
+		for (UINT i = 0; i < count * 4; i++)
+			m_pixelData[1 + start + i / 4][i % 4] = max(-1.0f, min(1.0f, data[i]));
+		m_pixelPushed = false;
+		return D3D_OK;
+	}
+	HRESULT SetStreamSource(UINT, IDirect3DVertexBuffer9 *buffer, UINT offset, UINT stride)
+	{
+		m_pipelineChanged |= m_key.m_stride != stride;
+		if (m_streamOffset != offset)
+			m_boundVertices = 0;
+		SetReference(m_vertices, buffer);
+		m_streamOffset = offset;
+		m_key.m_stride = stride;
+		return D3D_OK;
+	}
+	HRESULT SetIndices(IDirect3DIndexBuffer9 *buffer) { SetReference(m_indices, buffer); return D3D_OK; }
+
+	HRESULT DrawPrimitive(D3DPRIMITIVETYPE type, UINT start, UINT count)
+	{
+		if (!count || !Prepare(type))
+			return D3DERR_INVALIDCALL;
+		SDL_DrawGPUPrimitives(m_pass, GetNumVertices(type, count), 1, start, 0);
+		return D3D_OK;
+	}
+	HRESULT DrawIndexedPrimitive(D3DPRIMITIVETYPE type, INT base, UINT, UINT, UINT start, UINT count)
+	{
+		if (!count || !m_indices)
+			return D3DERR_INVALIDCALL;
+		GpuIndexBuffer *indices = static_cast<GpuIndexBuffer *>(m_indices);
+		indices->Use();
+		if (!Prepare(type))
+			return D3DERR_INVALIDCALL;
+		if (m_boundIndices != indices->m_version)
+		{
+			SDL_GPUBufferBinding binding = { indices->m_buffer, 0 };
+			SDL_BindGPUIndexBuffer(m_pass, &binding, SDL_GPU_INDEXELEMENTSIZE_16BIT);
+			m_boundIndices = indices->m_version;
+		}
+		SDL_DrawGPUIndexedPrimitives(m_pass, GetNumVertices(type, count), 1, start, base, 0);
+		return D3D_OK;
+	}
+	static UINT GetNumVertices(D3DPRIMITIVETYPE type, UINT count)
+	{
+		switch (type)
+		{
+		case D3DPT_LINELIST: return count * 2;
+		case D3DPT_LINESTRIP: return count + 1;
+		case D3DPT_TRIANGLELIST: return count * 3;
+		case D3DPT_TRIANGLESTRIP: return count + 2;
+		default: return count;
+		}
+	}
+
+	static DWORD PackInput(DWORD type, DWORD offset) { return 1u << 31 | type << 16 | offset; }
+	// inputs: a bit for each that the shader reads
+	SDL_GPUGraphicsPipeline *GetPipeline(const PipelineKey &key, unsigned int inputs)
+	{
+		auto found = m_pipelines.find(key);
+		if (found != m_pipelines.end())
+			return found->second;
+		static const SDL_GPUCompareOp functions[] = { SDL_GPU_COMPAREOP_ALWAYS, SDL_GPU_COMPAREOP_NEVER, SDL_GPU_COMPAREOP_LESS, SDL_GPU_COMPAREOP_EQUAL, SDL_GPU_COMPAREOP_LESS_OR_EQUAL,
+			SDL_GPU_COMPAREOP_GREATER, SDL_GPU_COMPAREOP_NOT_EQUAL, SDL_GPU_COMPAREOP_GREATER_OR_EQUAL, SDL_GPU_COMPAREOP_ALWAYS };
+		static const SDL_GPUBlendFactor blends[] = { SDL_GPU_BLENDFACTOR_ONE, SDL_GPU_BLENDFACTOR_ZERO, SDL_GPU_BLENDFACTOR_ONE, SDL_GPU_BLENDFACTOR_SRC_COLOR,
+			SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_COLOR, SDL_GPU_BLENDFACTOR_SRC_ALPHA, SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA, SDL_GPU_BLENDFACTOR_DST_ALPHA,
+			SDL_GPU_BLENDFACTOR_ONE_MINUS_DST_ALPHA, SDL_GPU_BLENDFACTOR_DST_COLOR, SDL_GPU_BLENDFACTOR_ONE_MINUS_DST_COLOR };
+		static const SDL_GPUPrimitiveType types[] = { SDL_GPU_PRIMITIVETYPE_POINTLIST, SDL_GPU_PRIMITIVETYPE_POINTLIST, SDL_GPU_PRIMITIVETYPE_LINELIST, SDL_GPU_PRIMITIVETYPE_LINESTRIP,
+			SDL_GPU_PRIMITIVETYPE_TRIANGLELIST, SDL_GPU_PRIMITIVETYPE_TRIANGLESTRIP };
+		static const SDL_GPUVertexElementFormat formats[] = { SDL_GPU_VERTEXELEMENTFORMAT_FLOAT, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3,
+			SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM };
+		SDL_GPUGraphicsPipeline *&pipeline = m_pipelines[key];
+		pipeline = NULL;
+		if (!key.m_type || key.m_type >= SDL_arraysize(types))	// a fan, which the game does not have
+			return NULL;
+
+		SDL_GPUGraphicsPipelineCreateInfo info = {};
+		info.vertex_shader = (SDL_GPUShader *)(size_t)key.m_vertex;
+		info.fragment_shader = (SDL_GPUShader *)(size_t)key.m_pixel;
+		info.primitive_type = types[key.m_type];
+		SDL_GPUVertexBufferDescription buffers[2] = { { 0, key.m_stride, SDL_GPU_VERTEXINPUTRATE_VERTEX, 0 }, { 1, 16, SDL_GPU_VERTEXINPUTRATE_INSTANCE, 0 } };
+		SDL_GPUVertexAttribute attributes[NUM_INPUTS];
+		Uint32 numAttributes = 0;
+		for (Uint32 i = 0; i < NUM_INPUTS; i++)
+		{
+			if (!(inputs & 1u << i))
+				continue;
+			DWORD input = key.m_inputs[i], type = input >> 16 & 255;
+			SDL_GPUVertexAttribute &attribute = attributes[numAttributes++];
+			attribute.location = i;
+			attribute.buffer_slot = !input;
+			attribute.format = input && type < SDL_arraysize(formats) ? formats[type] : SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4;
+			attribute.offset = input & 0xFFFF;
+		}
+		info.vertex_input_state.vertex_buffer_descriptions = buffers;
+		info.vertex_input_state.num_vertex_buffers = 2;
+		info.vertex_input_state.vertex_attributes = attributes;
+		info.vertex_input_state.num_vertex_attributes = numAttributes;
+
+		float bias, slope;
+		memcpy(&bias, &key.m_bias, 4);
+		memcpy(&slope, &key.m_slope, 4);
+		info.rasterizer_state.cull_mode = key.m_cull == D3DCULL_NONE ? SDL_GPU_CULLMODE_NONE : key.m_cull == D3DCULL_CW ? SDL_GPU_CULLMODE_FRONT : SDL_GPU_CULLMODE_BACK;
+		info.rasterizer_state.front_face = SDL_GPU_FRONTFACE_CLOCKWISE;
+		info.rasterizer_state.enable_depth_bias = bias != 0.0f || slope != 0.0f;
+		info.rasterizer_state.depth_bias_constant_factor = bias * 16777216.0f;
+		info.rasterizer_state.depth_bias_slope_factor = slope;
+		info.rasterizer_state.enable_depth_clip = true;
+		info.multisample_state.sample_count = (SDL_GPUSampleCount)key.m_samples;
+		info.depth_stencil_state.enable_depth_test = key.m_depthTest != 0;
+		info.depth_stencil_state.enable_depth_write = key.m_depthTest && key.m_depthWrite;
+		info.depth_stencil_state.compare_op = functions[key.m_depthFunction <= 8 ? key.m_depthFunction : 0];
+
+		SDL_GPUColorTargetDescription target = {};
+		target.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+		SDL_GPUColorTargetBlendState &blend = target.blend_state;
+		blend.enable_blend = key.m_blend != 0;
+		blend.src_color_blendfactor = blend.src_alpha_blendfactor = blends[key.m_source < SDL_arraysize(blends) ? key.m_source : 0];
+		blend.dst_color_blendfactor = blend.dst_alpha_blendfactor = blends[key.m_destination < SDL_arraysize(blends) ? key.m_destination : 0];
+		blend.color_blend_op = blend.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
+		blend.enable_color_write_mask = true;
+		blend.color_write_mask = (SDL_GPUColorComponentFlags)key.m_mask;
+		info.target_info.color_target_descriptions = &target;
+		info.target_info.num_color_targets = 1;
+		info.target_info.has_depth_stencil_target = key.m_hasDepth != 0;
+		info.target_info.depth_stencil_format = GetDepthFormat();
+		pipeline = info.vertex_shader && info.fragment_shader ? SDL_CreateGPUGraphicsPipeline(s_gpu, &info) : NULL;
+		if (!pipeline)
+			ShowError("pipeline");
+		return pipeline;
+	}
+	SDL_GPUSampler *GetSampler(const DWORD (&states)[NUM_SAMPLER_STATES])
+	{
+		std::vector<DWORD> key = { states[D3DSAMP_ADDRESSU], states[D3DSAMP_ADDRESSV], states[D3DSAMP_ADDRESSW], states[D3DSAMP_MINFILTER], states[D3DSAMP_MAGFILTER],
+			states[D3DSAMP_MIPFILTER], states[D3DSAMP_MAXANISOTROPY] };
+		SDL_GPUSampler *&sampler = m_samplers[key];
+		if (sampler)
+			return sampler;
+		static const SDL_GPUSamplerAddressMode addresses[] = { SDL_GPU_SAMPLERADDRESSMODE_REPEAT, SDL_GPU_SAMPLERADDRESSMODE_REPEAT, SDL_GPU_SAMPLERADDRESSMODE_MIRRORED_REPEAT,
+			SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE };
+		SDL_GPUSamplerCreateInfo info = {};
+		info.address_mode_u = addresses[states[D3DSAMP_ADDRESSU] & 3];
+		info.address_mode_v = addresses[states[D3DSAMP_ADDRESSV] & 3];
+		info.address_mode_w = addresses[states[D3DSAMP_ADDRESSW] & 3];
+		info.min_filter = states[D3DSAMP_MINFILTER] >= D3DTEXF_LINEAR ? SDL_GPU_FILTER_LINEAR : SDL_GPU_FILTER_NEAREST;
+		info.mag_filter = states[D3DSAMP_MAGFILTER] >= D3DTEXF_LINEAR ? SDL_GPU_FILTER_LINEAR : SDL_GPU_FILTER_NEAREST;
+		info.mipmap_mode = states[D3DSAMP_MIPFILTER] >= D3DTEXF_LINEAR ? SDL_GPU_SAMPLERMIPMAPMODE_LINEAR : SDL_GPU_SAMPLERMIPMAPMODE_NEAREST;
+		info.max_lod = states[D3DSAMP_MIPFILTER] == D3DTEXF_NONE ? 0.25f : 1000.0f;	// the largest level alone, but still with both filters
+		info.enable_anisotropy = states[D3DSAMP_MINFILTER] == D3DTEXF_ANISOTROPIC && states[D3DSAMP_MAXANISOTROPY] > 1;
+		info.max_anisotropy = (float)min(states[D3DSAMP_MAXANISOTROPY], (DWORD)16);
+		sampler = SDL_CreateGPUSampler(s_gpu, &info);
+		if (!sampler)
+			ShowError("sampler");
+		return sampler;
+	}
+
+	void UseViewport()
+	{
+		SDL_GPUViewport viewport = { (float)m_viewport.X, (float)m_viewport.Y, (float)m_viewport.Width, (float)m_viewport.Height, 0, 1 };
+		SDL_Rect scissor = { (int)m_viewport.X, (int)m_viewport.Y, (int)m_viewport.Width, (int)m_viewport.Height };
+		SDL_SetGPUViewport(m_pass, &viewport);
+		SDL_SetGPUScissor(m_pass, &scissor);
+		float pixel[2] = { 1.0f / m_viewport.Width, 1.0f / m_viewport.Height };
+		if (memcmp(m_vertexData[0], pixel, sizeof(pixel)))
+		{
+			memcpy(m_vertexData[0], pixel, sizeof(pixel));
+			m_vertexPushed = false;
+		}
+		m_viewportChanged = false;
+	}
+
+	// Everything that has to be there before a call that draws
+	bool Prepare(D3DPRIMITIVETYPE type)
+	{
+		if (!m_vertices || !m_declaration || !m_vertexShader || !m_pixelShader)
+			return false;
+		s_counts.m_draws++;
+		unsigned int cubes = 0;
+		GpuTexture *textures[NUM_SAMPLERS];
+		for (int i = 0; i < NUM_SAMPLERS; i++)
+		{
+			textures[i] = GetGpuTexture(m_textures[i]);
+			if (!textures[i])
+				textures[i] = m_noTexture;
+			textures[i]->Use();
+			if (!textures[i]->m_texture)
+				textures[i] = m_noTexture;
+			cubes |= textures[i]->m_cube ? 1u << i : 0;
+		}
+		GpuVertexBuffer *vertices = static_cast<GpuVertexBuffer *>(m_vertices);
+		vertices->Use();
+		if (!m_pass && !BeginPass())
+			return false;
+
+		GpuVertexShader *vertexShader = m_onScreen ? m_screenShader : m_vertexShader;
+		if (m_pipelineChanged || m_key.m_type != (DWORD)type || m_cubes != cubes)
+		{
+			const GpuPixelShader::Variant &pixel = m_pixelShader->Get(cubes);
+			m_cubes = cubes;
+			m_numSamplers = pixel.m_numSamplers;
+			m_key.m_vertex = (size_t)vertexShader->m_shader;
+			m_key.m_pixel = (size_t)pixel.m_shader;
+			m_key.m_type = type;
+			m_key.m_cull = m_states[D3DRS_CULLMODE];
+			m_key.m_bias = m_states[D3DRS_DEPTHBIAS];
+			m_key.m_slope = m_states[D3DRS_SLOPESCALEDEPTHBIAS];
+			m_key.m_depthTest = m_states[D3DRS_ZENABLE] && m_depth;
+			m_key.m_depthWrite = m_states[D3DRS_ZWRITEENABLE] != 0;
+			m_key.m_depthFunction = m_states[D3DRS_ZFUNC];
+			m_key.m_blend = m_states[D3DRS_ALPHABLENDENABLE] != 0;
+			m_key.m_source = m_key.m_blend ? m_states[D3DRS_SRCBLEND] : (DWORD)D3DBLEND_ONE;
+			m_key.m_destination = m_key.m_blend ? m_states[D3DRS_DESTBLEND] : (DWORD)D3DBLEND_ZERO;
+			SDL_GPUGraphicsPipeline *pipeline = GetPipeline(m_key, vertexShader->m_inputs);
+			if (!pipeline)
+				return false;
+			if (m_pipeline != pipeline)
+			{
+				SDL_BindGPUGraphicsPipeline(m_pass, pipeline);
+				s_counts.m_pipelines++;
+			}
+			m_pipeline = pipeline;
+			m_pipelineChanged = false;
+		}
+		if (m_viewportChanged)
+			UseViewport();
+		if (m_boundVertices != vertices->m_version)
+		{
+			SDL_GPUBufferBinding bindings[2] = { { vertices->m_buffer, m_streamOffset }, { m_noInput->m_buffer, 0 } };
+			SDL_BindGPUVertexBuffers(m_pass, 0, bindings, 2);
+			m_boundVertices = vertices->m_version;
+		}
+		for (int i = 0; i < m_numSamplers; i++)
+		{
+			SDL_GPUSampler *&sampler = m_usedSamplers[i];
+			if (sampler && m_boundTextures[i] == textures[i]->m_version && m_boundSamplers[i] == sampler)
+				continue;
+			if (!sampler)
+				sampler = GetSampler(m_samplerStates[i]);
+			SDL_GPUTextureSamplerBinding binding = { textures[i]->m_texture, sampler };
+			SDL_BindGPUFragmentSamplers(m_pass, i, &binding, 1);
+			m_boundTextures[i] = textures[i]->m_version;
+			m_boundSamplers[i] = sampler;
+		}
+		int numConstants = vertexShader->m_numConstants;
+		if (!m_vertexPushed || m_numPushed < numConstants)
+		{
+			SDL_PushGPUVertexUniformData(m_commands, 0, m_vertexData, (1 + numConstants) * 16);
+			m_vertexPushed = true;
+			m_numPushed = numConstants;
+		}
+		if (!m_pixelPushed)
+		{
+			m_pixelData[0][0] = (float)(m_states[D3DRS_ALPHATESTENABLE] ? m_states[D3DRS_ALPHAFUNC] : D3DCMP_ALWAYS);
+			m_pixelData[0][1] = (float)(m_states[D3DRS_ALPHAREF] & 255);
+			SDL_PushGPUFragmentUniformData(m_commands, 0, m_pixelData, sizeof(m_pixelData));
+			m_pixelPushed = true;
+		}
+		return true;
+	}
+
+	D3DPRESENT_PARAMETERS m_parameters;
+	SDL_GPUCommandBuffer *m_commands = NULL;
+	SDL_GPURenderPass *m_pass = NULL;
+	GpuSurface *m_screen = NULL, *m_mixed = NULL;
+	IDirect3DSurface9 *m_target = NULL, *m_depth = NULL;
+	D3DVIEWPORT9 m_viewport = {};
+	DWORD m_states[NUM_RENDER_STATES] = {}, m_samplerStates[NUM_SAMPLERS][NUM_SAMPLER_STATES] = {};
+	IDirect3DBaseTexture9 *m_textures[NUM_SAMPLERS] = {};
+	IDirect3DVertexBuffer9 *m_vertices = NULL;
+	IDirect3DIndexBuffer9 *m_indices = NULL;
+	IDirect3DVertexDeclaration9 *m_declaration = NULL;
+	UINT m_streamOffset = 0;
+	GpuVertexShader *m_vertexShader = NULL, *m_screenShader;	// the second for positions that are on the screen already
+	GpuPixelShader *m_pixelShader = NULL, *m_clearShader;
+	GpuVertexBuffer *m_noInput, *m_clearVertices;
+	GpuFlatTexture *m_noTexture;
+	float m_vertexData[1 + NUM_VERTEX_CONSTANTS][4] = {}, m_pixelData[1 + NUM_PIXEL_CONSTANTS][4] = {};		// the first line is for SpirvShader
+	std::map<PipelineKey, SDL_GPUGraphicsPipeline *> m_pipelines;
+	std::map<std::vector<DWORD>, SDL_GPUSampler *> m_samplers;
+
+	// What is bound
+	PipelineKey m_key = {};
+	SDL_GPUGraphicsPipeline *m_pipeline = NULL;
+	bool m_pipelineChanged = true, m_viewportChanged = true, m_vertexPushed = false, m_pixelPushed = false;
+	bool m_onScreen = false;
+	int m_numPushed = 0, m_numSamplers = 0;
+	unsigned int m_cubes = 0, m_boundVertices = 0, m_boundIndices = 0, m_boundTextures[NUM_SAMPLERS] = {};
+	SDL_GPUSampler *m_usedSamplers[NUM_SAMPLERS] = {}, *m_boundSamplers[NUM_SAMPLERS] = {};		// for the states of the game, and what is bound
+};
+}
+
+bool OpenGpuWindow(SDL_Window *window)
+{
+	SDL_PropertiesID wanted = SDL_CreateProperties();
+	SDL_SetBooleanProperty(wanted, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_SPIRV_BOOLEAN, true);
+	SDL_SetBooleanProperty(wanted, SDL_PROP_GPU_DEVICE_CREATE_DEBUGMODE_BOOLEAN, getenv("FLATOUT_GPU_DEBUG") != NULL);
+	SDL_SetStringProperty(wanted, SDL_PROP_GPU_DEVICE_CREATE_NAME_STRING, "vulkan");
+#ifdef SDL_PROP_GPU_DEVICE_CREATE_FEATURE_DEPTH_CLAMPING_BOOLEAN
+	// Not on every card, and not needed
+	SDL_SetBooleanProperty(wanted, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_DEPTH_CLAMPING_BOOLEAN, false);
+	SDL_SetBooleanProperty(wanted, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_CLIP_DISTANCE_BOOLEAN, false);
+	SDL_SetBooleanProperty(wanted, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_INDIRECT_DRAW_FIRST_INSTANCE_BOOLEAN, false);
+#endif
+	s_gpu = SDL_CreateGPUDeviceWithProperties(wanted);
+	SDL_DestroyProperties(wanted);
+	if (!s_gpu || !SDL_ClaimWindowForGPUDevice(s_gpu, window))
+	{
+		fprintf(stderr, "no Vulkan, so OpenGL: %s\n", SDL_GetError());
+		if (s_gpu)
+			SDL_DestroyGPUDevice(s_gpu);
+		s_gpu = NULL;
+		return false;
+	}
+	s_gpuWindow = window;
+	return true;
+}
+bool SetGpuVsync(bool wanted)
+{
+	SDL_SetGPUAllowedFramesInFlight(s_gpu, 1);	// the card is at most one picture behind
+	if (!wanted)
+	{
+		static const SDL_GPUPresentMode modes[] = { SDL_GPU_PRESENTMODE_IMMEDIATE, SDL_GPU_PRESENTMODE_MAILBOX };
+		for (SDL_GPUPresentMode mode : modes)
+		{
+			if (SDL_WindowSupportsGPUPresentMode(s_gpu, s_gpuWindow, mode) && SDL_SetGPUSwapchainParameters(s_gpu, s_gpuWindow, SDL_GPU_SWAPCHAINCOMPOSITION_SDR, mode))
+				return false;
+		}
+	}
+	return true;
+}
+void CloseGpuWindow()
+{
+	if (!s_gpu)
+		return;
+	SDL_WaitForGPUIdle(s_gpu);
+	SDL_ReleaseWindowFromGPUDevice(s_gpu, s_gpuWindow);
+	SDL_DestroyGPUDevice(s_gpu);
+	s_gpu = NULL;
+	s_gpuWindow = NULL;
+}
+IDirect3DDevice9 *CreateGpuDevice(const D3DPRESENT_PARAMETERS &parameters)
+{
+	return s_opened ? NULL : new GpuDevice(parameters);
+}

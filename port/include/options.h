@@ -9,7 +9,7 @@ enum
 	OPTION_SMOOTH,		// pictures between the steps of the simulation
 	OPTION_LIMIT,		// pictures per second, 0 as many as the screen shows, -1 without limit
 	OPTION_VSYNC,
-	OPTION_RENDERER,	// 3.3 does not use what OpenGL 4.6 has, 0 and 4.6 do when it is there
+	OPTION_RENDERER,	// 1 is Vulkan, all others OpenGL. 3.3 does not use what OpenGL 4.6 has, 0 and 4.6 do when it is there
 	NUM_PORT_OPTIONS
 };
 float GetPortOption(int option);

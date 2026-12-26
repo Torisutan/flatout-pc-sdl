@@ -7,6 +7,7 @@
 #include <dinput.h>
 #include <windows.h>
 #include "Port.h"
+#include "Resources.h"
 #include "Window.h"
 
 static bool s_fullScreen = true;
@@ -50,6 +51,18 @@ bool OpenGlWindow(HWND window)
 	if (!s_waitsForScreen)
 		SDL_GL_SetSwapInterval(0);
 	return true;
+}
+IDirect3DDevice9 *CreatePictureDevice(HWND window, const D3DPRESENT_PARAMETERS &parameters)
+{
+	if (!window || !window->m_vulkan)
+		g_pictureDevice = CreateGlDevice(window, parameters);
+	else
+	{
+		s_window = window;
+		s_waitsForScreen = SetGpuVsync(!IsReplay() && GetPortOption(OPTION_VSYNC) != 0.0f);
+		g_pictureDevice = CreateGpuDevice(parameters);
+	}
+	return g_pictureDevice;
 }
 bool HasGlExtension(const char *name) { return SDL_GL_ExtensionSupported(name); }
 void *FindGlFunction(const char *name) { return (void *)SDL_GL_GetProcAddress(name); }
@@ -305,7 +318,7 @@ ATOM RegisterClassA(const WNDCLASSA *window) { s_class = *window; s_className = 
 BOOL UnregisterClassA(LPCSTR, HINSTANCE) { return TRUE; }
 HWND CreateWindowExA(DWORD, LPCSTR, LPCSTR title, DWORD, int, int, int width, int height, HWND, HMENU, HINSTANCE, LPVOID)
 {
-	HWND window = new HWND__{ s_class.lpfnWndProc, s_className, width, height, NULL, NULL };
+	HWND window = new HWND__{ s_class.lpfnWndProc, s_className, width, height, NULL, NULL, false };
 	if (s_picture)
 	{
 		if (!SDL_Init(SDL_INIT_VIDEO))
@@ -318,10 +331,18 @@ HWND CreateWindowExA(DWORD, LPCSTR, LPCSTR title, DWORD, int, int, int width, in
 		SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
 		SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
 		SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 0);
-		SDL_WindowFlags flags = SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+		SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
 		if (s_fullScreen && !getenv("FLATOUT_WINDOW") && !IsReplay())
 			flags |= SDL_WINDOW_FULLSCREEN;
-		window->m_window = SDL_CreateWindow(title, width, height, flags);
+		if (GetPortOption(OPTION_RENDERER) == 1.0f)
+		{
+			window->m_window = SDL_CreateWindow(title, width, height, flags);
+			window->m_vulkan = window->m_window && OpenGpuWindow(window->m_window);
+			if (window->m_window && !window->m_vulkan)
+				SDL_DestroyWindow(window->m_window);
+		}
+		if (!window->m_vulkan)
+			window->m_window = SDL_CreateWindow(title, width, height, flags | SDL_WINDOW_OPENGL);
 		if (!window->m_window)
 		{
 			fprintf(stderr, "no window: %s\n", SDL_GetError());
@@ -338,6 +359,8 @@ BOOL DestroyWindow(HWND window)
 {
 	if (window->m_context)
 		SDL_GL_DestroyContext(window->m_context);
+	if (window->m_vulkan)
+		CloseGpuWindow();
 	if (window->m_window)
 		SDL_DestroyWindow(window->m_window);
 	if (s_window == window)

@@ -57,7 +57,7 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
   - [x] The page in the languages of the game. Only Russian is in English, as the font of the dialog has no Russian letters
   - [ ] Larger textures or models in place of those of the game
 - **OpenGL 4.6**
-  - [x] Used by itself where it is there, or off with the option "OpenGL": the constants of all draws in memory that stays mapped, and draws between which only constants change in one call.
+  - [x] Used by itself where it is there, or off with the option "Renderer": the constants of all draws in memory that stays mapped, and draws between which only constants change in one call.
         220 to 670 calls instead of 850 to 2470 in a picture, a tenth fewer instructions of the processor. Checked on a Radeon only: 13 pictures of 6 tracks differ from those of 3.3
         by one level in at most 12 pixels, no errors of OpenGL, nothing from ASan and UBSan. Not checked with the drivers of NVIDIA, Intel and Windows
   - [ ] Textures without binding, and the layouts of the vertices read by the shader: 100 to 400 changes of them in a picture still end a bundle
@@ -67,7 +67,10 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
 - **Vulkan** with the GPU interface of SDL3, which also brings Metal for macOS and Direct3D 12 for Windows. The Pi has what it needs, but for depth clamping, which can be left out
   - [x] The shaders of the game as SPIR-V, written by the port itself (`SpirvShader`), so that it needs no compiler for shaders. All of five tracks are valid for `spirv-val`, and the 71
         different ones give the same as their GLSL in 40 runs each with random numbers, both calculated by a script. Not run on a graphics card yet
-  - [ ] The renderer
+  - [x] The renderer (`GpuRenderer`), as a choice in the settings. Checked on a Radeon: 12 pictures of 4 tracks, 2 to 6 of 100 pixels differ from OpenGL, in the one that was counted nearly all
+        by one level and the others at edges, where OpenGL decides ties the other way as it draws upside down. Also antialiasing, clearing a part, a live race, the checks of SDL, ASan and UBSan,
+        and OpenGL when there is no Vulkan. Not checked with the validation layers of Vulkan, with other cards and on Windows
+  - [ ] Whether it is faster on the Raspberry Pi
 - **Button symbols that follow the input**: Xbox or PlayStation symbols as soon as a button of such a gamepad is pressed, Enter and Esc again with the keyboard.
   SDL knows the kind of gamepad, and the game knows which controller was used last. What is still in the game files and what has to be drawn:
   [HIDDEN_FEATURES.md](HIDDEN_FEATURES.md)

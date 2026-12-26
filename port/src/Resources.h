@@ -146,5 +146,8 @@ struct Adapter : Counted<IDirect3D9>
 
 IDirect3DDevice9 *CreateNullDevice(HWND window, const D3DPRESENT_PARAMETERS &parameters);
 IDirect3DDevice9 *CreateGlDevice(HWND window, const D3DPRESENT_PARAMETERS &parameters);
+IDirect3DDevice9 *CreateGpuDevice(const D3DPRESENT_PARAMETERS &parameters);
+IDirect3DDevice9 *CreatePictureDevice(HWND window, const D3DPRESENT_PARAMETERS &parameters);	// the one of these two for which the window was made
+extern IDirect3DDevice9 *g_pictureDevice;	// NULL without a picture
 
 #endif

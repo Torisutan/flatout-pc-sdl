@@ -55,6 +55,7 @@ The game draws with Direct3D 9 and with effect files of D3DX (`data/shader/*.sha
 | `ShaderCode` | the assembly of the shaders (`vs.1.1`, `ps.1.1`) as a list of instructions |
 | `Pictures` | picture formats, with reading and writing of DXT |
 | `GlRenderer.cpp`, `GlShader` | OpenGL 3.3, or 3.1 with samplers. Only these files know OpenGL |
+| `GpuRenderer.cpp`, `SpirvShader` | Vulkan with the GPU interface of SDL. Only when chosen, and OpenGL takes over when there is no Vulkan. `FLATOUT_GPU_DEBUG=1` turns on the checks of SDL |
 | `NullRenderer.cpp` | draws nothing, for comparing the simulation |
 
 A new backend is a class behind `IDirect3DDevice9` that gets the shaders as instructions. The OpenGL one only uses what OpenGL ES 3.0 has too, but for the anisotropic

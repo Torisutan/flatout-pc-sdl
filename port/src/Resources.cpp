@@ -181,7 +181,15 @@ void Adapter::GetCaps(D3DCAPS9 *caps)
 	caps->PixelShaderVersion = D3DPS_VERSION(2, 0);
 }
 
+IDirect3DDevice9 *g_pictureDevice;
+
+void ShowPictureAgain()
+{
+	if (g_pictureDevice)
+		g_pictureDevice->Present(NULL, NULL, NULL, NULL);
+}
+
 extern "C" IDirect3D9 *Direct3DCreate9(UINT)
 {
-	return HasPicture() ? new Adapter("OpenGL", CreateGlDevice) : new Adapter("No renderer", CreateNullDevice);
+	return HasPicture() ? new Adapter("SDL", CreatePictureDevice) : new Adapter("No renderer", CreateNullDevice);
 }
