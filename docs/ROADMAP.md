@@ -65,7 +65,8 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
         The cause is not known
   (indirect), textures without binding, shaders compiled to SPIR-V. Chosen by itself where the driver has it. The present one stays for others, such as the Raspberry Pi 4 with OpenGL 3.1
 - **Vulkan** with the GPU interface of SDL3, which also brings Metal for macOS and Direct3D 12 for Windows. The Pi has what it needs, but for depth clamping, which can be left out
-  - [ ] The shaders of the game as SPIR-V, written by the port itself, so that it needs no compiler for shaders
+  - [x] The shaders of the game as SPIR-V, written by the port itself (`SpirvShader`), so that it needs no compiler for shaders. All of five tracks are valid for `spirv-val`, and the 71
+        different ones give the same as their GLSL in 40 runs each with random numbers, both calculated by a script. Not run on a graphics card yet
   - [ ] The renderer
 - **Button symbols that follow the input**: Xbox or PlayStation symbols as soon as a button of such a gamepad is pressed, Enter and Esc again with the keyboard.
   SDL knows the kind of gamepad, and the game knows which controller was used last. What is still in the game files and what has to be drawn:

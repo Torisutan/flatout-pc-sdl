@@ -1,0 +1,384 @@
+#include "SpirvShader.h"
+#include <map>
+#include <string.h>
+
+// The shaders have no branches, so a register is just the number of the value that was last written to it
+namespace
+{
+typedef unsigned int Id;
+typedef std::vector<unsigned int> Words;
+
+enum Op
+{
+	OpExtInstImport = 11, OpExtInst = 12, OpMemoryModel = 14, OpEntryPoint = 15, OpExecutionMode = 16, OpCapability = 17, OpTypeVoid = 19, OpTypeBool = 20, OpTypeInt = 21,
+	OpTypeFloat = 22, OpTypeVector = 23, OpTypeImage = 25, OpTypeSampledImage = 27, OpTypeArray = 28, OpTypeStruct = 30, OpTypePointer = 32, OpTypeFunction = 33,
+	OpConstant = 43, OpConstantComposite = 44, OpFunction = 54, OpFunctionEnd = 56, OpVariable = 59, OpLoad = 61, OpStore = 62, OpAccessChain = 65, OpDecorate = 71,
+	OpMemberDecorate = 72, OpVectorShuffle = 79, OpCompositeConstruct = 80, OpCompositeExtract = 81, OpImageSampleImplicitLod = 87, OpConvertFToS = 110, OpFNegate = 127,
+	OpIAdd = 128, OpFAdd = 129, OpFSub = 131, OpFMul = 133, OpFDiv = 136, OpDot = 148, OpLogicalOr = 166, OpLogicalAnd = 167, OpSelect = 169, OpFOrdEqual = 180,
+	OpFOrdNotEqual = 182, OpFOrdLessThan = 184, OpFOrdGreaterThan = 186, OpFOrdLessThanEqual = 188, OpFOrdGreaterThanEqual = 190, OpSelectionMerge = 247, OpLabel = 248,
+	OpBranchConditional = 250, OpKill = 252, OpReturn = 253
+};
+enum Extended { FAbs = 4, Floor = 8, InverseSqrt = 32, FMin = 37, FMax = 40, FClamp = 43 };		// of GLSL.std.450
+enum Storage { UniformConstant = 0, Input = 1, Uniform = 2, Output = 3 };
+enum Decoration { Block = 2, ArrayStride = 6, BuiltIn = 11, Location = 30, Binding = 33, DescriptorSet = 34, Offset = 35 };
+
+struct Writer
+{
+	Writer(bool pixel, int numConstants, unsigned int cubes) : m_pixel(pixel), m_cubes(cubes)
+	{
+		m_result.m_numConstants = numConstants;
+		m_extended = NewId();
+		m_void = Type(OpTypeVoid);
+		m_bool = Type(OpTypeBool);
+		m_int = Type(OpTypeInt, { 32, 1 });
+		m_float = Type(OpTypeFloat, { 32 });
+		for (Id size = 2; size <= 4; size++)
+			m_vector[size] = Type(OpTypeVector, { m_float, size });
+		m_vectorBool = Type(OpTypeVector, { m_bool, 4 });
+		m_main = NewId();
+		m_zero = Splat(0);
+		m_one = Splat(1);
+
+		// The four numbers of the port and the constants of the game in one block
+		Id length = Type(OpTypeInt, { 32, 0 }), count = NewId();
+		Add(m_globals, OpConstant, { length, count, (Id)numConstants });
+		Id array = Type(OpTypeArray, { m_vector[4], count }), block = Type(OpTypeStruct, { m_vector[4], array });
+		Add(m_decorations, OpDecorate, { array, ArrayStride, 16 });
+		Add(m_decorations, OpDecorate, { block, Block });
+		Add(m_decorations, OpMemberDecorate, { block, 0, Offset, 0 });
+		Add(m_decorations, OpMemberDecorate, { block, 1, Offset, 16 });
+		m_block = Variable(block, Uniform);
+		m_blockVector = Type(OpTypePointer, { Uniform, m_vector[4] });
+		Add(m_decorations, OpDecorate, { m_block, DescriptorSet, pixel ? 3u : 1u });
+		Add(m_decorations, OpDecorate, { m_block, Binding, 0 });
+		m_port = Load(m_vector[4], Value(OpAccessChain, m_blockVector, { m_block, Integer(0) }));
+	}
+
+	Id NewId() { return m_numIds++; }
+	static void Add(Words &to, Op op, const Words &operands)
+	{
+		to.push_back((Id)(operands.size() + 1) << 16 | op);
+		to.insert(to.end(), operands.begin(), operands.end());
+	}
+	Id Type(Op op, const Words &operands = Words())
+	{
+		Words key = operands, all = { 0 };
+		key.push_back(op);
+		Id &type = m_types[key];	// each may be there only once
+		if (!type)
+		{
+			type = all[0] = NewId();
+			all.insert(all.end(), operands.begin(), operands.end());
+			Add(m_globals, op, all);
+		}
+		return type;
+	}
+	Id Variable(Id type, Storage storage)
+	{
+		Id pointer = Type(OpTypePointer, { storage, type }), variable = NewId();
+		Add(m_globals, OpVariable, { pointer, variable, storage });
+		return variable;
+	}
+	// One that goes from one stage to the next
+	Id Interface(Id type, Storage storage, Decoration decoration, Id number)
+	{
+		Id variable = Variable(type, storage);
+		Add(m_decorations, OpDecorate, { variable, decoration, number });
+		m_interface.push_back(variable);
+		return variable;
+	}
+	Id Constant(Id type, Id bits)
+	{
+		Id &constant = m_constants[std::make_pair(type, bits)];
+		if (!constant)
+		{
+			constant = NewId();
+			Add(m_globals, OpConstant, { type, constant, bits });
+		}
+		return constant;
+	}
+	Id Integer(int value) { return Constant(m_int, (Id)value); }
+	Id Float(float value)
+	{
+		Id bits;
+		memcpy(&bits, &value, sizeof(bits));
+		return Constant(m_float, bits);
+	}
+	Id Splat(float value)
+	{
+		Id part = Float(value);
+		Id &constant = m_constants[std::make_pair(m_vector[4], part)];
+		if (!constant)
+		{
+			constant = NewId();
+			Add(m_globals, OpConstantComposite, { m_vector[4], constant, part, part, part, part });
+		}
+		return constant;
+	}
+
+	Id Value(Op op, Id type, const Words &operands)
+	{
+		Words all = { type, NewId() };
+		all.insert(all.end(), operands.begin(), operands.end());
+		Add(m_body, op, all);
+		return all[1];
+	}
+	Id Math(Op op, Id a, Id b) { return Value(op, m_vector[4], { a, b }); }
+	Id Call(Extended function, Id type, const Words &operands)
+	{
+		Words all = { m_extended, (Id)function };
+		all.insert(all.end(), operands.begin(), operands.end());
+		return Value(OpExtInst, type, all);
+	}
+	Id Load(Id type, Id from) { return Value(OpLoad, type, { from }); }
+	Id Part(Id vector, Id component) { return Value(OpCompositeExtract, m_float, { vector, component }); }
+	Id Repeat(Id value) { return Value(OpCompositeConstruct, m_vector[4], { value, value, value, value }); }
+	Id Cut(Id value) { return Call(FClamp, m_vector[4], { value, m_zero, m_one }); }
+	Id Number(Op comparison, Id a, Id b) { return Value(OpSelect, m_vector[4], { Value(comparison, m_vectorBool, { a, b }), m_one, m_zero }); }
+
+	Id &Register(ShaderFile file, int index)
+	{
+		Id &value = m_registers[std::make_pair(file, index)];
+		if (!value)
+			value = file == FILE_COLOR && index == 0 ? m_one : m_zero;
+		return value;
+	}
+	Id Source(const ShaderSource &source)
+	{
+		Id value;
+		if (source.m_file == FILE_CONSTANT)
+		{
+			Id index = Integer(source.m_index);
+			if (source.m_relative)
+				index = Value(OpIAdd, m_int, { m_address ? m_address : Integer(0), index });
+			value = Load(m_vector[4], Value(OpAccessChain, m_blockVector, { m_block, Integer(1), index }));
+		}
+		else
+			value = Register(source.m_file, source.m_index);
+		const unsigned char *s = source.m_swizzle;
+		if (s[0] != 0 || s[1] != 1 || s[2] != 2 || s[3] != 3)
+			value = Value(OpVectorShuffle, m_vector[4], { value, value, s[0], s[1], s[2], s[3] });
+		if (source.m_modifier == MODIFIER_BIAS)
+			value = Math(OpFSub, value, Splat(0.5f));
+		else if (source.m_modifier == MODIFIER_BX2)
+			value = Math(OpFSub, Math(OpFMul, value, Splat(2)), m_one);
+		else if (source.m_modifier == MODIFIER_INVERT)
+			value = Math(OpFSub, m_one, value);
+		return source.m_negative ? Value(OpFNegate, m_vector[4], { value }) : value;
+	}
+	Id Sample(int index)
+	{
+		Id &sampler = m_samplers[index];
+		bool cube = (m_cubes & 1 << index) != 0;
+		if (!sampler)
+		{
+			Id image = Type(OpTypeImage, { m_float, cube ? 3u : 1u, 0, 0, 0, 1, 0 });
+			m_samplerTypes[index] = Type(OpTypeSampledImage, { image });
+			sampler = Variable(m_samplerTypes[index], UniformConstant);
+			Add(m_decorations, OpDecorate, { sampler, DescriptorSet, 2 });
+			Add(m_decorations, OpDecorate, { sampler, Binding, (Id)index });
+			if (m_result.m_numSamplers <= index)
+				m_result.m_numSamplers = index + 1;
+		}
+		Id place = Register(FILE_TEXTURE, index);
+		Words shuffle = { place, place, 0, 1 };
+		if (cube)
+			shuffle.push_back(2);
+		place = Value(OpVectorShuffle, m_vector[cube ? 3 : 2], shuffle);
+		return Value(OpImageSampleImplicitLod, m_vector[4], { Load(m_samplerTypes[index], sampler), place });
+	}
+	Id Result(const ShaderInstruction &instruction)
+	{
+		Id s[3] = { 0, 0, 0 }, value = 0;
+		for (int i = 0; i < instruction.m_numSources; i++)
+			s[i] = Source(instruction.m_sources[i]);
+		switch (instruction.m_op)
+		{
+		case OP_MOV: value = s[0]; break;
+		case OP_ADD: value = Math(OpFAdd, s[0], s[1]); break;
+		case OP_SUB: value = Math(OpFSub, s[0], s[1]); break;
+		case OP_MUL: value = Math(OpFMul, s[0], s[1]); break;
+		case OP_MAD: value = Math(OpFAdd, Math(OpFMul, s[0], s[1]), s[2]); break;
+		case OP_DP3:
+			for (int i = 0; i < 2; i++)
+				s[i] = Value(OpVectorShuffle, m_vector[3], { s[i], s[i], 0, 1, 2 });
+			value = Repeat(Value(OpDot, m_float, { s[0], s[1] }));
+			break;
+		case OP_DP4: value = Repeat(Value(OpDot, m_float, { s[0], s[1] })); break;
+		case OP_MIN: value = Call(FMin, m_vector[4], { s[0], s[1] }); break;
+		case OP_MAX: value = Call(FMax, m_vector[4], { s[0], s[1] }); break;
+		case OP_SLT: value = Number(OpFOrdLessThan, s[0], s[1]); break;
+		case OP_SGE: value = Number(OpFOrdGreaterThanEqual, s[0], s[1]); break;
+		case OP_RCP: value = Repeat(Value(OpFDiv, m_float, { Float(1), Part(s[0], 0) })); break;
+		case OP_RSQ:
+			value = Call(FMax, m_float, { Call(FAbs, m_float, { Part(s[0], 0) }), Float(1e-30f) });
+			value = Repeat(Call(InverseSqrt, m_float, { value }));
+			break;
+		case OP_LRP: value = Math(OpFAdd, Math(OpFMul, s[0], Math(OpFSub, s[1], s[2])), s[2]); break;
+		case OP_TEX: value = Sample(instruction.m_index); break;
+		}
+		if (instruction.m_shift)
+			value = Math(OpFMul, value, Splat(instruction.m_shift == 1 ? 2.0f : instruction.m_shift == 2 ? 4.0f : 0.5f));
+		return instruction.m_saturate ? Cut(value) : value;
+	}
+	void Assign(const ShaderInstruction &instruction, Id value)
+	{
+		Id &old = Register(instruction.m_file, instruction.m_index);
+		int mask = instruction.m_mask;
+		old = (mask & 15) == 15 ? value
+			: Value(OpVectorShuffle, m_vector[4], { old, value, mask & 1 ? 4u : 0u, mask & 2 ? 5u : 1u, mask & 4 ? 6u : 2u, mask & 8 ? 7u : 3u });
+	}
+	void WriteBody(const ShaderCode &code)
+	{
+		Id first = 0;
+		for (size_t i = 0; i < code.m_instructions.size(); i++)
+		{
+			const ShaderInstruction &instruction = code.m_instructions[i];
+			Id value = Result(instruction);
+			if (instruction.m_file == FILE_ADDRESS)
+			{
+				m_address = Value(OpConvertFToS, m_int, { Call(Floor, m_float, { Part(value, 0) }) });
+				continue;
+			}
+			// Of a pair, both values are there before the first is written
+			if (i + 1 < code.m_instructions.size() && code.m_instructions[i + 1].m_paired)
+			{
+				first = value;
+				continue;
+			}
+			if (instruction.m_paired && i)
+				Assign(code.m_instructions[i - 1], first);
+			Assign(instruction, value);
+		}
+	}
+
+	void ReadVertex(const ShaderCode *code)
+	{
+		for (int i = 0; i < NUM_INPUTS; i++)
+		{
+			bool used = !code && (i == INPUT_POSITION || i == INPUT_COLOR || i == INPUT_TEXCOORD0 || i == INPUT_TEXCOORD1);
+			for (size_t j = 0; code && j < code->m_instructions.size(); j++)
+			{
+				const ShaderInstruction &instruction = code->m_instructions[j];
+				for (int k = 0; k < instruction.m_numSources; k++)
+					used |= instruction.m_sources[k].m_file == FILE_INPUT && instruction.m_sources[k].m_index == i;
+			}
+			if (!used)
+				continue;
+			m_result.m_inputs |= 1u << i;
+			Id value = Load(m_vector[4], Interface(m_vector[4], Input, Location, i));
+			if (i == INPUT_COLOR)	// its bytes are blue, green, red, alpha
+				value = Value(OpVectorShuffle, m_vector[4], { value, value, 2, 1, 0, 3 });
+			Register(FILE_INPUT, i) = value;
+		}
+	}
+	// In Direct3D 9 the middle of a pixel is at a whole number instead of a half
+	void WriteVertex()
+	{
+		Id position = Register(FILE_POSITION, 0), w = Part(position, 3);
+		Id x = Value(OpFAdd, m_float, { Part(position, 0), Value(OpFMul, m_float, { Part(m_port, 0), w }) });
+		Id y = Value(OpFSub, m_float, { Part(position, 1), Value(OpFMul, m_float, { Part(m_port, 1), w }) });
+		position = Value(OpCompositeConstruct, m_vector[4], { x, y, Part(position, 2), w });
+		Add(m_body, OpStore, { Interface(m_vector[4], Output, BuiltIn, 0), position });
+		for (int i = 0; i < 6; i++)
+		{
+			Id value = i < 2 ? Cut(Register(FILE_COLOR, i)) : Register(FILE_COORDINATE, i - 2);
+			Add(m_body, OpStore, { Interface(m_vector[4], Output, Location, i), value });
+		}
+		Add(m_body, OpReturn, {});
+	}
+	// The alpha test compares the 8 bits that the picture gets
+	void WritePixel()
+	{
+		Id color = Register(FILE_TEMP, 0), function = Part(m_port, 0), reference = Part(m_port, 1);
+		Id alpha = Call(FClamp, m_float, { Part(color, 3), Float(0), Float(1) });
+		alpha = Call(Floor, m_float, { Value(OpFAdd, m_float, { Value(OpFMul, m_float, { alpha, Float(255) }), Float(0.5f) }) });
+		static const struct { int m_function; Op m_op; } tests[] = { { 2, OpFOrdLessThan }, { 3, OpFOrdEqual }, { 4, OpFOrdLessThanEqual }, { 5, OpFOrdGreaterThan },
+			{ 6, OpFOrdNotEqual }, { 7, OpFOrdGreaterThanEqual } };
+		Id passes = Value(OpFOrdEqual, m_bool, { function, Float(8) });
+		for (const auto &test : tests)
+		{
+			Id chosen = Value(OpFOrdEqual, m_bool, { function, Float((float)test.m_function) });
+			passes = Value(OpLogicalOr, m_bool, { passes, Value(OpLogicalAnd, m_bool, { chosen, Value(test.m_op, m_bool, { alpha, reference }) }) });
+		}
+		Id fails = NewId(), end = NewId();
+		Add(m_body, OpSelectionMerge, { end, 0 });
+		Add(m_body, OpBranchConditional, { passes, end, fails });
+		Add(m_body, OpLabel, { fails });
+		Add(m_body, OpKill, {});
+		Add(m_body, OpLabel, { end });
+		Add(m_body, OpStore, { Interface(m_vector[4], Output, Location, 0), color });
+		Add(m_body, OpReturn, {});
+	}
+
+	SpirvShader Finish()
+	{
+		Id function = Type(OpTypeFunction, { m_void }), label = NewId();
+		Words &words = m_result.m_words;
+		words = { 0x07230203, 0x00010000, 0, m_numIds, 0 };
+		Add(words, OpCapability, { 1 });										// Shader
+		Add(words, OpExtInstImport, { m_extended, 0x4c534c47, 0x6474732e, 0x3035342e, 0 });	// "GLSL.std.450"
+		Add(words, OpMemoryModel, { 0, 1 });									// Logical, GLSL450
+		Words entry = { m_pixel ? 4u : 0u, m_main, 0x6e69616d, 0 };				// "main"
+		entry.insert(entry.end(), m_interface.begin(), m_interface.end());
+		Add(words, OpEntryPoint, entry);
+		if (m_pixel)
+			Add(words, OpExecutionMode, { m_main, 7 });							// OriginUpperLeft
+		words.insert(words.end(), m_decorations.begin(), m_decorations.end());
+		words.insert(words.end(), m_globals.begin(), m_globals.end());
+		Add(words, OpFunction, { m_void, m_main, 0, function });
+		Add(words, OpLabel, { label });
+		words.insert(words.end(), m_body.begin(), m_body.end());
+		Add(words, OpFunctionEnd, {});
+		return m_result;
+	}
+
+	bool m_pixel;
+	unsigned int m_cubes;
+	SpirvShader m_result;
+	Id m_numIds = 1;
+	Words m_decorations, m_globals, m_body, m_interface;
+	Id m_extended, m_void, m_bool, m_int, m_float, m_vector[5], m_vectorBool, m_main, m_zero, m_one, m_block, m_blockVector, m_port, m_address = 0;
+	Id m_samplers[NUM_SAMPLERS] = {}, m_samplerTypes[NUM_SAMPLERS] = {};
+	std::map<Words, Id> m_types;
+	std::map<std::pair<Id, Id>, Id> m_constants;
+	std::map<std::pair<ShaderFile, int>, Id> m_registers;
+};
+}
+
+SpirvShader WriteSpirvVertexShader(const ShaderCode &code)
+{
+	Writer writer(false, CountConstants(code), 0);
+	writer.ReadVertex(&code);
+	writer.WriteBody(code);
+	writer.WriteVertex();
+	return writer.Finish();
+}
+
+SpirvShader WriteSpirvScreenVertexShader()
+{
+	Writer w(false, 1, 0);
+	w.ReadVertex(NULL);
+	Id place = w.Register(FILE_INPUT, INPUT_POSITION), one = w.Float(1), two = w.Float(2), depth = w.Value(OpFDiv, w.m_float, { one, w.Part(place, 3) });
+	Id x = w.Value(OpFMul, w.m_float, { w.Value(OpFMul, w.m_float, { w.Part(place, 0), w.Part(w.m_port, 0) }), two });
+	Id y = w.Value(OpFMul, w.m_float, { w.Value(OpFMul, w.m_float, { w.Part(place, 1), w.Part(w.m_port, 1) }), two });
+	x = w.Value(OpFMul, w.m_float, { w.Value(OpFSub, w.m_float, { x, one }), depth });
+	y = w.Value(OpFMul, w.m_float, { w.Value(OpFSub, w.m_float, { one, y }), depth });
+	Id z = w.Value(OpFMul, w.m_float, { w.Part(place, 2), depth });
+	w.Register(FILE_POSITION, 0) = w.Value(OpCompositeConstruct, w.m_vector[4], { x, y, z, depth });
+	w.Register(FILE_COLOR, 0) = w.Register(FILE_INPUT, INPUT_COLOR);
+	w.Register(FILE_COORDINATE, 0) = w.Register(FILE_INPUT, INPUT_TEXCOORD0);
+	w.Register(FILE_COORDINATE, 1) = w.Register(FILE_INPUT, INPUT_TEXCOORD1);
+	w.WriteVertex();
+	return w.Finish();
+}
+
+SpirvShader WriteSpirvPixelShader(const ShaderCode &code, unsigned int cubes)
+{
+	Writer writer(true, NUM_PIXEL_CONSTANTS, cubes);
+	for (int i = 0; i < 6; i++)
+		writer.Register(i < 2 ? FILE_INPUT : FILE_TEXTURE, i < 2 ? i : i - 2) = writer.Load(writer.m_vector[4], writer.Interface(writer.m_vector[4], Input, Location, i));
+	writer.WriteBody(code);
+	writer.WritePixel();
+	return writer.Finish();
+}
