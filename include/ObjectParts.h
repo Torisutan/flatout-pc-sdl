@@ -65,9 +65,9 @@ struct PackedNormal
 {
 	void Pack(const Vector3 &normal)
 	{
-		m_x = (int)(normal.x * 1023.0f);
-		m_y = (int)(normal.y * 1023.0f);
-		m_z = (int)(normal.z * 511.0f);
+		m_x = (int)(Rounded)(normal.x * 1023.0f);
+		m_y = (int)(Rounded)(normal.y * 1023.0f);
+		m_z = (int)(Rounded)(normal.z * 511.0f);
 	}
 	Vector3 Unpack() const { return Vector3(m_x * (1.0f / 1023.0f), m_y * (1.0f / 1023.0f), m_z * (1.0f / 511.0f)); }
 	void Unpack(Vector3 &normal) const

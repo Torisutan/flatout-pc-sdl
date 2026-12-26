@@ -74,9 +74,13 @@ LUALIB_API int luaL_loadbuffer (lua_State *L, const char *buff, size_t sz,
                                                luaL_argerror(L, numarg,extramsg)
 #define luaL_checkstring(L,n)	(luaL_checklstring(L, (n), NULL))
 #define luaL_optstring(L,n,d)	(luaL_optlstring(L, (n), (d), NULL))
-#define luaL_checkint(L,n)	((int)luaL_checknumber(L, n))
+/* port: the game rounds here, see Rounded in port/include/exact.h */
+#ifndef LUA_ROUNDED
+#define LUA_ROUNDED
+#endif
+#define luaL_checkint(L,n)	((int)LUA_ROUNDED luaL_checknumber(L, n))
 #define luaL_checklong(L,n)	((long)luaL_checknumber(L, n))
-#define luaL_optint(L,n,d)	((int)luaL_optnumber(L, n,(lua_Number)(d)))
+#define luaL_optint(L,n,d)	((int)LUA_ROUNDED luaL_optnumber(L, n,(lua_Number)(d)))
 #define luaL_optlong(L,n,d)	((long)luaL_optnumber(L, n,(lua_Number)(d)))
 
 

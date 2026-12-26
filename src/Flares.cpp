@@ -378,7 +378,7 @@ void Flares::Draw(const CameraView *view)
 	for (int i = 0; i < (int)m_flares.GetCount(); i++)
 	{
 		const Flare &flare = m_flares[i];
-		unsigned char shade = (unsigned char)(unsigned int)(FastPower(brightness, flare.m_sharpness) * 255.0f);
+		unsigned char shade = (unsigned char)(unsigned int)(Rounded)(FastPower(brightness, flare.m_sharpness) * 255.0f);
 		if (shade <= 1)
 			continue;
 		float size = (distance * flare.m_angleScale + 1.0f) * flare.m_size * 0.5f;

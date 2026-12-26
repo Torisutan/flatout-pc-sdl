@@ -389,7 +389,7 @@ Color Scene::GetWaterColor(const Vector3 &direction, const Vector3 &light)
 
 	// share of the mirrored light for the refractive index of water
 	const float index = 1.33333f;
-	float mirrored = pow(1.0f - 1.0f / index, 2.0f) / pow(1.0f + 1.0f / index, 2.0f);
+	float mirrored = pow(1.0 - 1.0 / index, 2.0) / pow(1.0 + 1.0 / index, 2.0);
 	mirrored += pow(1.0f - fabsf(normal.Dot(view)), 5.0f) * (1.0f - mirrored);
 	float alpha = mirrored;
 
@@ -444,10 +444,10 @@ Color Scene::GetWaterColor(const Vector3 &direction, const Vector3 &light)
 	color.z = Minimum(color.z, 1.0f);
 	color *= 255.0f;
 	Color result;
-	result.m_value = (unsigned int)(alpha * 255.0f);
-	result.m_value = (result.m_value << 8) | ((unsigned int)color.x & 0xFF);
-	result.m_value = (result.m_value << 8) | ((unsigned int)color.y & 0xFF);
-	result.m_value = (result.m_value << 8) | ((unsigned int)color.z & 0xFF);
+	result.m_value = (unsigned int)(Rounded)(alpha * 255.0f);
+	result.m_value = (result.m_value << 8) | ((unsigned int)(Rounded)color.x & 0xFF);
+	result.m_value = (result.m_value << 8) | ((unsigned int)(Rounded)color.y & 0xFF);
+	result.m_value = (result.m_value << 8) | ((unsigned int)(Rounded)color.z & 0xFF);
 	return result;
 }
 
@@ -552,7 +552,7 @@ void Scene::Unk4bb7f0(const char *reflection)
 					float shine = direction.Dot(light);
 					if (shine < 0.0f)
 						shine = 0.0f;
-					unsigned int value = (unsigned int)(shine * 255.0f);
+					unsigned int value = (unsigned int)(Rounded)(shine * 255.0f);
 					if (value > 255)
 						value = 255;
 					lit[0] = lit[1] = lit[2] = (unsigned char)value;
@@ -560,7 +560,7 @@ void Scene::Unk4bb7f0(const char *reflection)
 					lit += 4;
 					shine = pow(shine, 8.0f);
 					ClampToOne(shine);
-					sky[3] = (unsigned char)(unsigned int)(shine * 255.0f);
+					sky[3] = (unsigned char)(unsigned int)(Rounded)(shine * 255.0f);
 					sky += 4;
 					*water++ = GetWaterColor(direction, light);
 				}

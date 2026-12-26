@@ -426,7 +426,7 @@ void MenuScene::Draw()
 		g_displayAdapter->ResetWorldMatrix();
 		g_displayAdapter->Flush(3);
 	}
-	Color color(0, 0, 0, (int)(m_fade * 255.0f));
+	Color color(0, 0, 0, (int)(Rounded)(m_fade * 255.0f));
 	g_displayAdapter->Unk40();
 	Quad quad;
 	quad.m_color = color;

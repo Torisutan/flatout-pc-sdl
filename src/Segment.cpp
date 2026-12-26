@@ -232,7 +232,7 @@ bool SweepSphereAgainstEdge(const Segment &line, const Segment &edge, float radi
 {
 	Vector3 difference = line.m_start - edge.m_start;
 	float differenceDotLine = difference.Dot(line.m_direction);
-	float distanceSquared = difference.LengthSquared();
+	float distanceSquared = difference.LengthSquaredLastX();
 	float lineDotEdge = edge.m_direction.Dot(line.m_direction);
 	float edgeSquared = edge.m_direction.LengthSquared();
 	float lineSquared = line.m_direction.LengthSquared();

@@ -133,7 +133,7 @@ void SkidMarks::Unk4c1f50(const Vector3 *point, const Vector3 &normal, const Mat
 		else
 			numFree = first - end;
 	}
-	DWORD color = (DWORD)(strength * m_unk30C * 255.0f) << 24 | (m_color.m_value & 0xFFFFFF);
+	DWORD color = (DWORD)(Rounded)(strength * m_unk30C * 255.0f) << 24 | (m_color.m_value & 0xFFFFFF);
 	int isNew = 0;
 	int isStart = 0;
 	if (m_isActive && m_unk31C == kind && m_segments[last].m_firstVertex + m_segments[last].m_numVertices < m_maxVertices)

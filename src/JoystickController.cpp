@@ -260,7 +260,7 @@ float JoystickController::Unk44()
 		float value = GetBindingValue(binding);
 		if (value < 0.0f || value > 1.0f)
 			return 0.0f;
-		int index = (DWORD)((value + 1.0f) * 511.5f);
+		int index = (DWORD)(Rounded)((value + 1.0f) * 511.5f);
 		if (index > 1023)
 			index = 1023;
 		return m_forceFeedback->m_unk220[m_joystick][index] * 0.0001f;
@@ -278,7 +278,7 @@ float JoystickController::Unk48()
 		float value = GetBindingValue(binding);
 		if (value < 0.0f || value > 1.0f)
 			return 0.0f;
-		int index = (DWORD)((value + 1.0f) * 511.5f);
+		int index = (DWORD)(Rounded)((value + 1.0f) * 511.5f);
 		if (index > 1023)
 			index = 1023;
 		return m_forceFeedback->m_unk220[m_joystick][index] * 0.0001f;
@@ -298,7 +298,7 @@ float JoystickController::Unk4C()
 		{
 			value = (value - 0.5f) / (m_unk13C * 0.01f) + 0.5f;
 			ClampToOne(value);
-			int index = (DWORD)((value + 1.0f) * 511.5f);
+			int index = (DWORD)(Rounded)((value + 1.0f) * 511.5f);
 			if (index > 1023)
 				index = 1023;
 			result = m_forceFeedback->m_unk220[m_joystick][index] * -0.0001f;
@@ -313,7 +313,7 @@ float JoystickController::Unk4C()
 		{
 			value = (value - 0.5f) / (m_unk13C * 0.01f) + 0.5f;
 			ClampToOne(value);
-			int index = (DWORD)((value + 1.0f) * 511.5f);
+			int index = (DWORD)(Rounded)((value + 1.0f) * 511.5f);
 			if (index > 1023)
 				index = 1023;
 			result += m_forceFeedback->m_unk220[m_joystick][index] * 0.0001f;

@@ -119,16 +119,16 @@ public:
 	// name: inferred - expanded in 0x4a78e0, 0x4a7da0 and 0x4adcd0, center in the whole numbers of the track
 	void GetFixedCenter(const Vector3 &center, FixedBox *result) const
 	{
-		result->m_x.m_center = (int)(center.x * m_scale.x);
-		result->m_y.m_center = (int)(center.y * m_scale.y);
-		result->m_z.m_center = (int)(center.z * m_scale.z);
+		result->m_x.m_center = (int)(Rounded)(center.x * m_scale.x);
+		result->m_y.m_center = (int)(Rounded)(center.y * m_scale.y);
+		result->m_z.m_center = (int)(Rounded)(center.z * m_scale.z);
 	}
 	// name: inferred - expanded in the same functions, the same for half of a size, rounded
 	void GetFixedHalfSize(const Vector3 &halfSize, FixedBox *result) const
 	{
-		result->m_x.m_halfSize = (int)(halfSize.x * m_halfSizeScale.x + 0.5f);
-		result->m_y.m_halfSize = (int)(halfSize.y * m_halfSizeScale.y + 0.5f);
-		result->m_z.m_halfSize = (int)(halfSize.z * m_halfSizeScale.z + 0.5f);
+		result->m_x.m_halfSize = (int)(Rounded)(halfSize.x * m_halfSizeScale.x + 0.5f);
+		result->m_y.m_halfSize = (int)(Rounded)(halfSize.y * m_halfSizeScale.y + 0.5f);
+		result->m_z.m_halfSize = (int)(Rounded)(halfSize.z * m_halfSizeScale.z + 0.5f);
 	}
 
 	Vector3 m_scale;			// +0x00, from units to the whole numbers of a center, see 0x4b26d0
@@ -211,8 +211,8 @@ struct Ray
 		const TrackFloatVertex *c = (const TrackFloatVertex *)third;
 		const Image *image = (*m_unk70)[triangle->GetSurface()];
 		float w = 1.0f - u - v;
-		int x = (int)((c->m_u * v + a->m_u * w + b->m_u * u) * image->m_width - 0.5f);
-		int y = (int)((c->m_v * v + a->m_v * w + b->m_v * u) * image->m_height - 0.5f);
+		int x = (int)(Rounded)((a->m_u * w + b->m_u * u + c->m_u * v) * image->m_width - 0.5f);
+		int y = (int)(Rounded)((a->m_v * w + b->m_v * u + c->m_v * v) * image->m_height - 0.5f);
 		if (image->m_unk20 & 4)
 		{
 			if (x < 0)

@@ -46,8 +46,8 @@ void Car::Unk413260()
 void Car::Unk4133b0()
 {
 	float strength = 0.0f;
-	float speedSquared = m_body.m_speed.LengthSquared();
-	if (speedSquared > 0.01f)
+	float speedSquared = m_body.m_speed.LengthSquaredLastX();
+	if (speedSquared > (0.1f * 0.1f))
 	{
 		if (speedSquared > 0.25f)
 			strength = 1.0f;
@@ -67,7 +67,7 @@ void Car::Unk4133b0()
 	m_unk12F4 *= 0.5f;
 	m_unk12F4 += m_acceleration * 0.5f;
 	m_unk1300 *= 0.65f;
-	m_unk1300 += m_unk12E8 * 0.35f;
+	m_unk1300 += m_unk12E8 * (1.0f - 0.65f);
 }
 
 // FUNCTION: FLATOUT 0x00413750
@@ -104,7 +104,7 @@ void Car::Unk413750(float time)
 		Matrix basis;
 		*(Vector3 *)basis.m[2] = axis;
 		SetCross(*(Vector3 *)basis.m[0], up, axis);
-		Normalize(*(Vector3 *)basis.m[0]);
+		NormalizeLastX(*(Vector3 *)basis.m[0]);
 		SetCross(*(Vector3 *)basis.m[1], *(const Vector3 *)basis.m[2], *(const Vector3 *)basis.m[0]);
 		Matrix rotation;
 		rotation.SetFromAxisAngle(forward, angle * (3.14159265f * 0.5f));
@@ -116,7 +116,7 @@ void Car::Unk413750(float time)
 	float keepFast = FastPower(0.000001f, time);
 	float keepSlow = FastPower(0.00002f, time);
 	Vector3 push = m_unk1300;
-	float size = push.LengthSquared();
+	float size = push.LengthSquaredLastX();
 	if (size > 14.0f * 14.0f)
 		push *= 1.0f / sqrtf(size);
 	else if (size < 2.0f * 2.0f)
@@ -127,7 +127,7 @@ void Car::Unk413750(float time)
 		push *= (sqrtf(size) - 2.0f) * (1.0f / 12.0f);
 	}
 	Vector3 local;
-	RotateInverse(local, m_body.m_matrix, push);
+	RotateInverseLastX(local, m_body.m_matrix, push);
 	m_unk2768 = m_unk2768 * keepFast + local * (1.0f - keepFast);
 	m_unk2774 = m_unk2774 * keepSlow + local * (1.0f - keepSlow);
 
@@ -682,7 +682,7 @@ void Car::UpdateForces(int time, Controller *controller)
 			if (strength > 10.0f)
 				magnitude = 10000;
 			else
-				magnitude = (int)((strength - 2.0f) * (10000.0f / 8.0f));
+				magnitude = (int)(Rounded)((strength - 2.0f) * (10000.0f / 8.0f));
 			controller->PlaySquare0(magnitude);
 			if (isSingle)
 				return;
@@ -769,7 +769,7 @@ void Car::UpdateForces(int time, Controller *controller)
 		float magnitude = fabsf(aligning);
 		if (magnitude > 10000.0f)
 			magnitude = 10000.0f;
-		controller->PlayConstantAt((int)magnitude, aligning < 0.0f ? 90 : 270);
+		controller->PlayConstantAt((int)(Rounded)magnitude, aligning < 0.0f ? 90 : 270);
 		if (isSingle)
 			return;
 	}
@@ -780,15 +780,15 @@ void Car::UpdateForces(int time, Controller *controller)
 			offset = 10000.0f;
 		else if (offset < -10000.0f)
 			offset = -10000.0f;
-		int strength = (int)(springPart * s_springForce);
-		controller->PlaySpring((int)offset, strength, strength);
+		int strength = (int)(Rounded)(springPart * s_springForce);
+		controller->PlaySpring((int)(Rounded)offset, strength, strength);
 		if (isSingle)
 			return;
 	}
 	case 2:
 	{
 		float damperPart = min(1.0f, speed * (1.0f / 15.0f));
-		controller->PlayDamper((int)((1.0f - damperPart) * s_damperForce));
+		controller->PlayDamper((int)(Rounded)((1.0f - damperPart) * s_damperForce));
 		if (isSingle)
 			return;
 	}
@@ -834,10 +834,10 @@ void Car::UpdateForces(int time, Controller *controller)
 			controller->StopSurfaces();
 			break;
 		case 2:
-			controller->PlaySurface(FORCE_SINE, (int)magnitude, 50);
+			controller->PlaySurface(FORCE_SINE, (int)(Rounded)magnitude, 50);
 			break;
 		case 3:
-			controller->PlaySurface(FORCE_SQUARE, (int)magnitude, 50);
+			controller->PlaySurface(FORCE_SQUARE, (int)(Rounded)magnitude, 50);
 			break;
 		}
 	}
@@ -1070,8 +1070,9 @@ void Car::UpdateWheelAxes(float time)
 		camber1 += up1 * front.m_camberChangeUp;
 
 	Matrix &matrix0 = m_wheels[0].m_matrix;
-	float sine = cosf(angle0 - 1.57079637f);
-	float cosine = cosf(angle0);
+	// port: Extended, as the products take both from the registers of the x87
+	Extended sine = cosf(angle0 - 1.57079637f);
+	Extended cosine = cosf(angle0);
 	*(Vector3 *)matrix0.m[2] = Vector3(sine, 0.0f, cosine);
 	float tilt = cosf(camber0 - 1.57079637f);
 	*(Vector3 *)matrix0.m[1] = Vector3(tilt * cosine, cosf(camber0), -(tilt * sine));
@@ -1091,7 +1092,7 @@ void Car::UpdateWheelAxes(float time)
 	if (rear.m_unk0 == 0)
 	{
 		// both wheels sit on one axle
-		float roll = atanf((matrix2.m[3][1] - matrix3.m[3][1]) / (matrix2.m[3][0] - matrix3.m[3][0]));
+		Extended roll = atanf((matrix2.m[3][1] - matrix3.m[3][1]) / (matrix2.m[3][0] - matrix3.m[3][0]));
 		matrix2.m[0][0] = cosf(roll - rear.m_camberAngle);
 		matrix2.m[0][1] = cosf(roll - rear.m_camberAngle - 1.57079637f);
 		matrix3.m[0][0] = cosf(roll + rear.m_camberAngle);
@@ -1270,8 +1271,8 @@ void Car::Unk418510(PhysicsWorld *world, bool a)
 	body->m_force = force;
 
 	Vector3 direction = m_body.m_speed;
-	float speedSquared = direction.LengthSquared();
-	body->m_force += *(const Vector3 *)m_body.m_matrix.m[1] * -(speedSquared * m_unk1130 * (9.81f * 0.00012f));
+	float speedSquared = direction.LengthSquaredLastX();
+	body->m_force += *(const Vector3 *)m_body.m_matrix.m[1] * -(speedSquared * m_unk1130 * (0.0012f * 9.81f * 0.1f));
 	if (speedSquared > 1.0f)
 	{
 		direction *= 1.0f / sqrtf(speedSquared);
@@ -1364,7 +1365,7 @@ void Car::Unk4189d0()
 		}
 
 		// above a certain speed the car turns as far as the steering wheel says
-		float forwardSpeed = m_body.GetForwardSpeed();
+		float forwardSpeed = m_body.m_speed.Dot(*(const Vector3 *)m_body.m_matrix.m[2]);
 		if (speed > m_steerBalanceFactor.x)
 		{
 			float turn = m_body.m_unk120.Dot(*(const Vector3 *)m_body.m_matrix.m[1]);
@@ -1382,7 +1383,7 @@ void Car::Unk4189d0()
 		if (m_brake > 0.05f && m_body.m_speed.LengthSquared() > 1.0f)
 		{
 			Vector3 direction = m_body.m_speed;
-			Normalize(direction);
+			NormalizeLastX(direction);
 			m_body.m_force += direction * (m_brakePower * m_brake * onGround * m_mass * -9.81f);
 		}
 	}
@@ -1546,8 +1547,8 @@ void Car::Unk41a040()
 		line.m_direction = *(const Vector3 *)body->m_matrix.m[1] * -distance;
 		Vector3 low;
 		Vector3 high;
-		SetSphere(low, high, line.m_start, 0.06f);
-		AddSphere(low, high, line.m_direction + line.m_start, 0.06f);
+		SetSphere(low, high, line.m_start, 0.05f + 0.01f);
+		AddSphere(low, high, line.m_direction + line.m_start, 0.05f + 0.01f);
 		SetLimits(box, low, high);
 		bool isInAir = true;
 		float fraction = 1.0f;
@@ -1759,8 +1760,8 @@ void Car::Unk41ab90(const Vector3 &position, const Matrix &matrix)
 		wheelPlace.y += 0.05f;
 		TransformPoint(line.m_start, wheelPlace, body->m_matrix);
 		line.m_direction = *(const Vector3 *)body->m_matrix.m[1] * -15.0f;
-		SetSphere(low, high, line.m_start, 0.06f);
-		AddSphere(low, high, line.m_direction + line.m_start, 0.06f);
+		SetSphere(low, high, line.m_start, 0.05f + 0.01f);
+		AddSphere(low, high, line.m_direction + line.m_start, 0.05f + 0.01f);
 		SetLimits(box, low, high);
 		float fraction = 1.0f;
 		int count = query.FindTriangles(track, NULL, box, triangles, scene->m_surfaces, 1, 64);
@@ -1790,8 +1791,8 @@ void Car::Unk41ab90(const Vector3 &position, const Matrix &matrix)
 		wheelPlace.y += 0.05f;
 		TransformPoint(line.m_start, wheelPlace, body->m_matrix);
 		line.m_direction = *(const Vector3 *)body->m_matrix.m[1] * -distance;
-		SetSphere(low, high, line.m_start, 0.06f);
-		AddSphere(low, high, line.m_direction + line.m_start, 0.06f);
+		SetSphere(low, high, line.m_start, 0.05f + 0.01f);
+		AddSphere(low, high, line.m_direction + line.m_start, 0.05f + 0.01f);
 		SetLimits(box, low, high);
 		float fraction = 1.0f;
 		int count = query.FindTriangles(track, NULL, box, triangles, scene->m_surfaces, 1, 64);
@@ -2076,10 +2077,10 @@ void Car::Unk41e540(RaceTrack *track)
 		}
 	}
 	const Vector4 &color = scene->m_skidMarkColor;
-	int alpha = (int)(color.w * 255.0f);
-	int red = (int)(color.x * 255.0f);
-	int green = (int)(color.y * 255.0f);
-	int blue = (int)(color.z * 255.0f);
+	int alpha = (int)(Rounded)(color.w * 255.0f);
+	int red = (int)(Rounded)(color.x * 255.0f);
+	int green = (int)(Rounded)(color.y * 255.0f);
+	int blue = (int)(Rounded)(color.z * 255.0f);
 	SkidMarks *marks = m_skidMarks;
 	for (int i = 0; i < 4; i++, marks++)
 	{
@@ -2208,8 +2209,8 @@ void Car::WriteState(CarState *state)
 			steering = -127.0f;
 		else if (steering > 127.0f)
 			steering = 127.0f;
-		state->m_steering = (signed char)steering;
-		state->m_rpm = (unsigned short)m_performance.m_engine.m_rpm;
+		state->m_steering = (signed char)(Rounded)steering;
+		state->m_rpm = (unsigned short)(Rounded)m_performance.m_engine.m_rpm;
 		state->m_gear = m_performance.m_gearbox.m_gear + 1;
 		state->m_isReversing = m_player->m_unk4AC;
 		for (int i = 0; i < 4; i++)
@@ -2595,7 +2596,7 @@ Car::Car(Player *player, int flags, LoadingScreen *screen)
 	float front = (m_axleTires[0].m_radius - (m_axleTires[0].m_suspensionLift + m_axleSuspension[0].m_restLength - weight / m_axleSuspension[0].m_springRate)) * m_axleTires[0].m_mass;
 	float rear = (m_axleTires[1].m_radius - (m_axleTires[1].m_suspensionLift + m_axleSuspension[1].m_restLength - weight / m_axleSuspension[1].m_springRate)) * m_axleTires[1].m_mass;
 	m_centerOfMass.y = ((front + rear) * 2.0f + m_mass * m_unk1150.y) / ((m_axleTires[1].m_mass + m_axleTires[0].m_mass) * 2.0f + m_mass);
-	m_inertia *= m_mass;
+	m_inertia *= m_bodyMass;
 	m_driverPlace -= m_centerOfMass;
 	m_aeroDragPlace -= m_centerOfMass;
 	m_centerOfDownForce -= m_centerOfMass;

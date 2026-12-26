@@ -161,7 +161,7 @@ void FullScreenImage::Draw(float brightness)
 {
 	RenderDevice *device = g_renderDevice;
 	SpriteVertex vertices[4];
-	unsigned char shade = (unsigned char)(unsigned int)(brightness * 255.0f);
+	unsigned char shade = (unsigned char)(unsigned int)(Rounded)(brightness * 255.0f);
 	unsigned int color = (((((shade << 8) | shade) << 8) | shade) << 8) | shade;
 	vertices[0].m_color = color;
 	vertices[1].m_color = color;

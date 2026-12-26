@@ -84,7 +84,7 @@ static int GetPhrase(lua_State *L)
 		lua_pushlstring(L, (const char *)text, (wcslen(text) + 1) * sizeof(wchar_t));
 		return 1;
 	}
-	int index = (int)luaL_checknumber(L, 1);
+	int index = (int)(Rounded)luaL_checknumber(L, 1);
 	if (index >= 0 && (unsigned int)index < g_phrases->m_count)
 	{
 		const wchar_t *phrase = g_phrases->m_phrases[index].m_text;

@@ -5,7 +5,8 @@
 #include "FloatToInt.h"
 #include "VectorTools.h"
 
-float g_unk68B780 = 0.5f;	// 0x0068b780
+// port: the exe holds 0.5, a trap of the copy protection. The original has 1 here when it runs
+float g_unk68B780 = 1.0f;	// 0x0068b780
 
 // FUNCTION: FLATOUT 0x00434a30
 // name: inferred - constructor. The copy protection holds the values of m_node and m_unkC.
@@ -110,14 +111,14 @@ void CarWheel::CalculateTorque()
 		Vector3 cross;
 		SetCross(cross, axis, m_unk188);
 		Vector3 forward;
-		float lengthSquared = cross.LengthSquared();
+		float lengthSquared = cross.LengthSquaredLastX();
 		if (lengthSquared < 0.0001f)
 			forward = ahead;
 		else
 			forward = cross * (1.0f / sqrtf(lengthSquared));
 		SetCross(cross, m_unk188, ahead);
 		Vector3 side = cross;
-		lengthSquared = cross.LengthSquared();
+		lengthSquared = cross.LengthSquaredLastX();
 		if (lengthSquared < 0.0001f)
 			Rotate(side, *(const Vector3 *)m_matrix.m[1], body.m_matrix);
 		else
@@ -134,8 +135,8 @@ void CarWheel::CalculateTorque()
 		float inverseGrip = 1.0f / (xFriction * m_unk180);
 
 		// slip along the wheel
-		float sideSpeed = speed.Dot(side);
-		float forwardSpeed = speed.Dot(forward);
+		float sideSpeed = speed.DotLastY(side);
+		float forwardSpeed = speed.DotLastY(forward);
 		m_unk164 = sideSpeed;
 		m_unk1C8 = sideSpeed;
 		float slipSpeed = m_unk14C * m_angularVelocity - forwardSpeed;

@@ -67,6 +67,20 @@ inline float Dot(const float *a, const float *b)
 
 // name: sdk - ODE 0.5 "dLineClosestApproach", expanded in 0x4aea90
 // origin: ODE 0.5 ode/src/collision_util.cpp dLineClosestApproach, changed: vectors of four floats
+// port: the same with x or y added last, see Vector3::DotLastX
+inline float DotLastX(const Vector4 &v, const float *row)
+{
+	return v.z * row[2] + v.y * row[1] + v.x * row[0];
+}
+inline float DotLastX(const float *a, const float *b)
+{
+	return a[2] * b[2] + a[1] * b[1] + a[0] * b[0];
+}
+inline float DotLastY(const Vector4 &v, const float *row)
+{
+	return v.x * row[0] + v.z * row[2] + v.y * row[1];
+}
+
 inline void GetClosestPoints(const Vector4 &pa, const float *ua, const Vector4 &pb, const float *ub, float *alpha, float *beta)
 {
 	Vector4 p;
@@ -74,7 +88,7 @@ inline void GetClosestPoints(const Vector4 &pa, const float *ua, const Vector4 &
 	p.y = pb.y - pa.y;
 	p.z = pb.z - pa.z;
 	float uaub = Dot(ua, ub);
-	float q1 = Dot(p, ua);
+	float q1 = DotLastY(p, ua);
 	float q2 = -Dot(p, ub);
 	float d = 1.0f - uaub * uaub;
 	if (d <= 0.0001f)

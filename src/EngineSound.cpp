@@ -241,7 +241,7 @@ void EngineSound::Load(const char *fileName, bool isSimple, int charger, float c
 	{
 		SetSampleMinDistance(m_unk9B4, m_minDistance);
 		SetSampleMinDistance(m_gearSample, m_gearMinDistance);
-		SetSampleVolume(m_gearSample, (int)(m_gearVolume * 255.0f));
+		SetSampleVolume(m_gearSample, (int)(Rounded)(m_gearVolume * 255.0f));
 	}
 }
 
@@ -272,7 +272,7 @@ void EngineSound::Unk40ff60(float time)
 	m_loadFaders[0].m_volume = off;
 	float on = m_loadFaders[1].m_volume = m_loadFaders[1].GetVolume(m_load);
 
-	m_idleVolume = (int)((off + on) * idle * 255.0f);
+	m_idleVolume = (int)(Rounded)((off + on) * idle * 255.0f);
 	if (!m_unk54)
 	{
 		m_bank.m_sounds[0].m_targetVolume = on * low;
@@ -294,7 +294,7 @@ void EngineSound::Unk40ff60(float time)
 		if (idleRpm > m_rpmFaders[0].m_fadeOutEnd)
 			idleRpm = m_rpmFaders[0].m_fadeOutEnd;
 		int frequency = GetSampleFrequency(m_unk9B4);
-		SetChannelFrequency(m_unk9FC, (int)(frequency / m_idleRpm * idleRpm));
+		SetChannelFrequency(m_unk9FC, (int)(Rounded)(frequency / m_idleRpm * idleRpm));
 
 		if (m_unkA40)
 		{
@@ -315,8 +315,8 @@ void EngineSound::Unk40ff60(float time)
 			float pressure = m_unkA4C * m_unkA4C;
 			float pitch = pressure + 1.0f;
 			int chargerFrequency = GetSampleFrequency(m_unkA3C);
-			int volume = (int)(m_unkA58 * m_unkA38 * pressure * 255.0f);
-			SetChannelFrequency(m_unkA40, (int)(chargerFrequency * pitch));
+			int volume = (int)(Rounded)(m_unkA58 * m_unkA38 * pressure * 255.0f);
+			SetChannelFrequency(m_unkA40, (int)(Rounded)(chargerFrequency * pitch));
 			SetChannelVolume(m_unkA40, volume);
 		}
 	}
@@ -440,11 +440,11 @@ void EngineSound::PlayGearSound()
 {
 	if (!m_unk54 && m_timeSinceGear > 100)
 	{
-		m_gearChannel = PlaySample(m_gearSample, (unsigned int)(m_gearVolume * 255.0f));
+		m_gearChannel = PlaySample(m_gearSample, (unsigned int)(Rounded)(m_gearVolume * 255.0f));
 		m_timeSinceGear = 0;
 		if (m_unkA44)
 		{
-			m_unkA48 = PlaySample(m_unkA44, (unsigned int)(m_unkA4C * m_unkA5C * m_unkA38 * 255.0f));
+			m_unkA48 = PlaySample(m_unkA44, (unsigned int)(Rounded)(m_unkA4C * m_unkA5C * m_unkA38 * 255.0f));
 			m_unkA50 = 0.0f;
 		}
 		m_unkA4C = 0.0f;
@@ -461,11 +461,11 @@ void EngineSound::SetLoop(bool on)
 		{
 			if (!m_loopOn)
 			{
-				m_loopChannel = PlaySample(m_loopSample, (unsigned int)(m_loopVolume * 255.0f));
+				m_loopChannel = PlaySample(m_loopSample, (unsigned int)(Rounded)(m_loopVolume * 255.0f));
 				ReserveChannel(m_loopChannel);
 				m_loopOn = true;
 				if (m_unkA28 <= m_unkA24)
-					m_unkA18 = PlaySample(m_unkA14, (unsigned int)(m_unkA2C * 255.0f));
+					m_unkA18 = PlaySample(m_unkA14, (unsigned int)(Rounded)(m_unkA2C * 255.0f));
 				m_unkA24 = 0.0f;
 			}
 		}

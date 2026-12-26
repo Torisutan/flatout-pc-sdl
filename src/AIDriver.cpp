@@ -717,7 +717,7 @@ void AIDriver::Unk408b80()
 	if (count == 2)
 	{
 		direction = m_steering.m_unk3B0 + m_steering.m_unk3BC;
-		Normalize(direction);
+		NormalizeLastY(direction);
 	}
 	SteerTo(direction);
 	if (m_steering.m_unk3A0)
@@ -836,7 +836,7 @@ void AIDriver::Unk4092d0()
 		brakeGrip *= change + m_unk500[level].m_brakeFrictionScale;
 
 		float speed = fabsf(car->m_body.GetForwardSpeed());
-		float extra = Minimum(1.5f, speedGrip * speed * (1.0f / 21.8f));
+		float extra = Minimum(1.5f, speedGrip * speed * (0.45f / 9.81f));
 		float curveAcceleration = (extra + curveGrip) * 9.81f;
 		float brakeAcceleration = (brakeGrip + car->m_brakePower) * 9.81f;
 

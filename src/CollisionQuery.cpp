@@ -36,11 +36,11 @@ int CollisionQuery::FindTriangles(const TrackCollision *track, const TrackCollis
 	m_box.m_center = box.m_center;
 	m_box.m_halfSize = box.m_halfSize;
 	SetLimits(m_box.m_center, m_box.m_halfSize);
-	int x = (int)(box.m_center.x * track->m_scale.x);
+	int x = (int)(Rounded)(box.m_center.x * track->m_scale.x);
 	m_fixedBox.m_x.m_center = x;
-	int y = (int)(box.m_center.y * track->m_scale.y);
+	int y = (int)(Rounded)(box.m_center.y * track->m_scale.y);
 	m_fixedBox.m_y.m_center = y;
-	int z = (int)(box.m_center.z * track->m_scale.z);
+	int z = (int)(Rounded)(box.m_center.z * track->m_scale.z);
 	m_fixedBox.m_z.m_center = z;
 	Vector3 halfSize(box.m_halfSize.x, box.m_halfSize.y, box.m_halfSize.z);
 	halfSize.x += fabsf(x * track->m_inverseScale.x - box.m_center.x);
@@ -144,11 +144,11 @@ int CollisionQuery::FindTriangles(const TrackCollision *track, const TrackCollis
 	s_triangles = track->m_triangles;
 	s_vertices = track->m_vertices;
 	SetBox(box, matrix);
-	int x = (int)(m_bounds.m_center.x * track->m_scale.x);
+	int x = (int)(Rounded)(m_bounds.m_center.x * track->m_scale.x);
 	m_fixedBox.m_x.m_center = x;
-	int y = (int)(m_bounds.m_center.y * track->m_scale.y);
+	int y = (int)(Rounded)(m_bounds.m_center.y * track->m_scale.y);
 	m_fixedBox.m_y.m_center = y;
-	int z = (int)(m_bounds.m_center.z * track->m_scale.z);
+	int z = (int)(Rounded)(m_bounds.m_center.z * track->m_scale.z);
 	m_fixedBox.m_z.m_center = z;
 	Vector3 halfSize(m_bounds.m_halfSize.x, m_bounds.m_halfSize.y, m_bounds.m_halfSize.z);
 	halfSize.x += fabsf(x * track->m_inverseScale.x - m_bounds.m_center.x);
@@ -282,11 +282,11 @@ bool CollisionQuery::OverlapsNode(const TrackCollisionNode *node) const
 	delta.x = m_bounds.m_center.x - center.x;
 	delta.y = m_bounds.m_center.y - center.y;
 	delta.z = m_bounds.m_center.z - center.z;
-	if (fabsf(delta.x * m_matrix.m[0][0] + delta.y * m_matrix.m[0][1] + delta.z * m_matrix.m[0][2]) > halfSize.x * m_absolute.m[0][0] + halfSize.y * m_absolute.m[0][1] + halfSize.z * m_absolute.m[0][2] + m_box.m_halfSize.x)
+	if (fabsf(delta.z * m_matrix.m[0][2] + delta.y * m_matrix.m[0][1] + delta.x * m_matrix.m[0][0]) > halfSize.z * m_absolute.m[0][2] + halfSize.y * m_absolute.m[0][1] + halfSize.x * m_absolute.m[0][0] + m_box.m_halfSize.x)
 		return false;
-	if (fabsf(delta.x * m_matrix.m[1][0] + delta.y * m_matrix.m[1][1] + delta.z * m_matrix.m[1][2]) > halfSize.x * m_absolute.m[1][0] + halfSize.y * m_absolute.m[1][1] + halfSize.z * m_absolute.m[1][2] + m_box.m_halfSize.y)
+	if (fabsf(delta.z * m_matrix.m[1][2] + delta.y * m_matrix.m[1][1] + delta.x * m_matrix.m[1][0]) > halfSize.z * m_absolute.m[1][2] + halfSize.y * m_absolute.m[1][1] + halfSize.x * m_absolute.m[1][0] + m_box.m_halfSize.y)
 		return false;
-	if (fabsf(delta.x * m_matrix.m[2][0] + delta.y * m_matrix.m[2][1] + delta.z * m_matrix.m[2][2]) > halfSize.x * m_absolute.m[2][0] + halfSize.y * m_absolute.m[2][1] + halfSize.z * m_absolute.m[2][2] + m_box.m_halfSize.z)
+	if (fabsf(delta.z * m_matrix.m[2][2] + delta.y * m_matrix.m[2][1] + delta.x * m_matrix.m[2][0]) > halfSize.z * m_absolute.m[2][2] + halfSize.y * m_absolute.m[2][1] + halfSize.x * m_absolute.m[2][0] + m_box.m_halfSize.z)
 		return false;
 	if (fabsf(delta.z * m_matrix.m[0][1] - delta.y * m_matrix.m[0][2]) > halfSize.z * m_absolute.m[0][1] + halfSize.y * m_absolute.m[0][2] + m_edgeSizes[0].x)
 		return false;
@@ -354,7 +354,7 @@ int CollisionQuery::CollideTriangle(const TrackTriangle *triangle)
 	SetCross(normal, Vector3(firstPoints[1].x - firstPoints[0].x, firstPoints[1].y - firstPoints[0].y, firstPoints[1].z - firstPoints[0].z), Vector3(firstPoints[2].x - firstPoints[0].x, firstPoints[2].y - firstPoints[0].y, firstPoints[2].z - firstPoints[0].z));
 	Vector3 nearest(normal.x < 0.0f ? high[0] : low[0], normal.y < 0.0f ? high[1] : low[1], normal.z < 0.0f ? high[2] : low[2]);
 	float extent = normal.Dot(nearest);
-	float distance = firstPoints[0].x * normal.x + firstPoints[0].y * normal.y + firstPoints[0].z * normal.z;
+	float distance = firstPoints[0].z * normal.z + firstPoints[0].y * normal.y + firstPoints[0].x * normal.x;
 	if (extent > distance || -extent < distance)
 		return 0;
 
@@ -411,7 +411,7 @@ int CollisionQuery::CollideTriangle(const TrackTriangle *triangle)
 	if (contact.m_unk18.Dot(normal) >= 0.0f)
 		return 0;
 	contact.m_surface = triangle->GetSurface();
-	Normalize(normal);
+	NormalizeLastX(normal);
 	contact.m_normal = normal;
 	int numContacts = count < m_numFree ? count : m_numFree;
 	for (i = 0; i < numContacts; i++)
@@ -516,9 +516,9 @@ void CollisionQuery::SetBox(const CenterBox &box, const Matrix &matrix)
 	m_matrix.m[3][0] = m_bounds.m_center.x;
 	m_matrix.m[3][1] = m_bounds.m_center.y;
 	m_matrix.m[3][2] = m_bounds.m_center.z;
-	m_inverse.SetInverseColumn(0, m_matrix);
-	m_inverse.SetInverseColumn(1, m_matrix);
-	m_inverse.SetInverseColumn(2, m_matrix);
+	m_inverse.SetInverseColumn(0, m_matrix, 0);
+	m_inverse.SetInverseColumn(1, m_matrix, 1);
+	m_inverse.SetInverseColumn(2, m_matrix, 2);
 	m_inverse.SetLastColumn();
 	GetAbsolute(m_matrix, &m_absolute);
 	const Vector3 &halfSize = box.m_halfSize;
@@ -562,9 +562,9 @@ bool TrackCollision::SweepSphere(TrackHit *hit, const Segment &line, float radiu
 		float speed = normal.Dot(line.m_direction);
 		if (speed >= 0.0f)
 			continue;
-		float scale = FastInverseSqrt(normal.LengthSquared());
+		float scale = FastInverseSqrt(normal.LengthSquaredLastX());
 		normal *= scale;
-		float distance = normal.Dot(points[0]->m_position) + radius - normal.Dot(line.m_start);
+		float distance = normal.DotLastZ(points[0]->m_position) + radius - normal.Dot(line.m_start);
 		float t = distance / (scale * speed);
 		if (t >= 0.0f && t < best)
 		{

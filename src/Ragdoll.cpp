@@ -111,14 +111,14 @@ void Skeleton::Animate(int mode, const Dummy *node, float position, Matrix *matr
 			position = 0.0f;
 		else if (position > 1.0f)
 			position = 1.0f;
-		frame = (unsigned int)floor((count - 1) * position);
+		frame = (unsigned int)(Rounded)floor((count - 1) * position);
 		break;
 	case 1:
-		frame = (unsigned int)(count * position);
+		frame = (unsigned int)(Rounded)(count * position);
 		break;
 	case 2:
 	case 3:
-		frame = (unsigned int)(m_frameRate * position);
+		frame = (unsigned int)(Rounded)(m_frameRate * position);
 		break;
 	}
 	if (mode == 1 || mode == 3)
@@ -543,13 +543,13 @@ void ApplyRagdollForces(float time, void *object)
 	if (speedSquared > 1.0f)
 	{
 		Vector3 direction = body->m_speed;
-		direction *= 1.0f / direction.Length();
-		float x = body->m_matrix.m[0][0] * direction.x + body->m_matrix.m[0][1] * direction.y + body->m_matrix.m[0][2] * direction.z;
-		float y = body->m_matrix.m[1][0] * direction.x + body->m_matrix.m[1][1] * direction.y + body->m_matrix.m[1][2] * direction.z;
-		float z = body->m_matrix.m[2][0] * direction.x + body->m_matrix.m[2][1] * direction.y + body->m_matrix.m[2][2] * direction.z;
-		float area = body->m_box.m_halfSize.x * body->m_box.m_halfSize.y * 4.0f * z * z;
-		area += body->m_box.m_halfSize.x * body->m_box.m_halfSize.z * 4.0f * y * y;
-		area += body->m_box.m_halfSize.z * body->m_box.m_halfSize.y * 4.0f * x * x;
+		direction *= 1.0f / direction.LengthLastX();
+		float x = body->m_matrix.m[0][2] * direction.z + body->m_matrix.m[0][1] * direction.y + body->m_matrix.m[0][0] * direction.x;
+		float y = body->m_matrix.m[1][2] * direction.z + body->m_matrix.m[1][1] * direction.y + body->m_matrix.m[1][0] * direction.x;
+		float z = body->m_matrix.m[2][2] * direction.z + body->m_matrix.m[2][1] * direction.y + body->m_matrix.m[2][0] * direction.x;
+		float area = body->m_box.m_halfSize.x * body->m_box.m_halfSize.y * 4.0f * (z * z);
+		area += body->m_box.m_halfSize.x * body->m_box.m_halfSize.z * 4.0f * (y * y);
+		area += body->m_box.m_halfSize.z * body->m_box.m_halfSize.y * 4.0f * (x * x);
 		float drag = -(area * speedSquared * 0.30125f);
 		body->m_force = force + direction * drag;
 	}

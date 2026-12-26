@@ -16,14 +16,14 @@ bool IsPointInTriangle(const Vector3 &a, const Vector3 &b, const Vector3 &c, con
 	Vector3 v0 = b - a;
 	Vector3 v1 = c - a;
 	Vector3 v2 = point - a;
-	float dot01 = v0.Dot(v1);
+	float dot01 = v0.DotLastY(v1);
 	float dot11 = v1.Dot(v1);
 	float dot02 = v0.Dot(v2);
 	float dot12 = v1.Dot(v2);
 	float u = dot11 * dot02 - dot01 * dot12;
 	if (u < 0.0f)
 		return false;
-	float dot00 = v0.Dot(v0);
+	float dot00 = v0.DotLastY(v0);
 	float v = dot00 * dot12 - dot01 * dot02;
 	if (v < 0.0f)
 		return false;
@@ -116,9 +116,9 @@ void Matrix::SetInverse(const Matrix &source)
 	m[2][1] = (s[0][1] * s[2][0] - s[0][0] * s[2][1]) * inv;
 	m[2][2] = (s[0][0] * s[1][1] - s[0][1] * s[1][0]) * inv;
 	m[2][3] = s[2][3];
-	m[3][0] = -(s[3][0] * m[0][0] + s[3][1] * m[1][0] + s[3][2] * m[2][0]);
-	m[3][1] = -(s[3][0] * m[0][1] + s[3][1] * m[1][1] + s[3][2] * m[2][1]);
-	m[3][2] = -(s[3][0] * m[0][2] + s[3][1] * m[1][2] + s[3][2] * m[2][2]);
+	m[3][0] = -(s[3][0] * m[0][0] + s[3][2] * m[2][0] + s[3][1] * m[1][0]);
+	m[3][1] = -(s[3][0] * m[0][1] + s[3][2] * m[2][1] + s[3][1] * m[1][1]);
+	m[3][2] = -(s[3][0] * m[0][2] + s[3][2] * m[2][2] + s[3][1] * m[1][2]);
 	m[3][3] = s[3][3];
 }
 
@@ -249,9 +249,9 @@ void Matrix::SetFromAxisAngle(const Vector3 &axis, float angle)
 void Matrix::SetRelative(const Matrix &a, const Matrix &b)
 {
 	Matrix inverse;
-	inverse.SetInverseColumn(0, b);
-	inverse.SetInverseColumn(1, b);
-	inverse.SetInverseColumn(2, b);
+	inverse.SetInverseColumn(0, b, 2);
+	inverse.SetInverseColumn(1, b, 1);
+	inverse.SetInverseColumn(2, b, 0);
 	inverse.SetLastColumn();
 	SetProduct(a, inverse);
 }

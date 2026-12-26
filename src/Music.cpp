@@ -72,7 +72,7 @@ void UpdateMusic()
 		{
 			float volume = 1.0f - (int)g_musicTimer.m_time / g_musicFadeTime;
 			if (volume >= 0.0f)
-				FSOUND_SetVolumeAbsolute(g_musicChannel, (int)(g_musicVolume * volume));
+				FSOUND_SetVolumeAbsolute(g_musicChannel, (int)(Rounded)(g_musicVolume * volume));
 			else
 				CloseMusic();
 		}

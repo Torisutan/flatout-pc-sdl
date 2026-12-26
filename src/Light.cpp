@@ -123,7 +123,7 @@ void Tree::Draw(const CameraView *view, int a, DrawList *lists)
 			nearAlpha = 0;
 		else
 		{
-			nearAlpha -= (unsigned int)((distance - s_fadeStart[m_kind]) * s_fadeScale[m_kind]);
+			nearAlpha -= (unsigned int)(Rounded)((distance - s_fadeStart[m_kind]) * s_fadeScale[m_kind]);
 			farAlpha -= nearAlpha;
 		}
 	}

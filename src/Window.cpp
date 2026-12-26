@@ -893,7 +893,7 @@ int WindowManager::SetTextInput(lua_State *L)
 	size_t length;
 	const wchar_t *text;
 	if (lua_type(L, 1) == LUA_TNUMBER)
-		text = GetPhrase((unsigned int)lua_tonumber(L, 1));
+		text = GetPhrase((unsigned int)(Rounded)lua_tonumber(L, 1));
 	else
 		text = (const wchar_t *)luaL_checklstring(L, 1, &length);
 	WindowManager::Get()->m_textInput = text;
@@ -940,7 +940,7 @@ int WindowManager::GetTextWidth(lua_State *L)
 int WindowManager::SetResourceFade(lua_State *L)
 {
 	Resource *resource = (Resource *)lua_touserdata(L, 1);
-	int fading = (unsigned int)luaL_checknumber(L, 2) != 0;
+	int fading = (unsigned int)(Rounded)luaL_checknumber(L, 2) != 0;
 	if (resource)
 	{
 		resource->m_fading = fading;
@@ -1335,7 +1335,7 @@ void Resource::Draw(const WindowArea &area, const Color *color, float scaleX, fl
 				target.m_size.y = 44.0f;
 			}
 			float brightness = cosf((g_windowManager->GetTime() - m_fadeStart) * 5.0f - 1.57079637f) + 1.0f;
-			imageColor.m_value = ((unsigned int)((brightness * 0.25f) * 255.0f) << 24) | 0xE1AF00;
+			imageColor.m_value = ((unsigned int)(Rounded)((brightness * 0.25f) * 255.0f) << 24) | 0xE1AF00;
 			DrawRectangle(target, &imageColor);
 		}
 		break;
@@ -1398,7 +1398,7 @@ void Resource::Draw(const WindowArea &area, const WindowArea &source, const Colo
 				target.m_size.y = 44.0f;
 			}
 			float brightness = cosf((g_windowManager->GetTime() - m_fadeStart) * 5.0f - 1.57079637f) + 1.0f;
-			imageColor.m_value = ((unsigned int)((brightness * 0.25f) * 255.0f) << 24) | 0xE1AF00;
+			imageColor.m_value = ((unsigned int)(Rounded)((brightness * 0.25f) * 255.0f) << 24) | 0xE1AF00;
 			DrawRectangle(target, &imageColor);
 		}
 		break;
@@ -2652,19 +2652,19 @@ int MouseEventHandler::HandleEvent(Window *window, Event *event)
 	switch (event->m_type)
 	{
 	case EVENT_MOUSE_1:
-		window->OnMouse1((unsigned int)event->m_data.m_position[0], (unsigned int)event->m_data.m_position[1]);
+		window->OnMouse1((unsigned int)(Rounded)event->m_data.m_position[0], (unsigned int)(Rounded)event->m_data.m_position[1]);
 		return 1;
 	case EVENT_MOUSE_2:
-		window->OnMouse2((unsigned int)event->m_data.m_position[0], (unsigned int)event->m_data.m_position[1]);
+		window->OnMouse2((unsigned int)(Rounded)event->m_data.m_position[0], (unsigned int)(Rounded)event->m_data.m_position[1]);
 		return 1;
 	case EVENT_MOUSE_4:
-		window->OnMouse4((unsigned int)event->m_data.m_position[0], (unsigned int)event->m_data.m_position[1]);
+		window->OnMouse4((unsigned int)(Rounded)event->m_data.m_position[0], (unsigned int)(Rounded)event->m_data.m_position[1]);
 		return 1;
 	case EVENT_MOUSE_3:
-		window->OnMouse3((unsigned int)event->m_data.m_position[0], (unsigned int)event->m_data.m_position[1]);
+		window->OnMouse3((unsigned int)(Rounded)event->m_data.m_position[0], (unsigned int)(Rounded)event->m_data.m_position[1]);
 		return 1;
 	case EVENT_MOUSE_5:
-		window->OnMouse5((unsigned int)event->m_data.m_position[0], (unsigned int)event->m_data.m_position[1]);
+		window->OnMouse5((unsigned int)(Rounded)event->m_data.m_position[0], (unsigned int)(Rounded)event->m_data.m_position[1]);
 		return 1;
 	}
 	return 0;
@@ -5361,7 +5361,7 @@ void ProgressBar::Draw(unsigned int layer)
 			Color color;
 			if (i < m_value)
 			{
-				int half = (unsigned int)floor(m_tickEnd * 0.5f);
+				int half = (unsigned int)(Rounded)floor(m_tickEnd * 0.5f);
 				Color from;
 				Color to;
 				if (i < half)
@@ -5375,10 +5375,10 @@ void ProgressBar::Draw(unsigned int layer)
 					to = m_gradientColors[2];
 				}
 				float amount = (float)(i % half) / half;
-				color = Color((unsigned int)(((from.m_value >> 16) & 0xFF) * (1.0f - amount) + ((to.m_value >> 16) & 0xFF) * amount),
-					(unsigned int)(((from.m_value >> 8) & 0xFF) * (1.0f - amount) + ((to.m_value >> 8) & 0xFF) * amount),
-					(unsigned int)((from.m_value & 0xFF) * (1.0f - amount) + (to.m_value & 0xFF) * amount),
-					(unsigned int)((from.m_value >> 24) * (1.0f - amount) + (to.m_value >> 24) * amount));
+				color = Color((unsigned int)(Rounded)(((from.m_value >> 16) & 0xFF) * (1.0f - amount) + ((to.m_value >> 16) & 0xFF) * amount),
+					(unsigned int)(Rounded)(((from.m_value >> 8) & 0xFF) * (1.0f - amount) + ((to.m_value >> 8) & 0xFF) * amount),
+					(unsigned int)(Rounded)((from.m_value & 0xFF) * (1.0f - amount) + (to.m_value & 0xFF) * amount),
+					(unsigned int)(Rounded)((from.m_value >> 24) * (1.0f - amount) + (to.m_value >> 24) * amount));
 			}
 			else
 			{

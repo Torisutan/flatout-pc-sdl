@@ -36,9 +36,9 @@ void PackedDirection::Pack(const Vector3 &direction)
 	{
 		SET_BITS(m_bytes, 2, 1, 0)
 	}
-	float scale = 2046.0f / (x + y + z);
-	unsigned int packedX = (unsigned int)(x * scale);
-	unsigned int packedY = (unsigned int)(y * scale);
+	float scale = 2046.0f / (z + y + x);
+	unsigned int packedX = (unsigned int)(Rounded)(x * scale);
+	unsigned int packedY = (unsigned int)(Rounded)(y * scale);
 	if (packedY >= 1024)
 	{
 		packedX = 2047 - packedX;

@@ -102,7 +102,7 @@ void GUI::PlayCredits()
 	float lineHeight = font->m_lineHeight * scaleY;
 	float position = 0.0f;
 	int done = 0;
-	int numVisible = (int)(height / lineHeight + 2.0f);
+	int numVisible = (int)(Rounded)(height / lineHeight + 2.0f);
 	Timer timer;
 	timer.Reset();
 	FullScreenImage *image = NULL;

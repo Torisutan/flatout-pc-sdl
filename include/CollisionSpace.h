@@ -26,7 +26,7 @@ struct CenterBox
 // name: inferred - whole number for a coordinate, expanded in 0x4aa870, 0x4aab90, 0x4aaeb0 and 0x4ab010
 inline int ToFixed(float value)
 {
-	return (int)(value * 1024.0f);
+	return (int)(Rounded)(value * 1024.0f);
 }
 
 // name: inferred - compares the number without its sign as an integer, expanded 15 times in 0x4b4740

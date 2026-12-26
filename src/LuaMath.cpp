@@ -242,7 +242,7 @@ int math_random(lua_State *L)
 		{
 			int u = luaL_checkint(L, 1);
 			luaL_argcheck(L, 1 <= u, 1, "interval is empty");
-			lua_pushnumber(L, (lua_Number)((int)floor(r * u) + 1));
+			lua_pushnumber(L, (lua_Number)((int)(Rounded)floor(r * u) + 1));
 			break;
 		}
 	case 2:
@@ -250,7 +250,7 @@ int math_random(lua_State *L)
 			int l = luaL_checkint(L, 1);
 			int u = luaL_checkint(L, 2);
 			luaL_argcheck(L, l <= u, 2, "interval is empty");
-			lua_pushnumber(L, (lua_Number)((int)floor(r * (u - l + 1)) + l));
+			lua_pushnumber(L, (lua_Number)((int)(Rounded)floor(r * (u - l + 1)) + l));
 			break;
 		}
 	default:

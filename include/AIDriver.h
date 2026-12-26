@@ -32,7 +32,7 @@ inline float FastSqrt(float value)
 {
 	int bits = *(int *)&value;
 	bits -= 0x3F800000;
-	bits = 0x3F800000 - (int)(bits * -0.5f);
+	bits = 0x3F800000 - (int)(Rounded)(bits * -0.5f);
 	return *(float *)&bits;
 }
 
@@ -239,7 +239,7 @@ public:
 	{
 		Vector3 side;
 		SetCross(side, m_motion.m_unkC, direction);
-		m_behaviour.m_unk4 = side.Length() * 3.0f;
+		m_behaviour.m_unk4 = side.LengthLastY() * 3.0f;
 		if (side.y < 0.0f)
 			m_behaviour.m_unk4 = -m_behaviour.m_unk4;
 	}

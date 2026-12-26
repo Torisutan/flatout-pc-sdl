@@ -888,10 +888,10 @@ void Image::Resize(unsigned int width, unsigned int height, int format)
 			float weight1 = right * up;
 			float weight2 = left * down;
 			float weight3 = right * down;
-			int blue = (unsigned int)(color0.m_bytes[0] * weight0 + color1.m_bytes[0] * weight1 + color2.m_bytes[0] * weight2 + color3.m_bytes[0] * weight3 + 0.5f);
-			int green = (unsigned int)(color0.m_bytes[1] * weight0 + color1.m_bytes[1] * weight1 + color2.m_bytes[1] * weight2 + color3.m_bytes[1] * weight3 + 0.5f);
-			int red = (unsigned int)(color0.m_bytes[2] * weight0 + color1.m_bytes[2] * weight1 + color2.m_bytes[2] * weight2 + color3.m_bytes[2] * weight3 + 0.5f);
-			int alpha = (unsigned int)(color0.m_bytes[3] * weight0 + color1.m_bytes[3] * weight1 + color2.m_bytes[3] * weight2 + color3.m_bytes[3] * weight3 + 0.5f);
+			int blue = (unsigned int)(Rounded)(color0.m_bytes[0] * weight0 + color1.m_bytes[0] * weight1 + color2.m_bytes[0] * weight2 + color3.m_bytes[0] * weight3 + 0.5f);
+			int green = (unsigned int)(Rounded)(color0.m_bytes[1] * weight0 + color1.m_bytes[1] * weight1 + color2.m_bytes[1] * weight2 + color3.m_bytes[1] * weight3 + 0.5f);
+			int red = (unsigned int)(Rounded)(color0.m_bytes[2] * weight0 + color1.m_bytes[2] * weight1 + color2.m_bytes[2] * weight2 + color3.m_bytes[2] * weight3 + 0.5f);
+			int alpha = (unsigned int)(Rounded)(color0.m_bytes[3] * weight0 + color1.m_bytes[3] * weight1 + color2.m_bytes[3] * weight2 + color3.m_bytes[3] * weight3 + 0.5f);
 			blue = ClampColor(blue);
 			green = ClampColor(green);
 			red = ClampColor(red);

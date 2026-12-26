@@ -223,7 +223,7 @@ void LcpSolver::Unk4b71e0(float *deltaX, int i, int direction)
 	float sum = 0.0f;
 	for (j = 0; j < m_nC; j++)
 		sum += row[j] * deltaX[j];
-	m_deltaW[i] = direction > 0 ? sum + row[i] : sum - row[i];
+	m_deltaW[i] = direction > 0 ? (m_nC == 2 ? deltaX[1] * row[1] + row[i] + deltaX[0] * row[0] : sum + row[i]) : sum - row[i];
 }
 
 // FUNCTION: FLATOUT 0x004b7c00

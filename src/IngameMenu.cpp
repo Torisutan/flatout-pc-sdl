@@ -1010,7 +1010,7 @@ int IngameMenu::UpdateCountdown()
 	RenderDevice *device = g_renderDevice;
 	device->SetMaterial(&m_startItemsMaterial);
 	Quad quad;
-	quad.m_color.m_value = ((unsigned int)((1.0f - part) * 255.0f) << 24) | 0xFFFFFF;
+	quad.m_color.m_value = ((unsigned int)(Rounded)((1.0f - part) * 255.0f) << 24) | 0xFFFFFF;
 	float screenWidth = (float)device->m_width;
 	float screenHeight = (float)device->m_height;
 	float centerX = screenWidth * 0.5f;
@@ -2121,9 +2121,9 @@ void IngameMenu::DrawItems(int selected, float x, float y, float spacing)
 	unsigned int from = g_palette[4];
 	unsigned int to = g_palette[5];
 	float rest = 1.0f - part;
-	unsigned int red = (unsigned int)(((from >> 16) & 0xFF) * rest + ((to >> 16) & 0xFF) * part);
-	unsigned int green = (unsigned int)(((from >> 8) & 0xFF) * rest + ((to >> 8) & 0xFF) * part);
-	unsigned int blue = (unsigned int)((from & 0xFF) * rest + (to & 0xFF) * part);
+	unsigned int red = (unsigned int)(Rounded)(((from >> 16) & 0xFF) * rest + ((to >> 16) & 0xFF) * part);
+	unsigned int green = (unsigned int)(Rounded)(((from >> 8) & 0xFF) * rest + ((to >> 8) & 0xFF) * part);
+	unsigned int blue = (unsigned int)(Rounded)((from & 0xFF) * rest + (to & 0xFF) * part);
 	Color color(red, green, blue, from >> 24);
 	for (int i = 0; i < m_numItems; i++)
 	{

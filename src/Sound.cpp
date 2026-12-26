@@ -51,7 +51,7 @@ void RegisterSoundScript()
 // name: script - registered in 0x411900
 static int PlayMenuSound(lua_State *L)
 {
-	unsigned int sound = (unsigned int)luaL_checknumber(L, 1);
+	unsigned int sound = (unsigned int)(Rounded)luaL_checknumber(L, 1);
 	StartMenuSound(sound);
 	return 0;
 }

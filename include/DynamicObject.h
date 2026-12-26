@@ -365,6 +365,9 @@ public:
 	Dummy *m_firstChild;		// +0xC4
 	Dummy *m_next;				// +0xC8
 	String m_name;				// +0xCC, see 0x427900
+#ifdef PORT_ORIGINAL_LAYOUT
+	char m_padding[8];			// gcc and clang would put the first members of the derived class here
+#endif
 };
 
 // INSTANCE: FLATOUT 0x00666ea0 ??_7ObjectNode@@6B@

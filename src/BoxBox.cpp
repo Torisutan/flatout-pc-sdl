@@ -199,12 +199,12 @@ int CenterBox::Collide(const CenterBox &box, RigidBody *a, RigidBody *b, Contact
 	TEST_EDGE(pInA.z * R.m[0][1] - pInA.y * R.m[0][2], aSize.y * Q.m[0][2] + aSize.z * Q.m[0][1] + bSize.y * Q.m[2][0] + bSize.z * Q.m[1][0], R.m[0][2] * R.m[0][2] + R.m[0][1] * R.m[0][1], 0.0f, -R.m[0][2], R.m[0][1], 8);
 	TEST_EDGE(pInA.z * R.m[1][1] - pInA.y * R.m[1][2], aSize.y * Q.m[1][2] + aSize.z * Q.m[1][1] + bSize.x * Q.m[2][0] + bSize.z * Q.m[0][0], R.m[1][2] * R.m[1][2] + R.m[1][1] * R.m[1][1], 0.0f, -R.m[1][2], R.m[1][1], 9);
 	TEST_EDGE(pInA.z * R.m[2][1] - pInA.y * R.m[2][2], aSize.y * Q.m[2][2] + aSize.z * Q.m[2][1] + bSize.x * Q.m[1][0] + bSize.y * Q.m[0][0], R.m[2][2] * R.m[2][2] + R.m[2][1] * R.m[2][1], 0.0f, -R.m[2][2], R.m[2][1], 10);
-	TEST_EDGE(pInA.x * R.m[0][2] - pInA.z * R.m[0][0], aSize.x * Q.m[0][2] + aSize.z * Q.m[0][0] + bSize.y * Q.m[2][1] + bSize.z * Q.m[1][1], R.m[0][2] * R.m[0][2] + R.m[0][0] * R.m[0][0], R.m[0][2], 0.0f, -R.m[0][0], 12);
-	TEST_EDGE(pInA.x * R.m[1][2] - pInA.z * R.m[1][0], aSize.x * Q.m[1][2] + aSize.z * Q.m[1][0] + bSize.x * Q.m[2][1] + bSize.z * Q.m[0][1], R.m[1][2] * R.m[1][2] + R.m[1][0] * R.m[1][0], R.m[1][2], 0.0f, -R.m[1][0], 13);
-	TEST_EDGE(pInA.x * R.m[2][2] - pInA.z * R.m[2][0], aSize.x * Q.m[2][2] + aSize.z * Q.m[2][0] + bSize.x * Q.m[1][1] + bSize.y * Q.m[0][1], R.m[2][2] * R.m[2][2] + R.m[2][0] * R.m[2][0], R.m[2][2], 0.0f, -R.m[2][0], 14);
+	TEST_EDGE(pInA.x * R.m[0][2] - pInA.z * R.m[0][0], aSize.x * Q.m[0][2] + bSize.y * Q.m[2][1] + aSize.z * Q.m[0][0] + bSize.z * Q.m[1][1], R.m[0][2] * R.m[0][2] + R.m[0][0] * R.m[0][0], R.m[0][2], 0.0f, -R.m[0][0], 12);
+	TEST_EDGE(pInA.x * R.m[1][2] - pInA.z * R.m[1][0], aSize.x * Q.m[1][2] + bSize.x * Q.m[2][1] + aSize.z * Q.m[1][0] + bSize.z * Q.m[0][1], R.m[1][2] * R.m[1][2] + R.m[1][0] * R.m[1][0], R.m[1][2], 0.0f, -R.m[1][0], 13);
+	TEST_EDGE(pInA.x * R.m[2][2] - pInA.z * R.m[2][0], aSize.x * Q.m[2][2] + bSize.x * Q.m[1][1] + aSize.z * Q.m[2][0] + bSize.y * Q.m[0][1], R.m[2][2] * R.m[2][2] + R.m[2][0] * R.m[2][0], R.m[2][2], 0.0f, -R.m[2][0], 14);
 	TEST_EDGE(pInA.y * R.m[0][0] - pInA.x * R.m[0][1], aSize.x * Q.m[0][1] + aSize.y * Q.m[0][0] + bSize.y * Q.m[2][2] + bSize.z * Q.m[1][2], R.m[0][1] * R.m[0][1] + R.m[0][0] * R.m[0][0], -R.m[0][1], R.m[0][0], 0.0f, 16);
-	TEST_EDGE(pInA.y * R.m[1][0] - pInA.x * R.m[1][1], aSize.x * Q.m[1][1] + aSize.y * Q.m[1][0] + bSize.x * Q.m[2][2] + bSize.z * Q.m[0][2], R.m[1][1] * R.m[1][1] + R.m[1][0] * R.m[1][0], -R.m[1][1], R.m[1][0], 0.0f, 17);
-	TEST_EDGE(pInA.y * R.m[2][0] - pInA.x * R.m[2][1], aSize.x * Q.m[2][1] + aSize.y * Q.m[2][0] + bSize.x * Q.m[1][2] + bSize.y * Q.m[0][2], R.m[2][1] * R.m[2][1] + R.m[2][0] * R.m[2][0], -R.m[2][1], R.m[2][0], 0.0f, 18);
+	TEST_EDGE(pInA.y * R.m[1][0] - pInA.x * R.m[1][1], aSize.x * Q.m[1][1] + bSize.x * Q.m[2][2] + aSize.y * Q.m[1][0] + bSize.z * Q.m[0][2], R.m[1][1] * R.m[1][1] + R.m[1][0] * R.m[1][0], -R.m[1][1], R.m[1][0], 0.0f, 17);
+	TEST_EDGE(pInA.y * R.m[2][0] - pInA.x * R.m[2][1], aSize.x * Q.m[2][1] + bSize.x * Q.m[1][2] + aSize.y * Q.m[2][0] + bSize.y * Q.m[0][2], R.m[2][1] * R.m[2][1] + R.m[2][0] * R.m[2][0], -R.m[2][1], R.m[2][0], 0.0f, 18);
 
 	Vector4 normal;
 	if (faceNormal)
@@ -235,16 +235,16 @@ int CenterBox::Collide(const CenterBox &box, RigidBody *a, RigidBody *b, Contact
 		Vector4 corner;
 		Vector4 aPoint;
 		Vector4 bPoint;
-		corner.x = Dot(normal, a->m_matrix.m[0]) > 0.0f ? aSize.x : -aSize.x;
-		corner.y = Dot(normal, a->m_matrix.m[1]) > 0.0f ? aSize.y : -aSize.y;
-		corner.z = Dot(normal, a->m_matrix.m[2]) > 0.0f ? aSize.z : -aSize.z;
+		corner.x = DotLastX(normal, a->m_matrix.m[0]) > 0.0f ? aSize.x : -aSize.x;
+		corner.y = DotLastX(normal, a->m_matrix.m[1]) > 0.0f ? aSize.y : -aSize.y;
+		corner.z = DotLastX(normal, a->m_matrix.m[2]) > 0.0f ? aSize.z : -aSize.z;
 		Rotate(aPoint, corner, a->m_matrix);
 		aPoint.x += pa.x;
 		aPoint.y += pa.y;
 		aPoint.z += pa.z;
-		corner.x = Dot(normal, b->m_matrix.m[0]) < 0.0f ? bSize.x : -bSize.x;
-		corner.y = Dot(normal, b->m_matrix.m[1]) < 0.0f ? bSize.y : -bSize.y;
-		corner.z = Dot(normal, b->m_matrix.m[2]) < 0.0f ? bSize.z : -bSize.z;
+		corner.x = DotLastX(normal, b->m_matrix.m[0]) < 0.0f ? bSize.x : -bSize.x;
+		corner.y = DotLastX(normal, b->m_matrix.m[1]) < 0.0f ? bSize.y : -bSize.y;
+		corner.z = DotLastX(normal, b->m_matrix.m[2]) < 0.0f ? bSize.z : -bSize.z;
 		Rotate(bPoint, corner, b->m_matrix);
 		bPoint.x += pb.x;
 		bPoint.y += pb.y;
@@ -362,12 +362,12 @@ int CenterBox::Collide(const CenterBox &box, RigidBody *a, RigidBody *b, Contact
 	const float *axis1 = second->m_matrix.m[a1];
 	const float *axis2 = second->m_matrix.m[a2];
 	float quad[8];
-	float c1 = Dot(center, row1);
-	float c2 = Dot(center, row2);
-	float m11 = Dot(row1, axis1);
-	float m12 = Dot(row1, axis2);
-	float m21 = Dot(row2, axis1);
-	float m22 = Dot(row2, axis2);
+	float c1 = DotLastX(center, row1);
+	float c2 = DotLastX(center, row2);
+	float m11 = DotLastX(row1, axis1);
+	float m12 = DotLastX(row1, axis2);
+	float m21 = DotLastX(row2, axis1);
+	float m22 = DotLastX(row2, axis2);
 	{
 		float k1 = m11 * (&bSize.x)[a1];
 		float k2 = m21 * (&bSize.x)[a1];
@@ -377,8 +377,8 @@ int CenterBox::Collide(const CenterBox &box, RigidBody *a, RigidBody *b, Contact
 		quad[1] = c2 - k2 - k4;
 		quad[2] = c1 - k1 + k3;
 		quad[3] = c2 - k2 + k4;
-		quad[4] = c1 + k1 + k3;
-		quad[5] = c2 + k2 + k4;
+		quad[4] = k1 + k3 + c1;
+		quad[5] = k2 + k4 + c2;
 		quad[6] = c1 + k1 - k3;
 		quad[7] = c2 + k2 - k4;
 	}
@@ -410,7 +410,7 @@ int CenterBox::Collide(const CenterBox &box, RigidBody *a, RigidBody *b, Contact
 		points[count].x += k2 * axis2[0];
 		points[count].y += k2 * axis2[1];
 		points[count].z += k2 * axis2[2];
-		depths[count] = (&aSize.x)[codeN] - Dot(firstNormal, &points[count].x);
+		depths[count] = (&aSize.x)[codeN] - DotLastX(firstNormal, &points[count].x);
 		if (depths[count] >= 0.0f)
 		{
 			ret[count * 2] = ret[j * 2];

@@ -263,7 +263,7 @@ void Joysticks::SetSensitivity(int joystick, int percent)
 	{
 		float x = (i - 511.0f) * (1.0f / 511.0f);
 		float cube = x * x * x;
-		m_unk220[joystick][i] = (DWORD)((cube * cubic + linear * x) * 10000.0f);
+		m_unk220[joystick][i] = (DWORD)(Rounded)((cube * cubic + linear * x) * 10000.0f);
 	}
 	m_unk220[joystick][1023] = m_unk220[joystick][1022];
 }

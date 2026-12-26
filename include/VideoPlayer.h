@@ -204,7 +204,7 @@ public:
 	unsigned int GetFrame() const
 	{
 		float seconds = m_timer.m_time * 0.001f;
-		return (unsigned int)(seconds * m_framesPerSecond);
+		return (unsigned int)(Rounded)(seconds * m_framesPerSecond);
 	}
 	int Update();
 	int DecodeFrame();

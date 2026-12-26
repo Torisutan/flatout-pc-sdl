@@ -65,9 +65,9 @@ void BodyRecord::FindNodes(const CenterBox &box, const TrackCollision *track, in
 	s_categories = categories;
 	const TrackCollisionNode *root = track->m_nodes;
 	FixedBox fixed;
-	fixed.m_x.m_center = (int)(m_box.m_center.x * track->m_scale.x);
-	fixed.m_y.m_center = (int)(m_box.m_center.y * track->m_scale.y);
-	fixed.m_z.m_center = (int)(m_box.m_center.z * track->m_scale.z);
+	fixed.m_x.m_center = (int)(Rounded)(m_box.m_center.x * track->m_scale.x);
+	fixed.m_y.m_center = (int)(Rounded)(m_box.m_center.y * track->m_scale.y);
+	fixed.m_z.m_center = (int)(Rounded)(m_box.m_center.z * track->m_scale.z);
 	Vector3 halfSize(m_box.m_halfSize.x, m_box.m_halfSize.y, m_box.m_halfSize.z);
 	halfSize.x += fabsf(fixed.m_x.m_center * track->m_inverseScale.x - m_box.m_center.x);
 	halfSize.y += fabsf(fixed.m_y.m_center * track->m_inverseScale.y - m_box.m_center.y);

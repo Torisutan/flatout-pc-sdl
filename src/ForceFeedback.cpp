@@ -67,7 +67,7 @@ void ForceFeedback::EnumObjects(HWND window)
 void ForceFeedback::BuildSineTable()
 {
 	for (int i = 0; i < 360; i++)
-		m_sineTable[i] = (int)(sin((i * (double)3.1415927f) * (1.0 / 180.0)) * 1000.0);
+		m_sineTable[i] = (int)(Rounded)(sin((i * (double)3.1415927f) * (1.0 / 180.0)) * 1000.0);
 }
 
 // FUNCTION: FLATOUT 0x004fb850

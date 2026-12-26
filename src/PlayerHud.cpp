@@ -281,7 +281,7 @@ void Player::Unk44fef0()
 		unsigned int oldColor = font->m_color.m_value;
 		font->m_scaleX = scaleX;
 		font->m_scaleY = scaleY;
-		int alpha = (int)(((cosf((g_race->m_unk1E24C & 0x3FF) * (6.2831853f / 1024.0f) - 1.5707964f) + 1.0f) * 0.25f + 0.5f) * 255.0f);
+		int alpha = (int)(Rounded)(((cosf((g_race->m_unk1E24C & 0x3FF) * (6.2831853f / 1024.0f) - 1.5707964f) + 1.0f) * 0.25f + 0.5f) * 255.0f);
 		font->m_color.m_value = (alpha << 24) | (g_palette[6] & 0xFFFFFF);
 		int manyPlayers = g_game->m_numSplitScreenPlayers > 2;
 		int left = area.m_x < 0 && manyPlayers;	// not used here
@@ -320,7 +320,7 @@ void Player::Unk44fef0()
 		float oldScaleY = font->m_scaleY;
 		font->m_scaleX = scaleX;
 		font->m_scaleY = scaleY;
-		int alpha = (int)(((cosf((g_race->m_unk1E24C & 0x3FF) * (6.2831853f / 1024.0f) - 1.5707964f) + 1.0f) * 0.25f + 0.5f) * 255.0f);
+		int alpha = (int)(Rounded)(((cosf((g_race->m_unk1E24C & 0x3FF) * (6.2831853f / 1024.0f) - 1.5707964f) + 1.0f) * 0.25f + 0.5f) * 255.0f);
 		font->m_color.m_value = (alpha << 24) | (g_palette[6] & 0xFFFFFF);
 		float textWidth = 0.0f;
 		float textHeight = 0.0f;
@@ -492,13 +492,13 @@ void Player::Unk4505b0()
 		unsigned int color = 0xFFFFFFFF;
 		if (first > 0.0f)
 		{
-			color = ((int)(first * 255.0f) << 24) | (color & 0xFFFFFF);
+			color = ((int)(Rounded)(first * 255.0f) << 24) | (color & 0xFFFFFF);
 			font->m_color.m_value = color;
 			font->Draw(x, y, GetPhrase(0x306));
 		}
 		if (second > 0.0f)
 		{
-			color = ((int)(second * 255.0f) << 24) | (color & 0xFFFFFF);
+			color = ((int)(Rounded)(second * 255.0f) << 24) | (color & 0xFFFFFF);
 			font->m_color.m_value = color;
 			IngameMenu *menu = g_ingameMenu;
 			float symbolWidth = menu->m_symbolSizes[9].x * scaleX;
@@ -539,7 +539,7 @@ void Player::Unk4505b0()
 		float distanceZ = m_unk360.z - position.z;
 		unsigned int color = g_palette[1];
 		wchar_t text[32];
-		swprintf(text, L"%im", (int)sqrtf(distanceX * distanceX + distanceZ * distanceZ));
+		swprintf(text, L"%im", (int)(Rounded)sqrtf(distanceX * distanceX + distanceZ * distanceZ));
 		float textWidth = 0.0f;
 		float textHeight = 0.0f;
 		font->GetTextSize(text, &textWidth, &textHeight, 0);
@@ -548,13 +548,13 @@ void Player::Unk4505b0()
 		font->Draw(g_messageRight - textWidth, y, 0, 0, text);
 		if (first > 0.0f)
 		{
-			color = (color & 0xFFFFFF) | ((int)(first * 255.0f) << 24);
+			color = (color & 0xFFFFFF) | ((int)(Rounded)(first * 255.0f) << 24);
 			font->m_color.m_value = color;
 			font->Draw(x, y, GetPhrase(0x306));
 		}
 		if (second > 0.0f)
 		{
-			color = ((int)(second * 255.0f) << 24) | (color & 0xFFFFFF);
+			color = ((int)(Rounded)(second * 255.0f) << 24) | (color & 0xFFFFFF);
 			font->m_color.m_value = color;
 			font->Draw(scaleX * 4.0f + x, y, GetPhrase(0x3B5));
 		}
@@ -829,7 +829,7 @@ void Player::DrawGauges()
 	font->m_scaleY = scaleY;
 	font->m_color.m_value = 0xFFFFFFFF;
 	wchar_t text[10];
-	swprintf(text, L"%i", (int)speed);
+	swprintf(text, L"%i", (int)(Rounded)speed);
 	float textWidth = 0.0f;
 	float textHeight = 0.0f;
 	font->GetTextSize(text, &textWidth, &textHeight, 0);

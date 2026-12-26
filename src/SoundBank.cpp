@@ -100,14 +100,14 @@ void SoundBank::Update()
 	{
 		BankSound &sound = m_sounds[i];
 		sound.m_pitch = sound.m_targetPitch;
-		int frequency = (unsigned int)(sound.m_frequency * sound.m_pitch);
+		int frequency = (unsigned int)(Rounded)(sound.m_frequency * sound.m_pitch);
 		float change = sound.m_targetVolume - sound.m_volume;
 		if (change > 0.05f)
 			change = 0.05f;
 		else if (change < -0.05f)
 			change = -0.05f;
 		sound.m_volume += change;
-		sound.m_channelVolume = (unsigned int)(m_volume * sound.m_volume);
+		sound.m_channelVolume = (unsigned int)(Rounded)(m_volume * sound.m_volume);
 		if (sound.m_channelVolume > 255)
 			sound.m_channelVolume = 255;
 		if (sound.m_voice != -1)
@@ -134,7 +134,7 @@ void SoundBank::Update()
 					ReserveChannel(m_voices[j].m_channel);
 					m_voices[j].m_sound = i;
 					m_voices[j].m_volume = sound.m_channelVolume;
-					m_voices[j].m_frequency = (unsigned int)(sound.m_frequency * sound.m_pitch);
+					m_voices[j].m_frequency = (unsigned int)(Rounded)(sound.m_frequency * sound.m_pitch);
 					sound.m_voice = j;
 					m_voices[j].m_updates = 0;
 					break;

@@ -15,9 +15,6 @@
 #include "Scoring.h"
 #include "VectorTools.h"
 
-float g_digitalCenteringSpeed;
-float g_digitalSteeringMaxSpeed;
-float g_digitalSteeringMinSpeed;
 float g_unk6B0EC8;
 float g_unk6B0ECC;
 float g_unk6B0ED0;
@@ -863,7 +860,7 @@ void Player::Unk8()
 	int count = 0;
 	for (int i = 0; i < 10; i++)
 		count += g_smashObjects[i];
-	int total = (int)(count * 0.75f);
+	int total = (int)(Rounded)(count * 0.75f);
 	m_unk35C = 0;
 	m_unk374 = 0;
 	m_unk378 = 0;
@@ -966,14 +963,14 @@ void Player::Unk4(float time)
 		if (direction == 0)
 		{
 			m_digitalAmount = 0.0f;
-			m_steering *= FastPower(1.0f - g_digitalCenteringSpeed, time);
+			m_steering *= FastPower(1.0f - g_selectedController.m_digitalCenteringSpeed, time);
 		}
 		else
 		{
 			float amount = fabsf(m_steering);
 			if (amount > m_digitalAmount)
 				m_digitalAmount = amount;
-			float change = ((1.0f - m_digitalAmount) * g_digitalSteeringMinSpeed + g_digitalSteeringMaxSpeed * m_digitalAmount) * time;
+			float change = ((1.0f - m_digitalAmount) * g_selectedController.m_digitalSteeringMinSpeed + g_selectedController.m_digitalSteeringMaxSpeed * m_digitalAmount) * time;
 			if (direction < 0)
 				m_steering -= change;
 			else
@@ -1063,7 +1060,7 @@ void Player::UpdateCar(float time)
 			if (difference >= 2000.0f)
 				m_unk330 = 300;
 			else
-				m_unk330 = (int)(difference * 0.15f);
+				m_unk330 = (int)(Rounded)(difference * 0.15f);
 		}
 		return;
 	}

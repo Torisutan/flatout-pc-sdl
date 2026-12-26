@@ -46,7 +46,7 @@ void MakeFadedShadowVertex(ShadowVertex &vertex, const Vector3 &position)
 	vertex.m_v = delta.Dot(g_shadowScaleV) + 0.5f;
 	float fade = (position.y - g_shadowFadeHeight) * g_shadowFadeScale;
 	ClampToOne(fade);
-	vertex.m_color.m_alpha = (unsigned int)(fade * 128.0f);
+	vertex.m_color.m_alpha = (unsigned int)(Rounded)(fade * 128.0f);
 }
 
 // FUNCTION: FLATOUT 0x004737d0

@@ -641,7 +641,7 @@ void SceneRenderer::DrawPlants(CameraView *view, RenderDevice *device, float nea
 	fade.y = -(scale * plane.y);
 	fade.z = -(scale * plane.z);
 	fade.w = 255.0f - scale * plane.w;
-	int maxAlpha = (int)((m_plantEnd - nearDistance) * scale);
+	int maxAlpha = (int)(Rounded)((m_plantEnd - nearDistance) * scale);
 
 	VertexBuffer *vertexBuffer = device->GetDynamicVertexBuffer(s_plantCall.m_format, s_plantCall.m_vertexSize);
 	IndexBuffer *indexBuffer = device->GetQuadIndices();
@@ -685,7 +685,7 @@ void SceneRenderer::DrawPlants(CameraView *view, RenderDevice *device, float nea
 			position.x = (place & 4095) * s_plantX.m_max + s_plantX.m_min;
 			position.z = (place >> 12) * s_plantZ.m_max + s_plantZ.m_min;
 			position.y = plant->m_y * s_plantY.m_max + s_plantY.m_min;
-			int alpha = (int)(position.x * fade.x + position.y * fade.y + position.z * fade.z + fade.w);
+			int alpha = (int)(Rounded)(position.x * fade.x + position.y * fade.y + position.z * fade.z + fade.w);
 			if (alpha >= 0 && alpha <= maxAlpha)
 			{
 				if (alpha >= 255)

@@ -265,7 +265,7 @@ void LocalDriverResult::Update(Player *player, RaceTrack *track, int time)
 							for (int i = 0; i < 10; i++)
 							{
 								scores[i].m_unk0 = car->m_unk0[i];
-								scores[i].m_money = (int)(car->m_unk0[i] * g_smashMoney[i]);
+								scores[i].m_money = (int)(Rounded)(car->m_unk0[i] * g_smashMoney[i]);
 							}
 						}
 					}
@@ -868,7 +868,7 @@ void LocalScoring::DrawLongJump(LocalDriverResult *result, Player *player)
 			{
 				const float *place = car->m_ragdoll.m_bodies->m_matrix.m[3];
 				Vector3 distance(place[0] - start.m_position.x, place[1] - start.m_position.y, place[2] - start.m_position.z);
-				int length = (int)(distance.Dot(start.m_normal) * 100.0f);
+				int length = (int)(Rounded)(distance.Dot(start.m_normal) * 100.0f);
 				if (length < 0)
 					length = 0;
 				if (car->m_unk1E3C)
@@ -1034,7 +1034,7 @@ void LocalScoring::DrawHighJump(LocalDriverResult *result, Player *player)
 				{
 					const float *place = car->m_ragdoll.m_bodies->m_matrix.m[3];
 					Vector3 position(place[0], place[1], place[2]);
-					int height = (int)((position.y - info.m_positions[0].y) * 100.0f);
+					int height = (int)(Rounded)((position.y - info.m_positions[0].y) * 100.0f);
 					if (height > result->m_unk38[i])
 						result->m_unk38[i] = height;
 				}
@@ -1085,7 +1085,7 @@ void LocalScoring::DrawCurling(LocalDriverResult *result, Player *player)
 				const float *place = car->m_ragdoll.m_bodies->m_matrix.m[3];
 				Vector3 position(place[0], place[1], place[2]);
 				Vector3 offset = info.m_positions[0] - position;
-				int distance = (int)(sqrtf(offset.x * offset.x + offset.z * offset.z) * 100.0f);
+				int distance = (int)(Rounded)(sqrtf(offset.x * offset.x + offset.z * offset.z) * 100.0f);
 				if (distance < 2000)
 					result->m_unk38[i] = 2000 - distance;
 				if (car->m_unk1E3C && result->m_endTime == INT_MAX)
@@ -1263,7 +1263,7 @@ int LocalScoring::Unk1C()
 	if (g_game->m_careerMode && g_game->m_eventType != EVENTTYPE_STUNT && g_game->m_eventType != EVENTTYPE_DERBY)
 	{
 		unsigned int kilometers = g_game->m_profile.m_data.m_totalKilometers;
-		g_game->m_profile.m_data.m_totalKilometers = (unsigned int)(result->GetDistance() * 0.001f + kilometers);
+		g_game->m_profile.m_data.m_totalKilometers = (unsigned int)(Rounded)(result->GetDistance() * 0.001f + kilometers);
 		int position = result->m_position;
 		if (position > 0)
 		{

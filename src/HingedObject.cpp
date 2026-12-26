@@ -39,8 +39,8 @@ HingedObject::HingedObject(Car *car, ObjectNode *node, LuaState *lua, const Dumm
 	m_limits.m_flags = 14;
 	m_joint.m_motor.m_unk8 = 0.0f;
 	m_joint.m_motor.m_unkC = 10.0f;
-	m_limits.m_unk4 = m_body.m_mass * 2452.5f;
-	m_limits.m_unk8 = m_body.m_mass * 1177.2f;
+	m_limits.m_unk4 = m_body.m_mass * (9.81f * 250.0f);
+	m_limits.m_unk8 = m_body.m_mass * (9.81f * 120.0f);
 	m_joint.m_motor.m_unk20 = 0.8f;
 	m_joint.m_motor.m_unk24 = 0.1f;
 	m_limits.m_unk10 = 0.0f;

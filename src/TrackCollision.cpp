@@ -39,11 +39,11 @@ void Ray::Update()
 	const TrackCollision *collision = m_collision;
 	Vector3 halfSize(fabsf(m_end.x - m_start.x) * 0.5f, fabsf(m_end.y - m_start.y) * 0.5f, fabsf(m_end.z - m_start.z) * 0.5f);
 	Vector3 center((m_end.x + m_start.x) * 0.5f, (m_end.y + m_start.y) * 0.5f, (m_end.z + m_start.z) * 0.5f);
-	int x = (int)(center.x * collision->m_scale.x);
+	int x = (int)(Rounded)(center.x * collision->m_scale.x);
 	m_box.m_x.m_center = x;
-	int y = (int)(center.y * collision->m_scale.y);
+	int y = (int)(Rounded)(center.y * collision->m_scale.y);
 	m_box.m_y.m_center = y;
-	int z = (int)(center.z * collision->m_scale.z);
+	int z = (int)(Rounded)(center.z * collision->m_scale.z);
 	m_box.m_z.m_center = z;
 	Vector3 size(halfSize.x + fabsf(x * collision->m_inverseScale.x - center.x), halfSize.y + fabsf(y * collision->m_inverseScale.y - center.y), halfSize.z + fabsf(z * collision->m_inverseScale.z - center.z));
 	collision->GetFixedHalfSize(size, &m_box);
@@ -213,7 +213,7 @@ int TrackCollision::CastRay(Ray &ray, const Vector3 &start, const TrackCollision
 			Vector3 second = points[2]->m_position - corner;
 			Vector3 side;
 			SetCross(side, ray.m_direction, second);
-			float determinant = first.Dot(side);
+			float determinant = first.DotLastY(side);
 			float u;
 			float v;
 			float distance;

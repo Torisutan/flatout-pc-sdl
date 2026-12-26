@@ -27,7 +27,7 @@ struct RaceViewport
 struct RaceCheckpoint
 {
 	// name: inferred - expanded in 0x447f30, which subtracts the position twice
-	bool Contains(const Vector3 &point) const { return (point - m_position).LengthSquared() <= m_radius * m_radius; }
+	bool Contains(const Vector3 &point) const { return (point - m_position).LengthSquaredLastX() <= m_radius * m_radius; }
 	float GetSide(const Vector3 &point) const { return (point - m_position).Dot(m_normal); }
 
 	Vector3 m_left;			// +0x00

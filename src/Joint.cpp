@@ -59,7 +59,7 @@ float GetHingeAngle(const Quaternion &q, const Vector3 &axis)
 {
 	float cost2 = q.w;
 	float sint2 = sqrtf(q.x * q.x + q.y * q.y + q.z * q.z);
-	if (q.x * axis.x + q.y * axis.y + q.z * axis.z < 0.0f)
+	if (q.z * axis.z + q.y * axis.y + q.x * axis.x < 0.0f)
 		cost2 = -cost2;
 	float theta = 2.0f * atan2f(sint2, cost2);
 	if (theta > 3.14159265f)
@@ -259,11 +259,11 @@ void HingeJoint::GetSize(JointSize *size)
 		qq.x = a.w * body->m_rotation.x - a.x * body->m_rotation.w - a.y * body->m_rotation.z + a.z * body->m_rotation.y;
 		qq.y = a.w * body->m_rotation.y - a.y * body->m_rotation.w - a.z * body->m_rotation.x + a.x * body->m_rotation.z;
 		qq.z = a.w * body->m_rotation.z - a.z * body->m_rotation.w - a.x * body->m_rotation.y + a.y * body->m_rotation.x;
-		qq.w = a.w * body->m_rotation.w + a.x * body->m_rotation.x + a.y * body->m_rotation.y + a.z * body->m_rotation.z;
+		qq.w = a.z * body->m_rotation.z + a.y * body->m_rotation.y + a.w * body->m_rotation.w + a.x * body->m_rotation.x;
 		q.x = -qq.w * start.x + qq.x * start.w - qq.y * start.z + qq.z * start.y;
 		q.y = -qq.w * start.y + qq.y * start.w - qq.z * start.x + qq.x * start.z;
 		q.z = -qq.w * start.z + qq.z * start.w - qq.x * start.y + qq.y * start.x;
-		q.w = qq.w * start.w + qq.x * start.x + qq.y * start.y + qq.z * start.z;
+		q.w = qq.y * start.y + qq.x * start.x + qq.w * start.w + qq.z * start.z;
 	}
 	else
 	{
@@ -323,8 +323,8 @@ void HingeJoint::GetRows(JointRows *rows)
 	b.z = axis.x * secondAxis.y - axis.y * secondAxis.x;
 	rows->m_erp = 0.2f;
 	float k = rows->m_fps * rows->m_erp;
-	rows->m_c[3] = k * (b.x * p.x + b.y * p.y + b.z * p.z);
-	rows->m_c[4] = k * (b.x * q.x + b.y * q.y + b.z * q.z);
+	rows->m_c[3] = k * (b.z * p.z + b.y * p.y + b.x * p.x);
+	rows->m_c[4] = k * (b.z * q.z + b.y * q.y + b.x * q.x);
 	m_motor.AddRow(this, rows, 5, axis);
 }
 
@@ -525,10 +525,12 @@ void ContactJoint::GetRows(JointRows *rows)
 	if (m_flags & 2)
 	{
 		body = m_links[0].m_body;
-		float outgoing = body->m_speed.Dot(*(const Vector3 *)rows->m_J1l) + body->m_unk120.Dot(*(const Vector3 *)rows->m_J1a);
+		float outgoing = rows->m_J1a[2] * body->m_unk120.z + rows->m_J1a[1] * body->m_unk120.y + body->m_speed.z * rows->m_J1l[2] + body->m_speed.y * rows->m_J1l[1]
+			+ rows->m_J1a[0] * body->m_unk120.x + body->m_speed.x * rows->m_J1l[0];
 		body = m_links[1].m_body;
 		if (body)
-			outgoing += body->m_speed.Dot(*(const Vector3 *)rows->m_J2l) + body->m_unk120.Dot(*(const Vector3 *)rows->m_J2a);
+			outgoing += rows->m_J2a[2] * body->m_unk120.z + rows->m_J2a[1] * body->m_unk120.y + rows->m_J2l[2] * body->m_speed.z + rows->m_J2l[1] * body->m_speed.y
+				+ rows->m_J2l[0] * body->m_speed.x + rows->m_J2a[0] * body->m_unk120.x;
 		if (outgoing < -0.05f)
 		{
 			float speed = -(m_restitution * outgoing);
@@ -719,7 +721,7 @@ void UniversalJoint::GetRows(JointRows *rows)
 	Vector3 first;
 	Vector3 second;
 	GetAxes(first, second);
-	float k = first.Dot(second);
+	float k = first.DotLastZ(second);
 	Vector3 direction = second + first * -k;
 	Vector3 p;
 	SetCross(p, first, direction);
@@ -736,7 +738,7 @@ void UniversalJoint::GetRows(JointRows *rows)
 		J2a[3 * JointRows::ROW_SIZE + 2] = -p.z;
 	}
 	rows->m_erp = 0.2f;
-	rows->m_c[3] = rows->m_fps * rows->m_erp * -k;
+	rows->m_c[3] = k * rows->m_fps * -rows->m_erp;
 
 	int row = 4;
 	row += m_motors[0].AddRow(this, rows, row, Vector4(first.x, first.y, first.z, 0.0f));
@@ -762,17 +764,17 @@ void UniversalJoint::GetAxes(Vector3 &first, Vector3 &second) const
 // Stays open: the exe has the cross products in inline assembly.
 void UniversalJoint::GetCrossRotations(const Vector3 &first, const Vector3 &second, Quaternion &q1, Quaternion &q2) const
 {
-	float k = -first.Dot(second);
+	float k = -first.DotLastZ(second);
 	Matrix matrix1;
 	*(Vector3 *)matrix1.m[0] = first;
 	*(Vector3 *)matrix1.m[1] = first * k + second;
-	Normalize(*(Vector3 *)matrix1.m[1]);
+	NormalizeLastX(*(Vector3 *)matrix1.m[1]);
 	SetCross(*(Vector3 *)matrix1.m[2], *(const Vector3 *)matrix1.m[0], *(const Vector3 *)matrix1.m[1]);
 	matrix1.GetRotation(q1);
 	Matrix matrix2;
 	*(Vector3 *)matrix2.m[0] = second;
 	*(Vector3 *)matrix2.m[1] = second * k + first;
-	Normalize(*(Vector3 *)matrix2.m[1]);
+	NormalizeLastX(*(Vector3 *)matrix2.m[1]);
 	SetCross(*(Vector3 *)matrix2.m[2], *(const Vector3 *)matrix2.m[0], *(const Vector3 *)matrix2.m[1]);
 	matrix2.GetRotation(q2);
 }
@@ -798,11 +800,11 @@ void UniversalJoint::GetAngles(float *first, float *second) const
 		q.x = a.w * cross1.x - a.x * cross1.w - a.y * cross1.z + a.z * cross1.y;
 		q.y = a.w * cross1.y - a.y * cross1.w - a.z * cross1.x + a.x * cross1.z;
 		q.z = a.w * cross1.z - a.z * cross1.w - a.x * cross1.y + a.y * cross1.x;
-		q.w = a.w * cross1.w + a.x * cross1.x + a.y * cross1.y + a.z * cross1.z;
+		q.w = a.y * cross1.y + a.z * cross1.z + a.x * cross1.x + a.w * cross1.w;
 		relative.x = -q.w * m_firstStartRotation.x + q.x * m_firstStartRotation.w - q.y * m_firstStartRotation.z + q.z * m_firstStartRotation.y;
 		relative.y = -q.w * m_firstStartRotation.y + q.y * m_firstStartRotation.w - q.z * m_firstStartRotation.x + q.x * m_firstStartRotation.z;
 		relative.z = -q.w * m_firstStartRotation.z + q.z * m_firstStartRotation.w - q.x * m_firstStartRotation.y + q.y * m_firstStartRotation.x;
-		relative.w = q.w * m_firstStartRotation.w + q.x * m_firstStartRotation.x + q.y * m_firstStartRotation.y + q.z * m_firstStartRotation.z;
+		relative.w = q.y * m_firstStartRotation.y + q.w * m_firstStartRotation.w + q.z * m_firstStartRotation.z + q.x * m_firstStartRotation.x;
 		angle1 = GetHingeAngle(relative, m_firstAxis);
 		RigidBody *body = m_links[1].m_body;
 		if (body)
@@ -810,18 +812,18 @@ void UniversalJoint::GetAngles(float *first, float *second) const
 			q.x = body->m_rotation.w * cross2.x - body->m_rotation.x * cross2.w - body->m_rotation.y * cross2.z + body->m_rotation.z * cross2.y;
 			q.y = body->m_rotation.w * cross2.y - body->m_rotation.y * cross2.w - body->m_rotation.z * cross2.x + body->m_rotation.x * cross2.z;
 			q.z = body->m_rotation.w * cross2.z - body->m_rotation.z * cross2.w - body->m_rotation.x * cross2.y + body->m_rotation.y * cross2.x;
-			q.w = body->m_rotation.w * cross2.w + body->m_rotation.x * cross2.x + body->m_rotation.y * cross2.y + body->m_rotation.z * cross2.z;
+			q.w = body->m_rotation.y * cross2.y + body->m_rotation.w * cross2.w + body->m_rotation.z * cross2.z + body->m_rotation.x * cross2.x;
 			relative.x = -q.w * m_secondStartRotation.x + q.x * m_secondStartRotation.w - q.y * m_secondStartRotation.z + q.z * m_secondStartRotation.y;
 			relative.y = -q.w * m_secondStartRotation.y + q.y * m_secondStartRotation.w - q.z * m_secondStartRotation.x + q.x * m_secondStartRotation.z;
 			relative.z = -q.w * m_secondStartRotation.z + q.z * m_secondStartRotation.w - q.x * m_secondStartRotation.y + q.y * m_secondStartRotation.x;
-			relative.w = q.w * m_secondStartRotation.w + q.x * m_secondStartRotation.x + q.y * m_secondStartRotation.y + q.z * m_secondStartRotation.z;
+			relative.w = q.w * m_secondStartRotation.w + q.z * m_secondStartRotation.z + q.x * m_secondStartRotation.x + q.y * m_secondStartRotation.y;
 		}
 		else
 		{
 			relative.x = -cross2.w * m_secondStartRotation.x + cross2.x * m_secondStartRotation.w - cross2.y * m_secondStartRotation.z + cross2.z * m_secondStartRotation.y;
 			relative.y = -cross2.w * m_secondStartRotation.y + cross2.y * m_secondStartRotation.w - cross2.z * m_secondStartRotation.x + cross2.x * m_secondStartRotation.z;
 			relative.z = -cross2.w * m_secondStartRotation.z + cross2.z * m_secondStartRotation.w - cross2.x * m_secondStartRotation.y + cross2.y * m_secondStartRotation.x;
-			relative.w = cross2.w * m_secondStartRotation.w + cross2.x * m_secondStartRotation.x + cross2.y * m_secondStartRotation.y + cross2.z * m_secondStartRotation.z;
+			relative.w = cross2.y * m_secondStartRotation.y + cross2.z * m_secondStartRotation.z + cross2.w * m_secondStartRotation.w + cross2.x * m_secondStartRotation.x;
 		}
 		angle2 = -GetHingeAngle(relative, m_secondAxis);
 	}

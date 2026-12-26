@@ -33,7 +33,7 @@ static void LoadSpecialSound(const LuaState &lua, const char *name, int index)
 			type.m_volumes[level] = gain;
 			unsigned int sample = LoadSample(sound.GetString("Wave"), 2);
 			type.m_samples[level] = new CollisionSample(sample);
-			SetSampleVolume(type.m_samples[level]->m_sample, (int)(gain * 255.0f));
+			SetSampleVolume(type.m_samples[level]->m_sample, (int)(Rounded)(gain * 255.0f));
 			SetSampleMinDistance(type.m_samples[level]->m_sample, minDistance);
 			SetSamplePriority(type.m_samples[level]->m_sample, priority);
 			type.m_pitchRange = 0.0f;
@@ -107,7 +107,7 @@ void LoadCollisionSounds(const char *fileName)
 						type.m_volumes[level] = gain;
 						unsigned int sample = LoadSample(sampleName.c_str(), 2);
 						type.m_samples[level] = new CollisionSample(sample);
-						SetSampleVolume(type.m_samples[level]->m_sample, (int)(gain * 255.0f));
+						SetSampleVolume(type.m_samples[level]->m_sample, (int)(Rounded)(gain * 255.0f));
 						SetSampleMinDistance(type.m_samples[level]->m_sample, minDistance);
 						SetSamplePriority(type.m_samples[level]->m_sample, priority);
 						if (!sound["PitchRandom"].IsNil())
@@ -236,8 +236,8 @@ void PlayCollisionSounds(int time)
 					volume = 1.0f;
 				volume *= 255.0f;
 				float pitch = 2.0f * GetRandomFloat() * type.m_pitchRange + (1.0f - type.m_pitchRange);
-				int frequency = (int)(GetSampleFrequency(type.m_samples[state.m_level]->m_sample) * pitch);
-				int channel = StartCollisionSample(type.m_samples[state.m_level], (int)volume, frequency);
+				int frequency = (int)(Rounded)(GetSampleFrequency(type.m_samples[state.m_level]->m_sample) * pitch);
+				int channel = StartCollisionSample(type.m_samples[state.m_level], (int)(Rounded)volume, frequency);
 				Vector3 speed(0.0f, 0.0f, 0.0f);
 				if (channel)
 				{
@@ -251,7 +251,7 @@ void PlayCollisionSounds(int time)
 					unsigned int extra = type.m_unk44[GetRandom() % type.m_unk40];
 					int extraChannel = PlaySample(extra, 255);
 					float extraPitch = GetRandomFloat() * 0.2f + (type.m_unk48 - 0.1f);
-					SetChannelFrequency(extraChannel, (int)(GetSampleFrequency(extra) * extraPitch));
+					SetChannelFrequency(extraChannel, (int)(Rounded)(GetSampleFrequency(extra) * extraPitch));
 					Vector3 extraSpeed(0.0f, 0.0f, 0.0f);
 					SetChannelPosition(extraChannel, &state.m_position.x, &extraSpeed.x);
 				}
@@ -271,10 +271,10 @@ void PlayCollisionSounds(int time)
 				if (state.m_wait <= time)
 				{
 					CollisionSample *sample = type.m_samples[state.m_level];
-					int volume = (int)(type.m_volumes[state.m_level] * 255.0f);
+					int volume = (int)(Rounded)(type.m_volumes[state.m_level] * 255.0f);
 					state.m_wait = 0;
 					float pitch = 2.0f * GetRandomFloat() * type.m_pitchRange + (1.0f - type.m_pitchRange);
-					int frequency = (int)(GetSampleFrequency(type.m_samples[state.m_level]->m_sample) * pitch);
+					int frequency = (int)(Rounded)(GetSampleFrequency(type.m_samples[state.m_level]->m_sample) * pitch);
 					int channel = StartCollisionSample(sample, volume, frequency);
 					const float *position = state.m_body->m_matrix.m[3];
 					const float *speed = &state.m_body->m_speed.x;

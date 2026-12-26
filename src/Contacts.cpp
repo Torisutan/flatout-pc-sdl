@@ -69,9 +69,9 @@ void PhysicsWorld::Unk4b10e0()
 			arm.z = point.m_point.z - b->m_matrix.m[3][2];
 			SetCross(point.m_unk24, b->m_unk120, arm);
 			point.m_unk24 += b->m_speed;
-			float speed = (point.m_unk18 - point.m_unk24).Dot(point.m_normal);
+			float speed = (point.m_unk18 - point.m_unk24).DotLastZ(point.m_normal);
 			float force = fabsf(speed);
-			if ((a->m_flags & 0x40) && point.m_unk24.Dot(point.m_normal) * b->m_mass * a->m_inverseMass > a->m_wakeupVelocity)
+			if ((a->m_flags & 0x40) && point.m_unk24.DotLastY(point.m_normal) * b->m_mass * a->m_inverseMass > a->m_wakeupVelocity)
 				WakeUp(a, b);
 			if ((b->m_flags & 0x40) && -(point.m_unk18.Dot(point.m_normal) * a->m_mass * b->m_inverseMass) > b->m_wakeupVelocity)
 				WakeUp(b, a);
@@ -209,8 +209,8 @@ void PhysicsWorld::Unk4b10e0()
 			{
 				Matrix inverse;
 				inverse.SetInverseColumn(0, body->m_matrix);
-				inverse.SetInverseColumn(1, body->m_matrix);
-				inverse.SetInverseColumn(2, body->m_matrix);
+				inverse.SetInverseColumn(1, body->m_matrix, 0);
+				inverse.SetInverseColumn(2, body->m_matrix, 0);
 				inverse.SetLastColumn();
 				Array<Contact> *contacts = body->m_contacts;
 				for (i = 0; i < count && contacts->m_end != contacts->m_storageEnd; i++)
@@ -220,14 +220,14 @@ void PhysicsWorld::Unk4b10e0()
 					TransformPoint(damage.m_position, point.m_point, inverse);
 					Rotate(damage.m_normal, point.m_normal, inverse);
 					damage.m_unk18 = point.m_unk18;
-					damage.m_strength = -(point.m_unk18.Dot(point.m_normal) * body->m_mass);
+					damage.m_strength = -(point.m_unk18.DotLastZ(point.m_normal) * body->m_mass);
 					damage.m_unk28 = 1.0f;
 					damage.m_unk2C = point.m_surface;
 					damage.m_unk2E = body->m_flags & 0x400 ? m_surfaces[point.m_surface].m_collisionSound : 0;
 					damage.m_body = body;
 					damage.m_otherBody = NULL;
 					contacts->Add(damage);
-					float force = fabsf(-point.m_unk18.Dot(point.m_normal));
+					float force = fabsf(-point.m_unk18.DotLastZ(point.m_normal));
 					if (force > hardest.m_force)
 					{
 						hardest.m_position = point.m_point;
@@ -241,7 +241,7 @@ void PhysicsWorld::Unk4b10e0()
 				for (i = 0; i < count; i++)
 				{
 					const ContactPoint &point = contact[i];
-					float force = fabsf(-point.m_unk18.Dot(point.m_normal));
+					float force = fabsf(-point.m_unk18.DotLastZ(point.m_normal));
 					if (force > hardest.m_force)
 					{
 						hardest.m_position = point.m_point;
@@ -414,7 +414,7 @@ void PhysicsWorld::Step(float time)
 		bool isMoving = true;
 		body->m_unk15C += time;
 		Vector3 distance(body->m_matrix.m[3][0] - body->m_previousPosition.x, body->m_matrix.m[3][1] - body->m_previousPosition.y, body->m_matrix.m[3][2] - body->m_previousPosition.z);
-		if (distance.LengthSquared() < 0.0004f)
+		if (distance.LengthSquaredLastX() < 0.0004f)
 		{
 			Quaternion turn;
 			turn.x = body->m_rotation.x;
@@ -425,7 +425,7 @@ void PhysicsWorld::Step(float time)
 			turn.y -= body->m_previousRotation.y;
 			turn.z -= body->m_previousRotation.z;
 			turn.w -= body->m_previousRotation.w;
-			if (turn.x * turn.x + turn.y * turn.y + turn.z * turn.z + turn.w * turn.w <= 0.01f)
+			if (turn.w * turn.w + turn.z * turn.z + turn.y * turn.y + turn.x * turn.x <= 0.01f)
 				isMoving = false;
 		}
 		if (body->m_matrix.m[3][1] < -250.0f && (body->m_flags & 4))

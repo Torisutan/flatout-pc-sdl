@@ -55,7 +55,7 @@ struct PackedDirection
 
 // name: inferred - the limit where a value does not fit into its bits. A macro: 0x428ee0 and 0x433fd0 expand it 47 times, far more often than the
 // compiler expands an inline function there
-#define LIMIT_TO_BITS(value, largest) ((unsigned int)((value) < 0.0f ? 0.0f : (value) > (largest) ? (largest) : (value)))
+#define LIMIT_TO_BITS(value, largest) ((unsigned int)(Rounded)((value) < 0.0f ? 0.0f : (value) > (largest) ? (largest) : (value)))
 
 // name: inferred - bits as 0 to 1, expanded in 0x415580, 0x429d90 and 0x433fd0
 template <int count> inline float BitsToUnit(unsigned int value)

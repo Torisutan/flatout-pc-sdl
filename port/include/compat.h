@@ -137,6 +137,10 @@ struct PortWideTraits : std::char_traits<wchar_t>
 #define _swprintf PortSwprintf
 #define vswprintf PortVswprintf
 
+#ifdef __cplusplus
+#include "exact.h"
+#endif
+
 // Precision and rounding of the x87. The port calculates with single precision instead (see docs/PORTING.md)
 #define _MCW_PC 0x00030000
 #define _MCW_EM 0x0008001F

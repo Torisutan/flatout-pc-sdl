@@ -45,6 +45,9 @@ public:
 	}
 	void deallocate(pointer memory, size_type count) { GetStringHeap((pointer)0).Free(memory, count * sizeof(T)); }
 	size_type max_size() const { return GetStringHeap((pointer)0).m_maxSize; }
+#ifdef PORT_ORIGINAL_LAYOUT
+	char m_padding[24];	// strings of 28 bytes as in the original, so that all members have their old offsets
+#endif
 };
 
 template <class T, class U> inline bool operator==(const HeapAllocator<T> &, const HeapAllocator<U> &) { return true; }

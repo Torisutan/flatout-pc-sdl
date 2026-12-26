@@ -252,7 +252,7 @@ int SetPlayerName(lua_State *L)
 // name: script - registered in 0x43d770
 int SetStuntModePlayerNameFromKeyboard(lua_State *L)
 {
-	int player = (int)luaL_checknumber(L, 1);
+	int player = (int)(Rounded)luaL_checknumber(L, 1);
 	g_game->SetStuntModePlayerName(player - 1, g_windowManager->m_textInput.c_str());
 	return 0;
 }
@@ -261,7 +261,7 @@ int SetStuntModePlayerNameFromKeyboard(lua_State *L)
 // name: script - registered in 0x43d770
 int SetStuntModePlayerNameToKeyboard(lua_State *L)
 {
-	int player = (int)luaL_checknumber(L, 1);
+	int player = (int)(Rounded)luaL_checknumber(L, 1);
 	g_windowManager->m_textInput = g_game->m_stuntModePlayerNames[player - 1];
 	return 0;
 }
@@ -353,7 +353,7 @@ int GetPlayerCar(lua_State *L)
 // name: script - registered in 0x43d770
 int SetAutoTransmission(lua_State *L)
 {
-	int on = (int)luaL_checknumber(L, 1);
+	int on = (int)(Rounded)luaL_checknumber(L, 1);
 	g_game->m_autoTransmission = on ? 1 : 0;
 	return 0;
 }
@@ -387,7 +387,7 @@ int GetPlayerCarSkin(lua_State *L)
 // name: script - registered in 0x43d770
 int SetPlayerCarSkin(lua_State *L)
 {
-	int skin = (int)luaL_checknumber(L, 1);
+	int skin = (int)(Rounded)luaL_checknumber(L, 1);
 	g_game->m_playerCarSkin = skin;
 	return 0;
 }
@@ -467,7 +467,7 @@ int ScriptsLoaded(lua_State *L)
 // name: script - registered in 0x43d770
 int SetNumSplitScreenPlayers(lua_State *L)
 {
-	int count = (int)lua_tonumber(L, 1);
+	int count = (int)(Rounded)lua_tonumber(L, 1);
 	g_game->m_numSplitScreenPlayers = count;
 	return 0;
 }
@@ -484,8 +484,8 @@ int GetNumSplitScreenPlayers(lua_State *L)
 // name: script - registered in 0x43d770
 int SetSplitScreenPlayerCar(lua_State *L)
 {
-	int player = (int)luaL_checknumber(L, 1);
-	int car = (int)luaL_checknumber(L, 2);
+	int player = (int)(Rounded)luaL_checknumber(L, 1);
+	int car = (int)(Rounded)luaL_checknumber(L, 2);
 	g_game->m_splitScreenPlayers[player].m_car = car;
 	return 0;
 }
@@ -494,8 +494,8 @@ int SetSplitScreenPlayerCar(lua_State *L)
 // name: script - registered in 0x43d770
 int SetSplitScreenPlayerController(lua_State *L)
 {
-	int player = (int)luaL_checknumber(L, 1);
-	int controller = (int)luaL_checknumber(L, 2);
+	int player = (int)(Rounded)luaL_checknumber(L, 1);
+	int controller = (int)(Rounded)luaL_checknumber(L, 2);
 	g_game->m_splitScreenPlayers[player].m_controller = controller;
 	return 0;
 }
@@ -504,8 +504,8 @@ int SetSplitScreenPlayerController(lua_State *L)
 // name: script - registered in 0x43d770
 int SetSplitScreenPlayerSkin(lua_State *L)
 {
-	int player = (int)luaL_checknumber(L, 1);
-	int skin = (int)luaL_checknumber(L, 2);
+	int player = (int)(Rounded)luaL_checknumber(L, 1);
+	int skin = (int)(Rounded)luaL_checknumber(L, 2);
 	g_game->m_splitScreenPlayers[player].m_skin = skin;
 	return 0;
 }
@@ -514,7 +514,7 @@ int SetSplitScreenPlayerSkin(lua_State *L)
 // name: script - registered in 0x43d770
 int SetSplitScreenPlayerAutoTransmission(lua_State *L)
 {
-	int player = (int)luaL_checknumber(L, 1);
+	int player = (int)(Rounded)luaL_checknumber(L, 1);
 	int on = lua_toboolean(L, 2);
 	g_game->m_splitScreenPlayers[player].m_autoTransmission = on ? 1 : 0;
 	return 0;
@@ -524,7 +524,7 @@ int SetSplitScreenPlayerAutoTransmission(lua_State *L)
 // name: script - registered in 0x43d770
 int GetLevelHighscore(lua_State *L)
 {
-	int level = (int)luaL_checknumber(L, 1);
+	int level = (int)(Rounded)luaL_checknumber(L, 1);
 	HighScore *highScore = &g_game->m_highScores.m_arcade[level];
 	if (!highScore->m_set)
 	{
@@ -555,7 +555,7 @@ int GetLevelHighscore(lua_State *L)
 // name: script - registered in 0x43d770
 int GetPlayerLevelHighscore(lua_State *L)
 {
-	int level = (int)luaL_checknumber(L, 1);
+	int level = (int)(Rounded)luaL_checknumber(L, 1);
 	HighScore *highScore = &g_game->m_highScores.m_career[level];
 	if (!highScore->m_set)
 	{
@@ -594,7 +594,7 @@ int GetPlayerLevelHighscore(lua_State *L)
 int GetPaletteColor(lua_State *L)
 {
 	LuaState lua(L);
-	int index = (int)luaL_checknumber(lua.m_state, 1);
+	int index = (int)(Rounded)luaL_checknumber(lua.m_state, 1);
 	unsigned int color = g_palette[index];
 	lua_newtable(lua.m_state);
 	int table = lua_gettop(lua.m_state);

@@ -280,7 +280,7 @@ void Menu::DrawItems()
 		position.y += m_spacing.y;
 		window->SetPosition(item->m_position);
 		Color color;
-		color.m_value = ((unsigned int)(item->m_alpha * 255.0f) << 24) | (window->m_color.m_value & 0xFFFFFF);
+		color.m_value = ((unsigned int)(Rounded)(item->m_alpha * 255.0f) << 24) | (window->m_color.m_value & 0xFFFFFF);
 		window->SetColor(color);
 		window->SetSize(item->m_size);
 		window->SetTitle(item->m_text);
@@ -296,7 +296,7 @@ void Menu::DrawResources()
 		if (item->m_resource)
 		{
 			Color color;
-			color.m_value = ((unsigned int)(item->m_resourceAlpha * 255.0f) << 24) | 0xFFFFFF;
+			color.m_value = ((unsigned int)(Rounded)(item->m_resourceAlpha * 255.0f) << 24) | 0xFFFFFF;
 			WindowArea area;
 			area.m_position = item->m_position;
 			area.m_size = item->m_size;
@@ -336,18 +336,18 @@ void Menu::DrawTitle()
 		float alpha = m_titleAlpha * 0.25f;
 		Color color;
 		color.m_value = 0;
-		color.m_alpha = alpha * 255.0f;
+		color.m_alpha = (unsigned char)(Rounded)(alpha * 255.0f);
 		m_font->m_scaleX = g_textScaleX;
 		m_font->m_scaleY = g_textScaleY;
 		m_font->m_color = color;
 		m_font->Draw((m_unk48.x + m_unk40.x) * g_textScaleX, (m_unk48.y + m_unk40.y) * g_textScaleY, 0, 0.0f, m_title);
 		color.m_value = 0xFFFFFF;
-		color.m_alpha = m_titleAlpha * 255.0f;
+		color.m_alpha = (unsigned char)(Rounded)(m_titleAlpha * 255.0f);
 		m_font->m_color = color;
 		m_font->Draw(g_textScaleX * m_unk40.x, g_textScaleY * m_unk40.y, 0, 0.0f, m_title);
 		if (m_subTitle)
 		{
-			color.m_alpha = m_subTitleAlpha * 255.0f;
+			color.m_alpha = (unsigned char)(Rounded)(m_subTitleAlpha * 255.0f);
 			m_font->m_color = color;
 			float height = m_font->m_scaleY * m_font->m_lineHeight;
 			m_font->m_scaleX = g_textScaleX * 0.8f;
@@ -692,7 +692,7 @@ static bool OnMenuKey(const Vector2 &position, Window *window, void *data)
 		return false;
 	if (!menu->m_buttonsEnabled)
 		return false;
-	switch ((unsigned int)position.x)
+	switch ((unsigned int)(Rounded)position.x)
 	{
 	case 10:
 		if (!menu->m_buttonChangeLocked)
@@ -866,7 +866,7 @@ static int SetMenuTitle(lua_State *L)
 {
 	Menu *menu = *CheckObject<Menu>(L, 1);
 	if (lua_type(L, 2) == LUA_TNUMBER)
-		menu->m_title = GetPhrase((unsigned int)lua_tonumber(L, 2));
+		menu->m_title = GetPhrase((unsigned int)(Rounded)lua_tonumber(L, 2));
 	else
 		menu->m_title = (const wchar_t *)luaL_checkstring(L, 2);
 	return 0;
@@ -878,7 +878,7 @@ static int SetMenuSubTitle(lua_State *L)
 {
 	Menu *menu = *CheckObject<Menu>(L, 1);
 	if (lua_type(L, 2) == LUA_TNUMBER)
-		menu->m_subTitle = GetPhrase((unsigned int)lua_tonumber(L, 2));
+		menu->m_subTitle = GetPhrase((unsigned int)(Rounded)lua_tonumber(L, 2));
 	else
 		menu->m_subTitle = (const wchar_t *)luaL_checkstring(L, 2);
 	if (lua_gettop(L) > 2)
@@ -904,7 +904,7 @@ static int LeaveMenu(lua_State *L)
 static int SetActiveItem(lua_State *L)
 {
 	Menu *menu = *CheckObject<Menu>(L, 1);
-	int item = (int)(unsigned int)luaL_checknumber(L, 2);
+	int item = (int)(unsigned int)(Rounded)luaL_checknumber(L, 2);
 	menu->SetActiveItem(item - 1);
 	return 0;
 }

@@ -230,8 +230,8 @@ static int LoadCar(lua_State *L)
 	MenuScene *scene = *CheckObject<MenuScene>(L, 1);
 	int skin = 1;
 	if (lua_isnumber(L, 3))
-		skin = (int)(unsigned int)luaL_checknumber(L, 3);
-	scene->LoadCar((int)(unsigned int)luaL_checknumber(L, 2), skin);
+		skin = (int)(unsigned int)(Rounded)luaL_checknumber(L, 3);
+	scene->LoadCar((int)(unsigned int)(Rounded)luaL_checknumber(L, 2), skin);
 	return 0;
 }
 
@@ -270,7 +270,7 @@ static int ResetCar(lua_State *L)
 static int SetCarSkin(lua_State *L)
 {
 	MenuScene *scene = *CheckObject<MenuScene>(L, 1);
-	int skin = (int)(unsigned int)luaL_checknumber(L, 2);
+	int skin = (int)(unsigned int)(Rounded)luaL_checknumber(L, 2);
 	if (scene->m_carSkin != skin && !scene->m_car.m_state)
 	{
 		scene->m_car.SetSkin(skin);
@@ -284,7 +284,7 @@ static int SetCarSkin(lua_State *L)
 static int SetCameraCoordinateMode(lua_State *L)
 {
 	MenuScene *scene = *CheckObject<MenuScene>(L, 1);
-	scene->m_newCoordinateMode = (unsigned int)luaL_checknumber(L, 2);
+	scene->m_newCoordinateMode = (unsigned int)(Rounded)luaL_checknumber(L, 2);
 	scene->m_setCoordinateMode = 1;
 	return 0;
 }
@@ -330,7 +330,7 @@ static int StopSmoke(lua_State *L)
 static int SetCameraSplinePoint(lua_State *L)
 {
 	MenuScene *scene = *CheckObject<MenuScene>(L, 1);
-	int point = (unsigned int)luaL_checknumber(L, 2);
+	int point = (unsigned int)(Rounded)luaL_checknumber(L, 2);
 	Vector3 position = LuaValue(L, 3).ToVector3();
 	scene->SetSplinePoint(point, position);
 	return 0;

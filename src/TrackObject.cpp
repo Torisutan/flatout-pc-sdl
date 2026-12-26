@@ -62,8 +62,8 @@ void ObjectState::FindShadow(const TrackCollision *collision, const Image *shado
 
 	int maxX = shadowMap->m_width - 1;
 	int maxY = shadowMap->m_height - 1;
-	unsigned int x = (unsigned int)((u * shadowMap->m_width - 0.5f) * 65536.0f) & ((maxX << 16) | 0xFFFF);
-	unsigned int y = (unsigned int)((v * shadowMap->m_height - 0.5f) * 65536.0f) & ((maxY << 16) | 0xFFFF);
+	unsigned int x = (unsigned int)(Rounded)((u * shadowMap->m_width - 0.5f) * 65536.0f) & ((maxX << 16) | 0xFFFF);
+	unsigned int y = (unsigned int)(Rounded)((v * shadowMap->m_height - 0.5f) * 65536.0f) & ((maxY << 16) | 0xFFFF);
 	int x0 = (x >> 16) & maxX;
 	int y0 = (y >> 16) & maxY;
 	int x1 = (x0 + 1) & maxX;
@@ -78,8 +78,8 @@ void ObjectState::FindShadow(const TrackCollision *collision, const Image *shado
 	float bottom = (y & 0xFFFF) * (1.0f / 65536.0f);
 	float left = 1.0f - right;
 	float top = 1.0f - bottom;
-	unsigned int low = (unsigned int)(GetLowPart(a) * left * top + GetLowPart(b) * right * top + GetLowPart(c) * left * bottom + GetLowPart(d) * right * bottom);
-	unsigned int high = (unsigned int)(GetHighPart(a) * left * top + GetHighPart(b) * right * top + GetHighPart(c) * left * bottom + GetHighPart(d) * right * bottom);
+	unsigned int low = (unsigned int)(Rounded)(GetLowPart(a) * left * top + GetLowPart(b) * right * top + GetLowPart(c) * left * bottom + GetLowPart(d) * right * bottom);
+	unsigned int high = (unsigned int)(Rounded)(GetHighPart(a) * left * top + GetHighPart(b) * right * top + GetHighPart(c) * left * bottom + GetHighPart(d) * right * bottom);
 	if (low > 255)
 		low = 255;
 	if (high > 255)
@@ -920,7 +920,7 @@ void Wire::Update(float time)
 	for (int i = 0; i < 16; i++)
 	{
 		Vector3 d(m_points[0].x - start.x, m_points[0].y - start.y, m_points[0].z - start.z);
-		float length = d.Length();
+		float length = d.LengthLastX();
 		float factor = -((length - m_segmentLength) / length);
 		m_points[0].x += d.x * factor;
 		m_points[0].y += d.y * factor;
@@ -939,7 +939,7 @@ void Wire::Update(float time)
 			b.z += d.z;
 		}
 		d = Vector3(m_points[15].x - end.x, m_points[15].y - end.y, m_points[15].z - end.z);
-		length = d.Length();
+		length = d.LengthLastX();
 		factor = -((length - m_segmentLength) / length);
 		m_points[15].x += d.x * factor;
 		m_points[15].y += d.y * factor;

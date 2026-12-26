@@ -71,7 +71,7 @@ void IngameMap::Draw(Race *race)
 		if (!race->GetLocalPlayer(i)->m_unk34C)
 			continue;
 		Player *player = race->GetLocalPlayer(i);
-		int alpha = (int)(cosf((race->m_unk1E24C & 0x3FF) * (3.1415927f / 1024.0f) - 1.5707964f) * 255.0f);
+		int alpha = (int)(Rounded)(cosf((race->m_unk1E24C & 0x3FF) * (3.1415927f / 1024.0f) - 1.5707964f) * 255.0f);
 		quad.m_sourceLeft = 0.0f;
 		quad.m_sourceTop = 0.5f;
 		quad.m_sourceRight = 0.5f;

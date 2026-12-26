@@ -172,7 +172,7 @@ void DriverList::AddSections(int depth, float middle1, float middle2, float left
 void DriverList::BuildSections()
 {
 	float inverseLength = 1.0f / m_raceLine->m_length;
-	int count = (int)(m_raceLine->m_length * 0.05f);
+	int count = (int)(Rounded)(m_raceLine->m_length * 0.05f);
 	float smallest = inverseLength * 0.001f;
 	float step = inverseLength * 20.0f;
 	float lastPosition = 0.0f;

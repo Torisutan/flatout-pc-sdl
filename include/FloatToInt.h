@@ -20,7 +20,7 @@ inline float FastPower(float base, float exponent)
 {
 	int bits = *(int *)&base;
 	bits -= 0x3F800000;
-	bits = (int)(bits * exponent) + 0x3F800000;
+	bits = (int)(Rounded)(bits * exponent) + 0x3F800000;
 	return *(float *)&bits;
 }
 
@@ -67,7 +67,7 @@ inline unsigned char PackUnit(float value)
 		value = 0.0f;
 	else if (value > 255.0f)
 		value = 255.0f;
-	return (unsigned char)(unsigned int)value;
+	return (unsigned char)(unsigned int)(Rounded)value;
 }
 
 // name: inferred - the opposite, expanded in 0x491d40 and 0x491f20

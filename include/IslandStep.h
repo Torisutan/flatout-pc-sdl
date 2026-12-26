@@ -21,7 +21,7 @@ enum
 // name: inferred - expanded four times in 0x4b6250, only the first three floats
 inline float GetLengthSquared(const Vector4 &v)
 {
-	return v.x * v.x + v.y * v.y + v.z * v.z;
+	return v.z * v.z + v.y * v.y + v.x * v.x;
 }
 
 // name: inferred - expanded twice in 0x4b6250

@@ -37,6 +37,10 @@ target_include_directories(game PRIVATE port/include include third_party/lua-5.0
 target_link_libraries(game PRIVATE lua zlib114)
 # The game moves objects with strings as plain memory. The new string of libstdc++ has a pointer into itself, the old one does not
 target_compile_definitions(game PRIVATE PORT_NO_VIDEO _GLIBCXX_USE_CXX11_ABI=0)
+option(ORIGINAL_LAYOUT "Give the objects of the game the layout of the original, to compare them with tools/trace/watch.py" OFF)
+if(ORIGINAL_LAYOUT)
+	target_compile_definitions(game PRIVATE PORT_ORIGINAL_LAYOUT)
+endif()
 set_source_files_properties(src/lmem.c PROPERTIES LANGUAGE C)
 target_compile_options(game PRIVATE -w -fshort-wchar $<$<COMPILE_LANGUAGE:CXX>:-std=gnu++98>
 	$<$<AND:$<COMPILE_LANGUAGE:CXX>,$<CXX_COMPILER_ID:GNU>>:-fpermissive>
@@ -49,5 +53,8 @@ add_executable(flatout ${PORT} $<TARGET_OBJECTS:game>)
 target_include_directories(flatout PRIVATE port/include include)
 target_link_libraries(flatout PRIVATE lua zlib114)
 target_compile_options(flatout PRIVATE -std=gnu++17 -Wall -Wno-attributes -Wno-class-memaccess -Wno-exceptions -Wno-overloaded-virtual -fshort-wchar -include compat.h)
+if(ORIGINAL_LAYOUT)
+	target_compile_definitions(flatout PRIVATE PORT_ORIGINAL_LAYOUT)
+endif()
 find_package(Threads REQUIRED)
 target_link_libraries(flatout PRIVATE Threads::Threads)

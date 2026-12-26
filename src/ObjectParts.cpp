@@ -166,17 +166,17 @@ void ObjectPart::Read(File &file, DrawCall *shape)
 		file.Read(&data, sizeof(data));
 		Vector3 way = data.m_crushedPosition - data.m_position;
 		point->m_damage = 0;
-		point->m_x = (short)(data.m_position.x * 1024.0f);
-		point->m_y = (short)(data.m_position.y * 1024.0f);
-		point->m_z = (short)(data.m_position.z * 1024.0f);
-		point->m_wayX = (int)(way.x * 1024.0f);
-		point->m_wayY = (int)(way.y * 1024.0f);
-		point->m_wayZ = (int)(way.z * 1024.0f);
+		point->m_x = (short)(Rounded)(data.m_position.x * 1024.0f);
+		point->m_y = (short)(Rounded)(data.m_position.y * 1024.0f);
+		point->m_z = (short)(Rounded)(data.m_position.z * 1024.0f);
+		point->m_wayX = (int)(Rounded)(way.x * 1024.0f);
+		point->m_wayY = (int)(Rounded)(way.y * 1024.0f);
+		point->m_wayZ = (int)(Rounded)(way.z * 1024.0f);
 		point->m_normal.Pack(data.m_normal);
 		point->m_crushedNormal.Pack(data.m_crushedNormal);
 		float length = way.Length();
 		float scale = length > 0.001f ? 1.0f / length : 1000.0f;
-		int packedScale = (int)(scale * 64.0f);
+		int packedScale = (int)(Rounded)(scale * 64.0f);
 		if (packedScale > 0xFFFF)
 			packedScale = 0xFFFF;
 		point->m_scale = (unsigned short)packedScale;
@@ -190,10 +190,10 @@ void ObjectPart::ExtendBox(Vector3 &min, Vector3 &max) const
 {
 	Vector3 low = min;
 	Vector3 high = max;
-	int maxY = (int)(high.y * 1024.0f);
+	int maxY = (int)(Rounded)(high.y * 1024.0f);
 	const PartPoint *point = m_points;
-	int minZ = (int)(low.z * 1024.0f);
-	int maxZ = (int)(high.z * 1024.0f);
+	int minZ = (int)(Rounded)(low.z * 1024.0f);
+	int maxZ = (int)(Rounded)(high.z * 1024.0f);
 	for (int i = 0; i < m_numPoints; i++, point++)
 	{
 		int damage = point->m_damage;
@@ -334,7 +334,7 @@ int ObjectPart::Damage(const Array<Contact> &contacts)
 		}
 		if (hit)
 		{
-			short packedDamage = (short)(damage * 256.0f);
+			short packedDamage = (short)(Rounded)(damage * 256.0f);
 			allDamage |= packedDamage;
 			point->m_damage = packedDamage;
 			float rest = 1.0f - damage;

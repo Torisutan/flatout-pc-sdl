@@ -23,7 +23,7 @@ int GetScreenArea(const Player *player, RaceViewport *area)
 				area->m_width = viewport.m_width;	// the exe stores it a second time here
 			}
 			if ((float)(area->m_x + area->m_width) > width)
-				area->m_width = (int)(width - (float)area->m_x);
+				area->m_width = (int)(Rounded)(width - (float)area->m_x);
 			area->m_y = viewport.m_y;
 			area->m_height = viewport.m_height;
 			if (area->m_y < 0)
@@ -32,7 +32,7 @@ int GetScreenArea(const Player *player, RaceViewport *area)
 				area->m_height = viewport.m_height;
 			}
 			if ((float)(area->m_y + area->m_height) > height)
-				area->m_height = (int)(height - (float)area->m_y);
+				area->m_height = (int)(Rounded)(height - (float)area->m_y);
 			return 1;
 		}
 	}

@@ -108,7 +108,7 @@ void SkyDome::GetColor(const Vector3 &direction, Vector3 &color) const
 	float ambient = m_domeAmbient;
 	float height = direction.y * radius;
 	float fraction = 1.0f - height / radius;
-	int first = (int)(last * fraction);
+	int first = (int)(Rounded)(last * fraction);
 	int second = first + 1;
 	if (second > last)
 		second = last;
@@ -154,7 +154,7 @@ void SkyDome::BuildDome()
 			direction.z = (float)cos(angle - PI / 2) * (float)cos(height - PI / 2);
 			vertices[count].m_position = direction * radius;
 			float fraction = 1.0f - vertices[count].m_position.y / radius;
-			int first = (int)(last * fraction);
+			int first = (int)(Rounded)(last * fraction);
 			int second = first + 1;
 			if (second > last)
 				second = last;
@@ -178,7 +178,7 @@ void SkyDome::BuildDome()
 			color.z *= light;
 			if (color.z > 1.0f)
 				color.z = 1.0f;
-			vertices[count].m_color = Color((int)(color.x * 255.0f), (int)(color.y * 255.0f), (int)(color.z * 255.0f), 255).m_value;
+			vertices[count].m_color = Color((int)(Rounded)(color.x * 255.0f), (int)(Rounded)(color.y * 255.0f), (int)(Rounded)(color.z * 255.0f), 255).m_value;
 			count++;
 		}
 	}
@@ -291,8 +291,8 @@ void SkyDome::BuildClouds()
 				fade = 0.0f;
 			else if (fade > 1.0f)
 				fade = 1.0f;
-			vertices[count].m_color = D3DCOLOR_ARGB((int)(alpha * fade * 255.0f), (int)(color.x * 255.0f), (int)(color.y * 255.0f), (int)(color.z * 255.0f));
-			colors[count].Set((int)(shadow.x * 255.0f), (int)(shadow.y * 255.0f), (int)(shadow.z * 255.0f), (int)(fade * 255.0f));
+			vertices[count].m_color = D3DCOLOR_ARGB((int)(Rounded)(alpha * fade * 255.0f), (int)(Rounded)(color.x * 255.0f), (int)(Rounded)(color.y * 255.0f), (int)(Rounded)(color.z * 255.0f));
+			colors[count].Set((int)(Rounded)(shadow.x * 255.0f), (int)(Rounded)(shadow.y * 255.0f), (int)(Rounded)(shadow.z * 255.0f), (int)(Rounded)(fade * 255.0f));
 			vertices[count].m_u = j * tiling / size;
 			vertices[count].m_v = i * tiling / size;
 			count++;

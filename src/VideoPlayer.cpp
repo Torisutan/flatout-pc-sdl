@@ -309,7 +309,7 @@ void VideoPlayer::Prepare()
 		int bufferSize = 0x80000;
 		if (m_audio.m_header.dwSuggestedBufferSize)
 			bufferSize = m_audio.m_header.dwSuggestedBufferSize * 3;
-		int numParts = (unsigned int)m_framesPerSecond;
+		int numParts = (unsigned int)(Rounded)m_framesPerSecond;
 		int partSize = (bufferSize / numParts + 3) & ~3;
 		m_audio.m_buffer.Resize(partSize * numParts);
 		m_audio.m_writePosition = 0;

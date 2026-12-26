@@ -204,6 +204,21 @@ extern "C" void __cdecl BeforeStep(u8 *world)
 	}
 	if (g_step == 0)
 	{
+		// FO_DUMP names a file for the whole image of the exe in memory (from 0x400000), to see what the game has changed in it
+		char path[MAX_PATH];
+		if (GetEnvironmentVariableA("FO_DUMP", path, sizeof(path)))
+		{
+			HANDLE dump = CreateFileA(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
+			u32 size = AT(u32, 0x400000 + AT(u32, 0x40003C) + 0x50);
+			DWORD done;
+			for (u32 page = 0; page < size; page += 4096)
+			{
+				static u8 none[4096];
+				u8 *memory = (u8 *)0x400000 + page;
+				WriteFile(dump, IsBadReadPtr(memory, 4096) ? none : memory, 4096, &done, NULL);
+			}
+			CloseHandle(dump);
+		}
 		Probe();
 		g_firstFrame = g_frame;
 		Log("first step, %u cars, %u active bodies\r\n", header[6], header[5]);
@@ -349,6 +364,192 @@ static void ReadInput()
 	}
 }
 
+// FO_WATCH names a file with one function per line: address, where the object is, bytes of it to save,
+// largest number of calls, all numbers hexadecimal. 
+// The object is in a register (a c d b, i for esi, e for edi), on the stack (0) or missing (s); -150 behind that takes 0x150 off. Nothing is saved before the first call of the first function, and with FO_WATCH_STEP=N not before step N - 1 begins. FO_WATCH_OUT gets a
+// record at each entry and each exit, see watch.py. The functions get a breakpoint (int 3), so the code in between runs unchanged.
+struct Watch { u32 address, place, offset, size, max, hits; u8 original; };
+struct Return { u32 address, stack, watch, hit, object, arguments[8]; u8 original; };
+static Watch g_watches[256];
+static Return g_returns[64];
+static u32 g_numWatches, g_numReturns, g_stepAddress, g_watchStep;
+static bool g_armed;
+static HANDLE g_watchOut;
+
+static void Write8(u32 address, u8 value)
+{
+	DWORD old;
+	VirtualProtect((void *)address, 1, PAGE_EXECUTE_READWRITE, &old);
+	AT(u8, address) = value;
+	FlushInstructionCache(GetCurrentProcess(), (void *)address, 1);
+}
+
+static void SaveMemory(u32 address, u32 size)
+{
+	static u8 copy[0x10000];
+	DWORD done = 0;
+	if (address < 0x10000 || !ReadProcessMemory(GetCurrentProcess(), (void *)address, copy, size, &done) || done != size)
+		memset(copy, 0, size);
+	WriteFile(g_watchOut, copy, size, &done, NULL);
+}
+
+static void SaveWatch(const Watch &watch, u32 hit, u32 leaving, u32 object, const u32 *arguments, const CONTEXT *context)
+{
+	u32 header[5] = { watch.address, hit, leaving, watch.size, leaving ? context->Eax : 0 };
+	SaveMemory((u32)header, sizeof(header));
+	SaveMemory((u32)(leaving ? context->FloatSave.RegisterArea : NULL), 12);
+	SaveMemory((u32)arguments, 32);
+	SaveMemory(object, watch.size);
+	for (int i = 0; i < 8; i++)
+		SaveMemory(arguments[i], 64);
+}
+
+static LONG CALLBACK OnBreakpoint(EXCEPTION_POINTERS *info)
+{
+	CONTEXT *context = info->ContextRecord;
+	u32 address = (u32)info->ExceptionRecord->ExceptionAddress;
+	if (info->ExceptionRecord->ExceptionCode == EXCEPTION_SINGLE_STEP && g_stepAddress)
+	{
+		Write8(g_stepAddress, 0xCC);
+		g_stepAddress = 0;
+		return EXCEPTION_CONTINUE_EXECUTION;
+	}
+	if (info->ExceptionRecord->ExceptionCode != EXCEPTION_BREAKPOINT)
+		return EXCEPTION_CONTINUE_SEARCH;
+	if (g_numReturns && g_returns[g_numReturns - 1].address == address)
+	{
+		Return &back = g_returns[g_numReturns - 1];
+		context->Eip = address;
+		if (context->Esp > back.stack)
+		{
+			SaveWatch(g_watches[back.watch], back.hit, 1, back.object, back.arguments, context);
+			g_numReturns--;
+			for (u32 n = 0; n < g_numReturns; n++)
+			{
+				if (g_returns[n].address == address)
+				{
+					g_stepAddress = address;	// another call waits for this place
+					context->EFlags |= 0x100;
+				}
+			}
+			// two calls end here when the last thing one does is a jump to the other
+			while (g_numReturns && g_returns[g_numReturns - 1].address == address && context->Esp > g_returns[g_numReturns - 1].stack)
+			{
+				Return &other = g_returns[g_numReturns - 1];
+				SaveWatch(g_watches[other.watch], other.hit, 1, other.object, other.arguments, context);
+				g_numReturns--;
+			}
+			Write8(address, back.original);
+			return EXCEPTION_CONTINUE_EXECUTION;
+		}
+	}
+	// the place behind a call can also be reached by a jump
+	for (u32 m = 0; m < g_numReturns; m++)
+	{
+		if (g_returns[m].address != address)
+			continue;
+		context->Eip = address;
+		Write8(address, g_returns[m].original);
+		g_stepAddress = address;
+		context->EFlags |= 0x100;
+		return EXCEPTION_CONTINUE_EXECUTION;
+	}
+	for (u32 i = 0; i < g_numWatches; i++)
+	{
+		Watch &watch = g_watches[i];
+		if (watch.address != address)
+			continue;
+		if (!g_armed && g_step < g_watchStep)
+		{
+			context->Eip = address;
+			Write8(address, watch.original);
+			g_stepAddress = address;
+			context->EFlags |= 0x100;
+			return EXCEPTION_CONTINUE_EXECUTION;
+		}
+		if (!g_armed)
+		{
+			g_armed = true;
+			for (u32 j = 1; j < g_numWatches; j++)
+				Write8(g_watches[j].address, 0xCC);
+		}
+		context->Eip = address;
+		Write8(address, watch.original);
+		if (watch.hits < watch.max && g_numReturns < 64)
+		{
+			const u32 *stack = (const u32 *)context->Esp;
+			Return &back = g_returns[g_numReturns++];
+			back.address = stack[0];
+			back.stack = context->Esp;
+			back.watch = i;
+			back.hit = watch.hits++;
+			u32 place = watch.place;
+			back.object = place == 'a' ? context->Eax : place == 'c' ? context->Ecx : place == 'd' ? context->Edx : place == 'b' ? context->Ebx :
+				place == 'i' ? context->Esi : place == 'e' ? context->Edi : place == '0' ? *++stack : 0;
+			if (back.object)
+				back.object -= watch.offset;
+			memcpy(back.arguments, stack + 1, sizeof(back.arguments));
+			back.original = AT(u8, back.address);
+			for (u32 n = 0; n + 1 < g_numReturns; n++)
+			{
+				if (g_returns[n].address == back.address)
+					back.original = g_returns[n].original;
+			}
+			if (place == '?')
+			{
+				// for calibrate.py: what lies around each register and the first word on the stack
+				u32 values[8] = { context->Eax, context->Ecx, context->Edx, context->Ebx, context->Esi, context->Edi, stack[1], stack[2] };
+				SaveMemory((u32)&watch.address, 4);
+				SaveMemory((u32)values, 32);
+				for (int j = 0; j < 8; j++)
+				{
+					for (u32 k = 0; k < 0x800; k += 0x100)
+						SaveMemory(values[j] - 0x700 + k, 0x100);
+				}
+				g_numReturns--;
+				g_stepAddress = 0;
+				return EXCEPTION_CONTINUE_EXECUTION;
+			}
+			SaveWatch(watch, back.hit, 0, back.object, back.arguments, context);
+			Write8(back.address, 0xCC);
+			g_stepAddress = address;
+			context->EFlags |= 0x100;
+		}
+		return EXCEPTION_CONTINUE_EXECUTION;
+	}
+	return EXCEPTION_CONTINUE_SEARCH;
+}
+
+static void StartWatch()
+{
+	static char text[16384];
+	u32 size = ReadAll("FO_WATCH", text, sizeof(text) - 1);
+	char path[MAX_PATH];
+	if (!size || !GetEnvironmentVariableA("FO_WATCH_OUT", path, sizeof(path)))
+		return;
+	g_watchOut = CreateFileA(path, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS, 0, NULL);
+	for (const char *p = text; *p && g_numWatches < 256;)
+	{
+		Watch &watch = g_watches[g_numWatches++];
+		watch.address = ProbeValue(p, NULL);
+		while (*p == ' ')
+			p++;
+		watch.place = *p++;
+		watch.offset = *p == '-' ? ProbeValue(++p, NULL) : 0;
+		watch.size = ProbeValue(p, NULL);
+		watch.max = ProbeValue(p, NULL);
+		watch.original = AT(u8, watch.address);
+		while (*p && *p++ != '\n')
+			;
+	}
+	// not in the headers of this Platform SDK
+	typedef void *(WINAPI *AddHandler)(u32, LONG (CALLBACK *)(EXCEPTION_POINTERS *));
+	((AddHandler)GetProcAddress(GetModuleHandleA("kernel32.dll"), "AddVectoredExceptionHandler"))(1, OnBreakpoint);
+	g_watchStep = ReadSetting("FO_WATCH_STEP", 0);
+	Write8(g_watches[0].address, 0xCC);
+	Log("watching %u functions\r\n", g_numWatches);
+}
+
 typedef HRESULT (WINAPI *CreateInput)(HINSTANCE, DWORD, REFIID, void **, void *);
 extern "C" HRESULT WINAPI DirectInput8Create(HINSTANCE instance, DWORD version, REFIID id, void **out, void *outer)
 {
@@ -379,6 +580,7 @@ extern "C" BOOL WINAPI DllMain(HINSTANCE, DWORD reason, void *)
 	g_maxSteps = ReadSetting("FO_STEPS", 6000);
 	g_scriptSize = ReadAll("FO_SCRIPT", g_script, sizeof(g_script));
 	ReadInput();
+	StartWatch();
 	Patch(CALL_STEP + 1, (u32)StepHook - CALL_STEP - 5);
 	Patch(0x4a6d60, (AT(u32, 0x4a6d60) & ~0xFF) | 0xC3);	// PlayIntroVideos returns at once
 	Patch(0x631238, (u32)MyPeekMessage);

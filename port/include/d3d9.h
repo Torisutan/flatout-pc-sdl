@@ -266,7 +266,7 @@ enum D3DCUBEMAP_FACES
 #define D3D_SDK_VERSION 0x20
 #define D3DDECL_END() {0xFF, 0, 17, 0, 0, 0}
 #define D3DCOLOR_ARGB(a, r, g, b) ((D3DCOLOR)((((a) & 0xFF) << 24) | (((r) & 0xFF) << 16) | (((g) & 0xFF) << 8) | ((b) & 0xFF)))
-#define D3DCOLOR_COLORVALUE(r, g, b, a) D3DCOLOR_ARGB((DWORD)((a) * 255.f), (DWORD)((r) * 255.f), (DWORD)((g) * 255.f), (DWORD)((b) * 255.f))
+#define D3DCOLOR_COLORVALUE(r, g, b, a) D3DCOLOR_ARGB((DWORD)(Rounded)((a) * 255.f), (DWORD)(Rounded)((r) * 255.f), (DWORD)(Rounded)((g) * 255.f), (DWORD)(Rounded)((b) * 255.f))
 #define D3DPS_VERSION(major, minor) (0xFFFF0000 | ((major) << 8) | (minor))
 #define D3DVS_VERSION(major, minor) (0xFFFE0000 | ((major) << 8) | (minor))
 

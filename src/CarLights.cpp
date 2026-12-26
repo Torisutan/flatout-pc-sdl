@@ -204,7 +204,7 @@ void DrawLamps(const CameraView *view)
 		float cosine = ((const Vector3 *)matrix.m[2])->Dot(Vector3(-direction.x, -direction.y, -direction.z));
 		if (cosine <= 0.0f)
 			continue;
-		int shade = (int)(((lamp->m_maxAlpha - lamp->m_minAlpha) * FastPower(cosine, lamp->m_sharpness) + lamp->m_minAlpha) * lamp->m_brightness * 255.0f);
+		int shade = (int)(Rounded)(((lamp->m_maxAlpha - lamp->m_minAlpha) * FastPower(cosine, lamp->m_sharpness) + lamp->m_minAlpha) * lamp->m_brightness * 255.0f);
 		if (!shade)
 			continue;
 		if (shade > 255)

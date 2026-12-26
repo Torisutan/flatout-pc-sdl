@@ -76,10 +76,18 @@ struct Vector3
 	Vector3 &operator+=(const Vector3 &v) { x += v.x; y += v.y; z += v.z; return *this; }
 	Vector3 &operator-=(const Vector3 &v) { x -= v.x; y -= v.y; z -= v.z; return *this; }
 	Vector3 &operator*=(float f) { x *= f; y *= f; z *= f; return *this; }	// expanded in 0x4d1400
-	float Dot(const Vector3 &v) const { return x * v.x + y * v.y + z * v.z; }
+	// port: the compiler of the original adds the three products in an order of its own choice at each place, and the last bit depends on it. Which of these
+	// a function needs is taken from the exe with tools/fp/x87.py. Dot adds x last, as almost all places do, LengthSquared z
+	float Dot(const Vector3 &v) const { return z * v.z + y * v.y + x * v.x; }
+	float DotLastY(const Vector3 &v) const { return x * v.x + z * v.z + y * v.y; }
+	float DotLastZ(const Vector3 &v) const { return x * v.x + y * v.y + z * v.z; }
+	float LengthSquaredLastX() const { return Dot(*this); }
+	float LengthSquaredLastY() const { return DotLastY(*this); }
 
-	float LengthSquared() const { return Dot(*this); }
-	float Length() const { return sqrtf(Dot(*this)); }
+	float LengthSquared() const { return DotLastZ(*this); }
+	float Length() const { return sqrtf(LengthSquared()); }
+	float LengthLastX() const { return sqrtf(LengthSquaredLastX()); }
+	float LengthLastY() const { return sqrtf(LengthSquaredLastY()); }
 
 	float x;	// +0x0
 	float y;	// +0x4
@@ -143,8 +151,9 @@ struct __declspec(align(16)) Matrix
 	// name: inferred - determinant of the 3x3 part, expanded in 0x501d80: the exe shares no product between it and the elements of the inverse
 	float GetDeterminant() const
 	{
-		return m[0][0] * m[1][1] * m[2][2] + m[0][1] * m[1][2] * m[2][0] + m[0][2] * m[1][0] * m[2][1]
-			- m[0][2] * m[1][1] * m[2][0] - m[0][1] * m[1][0] * m[2][2] - m[0][0] * m[1][2] * m[2][1];
+		// port: in the order of the exe
+		return m[2][0] * m[1][2] * m[0][1] + m[2][2] * m[1][1] * m[0][0] + m[1][0] * m[0][2] * m[2][1]
+			- m[2][0] * m[0][2] * m[1][1] - m[2][2] * m[1][0] * m[0][1] - m[1][2] * m[0][0] * m[2][1];
 	}
 	void SetPosition(const Vector3 &v)	// expanded in 0x466d30 and 0x467260
 	{
@@ -173,12 +182,14 @@ struct __declspec(align(16)) Matrix
 	void Multiply(const Matrix &m);	// 0x005023e0, name: inferred - without the last column, inline assembly
 	// name: inferred - an axis of the other matrix and the distance of its position along this axis
 	// evidence: the axis is copied as integers, like the elements that Transpose exchanges. As floats 0x502250 gets other factors first in the products
-	void SetInverseColumn(int column, const Matrix &source)
+	// port: the exe adds the three products in a different order at each place, last is the one that comes last
+	void SetInverseColumn(int column, const Matrix &source, int last = 2)
 	{
 		bits[0][column] = source.bits[column][0];
 		bits[1][column] = source.bits[column][1];
 		bits[2][column] = source.bits[column][2];
-		m[3][column] = -(source.m[column][0] * source.m[3][0] + source.m[column][1] * source.m[3][1] + source.m[column][2] * source.m[3][2]);
+		const int first = last == 0, second = last == 2 ? 1 : 2;
+		m[3][column] = -(source.m[column][first] * source.m[3][first] + source.m[column][second] * source.m[3][second] + source.m[column][last] * source.m[3][last]);
 	}
 	// name: inferred - of a matrix that turns and moves
 	// evidence: integers as in SetIdentity. 0x4761c0, 0x4c1070, 0x4c13e0, 0x4c7940 and 0x502250 take the three zeros from a register

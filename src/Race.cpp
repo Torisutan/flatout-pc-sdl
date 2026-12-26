@@ -708,7 +708,7 @@ void Race::DrawNames(CameraView *view, Player *player, int maxCount, float maxDi
 		{
 			textColor &= 0xFFFFFF;
 			if (point.w > fadeDistance)
-				textColor |= (unsigned int)((maxDistance - point.w) * fade * 96.0f) << 24;
+				textColor |= (unsigned int)(Rounded)((maxDistance - point.w) * fade * 96.0f) << 24;
 			else
 				textColor |= 0x60000000;
 			font->m_color.m_value = textColor;

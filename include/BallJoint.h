@@ -36,6 +36,6 @@ inline void SetCross(Vector4 &result, const Vector4 &a, const Vector4 &b)
 }
 
 // name: inferred - the first three of four floats
-inline float Dot(const Vector4 &a, const Vector4 &b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+inline float Dot(const Vector4 &a, const Vector4 &b) { return a.z * b.z + a.y * b.y + a.x * b.x; }
 
 #endif

@@ -114,7 +114,7 @@ int GetSaveDeviceInfo(lua_State *L)
 // name: script - registered in 0x43d770
 int LoadPlayerProfile(lua_State *L)
 {
-	int slot = (int)luaL_checknumber(L, 1);
+	int slot = (int)(Rounded)luaL_checknumber(L, 1);
 	if (g_game->m_saveFlowState != SAVEFLOW_LOADPLAYERPROFILE && g_game->m_saveFlowState != SAVEFLOW_SAVEPLAYERPROFILE)
 	{
 		g_game->m_unk2C90 = 0;
@@ -130,7 +130,7 @@ int LoadPlayerProfile(lua_State *L)
 // name: string - registered in 0x43d770
 int SavePlayerProfile(lua_State *L)
 {
-	int slot = (int)luaL_checknumber(L, 1);
+	int slot = (int)(Rounded)luaL_checknumber(L, 1);
 	if (g_game->m_saveFlowState != SAVEFLOW_SAVEPLAYERPROFILE && g_game->m_saveFlowState != SAVEFLOW_LOADPLAYERPROFILE)
 	{
 		g_game->m_unk2C90 = 0;
@@ -169,7 +169,7 @@ int SaveOptions(lua_State *L)
 // name: script - registered in 0x43d770
 int DeleteSave(lua_State *L)
 {
-	int slot = (int)luaL_checknumber(L, 1);
+	int slot = (int)(Rounded)luaL_checknumber(L, 1);
 	g_saveDevice->Delete(1, slot);
 	while (!g_saveDevice->IsIdle())
 		;

@@ -13,6 +13,17 @@ inline void Normalize(Vector3 &v)
 
 // name: inferred - vector at right angles to both
 // The original has inline assembly here. The order of the sums is that of its instructions
+// port: the same with the other order of the sum, see DotLastX
+inline void NormalizeLastX(Vector3 &v)
+{
+	v *= 1.0f / sqrtf(v.LengthSquaredLastX());
+}
+
+inline void NormalizeLastY(Vector3 &v)
+{
+	v *= 1.0f / sqrtf(v.LengthSquaredLastY());
+}
+
 __forceinline void SetCross(Vector3 &result, const Vector3 &a, const Vector3 &b)
 {
 	float x = a.y * b.z - a.z * b.y;
@@ -110,6 +121,17 @@ __forceinline void RotateInverse(Vector3 &result, const Matrix &matrix, const Ve
 }
 
 // name: inferred - clears the three signs in place, expanded three times in 0x4b45e0, where the bits are masked with 0x7fffffff
+// port: the same with the other order of the sums, see Vector3::DotLastX
+__forceinline void RotateInverseLastX(Vector3 &result, const Matrix &matrix, const Vector3 &v)
+{
+	float x = v.z * matrix.m[0][2] + v.y * matrix.m[0][1] + v.x * matrix.m[0][0];
+	float y = v.z * matrix.m[1][2] + v.y * matrix.m[1][1] + v.x * matrix.m[1][0];
+	float z = v.z * matrix.m[2][2] + v.y * matrix.m[2][1] + v.x * matrix.m[2][0];
+	result.x = x;
+	result.y = y;
+	result.z = z;
+}
+
 inline void SetAbsolute(Vector3 &v)
 {
 	*(int *)&v.x &= 0x7fffffff;

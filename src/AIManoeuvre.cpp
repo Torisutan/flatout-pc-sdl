@@ -186,7 +186,7 @@ TrackSection *AIManoeuvre::Unk403b60(float distance, float *width, float *t)
 				direction = left;
 			else
 				direction = right;
-			Normalize(direction);
+			NormalizeLastX(direction);
 			// the place on the ground where this direction crosses the line of the track
 			const Vector3 &start = section->m_unk44;
 			Vector3 edge = section->m_next->m_unk44 - start;
@@ -204,7 +204,7 @@ TrackSection *AIManoeuvre::Unk403b60(float distance, float *width, float *t)
 					Vector3 point = position + direction * part;
 					float along = (point.x - start.x) * edge.x + (point.z - start.z) * edge.z;
 					if (along >= 0.0f && along <= square)
-						distance = (point - start).Length();
+						distance = (point - start).LengthLastX();
 				}
 			}
 			break;
@@ -607,10 +607,10 @@ int AIManoeuvre::UpdateFollow()
 		float front = d.Dot(motion.m_unkC);
 		if (fabsf(side) <= 6.0f && fabsf(front) <= 6.0f)
 		{
-			int right = (int)((side + 6.0f + 1.5f) * 0.25f);
-			int back = (int)((front + 6.0f - 1.5f) * 0.25f);
-			int ahead = (int)((front + 6.0f + 1.5f) * 0.25f);
-			int left = (int)((side + 6.0f - 1.5f) * 0.25f);
+			int right = (int)(Rounded)((side + 6.0f + 1.5f) * 0.25f);
+			int back = (int)(Rounded)((front + 6.0f - 1.5f) * 0.25f);
+			int ahead = (int)(Rounded)((front + 6.0f + 1.5f) * 0.25f);
+			int left = (int)(Rounded)((side + 6.0f - 1.5f) * 0.25f);
 			int minColumn = ClampInt(left, 0, 2);
 			int maxColumn = ClampInt(right, 0, 2);
 			int minRow = ClampInt(back, 0, 2);

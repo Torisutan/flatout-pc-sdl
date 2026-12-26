@@ -165,7 +165,7 @@ int PlayerProfile::Load(const unsigned char *data)
 static int AddMoney(lua_State *L)
 {
 	PlayerProfile *profile = *CheckObject<PlayerProfile>(L, 1);
-	int money = (int)luaL_checknumber(L, 2);
+	int money = (int)(Rounded)luaL_checknumber(L, 2);
 	lua_pushnumber(L, (lua_Number)profile->AddMoney(money));
 	return 1;
 }
@@ -175,7 +175,7 @@ static int AddMoney(lua_State *L)
 static int SubtractMoney(lua_State *L)
 {
 	PlayerProfile *profile = *CheckObject<PlayerProfile>(L, 1);
-	int money = (int)luaL_checknumber(L, 2);
+	int money = (int)(Rounded)luaL_checknumber(L, 2);
 	lua_pushnumber(L, (lua_Number)profile->SubtractMoney(money));
 	return 1;
 }
@@ -194,7 +194,7 @@ static int GetMoney(lua_State *L)
 static int SetMoney(lua_State *L)
 {
 	PlayerProfile **object = CheckObject<PlayerProfile>(L, 1);
-	(*object)->m_data.m_money = (int)luaL_checknumber(L, 2);
+	(*object)->m_data.m_money = (int)(Rounded)luaL_checknumber(L, 2);
 	return 0;
 }
 
@@ -203,7 +203,7 @@ static int SetMoney(lua_State *L)
 static int EnoughMoney(lua_State *L)
 {
 	PlayerProfile **object = CheckObject<PlayerProfile>(L, 1);
-	lua_pushboolean(L, (*object)->m_data.m_money >= (unsigned int)(int)luaL_checknumber(L, 2));
+	lua_pushboolean(L, (*object)->m_data.m_money >= (unsigned int)(int)(Rounded)luaL_checknumber(L, 2));
 	return 1;
 }
 
@@ -241,7 +241,7 @@ static int GetName(lua_State *L)
 static int SetCharacterType(lua_State *L)
 {
 	PlayerProfile **object = CheckObject<PlayerProfile>(L, 1);
-	(*object)->m_data.m_characterType = (int)luaL_checknumber(L, 2);
+	(*object)->m_data.m_characterType = (int)(Rounded)luaL_checknumber(L, 2);
 	return 0;
 }
 
@@ -268,7 +268,7 @@ static int GetCurrentClass(lua_State *L)
 static int SetCurrentClass(lua_State *L)
 {
 	PlayerProfile **object = CheckObject<PlayerProfile>(L, 1);
-	(*object)->m_data.m_currentClass = (int)luaL_checknumber(L, 2);
+	(*object)->m_data.m_currentClass = (int)(Rounded)luaL_checknumber(L, 2);
 	return 0;
 }
 
@@ -277,7 +277,7 @@ static int SetCurrentClass(lua_State *L)
 static int GetLevelCompleted(lua_State *L)
 {
 	PlayerProfile **object = CheckObject<PlayerProfile>(L, 1);
-	int level = (int)luaL_checknumber(L, 2);
+	int level = (int)(Rounded)luaL_checknumber(L, 2);
 	lua_pushboolean(L, (*object)->IsLevelCompleted(level) ? 1 : 0);
 	return 1;
 }
@@ -287,7 +287,7 @@ static int GetLevelCompleted(lua_State *L)
 static int SetLevelCompleted(lua_State *L)
 {
 	PlayerProfile *profile = *CheckObject<PlayerProfile>(L, 1);
-	profile->SetLevelCompleted((int)luaL_checknumber(L, 2));
+	profile->SetLevelCompleted((int)(Rounded)luaL_checknumber(L, 2));
 	return 0;
 }
 
@@ -296,7 +296,7 @@ static int SetLevelCompleted(lua_State *L)
 static int GetLevelPosition(lua_State *L)
 {
 	PlayerProfile **object = CheckObject<PlayerProfile>(L, 1);
-	int level = (int)luaL_checknumber(L, 2);
+	int level = (int)(Rounded)luaL_checknumber(L, 2);
 	lua_pushnumber(L, (lua_Number)(*object)->GetLevelPosition(level));
 	return 1;
 }
@@ -306,8 +306,8 @@ static int GetLevelPosition(lua_State *L)
 static int SetLevelPosition(lua_State *L)
 {
 	PlayerProfile **object = CheckObject<PlayerProfile>(L, 1);
-	int level = (int)luaL_checknumber(L, 2);
-	int position = (int)luaL_checknumber(L, 3);
+	int level = (int)(Rounded)luaL_checknumber(L, 2);
+	int position = (int)(Rounded)luaL_checknumber(L, 3);
 	(*object)->SetLevelPosition(level, position);
 	return 0;
 }
@@ -335,7 +335,7 @@ static int StartCareer(lua_State *L)
 static int EnableClass(lua_State *L)
 {
 	PlayerProfile **object = CheckObject<PlayerProfile>(L, 1);
-	(*object)->m_data.m_classEnabled[(int)luaL_checknumber(L, 2) - 1] = 1;
+	(*object)->m_data.m_classEnabled[(int)(Rounded)luaL_checknumber(L, 2) - 1] = 1;
 	return 0;
 }
 
@@ -410,7 +410,7 @@ static int GetAutosaveSlot(lua_State *L)
 static int SetAutosaveSlot(lua_State *L)
 {
 	PlayerProfile **object = CheckObject<PlayerProfile>(L, 1);
-	(*object)->m_data.m_autosaveSlot = (int)luaL_checknumber(L, 2);
+	(*object)->m_data.m_autosaveSlot = (int)(Rounded)luaL_checknumber(L, 2);
 	return 0;
 }
 
@@ -419,7 +419,7 @@ static int SetAutosaveSlot(lua_State *L)
 static int AddUpgrade(lua_State *L)
 {
 	PlayerProfile *profile = *CheckObject<PlayerProfile>(L, 1);
-	profile->m_data.m_upgrades[profile->m_data.m_numUpgrades] = (int)luaL_checknumber(L, 2);
+	profile->m_data.m_upgrades[profile->m_data.m_numUpgrades] = (int)(Rounded)luaL_checknumber(L, 2);
 	profile->m_data.m_numUpgrades++;
 	return 0;
 }
@@ -438,7 +438,7 @@ static int GetNumUpgrades(lua_State *L)
 static int GetUpgrade(lua_State *L)
 {
 	PlayerProfile *profile = *CheckObject<PlayerProfile>(L, 1);
-	int index = (int)luaL_checknumber(L, 2);
+	int index = (int)(Rounded)luaL_checknumber(L, 2);
 	lua_pushnumber(L, (lua_Number)profile->GetUpgrade(index));
 	return 1;
 }
@@ -448,7 +448,7 @@ static int GetUpgrade(lua_State *L)
 static int FindUpgrade(lua_State *L)
 {
 	PlayerProfile *profile = *CheckObject<PlayerProfile>(L, 1);
-	lua_pushnumber(L, (lua_Number)profile->FindUpgrade((unsigned char)(int)luaL_checknumber(L, 2)));
+	lua_pushnumber(L, (lua_Number)profile->FindUpgrade((unsigned char)(int)(Rounded)luaL_checknumber(L, 2)));
 	return 1;
 }
 
@@ -487,7 +487,7 @@ static int CareerModeCarSelected(lua_State *L)
 	PlayerProfile *profile = *CheckObject<PlayerProfile>(L, 1);
 	if (lua_isnumber(L, 2))
 	{
-		profile->m_data.m_careerModeCarSelected = (int)lua_tonumber(L, 2) != 0;
+		profile->m_data.m_careerModeCarSelected = (int)(Rounded)lua_tonumber(L, 2) != 0;
 		return 0;
 	}
 	lua_pushboolean(L, profile->m_data.m_careerModeCarSelected);
@@ -508,7 +508,7 @@ static int GetCarClass(lua_State *L)
 static int SetCarClass(lua_State *L)
 {
 	PlayerProfile **object = CheckObject<PlayerProfile>(L, 1);
-	(*object)->m_data.m_carClass = (int)luaL_checknumber(L, 2);
+	(*object)->m_data.m_carClass = (int)(Rounded)luaL_checknumber(L, 2);
 	return 0;
 }
 
@@ -526,7 +526,7 @@ static int GetCarType(lua_State *L)
 static int SetCarType(lua_State *L)
 {
 	PlayerProfile **object = CheckObject<PlayerProfile>(L, 1);
-	(*object)->m_data.m_carType = (int)luaL_checknumber(L, 2);
+	(*object)->m_data.m_carType = (int)(Rounded)luaL_checknumber(L, 2);
 	return 0;
 }
 
@@ -544,7 +544,7 @@ static int GetCarSkin(lua_State *L)
 static int SetCarSkin(lua_State *L)
 {
 	PlayerProfile **object = CheckObject<PlayerProfile>(L, 1);
-	(*object)->m_data.m_carSkin = (int)luaL_checknumber(L, 2);
+	(*object)->m_data.m_carSkin = (int)(Rounded)luaL_checknumber(L, 2);
 	return 0;
 }
 
@@ -580,7 +580,7 @@ static int GetLastRaceFinished(lua_State *L)
 static int GetLastRaceSmashScore(lua_State *L)
 {
 	PlayerProfile *profile = *CheckObject<PlayerProfile>(L, 1);
-	int index = (int)luaL_checknumber(L, 2);
+	int index = (int)(Rounded)luaL_checknumber(L, 2);
 	lua_pushnumber(L, (lua_Number)profile->m_smashScores[index].m_unk0);
 	lua_pushnumber(L, (lua_Number)profile->m_smashScores[index].m_money);
 	return 2;
@@ -618,7 +618,7 @@ static int ResetCarPrice(lua_State *L)
 static int AddToCarPrice(lua_State *L)
 {
 	PlayerProfile *profile = *CheckObject<PlayerProfile>(L, 1);
-	profile->m_data.m_carPrice += (int)luaL_checknumber(L, 2);
+	profile->m_data.m_carPrice += (int)(Rounded)luaL_checknumber(L, 2);
 	return 0;
 }
 
@@ -636,7 +636,7 @@ static int GetCarPrice(lua_State *L)
 static int PossibleToFinishClass(lua_State *L)
 {
 	PlayerProfile *profile = *CheckObject<PlayerProfile>(L, 1);
-	int possible = (int)luaL_checknumber(L, 2);
+	int possible = (int)(Rounded)luaL_checknumber(L, 2);
 	if (possible == 0)
 	{
 		profile->m_possibleToFinishClass = 0;
@@ -645,7 +645,7 @@ static int PossibleToFinishClass(lua_State *L)
 	else
 	{
 		profile->m_possibleToFinishClass = possible;
-		profile->m_classCompletionPrize = (int)luaL_checknumber(L, 3);
+		profile->m_classCompletionPrize = (int)(Rounded)luaL_checknumber(L, 3);
 	}
 	return 0;
 }

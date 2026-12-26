@@ -571,7 +571,7 @@ int GUI::MenuLoop()
 				g_windowManager->DrawLayer(6);
 				if (m_showMusicInfo)
 				{
-					int musicTime = (unsigned int)(m_unk18 * 1000.0f);
+					int musicTime = (unsigned int)(Rounded)(m_unk18 * 1000.0f);
 					DrawMusicInfo(musicTime - m_musicInfoTime, MUSIC_INFO_DURATION);
 					if ((int)(musicTime - m_musicInfoTime) >= MUSIC_INFO_DURATION)
 					{
@@ -950,7 +950,7 @@ static int GetTime(lua_State *L)
 static int SetRenderScene(lua_State *L)
 {
 	GUI *gui = *CheckObject<GUI>(L, 1);
-	gui->SetRenderScene((unsigned int)luaL_checknumber(L, 2));
+	gui->SetRenderScene((unsigned int)(Rounded)luaL_checknumber(L, 2));
 	return 0;
 }
 
@@ -1019,7 +1019,7 @@ static int BackgroundVisible(lua_State *L)
 static int SetRaceController(lua_State *L)
 {
 	GUI **gui = CheckObject<GUI>(L, 1);
-	(*gui)->m_raceController = (unsigned int)luaL_checknumber(L, 2);
+	(*gui)->m_raceController = (unsigned int)(Rounded)luaL_checknumber(L, 2);
 	return 0;
 }
 
@@ -1083,8 +1083,8 @@ static int ResetAllowedControllers(lua_State *L)
 static int SetControllerAllowed(lua_State *L)
 {
 	GUI **gui = CheckObject<GUI>(L, 1);
-	unsigned int controller = (unsigned int)luaL_checknumber(L, 2);
-	unsigned int allowed = (unsigned int)luaL_checknumber(L, 3);
+	unsigned int controller = (unsigned int)(Rounded)luaL_checknumber(L, 2);
+	unsigned int allowed = (unsigned int)(Rounded)luaL_checknumber(L, 3);
 	(*gui)->SetControllerAllowed(controller, allowed != 0);
 	return 0;
 }
@@ -1319,7 +1319,7 @@ static int SetVibration(lua_State *L)
 static int SetControllerLayout(lua_State *L)
 {
 	CheckObject<GUI>(L, 1);
-	int layout = (int)(unsigned int)luaL_checknumber(L, 2);
+	int layout = (int)(unsigned int)(Rounded)luaL_checknumber(L, 2);
 	g_settings.m_controller->m_layout = layout;
 	for (unsigned int i = 0; i < g_controllerManager->m_numControllers; i++)
 	{
@@ -1335,7 +1335,7 @@ static int SetControllerLayout(lua_State *L)
 static int CheckControllerDisconnect(lua_State *L)
 {
 	GUI **gui = CheckObject<GUI>(L, 1);
-	(*gui)->m_checkDisconnect = (unsigned int)luaL_checknumber(L, 2) != 0;
+	(*gui)->m_checkDisconnect = (unsigned int)(Rounded)luaL_checknumber(L, 2) != 0;
 	return 0;
 }
 
@@ -1391,7 +1391,7 @@ static int ShowMusicInfo(lua_State *L)
 	if (!gui->m_showMusicInfo && !gui->m_unk230)
 	{
 		gui->m_showMusicInfo = 1;
-		gui->m_musicInfoTime = (unsigned int)(gui->m_unk18 * 1000.0f);
+		gui->m_musicInfoTime = (unsigned int)(Rounded)(gui->m_unk18 * 1000.0f);
 	}
 	return 0;
 }

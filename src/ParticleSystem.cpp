@@ -291,9 +291,9 @@ void DebrisParticleSystem::Draw(int a)
 			{
 				distances[numSprites] = distance;
 				sprite->m_size = particle->m_size;
-				sprite->m_angle = (unsigned short)(particle->m_angle - particle->m_angleSpeed * step) & 1023;
+				sprite->m_angle = (unsigned short)(Rounded)(particle->m_angle - particle->m_angleSpeed * step) & 1023;
 				unsigned char alpha = particle->m_color.m_alpha;
-				sprite->m_color = (alpha - (int)((particle->m_time - time) / particle->m_life * alpha)) << 24 | (particle->m_color.m_value & 0xFFFFFF);
+				sprite->m_color = (alpha - (int)(Rounded)((particle->m_time - time) / particle->m_life * alpha)) << 24 | (particle->m_color.m_value & 0xFFFFFF);
 				sprite->m_unk10 = particle->m_unkC;
 				sprite->m_position = position;
 				sprite++;
@@ -322,7 +322,7 @@ void DebrisParticleSystem::AddImpact(Car *car, const Contact &contact)
 	speed += car->m_body.m_speed;
 	float strength = fabsf(car->m_body.m_inverseMass * contact.m_strength);
 	float room = (unsigned int)(256 - m_particles.m_count) * (1.0f / 256.0f);
-	unsigned int count = (unsigned int)((unsigned int)(g_debrisHitScale * strength) * room);
+	unsigned int count = (unsigned int)(Rounded)((unsigned int)(Rounded)(g_debrisHitScale * strength) * room);
 	if (count < (unsigned int)g_debrisMinCountPerHit)
 		return;
 	if (count > (unsigned int)g_debrisMaxCountPerHit)
@@ -388,12 +388,12 @@ void DebrisParticleSystem::ThrowSplinters(Car *car, const Vector3 &position, con
 	Vector3 direction;
 	Rotate(direction, normal, matrix);
 
-	unsigned int numHits = (unsigned int)(g_sparkScaleHitIterations * strength);
+	unsigned int numHits = (unsigned int)(Rounded)(g_sparkScaleHitIterations * strength);
 	if (numHits > 32)
 		numHits = 32;
 	float room = (unsigned int)(384 - g_sparks.m_count) * (1.0f / 384.0f);
-	unsigned int count = (unsigned int)((unsigned int)(g_sparkScaleIterations * speed) * room);
-	numHits = (unsigned int)(numHits * room);
+	unsigned int count = (unsigned int)(Rounded)((unsigned int)(Rounded)(g_sparkScaleIterations * speed) * room);
+	numHits = (unsigned int)(Rounded)(numHits * room);
 	if (count + numHits < 1)
 		return;
 	if (count > (unsigned int)g_sparkMaxIterations)
@@ -459,7 +459,7 @@ void DebrisParticleSystem::ThrowSplinters(Car *car, const Vector3 &position, con
 		spark.m_life = GetInRange(sparkLife, factor);
 		factor = GetRandomFloat();
 		spark.m_size = GetInRange(g_sparkSize, factor);
-		spark.m_color.m_value = (int)((GetRandomFloat() * 0.5f + 0.5f) * 255.0f) << 24 | 0xFFFFFF;
+		spark.m_color.m_value = (int)(Rounded)((GetRandomFloat() * 0.5f + 0.5f) * 255.0f) << 24 | 0xFFFFFF;
 		g_sparks.Add(spark);
 	}
 
@@ -483,7 +483,7 @@ void DebrisParticleSystem::ThrowSplinters(Car *car, const Vector3 &position, con
 		spark.m_life = GetInRange(sparkLife, factor);
 		factor = GetRandomFloat();
 		spark.m_size = GetInRange(g_sparkSize, factor);
-		spark.m_color.m_value = (int)((GetRandomFloat() * 0.5f + 0.5f) * 255.0f) << 24 | 0xFFFFFF;
+		spark.m_color.m_value = (int)(Rounded)((GetRandomFloat() * 0.5f + 0.5f) * 255.0f) << 24 | 0xFFFFFF;
 		g_sparks.Add(spark);
 	}
 }
@@ -509,8 +509,8 @@ void DebrisParticleSystem::Unk18(int a, const Vector3 &viewX, const Vector3 &vie
 			position -= particle->m_velocity * step;
 			sprite->m_position = position;
 			sprite->m_size = (left * left * left * 0.9f + 0.1f) * particle->m_size;
-			sprite->m_angle = (unsigned short)(particle->m_angle - particle->m_angleSpeed * age) & 1023;
-			sprite->m_color = (int)(particle->m_color.m_alpha * left) << 24 | (particle->m_color.m_value & 0xFFFFFF);
+			sprite->m_angle = (unsigned short)(Rounded)(particle->m_angle - particle->m_angleSpeed * age) & 1023;
+			sprite->m_color = (int)(Rounded)(particle->m_color.m_alpha * left) << 24 | (particle->m_color.m_value & 0xFFFFFF);
 			sprite->m_unk10 = particle->m_unkC;
 			particle++;
 			sprite++;
@@ -548,7 +548,7 @@ void DrawParticleStrips(const CameraView *view)
 				strip->m_age = age;
 				strip->m_gravity = gravity;
 				unsigned char alpha = spark->m_color.m_alpha;
-				strip->m_color = (alpha - (int)(share * share * alpha)) << 24 | (spark->m_color.m_value & 0xFFFFFF);
+				strip->m_color = (alpha - (int)(Rounded)(share * share * alpha)) << 24 | (spark->m_color.m_value & 0xFFFFFF);
 				strip->m_unk2C = spark->m_unkC;
 				strip++;
 			}
@@ -625,7 +625,7 @@ void DebrisParticleSystem::AddGlass(int window, Car *car)
 	Vector2 size = g_glassSize;
 	float spread = g_glassSpread;
 	float room = (256 - numPieces) * (1.0f / 256.0f);
-	int count = (unsigned int)(g_glassCount * room);
+	int count = (unsigned int)(Rounded)(g_glassCount * room);
 	for (int i = 0; i < count; i++)
 	{
 		float x = GetRandomFloat();
@@ -953,10 +953,10 @@ void DirtParticleSystem::Draw(int a)
 			if (distance < maxDistance)
 			{
 				distances[numSprites] = distance;
-				sprite->m_angle = (unsigned short)(particle->m_angle - particle->m_angleSpeed * step) & 1023;
+				sprite->m_angle = (unsigned short)(Rounded)(particle->m_angle - particle->m_angleSpeed * step) & 1023;
 				sprite->m_size = particle->m_size - particle->m_grow * step;
 				Color color = particle->m_color;
-				color.m_alpha = 255 - (int)((particle->m_time - time) / particle->m_life * 255.0f);
+				color.m_alpha = 255 - (int)(Rounded)((particle->m_time - time) / particle->m_life * 255.0f);
 				sprite->m_color = color.m_value;
 				sprite->m_unk10 = particle->m_unkC;
 				sprite->m_position = position;
@@ -1065,16 +1065,16 @@ void WaterParticleSystem::Draw(int a)
 			if (distance < farDistance)
 			{
 				g_particleDistances[numSprites] = distance;
-				sprite->m_angle = (unsigned short)(particle->m_angle - particle->m_angleSpeed * step) & 1023;
+				sprite->m_angle = (unsigned short)(Rounded)(particle->m_angle - particle->m_angleSpeed * step) & 1023;
 				sprite->m_size = particle->m_size - particle->m_grow * step;
 				float peak = particle->m_fadePeak * particle->m_life;
 				float age = particle->m_time - time;
 				int alpha;
 				if (age < peak)
-					alpha = (int)(particle->m_color.m_alpha / peak * age);
+					alpha = (int)(Rounded)(particle->m_color.m_alpha / peak * age);
 				else
 				{
-					int fade = (int)((age - peak) * particle->m_color.m_alpha / (particle->m_life - peak));
+					int fade = (int)(Rounded)((age - peak) * particle->m_color.m_alpha / (particle->m_life - peak));
 					alpha = particle->m_color.m_alpha - fade;
 				}
 				sprite->m_color = alpha << 24 | (particle->m_color.m_value & 0xFFFFFF);
@@ -1117,7 +1117,7 @@ void WaterParticleSystem::AddDrops(int index, CarWheel *wheel, Car *car)
 			unsigned int column = (random & 2) | 8;
 			unsigned int row = ((random & 4) | 0x10) >> 1;
 			particle.m_unkC = (row + 2) << 24 | (column + 2) << 16 | row << 8 | column;
-			particle.m_color.m_value = (int)((strength * 0.7f + 0.3f) * 255.0f) << 24 | (m_color & 0xFFFFFF);
+			particle.m_color.m_value = (int)(Rounded)((strength * 0.7f + 0.3f) * 255.0f) << 24 | (m_color & 0xFFFFFF);
 			particle.m_angle = (float)(GetRandomInt() & 0x3FF);
 			particle.m_angleSpeed = (float)((GetRandomInt() & 0x1FF) - 256) * (strength * 0.9f + 0.1f) * g_particleRenderer.m_stepTime;
 			particle.m_life = 1.0f;
@@ -1469,13 +1469,13 @@ void ExhaustParticleSystem::Draw(int a)
 			{
 				distances[numSprites] = distance;
 				unsigned int alpha = particle->m_color.m_alpha;
-				sprite->m_angle = (unsigned short)(particle->m_angle - particle->m_angleSpeed * step) & 1023;
+				sprite->m_angle = (unsigned short)(Rounded)(particle->m_angle - particle->m_angleSpeed * step) & 1023;
 				sprite->m_size = particle->m_size - particle->m_grow * step;
 				float peak = particle->m_life * 0.1f;
 				if (peak > particle->m_time)
-					alpha = (unsigned int)((particle->m_time - time) / peak * alpha);
+					alpha = (unsigned int)(Rounded)((particle->m_time - time) / peak * alpha);
 				else
-					alpha = (unsigned int)((1.0f - (particle->m_time - time - peak) / (particle->m_life - peak)) * alpha);
+					alpha = (unsigned int)(Rounded)((1.0f - (particle->m_time - time - peak) / (particle->m_life - peak)) * alpha);
 				sprite->m_color = alpha << 24 | (particle->m_color.m_value & 0xFFFFFF);
 				sprite->m_unk10 = particle->m_unkC;
 				sprite->m_position = position;
@@ -1575,7 +1575,7 @@ void ExhaustParticleSystem::AddSmoke(Car *car, float load)
 			unsigned int row = ((random & 4) | 0x18) >> 1;
 			particle->m_unkC = (row + 2) << 24 | (column + 2) << 16 | row << 8 | column;
 			particle->m_color.m_value = m_color;
-			particle->m_color.m_alpha = (unsigned char)((load * 0.1f + 0.3f) * 255.0f);
+			particle->m_color.m_alpha = (unsigned char)(Rounded)((load * 0.1f + 0.3f) * 255.0f);
 			factor = GetRandomFloat();
 			particle->m_size = GetInRange(g_exhaustSize, factor);
 			factor = GetRandomFloat();
@@ -1610,7 +1610,7 @@ void ExhaustParticleSystem::AddFire(Car *car, const Vector3 &smokePosition, cons
 	if (factor * strength * 3.0f < 1.0f)
 		return;
 	factor = GetRandomFloat();
-	int count = (int)(factor * strength * 3.0f);
+	int count = (int)(Rounded)(factor * strength * 3.0f);
 	Vector3 up(0.0f, 1.0f, 0.0f);
 	Matrix matrix;
 	Vector3 speed;
@@ -1674,7 +1674,7 @@ void ExhaustParticleSystem::AddFire(Car *car, const Vector3 &smokePosition, cons
 		color.m_green = (unsigned char)(((m_color >> 8) & 0xFF) * b);
 		color.m_blue = (unsigned char)((m_color & 0xFF) * b);
 		particle->m_color.m_value = color.m_value;
-		particle->m_color.m_alpha = (unsigned char)((strength + 1.0f) * 0.5f * fade * 255.0f);
+		particle->m_color.m_alpha = (unsigned char)(Rounded)((strength + 1.0f) * 0.5f * fade * 255.0f);
 		particle->m_size = (GetRandomFloat() + 1.0f) * 0.2f;
 		particle->m_grow = (GetRandomFloat() + 1.0f) * 0.2f * stepTime;
 		particle->m_angle = (float)(GetRandomInt() & 0x3FF);
@@ -1690,7 +1690,7 @@ void ExhaustParticleSystem::AddFire(Car *car, const Vector3 &smokePosition, cons
 		float heat = (strength - g_fireStart) / (1.0f - g_fireStart);
 		float radius = heat * g_fireRadius;
 		Vector2 sizes = g_fireSizePerRadius * radius;
-		color.m_value = (int)(g_fireAlpha * 255.0f) << 24 | 0xFFFFFF;
+		color.m_value = (int)(Rounded)(g_fireAlpha * 255.0f) << 24 | 0xFFFFFF;
 		for (i = 0; i < g_fireIterations; i++)
 		{
 			Vector3 position = firePosition;
@@ -1742,8 +1742,8 @@ void ExhaustParticleSystem::Unk18(int a, const Vector3 &viewX, const Vector3 &vi
 			float rest = (particle->m_life - age) / particle->m_life;
 			Vector3 position = particle->m_velocity * age + particle->m_position;
 			float size = (particle->m_grow * age + 1.0f) * particle->m_size;
-			unsigned short angle = (unsigned short)(particle->m_angle - particle->m_angleSpeed * age) & 1023;
-			DWORD color = (unsigned int)(particle->m_color.m_alpha * rest * rest) << 24 | (particle->m_color.m_value & 0xFFFFFF);
+			unsigned short angle = (unsigned short)(Rounded)(particle->m_angle - particle->m_angleSpeed * age) & 1023;
+			DWORD color = (unsigned int)(Rounded)(particle->m_color.m_alpha * rest * rest) << 24 | (particle->m_color.m_value & 0xFFFFFF);
 			Vector3 place;
 			if (m_car)
 				TransformPoint(place, position, m_car->m_body.m_matrix);
@@ -2296,7 +2296,7 @@ void ParticleSystem::SetBounds(const Bounds &bounds, const Vector3 &position)
 // name: inferred - keeps the color as ARGB
 void ParticleSystem::SetColor(const Vector4 &color)
 {
-	m_color = (((((DWORD)(color.w * 255.0f) << 8) | (DWORD)(color.x * 255.0f)) << 8 | (DWORD)(color.y * 255.0f)) << 8) | (DWORD)(color.z * 255.0f);
+	m_color = (((((DWORD)(Rounded)(color.w * 255.0f) << 8) | (DWORD)(Rounded)(color.x * 255.0f)) << 8 | (DWORD)(Rounded)(color.y * 255.0f)) << 8) | (DWORD)(Rounded)(color.z * 255.0f);
 	m_alpha = color.w;
 }
 
@@ -2480,7 +2480,7 @@ void SurfaceParticleSystem::Draw(int a)
 			if (distance < maxDistance)
 			{
 				g_particleDistances[numSprites] = distance;
-				sprite->m_angle = (unsigned short)(particle->m_angle - particle->m_angleSpeed * step) & 1023;
+				sprite->m_angle = (unsigned short)(Rounded)(particle->m_angle - particle->m_angleSpeed * step) & 1023;
 				sprite->m_size = particle->m_size;
 				sprite->m_color = particle->m_color.m_value;
 				sprite->m_unk10 = particle->m_unkC;
