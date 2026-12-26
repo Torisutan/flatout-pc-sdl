@@ -188,12 +188,13 @@ void Matrix::SetRotationY(float angle)
 // name: inferred - product of the rotations about the three axes, first axis first
 void Matrix::SetFromAngles(float x, float y, float z)
 {
-	float sx = sinf(x);
-	float cx = cosf(x);
-	float sy = sinf(y);
+	// port: Extended, as the products take them from the registers of the x87, only cy is stored in between
+	Extended sx = sinf(x);
+	Extended cx = cosf(x);
+	Extended sy = sinf(y);
 	float cy = cosf(y);
-	float cz = cosf(z);
-	float sz = sinf(z);
+	Extended cz = cosf(z);
+	Extended sz = sinf(z);
 	float sxsy = sx * sy;
 	float cxsy = cx * sy;
 	m[0][0] = cy * cz;

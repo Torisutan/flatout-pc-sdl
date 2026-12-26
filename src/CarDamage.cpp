@@ -139,7 +139,7 @@ void Car::UpdateDamage()
 				for (i = 0; i < 4; i++)
 				{
 					Vector3 way = contact->m_position - *(const Vector3 *)m_wheels[i].m_matrix.m[3];
-					float distance = way.LengthSquared();
+					float distance = way.LengthSquaredLastX();
 					if (distance < 1.5f * 1.5f)
 					{
 						float factor = 1.0f;
@@ -174,7 +174,7 @@ void Car::UpdateDamage()
 			{
 				Vector3 place(0.0f, m_unk330.m_center.y - m_unk330.m_halfSize.y + 0.3f, m_unk330.m_center.z + m_unk330.m_halfSize.z - 0.25f);
 				Vector3 way = contact->m_position - place;
-				float distance = way.LengthSquared();
+				float distance = way.LengthSquaredLastX();
 				if (distance < 1.8f * 1.8f)	// evidence: 3.23999977 in the exe, the number 3.24 is 3.24000001
 				{
 					float factor = 1.0f;
