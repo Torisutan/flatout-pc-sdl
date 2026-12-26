@@ -8,9 +8,9 @@
 
 typedef unsigned long long Time;	// microseconds
 
-static const unsigned SHORTEST_MARGIN = 2000, NUM_WORKS = 60, PAUSE = 120;
+static const unsigned SHORTEST_MARGIN = 2000, NUM_WORKS = 60, PAUSE = 120, LONGEST_PAUSE = 3840;	// pictures
 static Time s_started, s_drawn, s_shown, s_inputRead, s_waitedFor;
-static unsigned s_works[NUM_WORKS], s_numWorks, s_margin = SHORTEST_MARGIN, s_inTime, s_pause;
+static unsigned s_works[NUM_WORKS], s_numWorks, s_margin = SHORTEST_MARGIN, s_inTime, s_pause, s_nextPause = PAUSE;
 static bool s_isLate;		// the renderer finishes a picture before it is shown, so that its whole work is known
 
 static struct Statistics
@@ -66,7 +66,7 @@ static unsigned GetTimeLeft(Time now, unsigned period)
 		return 0;
 	if (!s_isLate)
 	{
-		// The work did not fit. Tried again after a while, as finishing each picture first costs time then
+		// The work did not fit. Tried again after a while, and later each time, as finishing each picture first costs time then
 		if (s_pause && --s_pause)
 			return 0;
 		s_isLate = true;
@@ -95,9 +95,14 @@ static unsigned GetTimeLeft(Time now, unsigned period)
 	std::nth_element(sorted, sorted + 3, sorted + count, std::greater<unsigned>());
 	unsigned work = sorted[3] + s_margin;
 	if (work < period)
+	{
+		if (s_numWorks > 300)
+			s_nextPause = PAUSE;
 		return period - work;
+	}
 	s_isLate = false;
-	s_pause = PAUSE;
+	s_pause = s_nextPause;
+	s_nextPause = std::min(s_nextPause * 2, LONGEST_PAUSE);
 	return 0;
 }
 

@@ -59,6 +59,37 @@ struct Functions { GL_FUNCTIONS(DECLARE) } gl;
 bool s_open;		// there is a context, objects can still go after its end
 int s_maxAnisotropy;
 
+struct Counts { unsigned m_pictures, m_draws, m_programs, m_constants, m_targets, m_textures, m_layouts, m_overwritten, m_uploads; } s_counts;	// for FLATOUT_STATS
+
+// What is bound, so that OpenGL only hears of what changes. The Raspberry Pi spends most of a picture on these calls
+int s_unit;
+GLuint s_textures[NUM_SAMPLERS][2];	// flat and cube
+GLuint s_buffers[2];			// vertices and indices
+
+void SelectUnit(int unit)
+{
+	if (s_unit != unit)
+		gl.ActiveTexture(GL_TEXTURE0 + unit);
+	s_unit = unit;
+}
+void BindTexture(GLenum target, GLuint texture)
+{
+	GLuint &bound = s_textures[s_unit][target == GL_TEXTURE_CUBE_MAP];
+	if (bound != texture)
+	{
+		gl.BindTexture(target, texture);
+		s_counts.m_textures++;
+	}
+	bound = texture;
+}
+void BindBuffer(GLenum target, GLuint buffer)
+{
+	GLuint &bound = s_buffers[target == GL_ELEMENT_ARRAY_BUFFER];
+	if (bound != buffer)
+		gl.BindBuffer(target, buffer);
+	bound = buffer;
+}
+
 bool LoadFunctions()
 {
 	bool found = true;
@@ -73,8 +104,11 @@ template <class T> struct GlBuffer : MemoryBuffer<T>
 	GlBuffer(UINT size, GLenum target, DWORD usage) : MemoryBuffer<T>(size), m_target(target), m_usage(usage & D3DUSAGE_DYNAMIC ? GL_STREAM_DRAW : GL_STATIC_DRAW) {}
 	~GlBuffer()
 	{
-		if (m_buffer && s_open)
-			gl.DeleteBuffers(1, &m_buffer);
+		if (!m_buffer || !s_open)
+			return;
+		gl.DeleteBuffers(1, &m_buffer);
+		for (GLuint &bound : s_buffers)
+			bound = bound == m_buffer ? 0 : bound;
 	}
 	// Binds it and gives it what the game has written since
 	void Use()
@@ -83,17 +117,23 @@ template <class T> struct GlBuffer : MemoryBuffer<T>
 		bool made = !m_buffer;
 		if (made)
 			gl.GenBuffers(1, &m_buffer);
-		gl.BindBuffer(m_target, m_buffer);
+		BindBuffer(m_target, m_buffer);
 		if (made)
 			gl.BufferData(m_target, size, this->m_memory.data(), m_usage);
 		else if (this->m_changedFrom < this->m_changedTo)
 		{
-			if (this->m_discarded)
+			// BufferSubData and a map that is not UNSYNCHRONIZED wait for the card, on the Raspberry Pi for all that was drawn before. So a part that nothing reads yet
+			// is written at once, and when the card may still read what is there, everything moves to new memory
+			if (this->m_overwritten && !this->m_discarded)
+			{
+				this->m_changedFrom = 0;
+				this->m_changedTo = size;
+				s_counts.m_overwritten++;
+			}
+			if (this->m_discarded || this->m_overwritten)
 				gl.BufferData(m_target, size, NULL, m_usage);
-			// A part that nothing reads yet can be written at once. BufferSubData waits for the card, on the Raspberry Pi for all that was drawn before
 			UINT changed = this->m_changedTo - this->m_changedFrom;
-			void *memory = this->m_overwritten ? NULL
-				: gl.MapBufferRange(m_target, this->m_changedFrom, changed, GL_MAP_WRITE_BIT | GL_MAP_UNSYNCHRONIZED_BIT | GL_MAP_INVALIDATE_RANGE_BIT);
+			void *memory = gl.MapBufferRange(m_target, this->m_changedFrom, changed, GL_MAP_WRITE_BIT | GL_MAP_UNSYNCHRONIZED_BIT | GL_MAP_INVALIDATE_RANGE_BIT);
 			if (memory)
 				memcpy(memory, this->m_memory.data() + this->m_changedFrom, changed);
 			if (!memory || !gl.UnmapBuffer(m_target))
@@ -118,15 +158,21 @@ struct GlTexture
 	}
 	~GlTexture()
 	{
-		if (m_texture && s_open)
-			gl.DeleteTextures(1, &m_texture);
+		if (!m_texture || !s_open)
+			return;
+		gl.DeleteTextures(1, &m_texture);
+		for (auto &unit : s_textures)
+		{
+			for (GLuint &bound : unit)
+				bound = bound == m_texture ? 0 : bound;
+		}
 	}
 	void Use()
 	{
 		bool made = !m_texture;
 		if (made)
 			gl.GenTextures(1, &m_texture);
-		gl.BindTexture(m_target, m_texture);
+		BindTexture(m_target, m_texture);
 		if (!made && !m_levels.IsChanged())
 			return;
 		if (made)
@@ -144,6 +190,7 @@ struct GlTexture
 	}
 	void Upload(MemorySurface &surface, GLenum target, int level)
 	{
+		s_counts.m_uploads++;
 		const D3DSURFACE_DESC &desc = surface.m_desc;
 		if (surface.m_compressed)
 		{
@@ -257,6 +304,11 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		gl.GetFloatv(0x84FF, &anisotropy);
 		gl.GetError();	// without the extension the last call is one
 		s_maxAnisotropy = (int)anisotropy;
+		memset(s_textures, 0, sizeof(s_textures));
+		memset(s_buffers, 0, sizeof(s_buffers));
+		gl.ActiveTexture(GL_TEXTURE0);
+		s_unit = 0;
+		m_drawFromVertex = HasGlExtension("GL_ARB_draw_elements_base_vertex") ? (PFNGLDRAWELEMENTSBASEVERTEXPROC)FindGlFunction("glDrawElementsBaseVertex") : NULL;
 		gl.GenVertexArrays(1, &m_vertexArray);
 		gl.BindVertexArray(m_vertexArray);
 		gl.GenFramebuffers(1, &m_drawFrame);
@@ -366,6 +418,17 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		MakeScreen();
 		return D3D_OK;
 	}
+	static void ShowCounts()
+	{
+		static const bool on = getenv("FLATOUT_STATS") != NULL;
+		Counts &c = s_counts;
+		if (++c.m_pictures < 100)
+			return;
+		if (on)
+			fprintf(stderr, "a picture: %.1f draws, %.1f programs, %.0f constants, %.1f targets, %.1f textures, %.1f layouts, %.2f buffers overwritten, %.2f pictures sent\n", c.m_draws * 0.01, c.m_programs * 0.01,
+				c.m_constants * 0.01, c.m_targets * 0.01, c.m_textures * 0.01, c.m_layouts * 0.01, c.m_overwritten * 0.01, c.m_uploads * 0.01);
+		c = Counts();
+	}
 	// The driver may keep pictures for later, and each one shows the input a picture later. Here the card is at most one behind
 	void LimitQueue()
 	{
@@ -408,6 +471,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		gl.Enable(GL_SCISSOR_TEST);
 		SwapWindow();
 		LimitQueue();
+		ShowCounts();
 		m_targetChanged = true;
 		static bool shown;
 		GLenum error = gl.GetError();
@@ -580,7 +644,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 	HRESULT SetFVF(DWORD) { return D3DERR_INVALIDCALL; }
 
 	HRESULT CreateVertexDeclaration(const D3DVERTEXELEMENT9 *elements, IDirect3DVertexDeclaration9 **declaration) { *declaration = new VertexDeclaration(elements); return D3D_OK; }
-	HRESULT SetVertexDeclaration(IDirect3DVertexDeclaration9 *declaration) { SetReference(m_declaration, declaration); return D3D_OK; }
+	HRESULT SetVertexDeclaration(IDirect3DVertexDeclaration9 *declaration) { m_layoutChanged |= m_declaration != declaration; SetReference(m_declaration, declaration); return D3D_OK; }
 	HRESULT CreateVertexShader(const ShaderCode &code, IDirect3DVertexShader9 **shader) { *shader = new GlVertexShader(code); return D3D_OK; }
 	HRESULT CreatePixelShader(const ShaderCode &code, IDirect3DPixelShader9 **shader) { *shader = new GlPixelShader(code); return D3D_OK; }
 	// An effect that goes takes its shaders with it. The game frees effects only together with the device
@@ -604,22 +668,33 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		m_pixelVersion++;
 		return D3D_OK;
 	}
-	HRESULT SetStreamSource(UINT, IDirect3DVertexBuffer9 *buffer, UINT offset, UINT stride) { SetReference(m_vertices, buffer); m_streamOffset = offset; m_stride = stride; return D3D_OK; }
+	HRESULT SetStreamSource(UINT, IDirect3DVertexBuffer9 *buffer, UINT offset, UINT stride) 
+	{
+		m_layoutChanged |= m_vertices != buffer || m_streamOffset != offset || m_stride != stride;
+		SetReference(m_vertices, buffer);
+		m_streamOffset = offset;
+		m_stride = stride;
+		return D3D_OK;
+	}
 	HRESULT SetIndices(IDirect3DIndexBuffer9 *buffer) { SetReference(m_indices, buffer); return D3D_OK; }
 
 	HRESULT DrawPrimitive(D3DPRIMITIVETYPE type, UINT start, UINT count)
 	{
-		if (!count || !Prepare(start))
+		if (!count || !Prepare(0))
 			return D3DERR_INVALIDCALL;
-		gl.DrawArrays(GetPrimitive(type), 0, GetNumVertices(type, count));
+		gl.DrawArrays(GetPrimitive(type), start, GetNumVertices(type, count));
 		return D3D_OK;
 	}
 	HRESULT DrawIndexedPrimitive(D3DPRIMITIVETYPE type, INT base, UINT, UINT, UINT start, UINT count)
 	{
-		if (!count || !m_indices || !Prepare(base))
+		if (!count || !m_indices || !Prepare(m_drawFromVertex ? 0 : base))
 			return D3DERR_INVALIDCALL;
 		static_cast<GlIndexBuffer *>(m_indices)->Use();
-		gl.DrawElements(GetPrimitive(type), GetNumVertices(type, count), GL_UNSIGNED_SHORT, (const void *)(size_t)(start * 2));
+		const void *from = (const void *)(size_t)(start * 2);
+		if (m_drawFromVertex)
+			m_drawFromVertex(GetPrimitive(type), GetNumVertices(type, count), GL_UNSIGNED_SHORT, from, base);
+		else
+			gl.DrawElements(GetPrimitive(type), GetNumVertices(type, count), GL_UNSIGNED_SHORT, from);
 		return D3D_OK;
 	}
 
@@ -646,11 +721,12 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		if (m_targetChanged)
 		{
 			gl.BindFramebuffer(GL_FRAMEBUFFER, m_drawFrame);
+			s_counts.m_targets++;
 			if (GlSurface *surface = dynamic_cast<GlSurface *>(m_target))
 				gl.FramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, surface->m_buffer);
 			else if (GlTexture *texture = (GlTexture *)static_cast<MemorySurface *>(m_target)->m_owner)
 			{
-				gl.ActiveTexture(GL_TEXTURE0);
+				SelectUnit(0);
 				texture->Use();
 				GLenum target = GL_TEXTURE_2D;
 				for (size_t i = 0; texture->m_target == GL_TEXTURE_CUBE_MAP && i < texture->m_levels.m_surfaces.size(); i++)
@@ -763,41 +839,20 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		return program;
 	}
 
-	// Everything that has to be there before a call that draws
-	bool Prepare(int firstVertex)
+	// Where the inputs of the vertex shader are in the bound buffer
+	void UseLayout(const VertexDeclaration &declaration, int firstVertex)
 	{
-		VertexDeclaration *declaration = static_cast<VertexDeclaration *>(m_declaration);
-		if (!m_vertices || !declaration || !m_vertexShader || !m_pixelShader)
-			return false;
-		UseTarget();
-		UseStates();
-		unsigned int cubes = 0;
-		for (int i = 0; i < NUM_SAMPLERS; i++)
-		{
-			GlTexture *texture = GetGlTexture(m_textures[i]);
-			gl.ActiveTexture(GL_TEXTURE0 + i);
-			if (texture)
-			{
-				texture->Use();
-				if (texture->m_target == GL_TEXTURE_CUBE_MAP)
-					cubes |= 1 << i;
-			}
-			else
-				gl.BindTexture(GL_TEXTURE_2D, 0);
-			if (m_samplersChanged & 1 << i)
-				UseSampler(i);
-		}
-		m_samplersChanged = 0;
-
-		static_cast<GlVertexBuffer *>(m_vertices)->Use();
+		m_layoutChanged = false;
+		m_firstVertex = firstVertex;
+		s_counts.m_layouts++;
 		unsigned int inputs = 0;
-		bool onScreen = false;
-		for (const D3DVERTEXELEMENT9 &element : declaration->m_elements)
+		m_onScreen = false;
+		for (const D3DVERTEXELEMENT9 &element : declaration.m_elements)
 		{
 			int input;
 			switch (element.Usage)
 			{
-			case D3DDECLUSAGE_POSITIONT: onScreen = true;	// falls through
+			case D3DDECLUSAGE_POSITIONT: m_onScreen = true;	// falls through
 			case D3DDECLUSAGE_POSITION: input = INPUT_POSITION; break;
 			case D3DDECLUSAGE_NORMAL: input = INPUT_NORMAL; break;
 			case D3DDECLUSAGE_COLOR: input = INPUT_COLOR; break;
@@ -817,17 +872,51 @@ struct GlDevice : Counted<IDirect3DDevice9>
 				inputs & 1 << i ? gl.EnableVertexAttribArray(i) : gl.DisableVertexAttribArray(i);
 		}
 		m_inputs = inputs;
+	}
 
-		Program &program = FindProgram(onScreen, cubes);
+	// Everything that has to be there before a call that draws
+	bool Prepare(int firstVertex)
+	{
+		VertexDeclaration *declaration = static_cast<VertexDeclaration *>(m_declaration);
+		if (!m_vertices || !declaration || !m_vertexShader || !m_pixelShader)
+			return false;
+		s_counts.m_draws++;
+		UseTarget();
+		UseStates();
+		unsigned int cubes = 0;
+		for (int i = 0; i < NUM_SAMPLERS; i++)
+		{
+			GlTexture *texture = GetGlTexture(m_textures[i]);
+			SelectUnit(i);
+			if (texture)
+			{
+				texture->Use();
+				if (texture->m_target == GL_TEXTURE_CUBE_MAP)
+					cubes |= 1 << i;
+			}
+			else
+				BindTexture(GL_TEXTURE_2D, 0);
+			if (m_samplersChanged & 1 << i)
+				UseSampler(i);
+		}
+		m_samplersChanged = 0;
+
+		static_cast<GlVertexBuffer *>(m_vertices)->Use();
+		if (m_layoutChanged || m_firstVertex != firstVertex)
+			UseLayout(*declaration, firstVertex);
+
+		Program &program = FindProgram(m_onScreen, cubes);
 		if (m_program != &program)
 		{
 			gl.UseProgram(program.m_program);
+			s_counts.m_programs++;
 			m_program = &program;
 		}
 		if (program.m_vertexVersion != m_vertexVersion && program.m_numVertexConstants)
 		{
 			gl.Uniform4fv(program.m_vertexConstants, program.m_numVertexConstants, m_vertexConstants[0]);
 			program.m_vertexVersion = m_vertexVersion;
+			s_counts.m_constants += program.m_numVertexConstants;
 		}
 		if (program.m_pixelVersion != m_pixelVersion)
 		{
@@ -856,6 +945,9 @@ struct GlDevice : Counted<IDirect3DDevice9>
 	D3DVIEWPORT9 m_viewport = {};
 	GLsync m_shown = NULL;
 	bool m_targetChanged = true, m_viewportChanged = true, m_statesChanged = true;
+	bool m_layoutChanged = true, m_onScreen = false;	// the declaration has positions on the screen
+	int m_firstVertex = 0;
+	PFNGLDRAWELEMENTSBASEVERTEXPROC m_drawFromVertex = NULL;
 	unsigned int m_samplersChanged = ~0u, m_inputs = 0;
 	DWORD m_states[NUM_RENDER_STATES] = {}, m_samplerStates[NUM_SAMPLERS][NUM_SAMPLER_STATES] = {};
 	IDirect3DBaseTexture9 *m_textures[NUM_SAMPLERS] = {};

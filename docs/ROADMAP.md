@@ -33,10 +33,16 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
   - [x] Measured in a race with a Radeon RX 9060 XT and a virtual screen of 60 Hz: the picture on the screen shows the race as it was 15 ms ago, before it was 27 ms, and 21 ms with the
         way of drawing of the original. 10 ms with `FLATOUT_SMOOTH=0`. At 144 Hz 15 instead of 17 ms. No picture came late. On a card that is too slow nothing changes
   - [ ] Not measured with a real screen, whose own delay comes on top, nor on Windows
-- **More performance**
-  - [ ] Measure where the time goes, on a Raspberry Pi 4, as a PC of today is far too fast for a game of 2004: simulation, preparing the picture, OpenGL calls, waiting for the graphics card
-  - [ ] Work on the largest parts. Find out with these numbers whether threads are worth it: for the picture beside the simulation, for
-        the shadows, or for the calls of OpenGL. The simulation itself stays on one, as its order decides the bits. Known so far: with pictures between the steps the shadows of all cars are calculated again for each picture. The recordings have to stay the same
+- **More performance** (measured on a Raspberry Pi 4, as a PC of today is far too fast for a game of 2004)
+  - [x] A race picture is about 1000 to 1400 calls that draw, with 27000 constants. Two thirds of the time of the processor go to the driver of OpenGL, a fifth to the game and the port, the rest to
+        the C library. At 640x480 the processor is the limit, at 1280x720 the graphics chip
+  - [x] The processor no longer waits for the chip when the game overwrites a buffer: at 1280x720 a picture takes 26 instead of 35 to 39 ms of work, the longest 56 instead of 118 ms, and there are
+        27 to 30 instead of 23 to 27 pictures per second. Textures and vertex layouts are only passed on when they change. At 640x480 44 instead of 37 pictures per second.
+        The pictures are the same to the last bit
+  - [x] Are threads worth it? Not for the simulation, whose order decides the bits, and hardly for a pool of threads: all of the game together is a fifth of the time. Only one thread for the calls of
+        OpenGL would help, and only where the processor is the limit: at 640x480 a third less time at best, at 1280x720 nothing. The one of Mesa does not work with the chip of the Pi.
+  - [ ] Such a thread, best together with Vulkan, where the calls are made anew anyway
+  - [ ] Less work for the graphics chip: comes with the graphics options (shadows, reflections, antialiasing)
 - **Longer draw distance**: the game files let small things vanish between 50 and 450 m and plants at 150 m, and the far plane follows the option for the visibility. A factor on top,
   for the picture only: what the physics simulates must not depend on it
 - **More graphics options**: every size of the desktop, quality of shadows, reflections and textures, vertical sync, limit of the frame rate

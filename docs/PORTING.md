@@ -209,9 +209,9 @@ with it: a `device.cfg` with a wide size in the folder `Savegame` of the recordi
 ## Pace and input lag
 
 `port/src/Pace.cpp`. After a picture was shown, the race waits as long as the work of the last pictures allows, and reads the input only then. For this the card finishes each picture before
-the window is touched. When the work does not fit into the time of a picture, it goes on at once as before and tries again after two seconds. The driver may keep one picture at most.
+the window is touched. When the work does not fit into the time of a picture, it goes on at once as before and tries again after 120 pictures, and later each time. The driver may keep one picture at most.
 
-`FLATOUT_STATS=1` writes a line for each second of a race: pictures, work, time waited, and how old the moment on the screen is. `FLATOUT_LATE=0` turns the late reading off.
+`FLATOUT_STATS=1` writes a line for each second of a race: pictures, work, time waited, and how old the moment on the screen is. Another line for every 100 pictures says what they consisted of. `FLATOUT_LATE=0` turns the late reading off.
 To measure without a window: `gamescope --backend headless -W 1920 -H 1080 -r 60 -- flatout-sdl ...` with `FO_KEYS` and `FO_DRIVE` (`port/game/Replay.cpp`).
 
 ## Windows
