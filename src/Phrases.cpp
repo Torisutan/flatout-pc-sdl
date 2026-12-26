@@ -25,13 +25,19 @@ void LoadLanguageNames()
 	{
 		File file("data/language/languages.dat", STREAM_READ | FILE_UNK8);
 		int size = file.GetSize();
-		LanguageNames *names = (LanguageNames *)malloc(size);
-		file.Read(names, size);
+		// port: the offsets have 32 bits, so the file stays behind the table with the pointers
+		int *data = (int *)malloc(size);
+		file.Read(data, size);
 		file.Close();
+		int count = data[0];
+		LanguageNames *names = (LanguageNames *)malloc(sizeof(LanguageNames) + count * sizeof(wchar_t *) + size);
+		char *text = (char *)&names->m_names[count];
+		memcpy(text, data, size);
+		names->m_count = count;
 		g_languageNames = names;
-		int count = names->m_count;
 		for (int i = 0; i < count; i++)
-			names->m_names[i] = (const wchar_t *)((char *)names + (int)names->m_names[i]);
+			names->m_names[i] = (const wchar_t *)(text + data[1 + i]);
+		free(data);
 		RegisterPhraseFunctions();
 	}
 }
@@ -60,13 +66,22 @@ void LoadPhrases(int language)
 	File file;
 	file.Open(name, STREAM_READ | FILE_UNK8);
 	int size = file.GetSize();
-	PhraseTable *phrases = (PhraseTable *)malloc(size);
-	file.Read(phrases, size);
+	// port: as above
+	int *data = (int *)malloc(size);
+	file.Read(data, size);
 	file.Close();
-	int count = phrases->m_count;
+	int count = data[0];
+	PhraseTable *phrases = (PhraseTable *)malloc(sizeof(PhraseTable) + count * sizeof(Phrase) + size);
+	char *text = (char *)&phrases->m_phrases[count];
+	memcpy(text, data, size);
+	phrases->m_count = count;
 	g_phrases = phrases;
 	for (int i = 0; i < count; i++)
-		phrases->m_phrases[i].m_text = (const wchar_t *)((char *)phrases + (int)phrases->m_phrases[i].m_text);
+	{
+		phrases->m_phrases[i].m_text = (const wchar_t *)(text + data[1 + 2 * i]);
+		phrases->m_phrases[i].m_unk4 = data[2 + 2 * i];
+	}
+	free(data);
 	g_accentsKeyText = GetPhrase(852);
 	g_lettersKeyText = GetPhrase(853);
 	g_deleteKeyText = GetPhrase(851);

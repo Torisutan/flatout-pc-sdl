@@ -368,7 +368,7 @@ extern int g_textureQuality;				// 0x006c49cc
 extern unsigned int g_maxTextureWidth;		// 0x006c49d0
 extern unsigned int g_maxTextureHeight;		// 0x006c49d4
 extern Shader *g_shader;					// 0x006c4938
-extern int g_unk6C493C;						// 0x006c493c
+extern Material *g_unk6C493C;						// 0x006c493c
 extern Shader *g_unk6C4964;					// 0x006c4964, shader of the lines
 extern Material g_lineMaterial;				// 0x006950d0
 extern Shader *g_unk6C4960;						// 0x006c4960

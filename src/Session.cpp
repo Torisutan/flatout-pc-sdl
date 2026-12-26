@@ -703,8 +703,8 @@ int Session::DeleteSession(lua_State *L)
 int Session::JoinSession(lua_State *L)
 {
 	Session *session = GetObject<Session>(L, 1);
-	NetId netId = *(NetId *)LuaValue(L, 2).ToInt();
-	NetworkId sessionId = *(NetworkId *)LuaValue(L, 3).ToInt();
+	NetId netId = *(NetId *)lua_touserdata(L, 2);
+	NetworkId sessionId = *(NetworkId *)lua_touserdata(L, 3);
 	session->JoinSession(netId, sessionId);
 	return 0;
 }

@@ -2,6 +2,36 @@
 #include "File.h"
 #include "SectorTree.h"
 
+// port: a box and a group as they stand in the file, with 32 bits in the place of the pointer
+struct SectorBoxData
+{
+	Vector3 m_center;
+	Vector3 m_halfSize;
+	unsigned int m_index;
+	unsigned int m_unused;
+};
+struct SectorGroupData
+{
+	Vector3 m_center;
+	Vector3 m_halfSize;
+	unsigned int m_offset;	// bytes from the start of the array
+	int m_numSectors;
+};
+
+static void ReadSectorBoxes(File &file, SectorBox *boxes, int count)
+{
+	SectorBoxData *data = (SectorBoxData *)malloc(count * sizeof(SectorBoxData));
+	file.Read(data, count * sizeof(SectorBoxData));
+	for (int i = 0; i < count; i++)
+	{
+		boxes[i].m_center = data[i].m_center;
+		boxes[i].m_halfSize = data[i].m_halfSize;
+		boxes[i].m_index = data[i].m_index;
+		boxes[i].m_sector = NULL;		// the loader of the track or of the plants sets it
+	}
+	free(data);
+}
+
 // FUNCTION: FLATOUT 0x004d1620
 // name: inferred - reads both arrays and turns the offsets of the groups into pointers
 void SectorTree::Load(const char *name)
@@ -12,18 +42,23 @@ void SectorTree::Load(const char *name)
 	file.Read(data, 3 * sizeof(int));
 	m_numSectors = data[2];
 	m_sectors = (SectorBox *)malloc(m_numSectors * sizeof(SectorBox));
-	file.Read(m_sectors, m_numSectors * sizeof(SectorBox));
+	ReadSectorBoxes(file, m_sectors, m_numSectors);
 	file.Read(data, sizeof(int));
 	m_numGroups = data[0];
 	m_groups = (SectorGroup *)malloc(m_numGroups * sizeof(SectorGroup));
-	file.Read(m_groups, m_numGroups * sizeof(SectorGroup));
+	SectorGroupData *groups = (SectorGroupData *)malloc(m_numGroups * sizeof(SectorGroupData));
+	file.Read(groups, m_numGroups * sizeof(SectorGroupData));
 	for (int i = 0; i < m_numGroups; i++)
 	{
-		if (m_groups[i].m_numSectors)
-			m_groups[i].m_sectors = (SectorBox *)((char *)m_sectors + m_groups[i].m_offset);
+		m_groups[i].m_center = groups[i].m_center;
+		m_groups[i].m_halfSize = groups[i].m_halfSize;
+		m_groups[i].m_numSectors = groups[i].m_numSectors;
+		if (groups[i].m_numSectors)
+			m_groups[i].m_sectors = m_sectors + groups[i].m_offset / sizeof(SectorBoxData);
 		else
-			m_groups[i].m_groups = (SectorGroup *)((char *)m_groups + m_groups[i].m_offset);
+			m_groups[i].m_groups = m_groups + groups[i].m_offset / sizeof(SectorGroupData);
 	}
+	free(groups);
 }
 
 // FUNCTION: FLATOUT 0x004d1790
@@ -101,7 +136,7 @@ void PlantTree::Load(const char *name)
 	file.Read(data, 4 * sizeof(int));
 	int numBoxes = data[3];
 	m_boxes = new SectorBox[numBoxes];
-	file.Read(m_boxes, numBoxes * sizeof(SectorBox));
+	ReadSectorBoxes(file, m_boxes, numBoxes);
 	file.Read(data, sizeof(int));
 	file.Read(&m_min, sizeof(m_min));
 	file.Read(&m_max, sizeof(m_max));

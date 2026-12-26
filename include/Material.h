@@ -68,7 +68,7 @@ public:
 	void Reset();	// 0x004efbf0
 
 	Texture *m_texture;		// +0x00
-	int m_unk4;				// +0x04
+	Texture *m_unk4;		// +0x04
 	Texture *m_unk8;		// +0x08, second texture: the lights of a car store here what 0x4efe40 has loaded
 	Texture *m_unkC;		// +0x0C, 0x41ed30 uses it when m_unk8 is taken
 	Shader *m_shader;		// +0x10, see 0x5073b0

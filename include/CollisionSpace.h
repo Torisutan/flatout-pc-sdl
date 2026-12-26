@@ -71,20 +71,20 @@ struct ShapeEnd
 	};
 
 	int IsHigh() const { return m_shape & HIGH; }
-	CollisionShape *GetShape() const { return (CollisionShape *)(m_shape & ~3); }
+	CollisionShape *GetShape() const { return (CollisionShape *)(m_shape & ~(uintptr_t)3); }
 
 	int m_value;			// +0x0
 	ShapeEnd *m_previous;	// +0x4
 	ShapeEnd *m_next;		// +0x8
-	unsigned int m_shape;	// +0xC, address of the shape and the bit
+	uintptr_t m_shape;		// +0xC, address of the shape and the bit
 };
 
 // name: inferred - entry in the list of a shape, sorted by the address of the other shape
 struct ShapeLink
 {
-	CollisionShape *GetOther() const { return (CollisionShape *)(m_other & ~1); }
+	CollisionShape *GetOther() const { return (CollisionShape *)(m_other & ~(uintptr_t)1); }
 
-	unsigned int m_other;	// +0x0, address of the other shape, the lowest bit is the index of the link in the pair
+	uintptr_t m_other;		// +0x0, address of the other shape, the lowest bit is the index of the link in the pair
 	ShapeLink *m_next;		// +0x4
 	ShapeLink *m_previous;	// +0x8
 };

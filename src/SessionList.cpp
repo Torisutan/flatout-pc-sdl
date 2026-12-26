@@ -33,7 +33,7 @@ const luaL_reg SessionList::s_functions[] =
 
 const char SessionList::s_className[] = "SessionListClass";
 
-void *g_sessionListMemory = malloc(0x18);	// 0x62f330, the size of a SystemLinkSessionList
+void *g_sessionListMemory = malloc(6 * sizeof(void *));	// 0x62f330, the size of a SystemLinkSessionList: six fields
 
 // FUNCTION: FLATOUT 0x0049bc30
 // name: inferred - constructor, makes the global object "SessionList" for scripts
@@ -210,7 +210,7 @@ int SessionList::GetNetId(lua_State *L)
 {
 	SessionList *list = GetObject<SessionList>(L, 1);
 	LuaState lua(L);
-	lua.PushNumber((int)&list->GetNetId());
+	lua_pushlightuserdata(L, (void *)&list->GetNetId());		// port: the original gives the address as a number, which a float cannot hold
 	return 1;
 }
 
@@ -220,7 +220,7 @@ int SessionList::GetSessionId(lua_State *L)
 {
 	SessionList *list = GetObject<SessionList>(L, 1);
 	LuaState lua(L);
-	lua.PushNumber((int)&list->GetSessionId());
+	lua_pushlightuserdata(L, (void *)&list->GetSessionId());		// port: as above
 	return 1;
 }
 

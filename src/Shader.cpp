@@ -232,7 +232,7 @@ void Shader::SetStates(Material *material)
 			g_direct3DDevice->SetSamplerState(1, D3DSAMP_ADDRESSV, ((address & 0x20) | 0x10) >> 4);
 	}
 	g_materialFlags = flags;
-	g_unk6C493C = (int)material;
+	g_unk6C493C = material;
 	g_shader = this;
 }
 

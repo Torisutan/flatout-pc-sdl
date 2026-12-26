@@ -7,8 +7,8 @@ endif()
 set(CMAKE_C_FLAGS_RELWITHDEBINFO "-O2 -g")
 set(CMAKE_CXX_FLAGS_RELWITHDEBINFO "-O2 -g")
 
-# The game's structures still need pointers of 32 bits
-if(CMAKE_SIZEOF_VOID_P EQUAL 8)
+option(BUILD_32 "Build with pointers of 32 bits, as the original has them" OFF)
+if(BUILD_32 AND CMAKE_SIZEOF_VOID_P EQUAL 8)
 	add_compile_options(-m32)
 	add_link_options(-m32)
 endif()

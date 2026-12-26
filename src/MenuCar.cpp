@@ -309,11 +309,11 @@ void MenuCar::CreateModel()
 		switch (type)
 		{
 		case 5:
-			material.m_unk4 = (int)scene->m_unk0;
+			material.m_unk4 = scene->m_unk0;
 			material.m_unkC = scene->m_unk4;
 			break;
 		case 6:
-			material.m_unk4 = (int)scene->m_unk0;
+			material.m_unk4 = scene->m_unk0;
 			material.m_unk8 = scene->m_unk4;
 			break;
 		case 7:
@@ -322,7 +322,7 @@ void MenuCar::CreateModel()
 		case 10:
 		case 11:
 		case 12:
-			material.m_unk4 = (int)scene->m_unk4;
+			material.m_unk4 = scene->m_unk4;
 			shader = 3;
 			break;
 		}

@@ -136,6 +136,18 @@ silent meanwhile. A network game goes on, as others would have to wait. Alt+Ente
 The game reads the AVI files and plays their sound itself. `port/src/VideoDecoder.cpp` only decodes the pictures. They are VP3, which libtheora decodes as Theora: it gets the tables of VP3
 as a setup header, and every frame gets the bits in front that Theora has and VP3 does not. Films are not shown in replays, without a window, or with `FLATOUT_NO_VIDEO=1`.
 
+## 64 bits
+
+The same code builds with pointers of 32 and 64 bits, and both give the same race, picture and sound. What needed care:
+
+- `long` has 32 bits on Windows. The game's code says `int` now, except in the structure of zlib.
+- Numbers that hold an address with flags in its lowest bits are `uintptr_t` (`NodeBox`, `ShapeEnd`, `ShapeLink`).
+- Five structures were read from files with room for a pointer: `VisibilitySet`, `SectorBox`, `SectorGroup`, `LanguageNames` and `PhraseTable`. The loaders read what is in the file and fill in the
+  structure. The leaves of `PlantTree` count in bytes of the file, 32 for a box.
+- Free blocks of `Heap` and `MemoryPool` hold pointers, so blocks are aligned to them. The heaps are twice as large, Lua needs that.
+- Structures of packets and saves have no pointers, their size is the same. When a decomp sync brings a new structure with one, compare the sizes of both builds (`-Xclang -fdump-record-layouts-complete`).
+- `BUILD_32` with `ORIGINAL_LAYOUT` still gives the objects the layout of the original.
+
 ## Byte order
 
 Every machine so far is little-endian, but one like the Wii should stay possible. So new code reads files, packets and pixels byte by byte or with functions that have a place for swapping.

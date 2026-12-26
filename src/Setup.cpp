@@ -204,7 +204,7 @@ static void FillDisplayModes(HWND dialog)
 	{
 		char text[80];
 		DisplayMode *mode = modes[i];
-		sprintf(text, "%ld x %ld x %ld", mode->m_width, mode->m_height, mode->m_colorDepth);
+		sprintf(text, "%d x %d x %d", mode->m_width, mode->m_height, mode->m_colorDepth);
 		LRESULT index = SendDlgItemMessageA(dialog, 1001, CB_ADDSTRING, 0, (LPARAM)text);
 		SendDlgItemMessageA(dialog, 1001, CB_SETITEMDATA, index, i);
 		if (mode == g_displayDevices[g_displayDevice].m_mode)
@@ -304,7 +304,7 @@ static void FillRefreshRates(HWND dialog)
 
 // FUNCTION: FLATOUT 0x00437a30
 // name: inferred - procedure of the dialog
-BOOL CALLBACK SetupDialogProc(HWND dialog, UINT message, WPARAM wParam, LPARAM lParam)
+INT_PTR CALLBACK SetupDialogProc(HWND dialog, UINT message, WPARAM wParam, LPARAM lParam)
 {
 	if (message == WM_INITDIALOG)
 	{
@@ -407,7 +407,7 @@ BOOL CALLBACK SetupDialogProc(HWND dialog, UINT message, WPARAM wParam, LPARAM l
 		}
 		if (LOWORD(wParam) == 1020)
 		{
-			if ((int)ShellExecuteA(dialog, "open", "http://www.flatoutgame.com/", NULL, NULL, SW_SHOWNORMAL) <= 32)
+			if ((INT_PTR)ShellExecuteA(dialog, "open", "http://www.flatoutgame.com/", NULL, NULL, SW_SHOWNORMAL) <= 32)
 				ShellExecuteA(dialog, "open", "iexplore.exe", "http://www.flatoutgame.com/", NULL, SW_SHOWNORMAL);
 			return TRUE;
 		}

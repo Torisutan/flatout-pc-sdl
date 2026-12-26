@@ -91,7 +91,7 @@ Flares::Flares(const char *name)
 	m_unk4F0.m_unk18 = 0;
 	m_unk4F0.m_unk14 = 2;
 	m_unk4F0.m_shader = device->GetShader(24);
-	m_unkB0.m_unk4 = (int)m_unk590;
+	m_unkB0.m_unk4 = m_unk590;
 
 	m_view.m_nearClipping = 0.1f;
 	m_view.m_farClipping = 300.0f;

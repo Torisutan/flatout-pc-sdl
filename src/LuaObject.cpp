@@ -62,11 +62,11 @@ void UnregisterLuaClass(lua_State *L, const char *name)
 // name: inferred - "ClassBind" 0x664cb4
 void BindObject(lua_State *L, int index, void *object)
 {
-	char key[16];
+	char key[20];
 	lua_pushliteral(L, "ClassBind");
 	lua_rawget(L, LUA_REGISTRYINDEX);
 	int table = lua_gettop(L);
-	sprintf(key, "%x", object);
+	sprintf(key, "%lx", (unsigned long)(uintptr_t)object);
 	lua_pushstring(L, key);
 	lua_pushvalue(L, index);
 	lua_rawset(L, table);

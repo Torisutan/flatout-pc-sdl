@@ -40,7 +40,7 @@ BfsManager::BfsManager()
 	m_memory = new char[2 * 0x8000 + 63];
 	m_page.m_archive = NULL;
 	m_page.m_page = 0;
-	m_page.m_data = (char *)(((unsigned int)m_memory + 63) & ~63);
+	m_page.m_data = (char *)(((uintptr_t)m_memory + 63) & ~(uintptr_t)63);
 	m_nextPage.m_archive = NULL;
 	m_nextPage.m_page = 0;
 	m_nextPage.m_data = m_page.m_data + 0x8000;

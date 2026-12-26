@@ -6,14 +6,14 @@
 #define MIXBITS(u, v) (((u) & 0x80000000UL) | ((v) & 0x7fffffffUL))
 #define TWIST(u, v) ((MIXBITS(u, v) >> 1) ^ ((v) & 1UL ? 0x9908b0dfUL : 0UL))
 
-unsigned long g_randomState[RANDOM_N];
-unsigned long *g_randomNext;
+unsigned int g_randomState[RANDOM_N];
+unsigned int *g_randomNext;
 bool g_randomInitialized = false;
 int g_randomLeft = 1;
 
 // FUNCTION: FLATOUT 0x00501a60
 // name: inferred - init_genrand of mt19937ar-cok.c: multiplier 1812433253, then left = 1 and the initialized flag
-void SeedRandom(unsigned long seed)
+void SeedRandom(unsigned int seed)
 {
 	ZeroMemory(g_randomState, sizeof(g_randomState));
 	g_randomState[0] = seed;
@@ -27,7 +27,7 @@ void SeedRandom(unsigned long seed)
 // name: inferred - next_state of mt19937ar-cok.c: renews all 624 words, seeds with 5489 when nobody did
 void UpdateRandomState()
 {
-	unsigned long *p = g_randomState;
+	unsigned int *p = g_randomState;
 	if (!g_randomInitialized)
 		SeedRandom(5489UL);
 	g_randomLeft = RANDOM_N;

@@ -653,7 +653,7 @@ void SceneRenderer::DrawPlants(CameraView *view, RenderDevice *device, float nea
 	device->BeginMaterial(&s_plants->m_material);
 	device->BeginPass(0);
 	char memory[64 + 4 * sizeof(SpriteVertex)];
-	SpriteVertex *corners = (SpriteVertex *)(((unsigned int)memory + 63) & ~63);
+	SpriteVertex *corners = (SpriteVertex *)(((uintptr_t)memory + 63) & ~(uintptr_t)63);
 	SpriteVertex *vertices;
 	int numFree = 0;
 	int capacity = 0;

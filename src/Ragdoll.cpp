@@ -643,7 +643,7 @@ void Ragdoll::SetReflection(const Scene *scene)
 		Model *model = m_node->m_lods.m_lods[0].m_model;
 		for (unsigned int i = 0; i < model->m_parts.GetCount(); i++)
 		{
-			m_node->m_lods.m_lods[0].m_model->m_parts[i]->m_material->m_unk4 = (int)scene->m_unk4;
+			m_node->m_lods.m_lods[0].m_model->m_parts[i]->m_material->m_unk4 = scene->m_unk4;
 			m_node->m_lods.m_lods[0].m_model->m_parts[i]->m_material->m_flags |= 0x30;
 		}
 	}

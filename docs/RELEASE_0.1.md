@@ -20,10 +20,14 @@ Every item is ticked with a note on what was checked. For all of them: `tools/tr
   - Not checked: saves after a finished race (with the whole races below)
 
 ## 64 bits
-- [ ] Builds and starts with 64 bits
-- [ ] All recordings are bit-identical with 64 bits, with gcc and clang
-- [ ] Pictures and sound are the same as with 32 bits
-- [ ] Sanitizers find nothing in menus and races
+- [x] Builds and starts with 64 bits
+  - Checked: gcc 16 and clang 23. 64 bits are the default now, `BUILD_32` gives the old build
+- [x] All recordings are bit-identical with 64 bits, with gcc and clang
+  - Checked: 5 of 5 with both compilers, and still 5 of 5 with 32 bits
+- [x] Pictures and sound are the same as with 32 bits
+  - Checked: 16 pictures and the sound of races on four tracks are equal byte for byte; a save written with 64 bits is equal to the one of the original
+- [x] Sanitizers find nothing in menus and races
+  - Checked with address and undefined behaviour of clang, 64 bits: races on two tracks with picture, settings dialog, films, profiles, career, race selection, closing. Left out: alignment, shifts and signed overflow, which the original code relies on (`-fwrapv`), and memory that is never freed. Whole races follow below
 - [ ] The same on real ARM hardware (Raspberry Pi, AArch64): builds, all recordings bit-identical, menus and a race run
 - [ ] Nothing new relies on the byte order: files, packets and pixels are read by functions that a big-endian machine can have its own version of, and what the game itself reads as raw memory is listed in docs/PORTING.md
 

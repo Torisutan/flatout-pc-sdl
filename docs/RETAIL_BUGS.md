@@ -68,3 +68,11 @@ Bugs of the retail game (v1.1) that came up while porting. Each one gets an entr
   samples is filled anew for the menu and for every race, and the old samples are lost.
 - **Seen:** in the code only. How much memory the original loses has not been measured.
 - **Fix:** `LoadMenuSounds` frees all samples of the table before it loads them again.
+
+## 7. Joining a network game passes addresses through floats
+
+- **Where:** `SessionList::GetNetId` 0x49c290, `SessionList::GetSessionId` 0x49c2f0 and `Session::JoinSession` 0x498ab0.
+- **What happens:** the first two give the script the address of an object as a number, the third takes it back. The numbers of Lua are floats
+  here and hold 24 bits. A higher address is rounded, unless its lowest bits are 0, and the game then reads a wrong place.
+- **Seen:** in the code only. The heap of the original usually lies low enough.
+- **Fix:** the address is passed as light userdata, which Lua keeps as a pointer.

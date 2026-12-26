@@ -25,20 +25,23 @@ You need your own copy of the game. There are no game files in this repo.
 - [x] Videos
 - [x] A choice of language, resolution, antialiasing and sound device at the first start or with `-setup`
 - [ ] Splitscreen, which the original has in its files but never finished
-- [ ] 64-bit, Windows, macOS, ARM
+- [x] 64-bit Linux
+- [ ] ARM, Windows, macOS
 - [ ] Multiplayer and releases
 
 What is left for the first release is in [docs/RELEASE_0.1.md](docs/RELEASE_0.1.md), what comes later in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Building
 
-Needs CMake, Ninja, gcc or clang, and SDL3 with 32 bits (`lib32-sdl3` on Arch Linux). The graphics card has to know OpenGL 3.3.
+Needs CMake, Ninja, gcc or clang, and SDL3. The graphics card has to know OpenGL 3.3.
 
 ```
 cmake -B build -G Ninja
 ninja -C build
 build/flatout --data FOLDER_OF_THE_GAME
 ```
+
+`-DBUILD_32=ON` builds with 32 bits like the original, which needs SDL3 with 32 bits (`lib32-sdl3` on Arch Linux).
 
 The folder needs the archives of the game, `patch1.bfs` and `flatout.exe` of the patch 1.1. [docs/PORTING.md](docs/PORTING.md) describes how the port works.
 

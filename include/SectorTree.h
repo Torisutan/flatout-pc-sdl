@@ -56,7 +56,6 @@ struct SectorGroup
 	{
 		SectorGroup *m_groups;	// +0x18, two of them if m_numSectors is 0
 		SectorBox *m_sectors;	// +0x18
-		int m_offset;			// +0x18, in the file: bytes from the start of the array
 	};
 	int m_numSectors;		// +0x1C
 };

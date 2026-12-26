@@ -245,7 +245,7 @@ void DrawLists::DrawLayer(int layer)
 		keys[i] = entries[i]->m_unkC & 0xFFFF0001;
 	RadixSort(keys, (void **)entries, count, 0);
 	for (i = 0; i < count; i++)
-		keys[i] = (unsigned int)entries[i]->m_call->m_vertexBuffer;
+		keys[i] = (unsigned int)(uintptr_t)entries[i]->m_call->m_vertexBuffer;
 	RadixSort(keys, (void **)entries, count, 0);
 	for (i = 0; i < count; i++)
 		keys[i] = entries[i]->m_call->m_material->m_sortKey;
@@ -319,7 +319,7 @@ void DrawLists::DrawLayer2(int layer)
 		keys[i] = entries[i]->m_unkC & 0xFFFF0001;
 	RadixSort(keys, (void **)entries, count, 0);
 	for (i = 0; i < count; i++)
-		keys[i] = (unsigned int)entries[i]->m_call->m_vertexBuffer;
+		keys[i] = (unsigned int)(uintptr_t)entries[i]->m_call->m_vertexBuffer;
 	RadixSort(keys, (void **)entries, count, 0);
 	for (i = 0; i < count; i++)
 		keys[i] = entries[i]->m_call->m_material->m_sortKey;
@@ -752,7 +752,7 @@ void DrawLists::DrawWithMaterial(int layer, Material *material)
 	for (i = 0; i < count; i++)
 	{
 		entries[i] = next;
-		keys[i] = (unsigned int)next->m_call->m_vertexBuffer;
+		keys[i] = (unsigned int)(uintptr_t)next->m_call->m_vertexBuffer;
 		next++;
 	}
 	m_lists[layer].Clear();
@@ -856,7 +856,7 @@ void DrawLists::DrawSkins(int layer)
 		keys[i] = entries[i]->m_unkC & 0xFFFF0001;
 	RadixSort(keys, (void **)entries, count, 0);
 	for (i = 0; i < count; i++)
-		keys[i] = (unsigned int)entries[i]->m_call->m_vertexBuffer;
+		keys[i] = (unsigned int)(uintptr_t)entries[i]->m_call->m_vertexBuffer;
 	RadixSort(keys, (void **)entries, count, 0);
 	for (i = 0; i < count; i++)
 		keys[i] = entries[i]->m_call->m_material->m_sortKey;
@@ -899,7 +899,7 @@ void DrawLists::DrawWithMaterials(int layer, Material *materials)
 	for (i = 0; i < count; i++)
 	{
 		entries[i] = next;
-		keys[i] = (next->m_call->m_material->m_unk8C << 26) | ((unsigned int)next->m_place >> 6);
+		keys[i] = (next->m_call->m_material->m_unk8C << 26) | (unsigned int)((uintptr_t)next->m_place >> 6 & 0x3FFFFFF);
 		next++;
 	}
 	RadixSort(keys, (void **)entries, count, 0);
@@ -958,12 +958,12 @@ void DrawLists::DrawWithTextures(int layer, Material *materials)
 	for (i = 0; i < count; i++)
 	{
 		entries[i] = next;
-		keys[i] = (unsigned int)next->m_place;
+		keys[i] = (unsigned int)(uintptr_t)next->m_place;
 		next++;
 	}
 	RadixSort(keys, (void **)entries, count, 0);
 	for (i = 0; i < count; i++)
-		keys[i] = (unsigned int)entries[i]->m_call->m_material->m_texture;
+		keys[i] = (unsigned int)(uintptr_t)entries[i]->m_call->m_material->m_texture;
 	RadixSort(keys, (void **)entries, count, 0);
 	m_entries.Clear();
 	m_place = this;

@@ -342,7 +342,7 @@ public:
 	void Unk42ee60();			// 0x0042ee60
 	void Unk42f100();			// 0x0042f100
 	void Unk42f190();			// 0x0042f190
-	void SetReflection(int a, Texture *texture);	// 0x0041ed30
+	void SetReflection(Texture *a, Texture *texture);	// 0x0041ed30
 	DynamicObject *FindPart(const char *name) const;	// 0x0041ed90
 	void UpdateMeshes();			// 0x0042acc0
 	void LoadBody();				// 0x00422520
@@ -486,7 +486,7 @@ public:
 	float m_unk1E44;				// +0x1E44, second argument of 0x4150f0
 	Vector3 m_unk1E48;				// +0x1E48, 0x4562a0 compares its place with the bar of the high jump
 	char m_pad1E54[0xC];			// +0x1E54
-	unsigned long m_releaseSeed;	// +0x1E60, name: inferred - 0x414580 seeds the random numbers with it, a replay repeats them
+	unsigned int m_releaseSeed;	// +0x1E60, name: inferred - 0x414580 seeds the random numbers with it, a replay repeats them
 	char m_pad1E64[0xC];			// +0x1E64
 	Matrix m_releaseMatrix;			// +0x1E70, name: inferred - place, speed and strength with which the driver leaves the car, sent to other machines
 	Vector3 m_releasePosition;		// +0x1EB0

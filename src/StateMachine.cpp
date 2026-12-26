@@ -62,7 +62,7 @@ Fsm::Fsm(lua_State *L)
 	m_keepInList = 0;
 	lua_pushliteral(m_lua, "__FSM");
 	lua_rawget(m_lua, LUA_REGISTRYINDEX);
-	sprintf(m_name, "%0x", this);
+	sprintf(m_name, "%lx", (unsigned long)(uintptr_t)this);
 	lua_pushstring(m_lua, m_name);
 	lua_newtable(m_lua);
 	lua_rawset(m_lua, -3);

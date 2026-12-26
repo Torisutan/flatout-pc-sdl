@@ -61,7 +61,7 @@ int g_textureQuality;
 unsigned int g_maxTextureWidth;
 unsigned int g_maxTextureHeight;
 Shader *g_shader;
-int g_unk6C493C;
+Material *g_unk6C493C;
 Shader *g_unk6C4960;
 Shader *g_unk6C4964;
 int g_unk6C4954;

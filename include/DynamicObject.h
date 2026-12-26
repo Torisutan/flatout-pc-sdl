@@ -464,8 +464,8 @@ struct NodeBox
 {
 	~NodeBox() {}	// evidence: the array has its size in front of it (0x4c0e50), so there is a destructor
 
-	unsigned int m_nodes;	// +0x00, address of the first NodePlace, the lowest bits are flags
-	int m_unk4;				// +0x04
+	uintptr_t m_nodes;		// +0x00, address of the first NodePlace, the lowest bits are flags
+	NodeBox *m_unk4;		// +0x04
 	Vector3 m_center;		// +0x08
 	Vector3 m_halfSize;		// +0x14
 };

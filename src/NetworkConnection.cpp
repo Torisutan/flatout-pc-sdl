@@ -168,7 +168,7 @@ void NetworkPacket::SetTime(int time)
 
 // FUNCTION: FLATOUT 0x004a3940
 // name: inferred - moves the addresses of one network to the other list
-void TakeAddresses(int *count, NetId *source, NetId *destination, unsigned long network, unsigned long mask)
+void TakeAddresses(int *count, NetId *source, NetId *destination, unsigned int network, unsigned int mask)
 {
 	network = htonl(network);
 	mask = htonl(mask);

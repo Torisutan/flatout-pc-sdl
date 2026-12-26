@@ -37,7 +37,7 @@ struct NetId
 	NetId() {}
 	bool operator==(const NetId &other) const { return m_address == other.m_address; }
 	// name: inferred - expanded in 0x496130
-	bool Contains(unsigned long address, unsigned short port) const
+	bool Contains(unsigned int address, unsigned short port) const
 	{
 		for (int i = 0; i < 4; i++)
 		{
@@ -48,7 +48,7 @@ struct NetId
 	}
 
 	int m_address;		// +0x00, name: inferred - the only part that the script operator __eq 0x491810 compares
-	unsigned long m_addresses[4];	// +0x04, 0x4a3bc0 tries them one after the other
+	unsigned int m_addresses[4];	// +0x04, 0x4a3bc0 tries them one after the other
 	unsigned short m_ports[4];		// +0x14
 };
 
@@ -404,7 +404,7 @@ struct SearchMessage : public NetworkMessage
 	SearchMessage() : NetworkMessage(0x12, 0x0C) {}
 
 	int m_version;					// +0x02, the text that g_networkVersion points to
-	unsigned long m_searchId[2];	// +0x06, NetworkManager::m_searchId
+	unsigned int m_searchId[2];	// +0x06, NetworkManager::m_searchId
 };
 
 // name: inferred - the answer to it, 0x495460
@@ -418,7 +418,7 @@ struct SearchAnswerMessage : public NetworkMessage
 	}
 
 	int m_version;					// +0x02
-	unsigned long m_searchId[2];	// +0x06
+	unsigned int m_searchId[2];	// +0x06
 	SessionInfoMessage m_info;		// +0x0E
 };
 
@@ -990,7 +990,7 @@ struct MachineAddress
 {
 	MachineAddress() : m_address(0), m_port(0) {}
 
-	unsigned long m_address;	// +0x00
+	unsigned int m_address;	// +0x00
 	int m_port;					// +0x04
 };
 
@@ -1533,7 +1533,7 @@ public:
 	TimedCall<NetworkManager> m_joinEvent;		// +0x150
 	TimedCall<NetworkManager> m_searchEvent;		// +0x164
 	int m_numSearches;		// +0x178
-	unsigned long m_searchId[2];	// +0x17C
+	unsigned int m_searchId[2];	// +0x17C
 	FixedArray<MessageHandler *, 5> m_handlers;	// +0x184
 
 	// name: inferred - the system link list and the session store functions and the object that these get as first argument here
@@ -1563,10 +1563,10 @@ inline void NetworkManager::Release()
 
 extern char g_transportMemory[];	// 0x006b3280, name: inferred - the constructor 0x494c00 creates the object there
 extern const char *g_networkVersion;	// 0x0068bdd4, name: inferred - "FO02", in all messages of the local network
-void TakeAddresses(int *count, NetId *source, NetId *destination, unsigned long network, unsigned long mask);	// 0x004a3940
+void TakeAddresses(int *count, NetId *source, NetId *destination, unsigned int network, unsigned int mask);	// 0x004a3940
 
 // name: inferred - whether one of the four addresses belongs to a network, expanded three times in 0x4a39c0
-inline bool HasAddress(const NetId &id, unsigned long network, unsigned long mask)
+inline bool HasAddress(const NetId &id, unsigned int network, unsigned int mask)
 {
 	network = htonl(network);
 	mask = htonl(mask);

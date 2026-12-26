@@ -180,7 +180,7 @@ void TrackObjects::Load(ActiveNodes *nodes, const char *stage, const char *objec
 				lightMapName += ".tga";
 				material->m_texture = textures->Load(lightMapName.c_str(), a, 0);
 				if (record.m_unk38.size() > 0)
-					material->m_unk4 = (int)textures->Load(record.m_unk38.c_str(), a, 0);
+					material->m_unk4 = textures->Load(record.m_unk38.c_str(), a, 0);
 				material->m_shader = g_renderDevice->GetShader(shader);
 				material->m_unk90 = g_renderDevice->GetUnk2C8(shader);
 				material->m_unk40.Set(0.0f, 0.0f, 0.0f, 0.0f);
@@ -192,11 +192,11 @@ void TrackObjects::Load(ActiveNodes *nodes, const char *stage, const char *objec
 				if (record.m_textureName.size() > 0)
 					material->m_texture = textures->Load(record.m_textureName.c_str(), a, 0);
 				if (record.m_unk38.size() > 0)
-					material->m_unk4 = (int)textures->Load(record.m_unk38.c_str(), a, 0);
+					material->m_unk4 = textures->Load(record.m_unk38.c_str(), a, 0);
 				material->m_shader = g_renderDevice->GetShader(shader);
 				if (((GameApplication *)g_application)->m_unk38 && (shader == 3 || shader == 4))
 				{
-					material->m_unk4 = (int)scene->m_unk4;
+					material->m_unk4 = scene->m_unk4;
 					material->m_flags |= 0x30;
 				}
 				material->m_unk8C = shader;

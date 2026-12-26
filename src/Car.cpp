@@ -2062,13 +2062,13 @@ void Car::Unk41e540(RaceTrack *track)
 {
 	Scene *scene = g_scene;
 	m_track = track;
-	SetReflection((int)scene->m_unk0, scene->m_unk4);
+	SetReflection(scene->m_unk0, scene->m_unk4);
 	if (((GameApplication *)g_application)->m_unk38)
 	{
 		for (int i = 0; i < (int)m_unk36B4.GetCount(); i++)
 		{
 			m_unk36B4[i]->m_flags |= 0x30;
-			m_unk36B4[i]->m_unk4 = (int)scene->m_unk4;
+			m_unk36B4[i]->m_unk4 = scene->m_unk4;
 		}
 	}
 	const Vector4 &color = scene->m_skidMarkColor;
@@ -2106,7 +2106,7 @@ void Car::Unk41e540(RaceTrack *track)
 
 // FUNCTION: FLATOUT 0x0041ed30
 // name: inferred - gives the materials of the list another texture, in the second place when the first one is taken
-void Car::SetReflection(int a, Texture *texture)
+void Car::SetReflection(Texture *a, Texture *texture)
 {
 	for (unsigned int i = 0; i < m_reflecting.GetCount(); i++)
 	{
@@ -2911,7 +2911,7 @@ Material *Car::AddMaterial(const MaterialRecord *record)
 		}
 	}
 	if (record->m_unk38.size() > 0)
-		material->m_unk4 = (int)textures->Load(record->m_textureName.c_str(), 2, 0);
+		material->m_unk4 = textures->Load(record->m_textureName.c_str(), 2, 0);
 
 	material->m_shader = g_renderDevice->GetShader(type);
 	material->m_unk8C = type;

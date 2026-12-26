@@ -4,6 +4,7 @@
 #define MEMORY_H
 
 #include <stddef.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -121,6 +122,8 @@ public:
 	// 0x62f8b0 and 0x62f900 do this for the five global heaps
 	Heap(unsigned int maxSize, unsigned int chunkSize) : m_chunks(NULL), m_free(NULL), m_maxSize(maxSize), m_chunkSize(chunkSize)
 	{
+		m_maxSize = maxSize *= sizeof(void *) / 4;		// port: larger pointers need more
+		m_chunkSize = chunkSize *= sizeof(void *) / 4;
 		HeapChunk *chunk = (HeapChunk *)malloc(maxSize);
 		chunk->m_size = maxSize;
 		chunk->m_next = m_chunks;
@@ -156,6 +159,7 @@ private:
 	static unsigned int GetBlockSize(unsigned int size)
 	{
 		size = (size + 5) & ~3;
+		size = (size + sizeof(void *) - 1) & ~(unsigned int)(sizeof(void *) - 1);	// port: room and alignment for the pointers of a free block
 		if (size < sizeof(HeapBlock))
 			size = sizeof(HeapBlock);
 		return size;
@@ -215,11 +219,10 @@ struct PoolBlock
 {
 	PoolBlock() : m_memory(NULL), m_size(0) {}
 	PoolBlock(char *memory, unsigned int size) : m_memory(memory), m_size(size) {}
-	PoolBlock GetNext() const { return PoolBlock(*(char **)(m_memory + m_size - 8), *(unsigned int *)(m_memory + m_size - 4)); }
+	PoolBlock GetNext() const { return *(const PoolBlock *)(m_memory + m_size - sizeof(PoolBlock)); }
 	void SetNext(const PoolBlock &next)
 	{
-		*(char **)(m_memory + m_size - 8) = next.m_memory;
-		*(unsigned int *)(m_memory + m_size - 4) = next.m_size;
+		*(PoolBlock *)(m_memory + m_size - sizeof(PoolBlock)) = next;
 	}
 
 	char *m_memory;			// +0x00
@@ -298,7 +301,7 @@ public:
 private:
 	static void *LinkItems(char *memory, unsigned int size, unsigned int itemSize, void *next)
 	{
-		char *item = memory + size - 8 - itemSize;
+		char *item = memory + size - sizeof(PoolBlock) - itemSize;
 		*(void **)item = next;
 		for (char *prev = item - itemSize; prev != memory; prev -= itemSize)
 		{

@@ -120,13 +120,13 @@ void CollisionSpace::AddShape(CollisionShape *shape, const CenterBox &box)
 	shape->m_box.m_y.m_halfSize = ToFixed(box.m_halfSize.y);
 	shape->m_box.m_z.m_halfSize = ToFixed(box.m_halfSize.z);
 	shape->m_ends[0].m_value = shape->m_box.m_x.m_center - shape->m_box.m_x.m_halfSize;
-	shape->m_ends[0].m_shape = (unsigned int)shape;
+	shape->m_ends[0].m_shape = (uintptr_t)shape;
 	shape->m_ends[1].m_value = shape->m_box.m_x.m_center + shape->m_box.m_x.m_halfSize;
-	shape->m_ends[1].m_shape = (unsigned int)shape | ShapeEnd::HIGH;
+	shape->m_ends[1].m_shape = (uintptr_t)shape | ShapeEnd::HIGH;
 	shape->m_ends[2].m_value = shape->m_box.m_z.m_center - shape->m_box.m_z.m_halfSize;
-	shape->m_ends[2].m_shape = (unsigned int)shape;
+	shape->m_ends[2].m_shape = (uintptr_t)shape;
 	shape->m_ends[3].m_value = shape->m_box.m_z.m_center + shape->m_box.m_z.m_halfSize;
-	shape->m_ends[3].m_shape = (unsigned int)shape | ShapeEnd::HIGH;
+	shape->m_ends[3].m_shape = (uintptr_t)shape | ShapeEnd::HIGH;
 	InsertEnd(m_startEnds[0], &shape->m_ends[0], 0);
 	InsertEnd(&shape->m_ends[0], &shape->m_ends[1], 0);
 	InsertEnd(m_startEnds[1], &shape->m_ends[2], 1);
@@ -531,8 +531,8 @@ void CollisionSpace::AddPair(CollisionShape *a, CollisionShape *b)
 	}
 	b->m_numLinks++;
 	pair->m_isTested = 0;
-	pair->m_links[0].m_other = (unsigned int)b;
-	pair->m_links[1].m_other = (unsigned int)a | 1;
+	pair->m_links[0].m_other = (uintptr_t)b;
+	pair->m_links[1].m_other = (uintptr_t)a | 1;
 }
 
 // FUNCTION: FLATOUT 0x004ab7a0

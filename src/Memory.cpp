@@ -210,7 +210,7 @@ void MemoryPool::AddBlock()
 	}
 	unsigned int numItems = m_itemsPerBlock;
 	unsigned int itemSize = m_itemSize;
-	unsigned int size = itemSize * numItems + 8;
+	unsigned int size = itemSize * numItems + sizeof(PoolBlock);
 	char *memory = (char *)malloc(size);
 	if (m_growMode == POOL_DOUBLE)
 		m_itemsPerBlock = numItems * 2;
@@ -233,7 +233,7 @@ void MemoryPool::AddBlockSorted()
 	}
 	unsigned int numItems = m_itemsPerBlock;
 	unsigned int itemSize = m_itemSize;
-	unsigned int size = itemSize * numItems + 8;
+	unsigned int size = itemSize * numItems + sizeof(PoolBlock);
 	char *memory = (char *)malloc(size);
 	if (m_growMode == POOL_DOUBLE)
 		m_itemsPerBlock = numItems * 2;

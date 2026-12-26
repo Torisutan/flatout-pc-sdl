@@ -49,18 +49,22 @@ void ActiveNodes::LoadVisibility(const char *name)
 	else
 	{
 		File file(name, STREAM_READ | FILE_UNK8);
+		// port: the file starts with six offsets of 32 bits instead of the pointers, the rest is the same
 		int size = file.GetSize();
-		char *data = (char *)malloc(size);
-		m_visibility = (VisibilitySet *)data;
+		char *data = (char *)malloc(sizeof(VisibilitySet) + size);
+		VisibilitySet *set = (VisibilitySet *)data;
+		m_visibility = set;
+		data += sizeof(VisibilitySet);
 		file.Read(data, size);
 		file.Close();
-		VisibilitySet *set = (VisibilitySet *)data;	// the file holds offsets from its start
-		set->m_rows = (short *)(data + (int)set->m_rows);
-		set->m_columns = (short *)(data + (int)set->m_columns);
-		set->m_nodes = data + (int)set->m_nodes;
-		set->m_unkC = data + (int)set->m_unkC;
-		set->m_unk10 = data + (int)set->m_unk10;
-		set->m_bits = (unsigned char *)data + (int)set->m_bits;
+		const unsigned int *offsets = (const unsigned int *)data;
+		set->m_rows = (short *)(data + offsets[0]);
+		set->m_columns = (short *)(data + offsets[1]);
+		set->m_nodes = data + offsets[2];
+		set->m_unkC = data + offsets[3];
+		set->m_unk10 = data + offsets[4];
+		set->m_bits = (unsigned char *)data + offsets[5];
+		memcpy(set->m_unk18, offsets + 6, sizeof(VisibilitySet) - offsetof(VisibilitySet, m_unk18));
 		m_numSectorBits = (m_visibility->m_numSectors + 7) & ~7;
 	}
 	m_visibleSectors = (unsigned int *)malloc(((unsigned int)m_numSectorBits / 8 + 3) & ~3);	// RETAIL BUG 2
@@ -217,7 +221,7 @@ void ActiveNodes::FindVisible(const Vector3 &boxMin, const Vector3 &boxMax, int 
 	unsigned int crossed;
 	if (axis == 3)
 	{
-		SectorBox *box = (SectorBox *)((char *)m_plantTree.m_boxes + (bits & ~3));
+		SectorBox *box = &m_plantTree.m_boxes[bits / 32];		// port: the file counts bytes, 32 for each box
 		if (!IsSectorOn(box->m_index))
 			return;
 		if (!m_frustum.TestBox(box->m_center, box->m_halfSize, planes, crossed))
@@ -323,10 +327,10 @@ void ActiveNodes::FindVisibleNodes(float distanceScale)
 		VisibleBox *entry = top - 1;
 		const NodeBox *box = entry->m_box;
 		unsigned int planes = entry->m_planes;
-		unsigned int nodes = box->m_nodes;
+		uintptr_t nodes = box->m_nodes;
 		if (nodes & 2)
 		{
-			nodes &= ~3;
+			nodes &= ~(uintptr_t)3;
 			if (nodes)
 			{
 				unsigned int crossed;
@@ -343,7 +347,7 @@ void ActiveNodes::FindVisibleNodes(float distanceScale)
 			unsigned int crossed;
 			if (m_frustum.TestBox(box->m_center, box->m_halfSize, planes, crossed))
 			{
-				const NodeBox *children = (const NodeBox *)(nodes & ~3);
+				const NodeBox *children = (const NodeBox *)(nodes & ~(uintptr_t)3);
 				entry[0].m_box = &children[3];
 				entry[0].m_planes = crossed;
 				entry[1].m_box = &children[2];
@@ -447,11 +451,11 @@ void NodeList::Init(const Vector3 &min, const Vector3 &max, float margin)
 					int childX = x * 2;
 					int childZ = z * 2;
 					NodeBox *child = &children[((childX & ~1) | (childZ & 1)) << 1 | (childX & 1) | (childZ & ~1) * (width * 2)];
-					box->m_nodes = (unsigned int)child;
-					child[0].m_unk4 = (int)box;
-					child[1].m_unk4 = (int)box;
-					child[2].m_unk4 = (int)box;
-					child[3].m_unk4 = (int)box;
+					box->m_nodes = (uintptr_t)child;
+					child[0].m_unk4 = box;
+					child[1].m_unk4 = box;
+					child[2].m_unk4 = box;
+					child[3].m_unk4 = box;
 				}
 				center.x += size.x;
 			}
@@ -511,9 +515,9 @@ void NodeList::Insert(NodePlace *place)
 	int index = ((z >> 1) << m_numLevels) | (((x & ~1) | (z & 1)) << 1) | (x & 1);
 	NodeBox &leaf = m_leaves[index];
 	place->m_index = index;
-	place->m_next = (NodePlace *)(leaf.m_nodes & ~3);
+	place->m_next = (NodePlace *)(leaf.m_nodes & ~(uintptr_t)3);
 	place->m_previous = NULL;
-	leaf.m_nodes = (unsigned int)place | 2;
+	leaf.m_nodes = (uintptr_t)place | 2;
 	if (place->m_next)
 		place->m_next->m_previous = place;
 	m_changed[index >> 5] |= 1 << (index & 31);
@@ -530,7 +534,7 @@ void NodeList::Remove(NodePlace *place)
 	SetChanged(index);
 	if (!place->m_previous)
 	{
-		m_leaves[index].m_nodes = (unsigned int)place->m_next | 2;
+		m_leaves[index].m_nodes = (uintptr_t)place->m_next | 2;
 		if (place->m_next)
 			place->m_next->m_previous = NULL;
 	}
@@ -580,7 +584,7 @@ void NodeList::Move(NodePlace *place)
 		if (!place->m_previous)
 		{
 			NodeBox &leaf = m_leaves[old];
-			leaf.m_nodes = (unsigned int)place->m_next | 2;
+			leaf.m_nodes = (uintptr_t)place->m_next | 2;
 			if (place->m_next)
 				place->m_next->m_previous = NULL;
 		}
@@ -594,9 +598,9 @@ void NodeList::Move(NodePlace *place)
 		place->m_previous = NULL;
 
 		NodeBox &leaf = m_leaves[index];
-		place->m_next = (NodePlace *)(leaf.m_nodes & ~3);
+		place->m_next = (NodePlace *)(leaf.m_nodes & ~(uintptr_t)3);
 		place->m_previous = NULL;
-		leaf.m_nodes = (unsigned int)place | 2;
+		leaf.m_nodes = (uintptr_t)place | 2;
 		if (place->m_next)
 			place->m_next->m_previous = place;
 		place->m_index = index;
@@ -619,7 +623,7 @@ void NodeList::UpdateBoxes()
 		while (changed)
 		{
 			NodePlace *place;
-			if ((changed & 1) && (place = (NodePlace *)(box->m_nodes & ~3)) != NULL)
+			if ((changed & 1) && (place = (NodePlace *)(box->m_nodes & ~(uintptr_t)3)) != NULL)
 			{
 				Vector3 boxMin(place->m_center.x, place->m_center.y, place->m_center.z);
 				Vector3 boxMax(place->m_center.x, place->m_center.y, place->m_center.z);

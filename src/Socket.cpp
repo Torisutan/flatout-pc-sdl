@@ -112,7 +112,7 @@ NetId GetOwnNetId()
 		{
 			for (char **entry = host->h_addr_list; *entry; entry++)
 			{
-				unsigned long address = *(unsigned long *)*entry;
+				unsigned int address = *(unsigned int *)*entry;
 				if (address != inet_addr("127.0.0.1"))
 				{
 					netId.m_addresses[count] = address;

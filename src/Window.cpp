@@ -968,11 +968,11 @@ int WindowManager::SetResourceColor(lua_State *L)
 // name: inferred - reads the table that BindObject fills
 int PushBoundObject(lua_State *L, void *object)
 {
-	char key[16];
+	char key[20];
 	int top = lua_gettop(L);
 	lua_pushliteral(L, "ClassBind");
 	lua_rawget(L, LUA_REGISTRYINDEX);
-	sprintf(key, "%x", object);
+	sprintf(key, "%lx", (unsigned long)(uintptr_t)object);
 	lua_pushstring(L, key);
 	lua_rawget(L, -2);
 	lua_remove(L, -2);
@@ -1668,7 +1668,7 @@ int Window::HandleEvent(Event *event, int unk)
 		if ((m_unkEC & 4) && m_visible)
 			handled = manager->m_keyHandler->HandleEvent(this, event);
 	}
-	if (!m_type || !unk || !HasChild((Window *)unk))
+	if (!m_type || !unk || !HasChild((Window *)(uintptr_t)unk))
 		handled |= SendToChildren(event, unk);
 	return handled;
 }
@@ -2601,10 +2601,10 @@ int SystemEventHandler::HandleEvent(Window *window, Event *event)
 		lua_call(L, 1, 0);
 		break;
 	case EVENT_CALL_AND_QUIT:
-		if (!(const char *)event->m_data.m_unk4)
+		if (!(const char *)(uintptr_t)event->m_data.m_unk4)
 			break;
 		state[(const char *)event->m_data.m_data];
-		lua_pushstring(L, (const char *)event->m_data.m_unk4);
+		lua_pushstring(L, (const char *)(uintptr_t)event->m_data.m_unk4);
 		lua_call(L, 1, 0);
 		// the exe goes on with the next case
 	case EVENT_QUIT_MENU:
@@ -4018,7 +4018,7 @@ void ListBox::CallScript(const char *function, int row)
 				char text[32];
 				PushBoundObject(lua.m_state, window);
 				lua.PushNumber(row + 1);
-				lua.PushNumber(FindInList(m_children, window) - m_children.Begin() + 1);
+				lua.PushNumber((int)(FindInList(m_children, window) - m_children.Begin() + 1));
 				sprintf(text, "%d", row + 1);
 				lua_pushstring(lua.m_state, text);
 				lua_call(value.m_state, 5, 0);

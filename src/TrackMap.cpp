@@ -130,7 +130,7 @@ Material *MakeWaterMaterial(const MaterialRecord *record, void *object)
 		material->m_unk40.Set(0.0f, 0.0f, 0.0f, 0.0f);
 		material->m_unk50.Set(0.0f, 0.0f, 0.0f, 0.0f);
 		material->m_texture = g_textureManager->Load("data/global/water/water_normal.tga", 1, 0);
-		material->m_unk4 = (int)g_textureManager->Load("data/global/water/water_normal.tga", 1, 0);
+		material->m_unk4 = g_textureManager->Load("data/global/water/water_normal.tga", 1, 0);
 		RaceTrack *track = (RaceTrack *)object;
 		Texture *texture = track->m_unk8;
 		material->m_unk8 = texture;
