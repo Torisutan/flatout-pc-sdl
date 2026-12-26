@@ -411,6 +411,8 @@ public:
 	// name: inferred - expanded in 0x4fd920, 0x4fd9f0, 0x4fdad0 and 0x4fdb50
 	bool IsKeyBound(int key)
 	{
+		if (m_ignoreKeyboard)	// port: another player has the keyboard
+			return true;
 		for (int i = 0; i < MAX_ACTIONS; i++)
 		{
 			if (m_actionMap[i].m_type == BINDING_KEY && m_actionMap[i].m_code == key)
@@ -427,6 +429,7 @@ public:
 	bool m_axisDown[MAX_ACTIONS];		// +0x8BC, axis of an action is more than half way
 	bool m_axisPressed[MAX_ACTIONS];	// +0x8D0, the same, only until ClearPressed
 	int m_unk8E4;						// +0x8E4
+	bool m_ignoreKeyboard;				// port: see SplitScreen.h
 };
 
 #endif

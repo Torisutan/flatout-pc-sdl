@@ -1,18 +1,47 @@
 # Hidden features
 
-What the original contains but never finished or never shows. Work in progress.
+What the original contains but never finished or never shows, and what the port does with it.
+Found by reading the scripts of the menus (entries that are comments or belong to consoles), the table of settings, the keys and command line options the program asks for, and functions that do nothing.
 
-## Splitscreen
+## Splitscreen: works
 
-- **In the game:** the menu with the choice of cars (`data/scripts/splitscreen.bed`), its texts, two to four views, gauges, positions and messages for each view, and a
-  camera for a divided screen, but only for the first car (`splitcamera.ini`). In `multiplayer.bed` the entry of the PC is a comment, consoles have it.
-- **State:** a race of two players started by a script runs, with both views and displays.
-- **Missing:** the entry in the menu, and controllers: `Game::LoadLevel` gives all players the same one, `SetSplitScreenPlayerController` stores a choice that nobody reads.
+- **In the game:** the menu with the choice of cars (`splitscreen.bed`), its texts, two or four views, gauges, positions and messages for each view, results, and a camera for a
+  divided screen for every car (`splitcamera.ini`). In `multiplayer.bed` the entry of the PC is a comment.
+- **Missing were** the entry and the input devices: `SetCarController` is an empty function in the PC version, and all players get the same device. After a key the game also believes that
+  a connected gamepad was used, because keys count for gamepads.
+- **The port** (`port/game/SplitScreen.cpp`) adds the entry when the script is loaded, no file of the game is changed. Each player drives with the device that confirmed their car:
+  keyboard and gamepad, two gamepads, or two players on one keyboard. A gamepad does not listen to the keyboard while somebody else has it.
+- **On one keyboard** the first player keeps the keys of the settings, except those the second one needs. The second player has:
 
-## Button symbols of consoles
+  | | Usual | If the first player drives with W, A, S, D |
+  |---|---|---|
+  | Accelerate, brake, steer | W, S, A, D | arrows |
+  | Handbrake | Shift | Delete |
+  | Nitro | Q | End |
+  | Camera | E | Page up |
+  | Look back | X | Page down |
+  | Back to the track | T | Home |
+  | Gears down, up | 1, 2 | Numpad 1, 2 |
+
+- **Four players** (only on the Xbox in the scripts): a race with four views runs, but the map covers a part of the display of two of them. Three get only one view. Not in the menu, see [ROADMAP.md](ROADMAP.md).
+
+## Button symbols of consoles: later
 
 - **In the game:** `data/menu/common.bed` has the places of all symbols of PlayStation 2 and Xbox, the scripts choose them with `getplatform()`, and the menu of the race loads them
   (`IngameMenu.cpp`). The names are Finnish: nelio, risti, ympyra and kolmio are square, cross, circle and triangle.
 - **In the texture:** L1, L2, R1, R2, the triggers, both sticks, the cross, start, back, select and the black and white buttons of the first Xbox are still there. On the places of the four
   symbols of the PlayStation and of A, B, X and Y are Enter and Esc.
 - **State:** planned for after 0.1 ([ROADMAP.md](ROADMAP.md)). The eight buttons need pictures. The port can read those of the console versions from a file of the player, but not bring them along.
+
+## Not done, and why
+
+| What | Where | Decision |
+|---|---|---|
+| Xbox Live, system link, voice messages, friends | `xboxlive*.bed`, `systemlink.bed`, only named in the lists of `main.bed` | The scripts are not in the PC version, only the list and the lobby, and the service is gone |
+| Games over the internet | GameSpy, `-host`, `-join`, `-password` | The options work as in the original, the service behind the search is gone |
+| Editor for tracks and cameras | `editor.bed`, `CameraScript::Save` | Only a frame without modules is left; the camera part of the program has nothing that calls it |
+| Older menus: painting, repair, handicap, purchase | `paintmenu.bed`, `repairmenu.bed`, `handicap.bed`, `purchase.bed` | Never loaded, written for an older set of script functions that the program no longer has |
+| Damage on or off in a network game | a comment in `lancreategame.bed` | Both sides would have to agree on it. Left out to stay compatible with the original |
+| Key P that throws the car up | `RaceLoop.cpp`, a flag of the settings without a name | Nothing in the game can set the flag. It would change a race, so it stays off |
+| Names of a profile that unlock classes, money or a jump | `PlayerProfile.cpp` | Work as in the original |
+| F12 for a picture, `-setup` for the settings dialog | `RaceLoop.cpp`, `Startup.cpp` | Work as in the original |

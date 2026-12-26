@@ -41,7 +41,8 @@ Every item is ticked with a note on what was checked. For all of them: `tools/tr
 - [x] A whole race from the start to the results and back, several in a row, memory stays level
   - Checked: `FO_RACES` on races, arena, derby and all stunts, several each, with results, replay and back. 16 races on a track and 24 in an arena stay at the same memory.
     With sanitizers two bugs of the original were found and fixed: bytes behind packed values
-- [ ] The profile after a finished career race: prize, result and unlocked races are saved and there after a restart
+- [x] The profile after a finished career race: prize, result and unlocked races are saved and there after a restart
+  - Checked with races driven by the autopilot and a new start of the game after each: money for damage, position and car on three tracks; prize and the next race of the course on two, for which a test build slowed the opponents down
 - [x] LAN games: they work, or the menu says that they do not
   - Checked in a network of its own: port with port over a whole race with results and back to the lobby, 64 with 32 bits, the host or another player leaves.
     Port with the original, each as the host: search, lobby, choice of the car, race, leaving. No reports from sanitizers
@@ -50,9 +51,12 @@ Every item is ticked with a note on what was checked. For all of them: `tools/tr
   - 3f4be3b of 26 December 2026. All recordings equal. Look once more before the release
 
 ## Hidden features
-- [ ] A list of what the original contains but never finished or never shows (docs/HIDDEN_FEATURES.md): menu entries, scripts, settings, code without a caller
-- [ ] Splitscreen: an entry in the menu, two players with their own controllers, two views, results. The entry is added when the script is loaded, no changed game file is published. Off or invisible to the simulation of a normal race
-- [ ] A decision for each of the others: made to work, or why not
+- [x] A list of what the original contains but never finished or never shows (docs/HIDDEN_FEATURES.md): menu entries, scripts, settings, code without a caller
+- [x] Splitscreen: an entry in the menu, two players with their own controllers, two views, results. The entry is added when the script is loaded, no changed game file is published. Off or invisible to the simulation of a normal race
+  - Checked: from the menu to the race with keyboard and (virtual) gamepad, the other way round, and both on one keyboard, each moves only their own car; pause; two whole races driven by the autopilot with results, replay and back to the menu.
+    No reports from sanitizers, all 15 recordings are still equal with gcc and clang
+  - Not checked: two real gamepads, how the results look
+- [x] A decision for each of the others: made to work, or why not
 
 ## Release
 - [ ] Finds the game folder, says clearly what is missing, writes to a folder of the user

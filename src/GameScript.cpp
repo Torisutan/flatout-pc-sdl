@@ -637,5 +637,12 @@ bool LuaValue::IsTable() const
 // name: inferred - registered for the scripts as "SetCarController" with this address, does nothing
 int SetCarController(lua_State *L)
 {
+	// port: the scripts count players and devices from 1, 0 stays for no choice
+	int player = (int)(Rounded)luaL_checknumber(L, 1);
+	int controller = (int)(Rounded)luaL_checknumber(L, 2);
+	if (controller == g_controllerManager->m_lastController + 1)
+		controller = g_controllerManager->m_lastPressed + 1;
+	if (player >= 1 && player <= 4)
+		g_game->m_splitScreenPlayers[player - 1].m_controller = controller;
 	return 0;
 }

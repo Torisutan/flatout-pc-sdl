@@ -8,6 +8,7 @@
 #include "Memory.h"
 #include "ScriptError.h"
 #include "ScriptHost.h"
+#include "SplitScreen.h"
 
 // FUNCTION: FLATOUT 0x004d5ad0
 // name: inferred - loads a script file and runs it, errors are shown by 0x4d7c00
@@ -19,6 +20,7 @@ int LuaState::RunFile(const char *fileName, int flags)
 	int result = LoadFile(fileName, flags);
 	if (!result)
 		Call(0, LUA_MULTRET, errorFunction);
+	ExtendScript(*this, fileName);	// port
 	lua_setgcthreshold(m_state, lua_getgccount(m_state) + 20);
 	lua_settop(L, top);
 	return result;

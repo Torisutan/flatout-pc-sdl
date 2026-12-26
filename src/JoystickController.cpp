@@ -37,6 +37,7 @@ JoystickController::JoystickController(ForceFeedback *forceFeedback, int joystic
 	m_hasForces = forceFeedback->HasForces(joystick);
 	m_forcesEnabled = 0;
 	m_unk8E4 = 0;
+	m_ignoreKeyboard = false;	// port
 	const char *name = forceFeedback->m_joysticks.m_names[joystick];
 	if (strstr(name, "Microsoft") && strstr(name, "SideWinder") && strstr(name, "Force"))
 		m_unk8E4 = 1;

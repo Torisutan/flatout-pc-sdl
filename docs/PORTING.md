@@ -98,7 +98,7 @@ functions at every call, and `watchdiff.py` shows the first call that differs.
 
 `FO_RACES=3` instead of `FO_INPUT` drives three whole races by itself, with results, replay and the way back to the menu, and writes the states of the race menu
 and the memory in use to the log. This finds what only happens at the end of a race or after many of them. `FO_DRIVE=1` only drives the car, in a game started as
-usual: that is how two instances finish a race in the network.
+usual: that is how two instances finish a race in the network. In splitscreen it drives both cars.
 
 ## Network
 

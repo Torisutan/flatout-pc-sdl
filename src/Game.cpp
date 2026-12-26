@@ -23,6 +23,7 @@
 #include "Session.h"
 #include "Settings.h"
 #include "Sound.h"
+#include "SplitScreen.h"
 #include "TrackObject.h"
 #include "Window.h"
 
@@ -318,6 +319,7 @@ int Game::Run(int level, int playerCar)
 		m_splitScreenPlayers[i].m_car = 1;
 		m_splitScreenPlayers[i].m_skin = 1;
 		m_splitScreenPlayers[i].m_autoTransmission = 1;
+		m_splitScreenPlayers[i].m_controller = 0;	// port: not set in the original
 	}
 	while (!g_application->m_unk2C && g_unk6BFFD0 >= 0)
 	{
@@ -548,6 +550,7 @@ int Game::LoadLevel()
 		}
 	}
 
+	ResetPlayerControllers();	// port
 	if (m_gameMode == GAMEMODE_SINGLEPLAYER)
 	{
 		for (i = 0; i < numLocalPlayers; i++)
@@ -612,7 +615,7 @@ int Game::LoadLevel()
 			if (m_eventType == EVENTTYPE_STUNT)
 				player->m_unk2B0 = g_controllerManager->m_controllers[g_settings.m_controller->m_index];
 			else
-				player->m_unk2B0 = g_controllerManager->m_controllers[g_settings.m_controller->m_index];
+				player->m_unk2B0 = GetPlayerController(i);	// port: one device for all in the original
 			m_localPlayer = player;
 			m_unk290C.Add(player);
 			m_race->AddPlayer(player);

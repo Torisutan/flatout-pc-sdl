@@ -133,6 +133,7 @@ int ControllerManager::Init()
 {
 	m_numControllers = 3;
 	m_lastController = 0;
+	m_lastPressed = 0;	// port
 	m_unk8 = 1;
 
 	KeyboardController *keyboard = new KeyboardController;
@@ -236,6 +237,8 @@ int ControllerManager::IsMenuActionPressed(int action)
 		int pressed = m_controllers[i]->IsMenuActionPressed(action);
 		if (pressed)
 			m_lastController = i;
+		if (pressed && (i == 0 || !result))
+			m_lastPressed = i;	// port
 		result |= pressed;
 	}
 	return result;
@@ -253,6 +256,8 @@ int ControllerManager::IsActionPressed(int action)
 		int pressed = m_controllers[i]->IsActionPressed(action);
 		if (pressed)
 			m_lastController = i;
+		if (pressed && (i == 0 || !result))
+			m_lastPressed = i;	// port
 		result |= pressed;
 	}
 	return result;

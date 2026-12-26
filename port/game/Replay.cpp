@@ -116,7 +116,7 @@ void StartReplay()
 		for (size_t i = 0; i < line.size() && count < 2; i++)
 		{
 			char c = line[i];
-			int key = c == 'U' ? VK_UP : c == 'D' ? VK_DOWN : c == 'L' ? VK_LEFT : c == 'R' ? VK_RIGHT : c == 'E' ? VK_RETURN : c == 'N' ? VK_CONTROL : c == 'H' ? VK_SPACE : 0;
+			int key = c == 'U' ? VK_UP : c == 'D' ? VK_DOWN : c == 'L' ? VK_LEFT : c == 'R' ? VK_RIGHT : c == 'E' ? VK_RETURN : c == 'N' ? VK_CONTROL : c == 'H' ? VK_SPACE : strchr("wasd", c) ? c - 'a' + 'A' : 0;
 			if (key)
 				input.m_keys[count++] = key;
 		}
@@ -145,35 +145,38 @@ static long GetMemoryInUse()
 	return resident * sysconf(_SC_PAGESIZE);
 }
 
-static void HoldKeys(const unsigned char (&wanted)[2])
+static const int MAX_KEYS = 4;	// two for each player
+
+static void HoldKeys(const unsigned char (&wanted)[MAX_KEYS])
 {
-	static unsigned char held[2];
-	for (int k = 0; k < 2; k++)
+	static unsigned char held[MAX_KEYS];
+	for (int k = 0; k < MAX_KEYS; k++)
 	{
-		if (held[k] && held[k] != wanted[0] && held[k] != wanted[1])
+		if (held[k] && !memchr(wanted, held[k], MAX_KEYS))
 			SendKey(held[k], false);
 	}
-	for (int j = 0; j < 2; j++)
+	for (int j = 0; j < MAX_KEYS; j++)
 	{
-		if (wanted[j] && wanted[j] != held[0] && wanted[j] != held[1])
+		if (wanted[j] && !memchr(held, wanted[j], MAX_KEYS))
 			SendKey(wanted[j], true);
 	}
-	memcpy(held, wanted, 2);
+	memcpy(held, wanted, MAX_KEYS);
 }
 
 static void HoldInput(unsigned int frame)
 {
-	unsigned char wanted[2] = { 0, 0 };
+	unsigned char wanted[MAX_KEYS] = { 0, 0, 0, 0 };
 	for (size_t i = 0; i < s_input.size() && s_input[i].m_frame <= frame; i++)
 		memcpy(wanted, s_input[i].m_keys, 2);
 	HoldKeys(wanted);
 }
 
-// The keys that lead the car of the player along the line of the computer drivers
-static void ChooseDriverKeys(unsigned char (&keys)[2])
+// The two keys that lead the car of a player along the line of the computer drivers
+static void ChooseDriverKeys(int number, unsigned char *keys)
 {
-	static int restFrames;
-	const Player *player = g_race->GetLocalPlayer(0);
+	static int restFramesOf[2];
+	int &restFrames = restFramesOf[number];
+	const Player *player = g_race->GetLocalPlayer(number);
 	const AILine *line = g_driverList->m_raceLine;
 	const RigidBody &body = player->m_car->m_body;
 	const float (*matrix)[4] = body.m_matrix.m;
@@ -250,11 +253,21 @@ static void ChooseDriverKeys(unsigned char (&keys)[2])
 		keys[0] = 0;
 }
 
+static void ChooseDriverKeys(unsigned char (&keys)[MAX_KEYS])
+{
+	ChooseDriverKeys(0, keys);
+	if (g_race->GetNumLocalPlayers() < 2)
+		return;
+	ChooseDriverKeys(1, keys + 2);
+	for (int i = 2; i < 4; i++)		// the second player of a divided keyboard, see SplitScreen.cpp
+		keys[i] = keys[i] == VK_UP ? 'W' : keys[i] == VK_DOWN ? 'S' : keys[i] == VK_LEFT ? 'A' : keys[i] == VK_RIGHT ? 'D' : keys[i] == 'R' ? 'T' : 0;
+}
+
 static void DriveRaces()
 {
 	static int lastState = -1, frames;
 	static bool wasRace;
-	unsigned char keys[2] = { 0, 0 };
+	unsigned char keys[MAX_KEYS] = { 0, 0, 0, 0 };
 	bool isRace = !g_game->m_gui && g_race && s_script.empty() && g_game->m_raceLoop.m_menu;
 	if (isRace)
 	{
@@ -267,8 +280,8 @@ static void DriveRaces()
 			ChooseDriverKeys(keys);
 		else if (frames % 20 > 16)
 			keys[0] = VK_RETURN;
-		else if (state == INGAMEMENU_AFTER_SAVE && frames >= 6 && frames <= 8)
-			keys[0] = VK_DOWN;		// from "restart" to "quit"
+		else if ((state == INGAMEMENU_AFTER_SAVE || state == INGAMEMENU_REPLAY_QUIT) && frames >= 6 && frames <= 8)
+			keys[0] = VK_DOWN;		// from "restart" or "no" to the line below
 		wasRace = true;
 	}
 	else if (g_game->m_gui && wasRace)
@@ -286,7 +299,7 @@ static void DriveLive()
 {
 	static int lastState = -1;
 	static bool holding;
-	unsigned char keys[2] = { 0, 0 };
+	unsigned char keys[MAX_KEYS] = { 0, 0, 0, 0 };
 	bool isRace = !g_game->m_gui && g_race && g_game->m_raceLoop.m_menu;
 	int state = isRace ? g_game->m_raceLoop.m_menu->m_state : -1;
 	if (state != lastState)

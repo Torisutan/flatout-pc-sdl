@@ -327,6 +327,7 @@ public:
 	ForceFeedback *m_forceFeedback;				// +0x24
 	int m_collectKeys;							// +0x28, text input: keys go to the queue and actions are off
 	std::deque<KeyInput> m_keys;				// +0x2C
+	int m_lastPressed;							// port: like m_lastController, which is a gamepad after a key too because keys count for gamepads
 };
 
 // name: inferred - "am" files that differ in it are not read, 0x4f2bf0
