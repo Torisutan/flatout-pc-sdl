@@ -1,5 +1,4 @@
 // File name: inferred (functions 0x5010d0..0x5028e8).
-#include <float.h>
 #include <math.h>
 #include "VectorMath.h"
 #include "VectorTools.h"
@@ -33,10 +32,11 @@ bool IsPointInTriangle(const Vector3 &a, const Vector3 &b, const Vector3 &c, con
 }
 
 // FUNCTION: FLATOUT 0x00501b90
-// name: inferred - masks all exceptions of the FPU, single precision, rounds to the nearest; the first call keeps the old setting.
-// The original reads and sets the control word with inline assembly, written in C++, stays OPEN
-void SetFloatingPointMode()
+// name: inferred - masks all exceptions of the FPU, single precision, rounds to the nearest; the first call keeps the old setting, which it returns
+// evidence: inline assembly - the control word is changed in three steps of 16 bits that the compiler would join, and loaded with fldcw, for which /QIfist leaves it no use
+unsigned short SetFloatingPointMode()
 {
+	// port: _control87 in place of the assembly
 	unsigned int old = _control87(0, 0);
 	if ((old & _MCW_PC) != _PC_24 || (old & _MCW_EM) != _MCW_EM || (old & _MCW_RC) != _RC_NEAR)
 		_control87(_PC_24 | _MCW_EM | _RC_NEAR, _MCW_PC | _MCW_EM | _MCW_RC);
@@ -45,6 +45,7 @@ void SetFloatingPointMode()
 		g_oldFloatingPointMode = old;
 		g_hasOldFloatingPointMode = 1;
 	}
+	return (unsigned short)old;
 }
 
 // FUNCTION: FLATOUT 0x00501bf0
@@ -124,15 +125,12 @@ void Matrix::SetInverse(const Matrix &source)
 
 // FUNCTION: FLATOUT 0x00501f00
 // name: inferred - the first axis keeps its direction, the second one is turned until it stands at right angles, the third one is made from both.
-// The original has inline assembly for the cross product, written in C++, stays OPEN
 void Matrix::Orthonormalize()
 {
-	Vector3 &first = *(Vector3 *)m[0];
-	Vector3 &second = *(Vector3 *)m[1];
-	Normalize(first);
-	second -= first * first.Dot(second);
-	Normalize(second);
-	SetCross(*(Vector3 *)m[2], first, second);
+	Normalize(*(Vector3 *)m[0]);
+	*(Vector3 *)m[1] -= *(Vector3 *)m[0] * ((Vector3 *)m[0])->Dot(*(Vector3 *)m[1]);
+	Normalize(*(Vector3 *)m[1]);
+	SetCross(*(Vector3 *)m[2], *(Vector3 *)m[0], *(Vector3 *)m[1]);
 }
 
 // FUNCTION: FLATOUT 0x00502030

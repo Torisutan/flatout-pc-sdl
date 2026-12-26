@@ -46,6 +46,19 @@ __forceinline void AddCross(Vector3 &result, const Vector3 &a, const Vector3 &b)
 	result.z += z;
 }
 
+// name: inferred - takes the vector at right angles to both away, as the macro dCROSS of ODE 0.5 does with the operator -=
+// evidence: inline assembly - the same instructions in the same registers: 0x004aba80 and 0x004b60d0
+__forceinline void SubtractCross(Vector3 &result, const Vector3 &a, const Vector3 &b)
+{
+	// port: the same sums in the same order as the assembly
+	float x = a.y * b.z - a.z * b.y;
+	float y = a.z * b.x - a.x * b.z;
+	float z = a.x * b.y - a.y * b.x;
+	result.x -= x;
+	result.y -= y;
+	result.z -= z;
+}
+
 // name: inferred - moves a point into the space of the matrix, also in place (0x485cb0)
 // The original has inline assembly here. The order of the sums is that of its instructions
 __forceinline void TransformPoint(Vector3 &result, const Vector3 &v, const Matrix &matrix)
@@ -97,7 +110,7 @@ __forceinline void TransformPoint(Vector4 &result, const Vector4 &v, const Matri
 Vector3 Refract(Vector3 normal, Vector3 direction, float index);	// 0x004bafa0
 
 // name: inferred - turns a vector without moving it, also in place (0x480dc0), four floats, the last one stays
-// The original has inline assembly here. The order of the sums is that of its instructions
+// The original has inline assembly here: 50 places in 21 functions. The order of the sums is that of its instructions
 __forceinline void Rotate(Vector4 &result, const Vector4 &v, const Matrix &matrix)
 {
 	float x = v.x * matrix.m[0][0] + v.y * matrix.m[1][0] + v.z * matrix.m[2][0];
@@ -109,7 +122,7 @@ __forceinline void Rotate(Vector4 &result, const Vector4 &v, const Matrix &matri
 }
 
 // name: inferred - turns a vector without moving it, also in place (0x480dc0)
-// The original has inline assembly here. The order of the sums is that of its instructions
+// The original has inline assembly here: 50 places in 21 functions. The order of the sums is that of its instructions
 __forceinline void Rotate(Vector3 &result, const Vector3 &v, const Matrix &matrix)
 {
 	float x = v.x * matrix.m[0][0] + v.y * matrix.m[1][0] + v.z * matrix.m[2][0];
@@ -118,6 +131,19 @@ __forceinline void Rotate(Vector3 &result, const Vector3 &v, const Matrix &matri
 	result.x = x;
 	result.y = y;
 	result.z = z;
+}
+
+// name: inferred - the same for one vector in place, a form of its own with two pointers
+// evidence: inline assembly - the same instructions in the same registers, read and written through eax: 5 places in 5 functions, 0x00480dc0 and 0x0042c740 among them
+__forceinline void Rotate(Vector3 &v, const Matrix &matrix)
+{
+	// port: the same sums in the same order as the assembly
+	float x = v.x * matrix.m[0][0] + v.y * matrix.m[1][0] + v.z * matrix.m[2][0];
+	float y = v.x * matrix.m[0][1] + v.y * matrix.m[1][1] + v.z * matrix.m[2][1];
+	float z = v.x * matrix.m[0][2] + v.y * matrix.m[1][2] + v.z * matrix.m[2][2];
+	v.x = x;
+	v.y = y;
+	v.z = z;
 }
 
 // name: inferred - the other way round, from the world into the body, four floats, the last one stays

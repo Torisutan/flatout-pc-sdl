@@ -48,7 +48,7 @@ Every item is ticked with a note on what was checked. For all of them: `tools/tr
     Port with the original, each as the host: search, lobby, choice of the car, race, leaving. No reports from sanitizers
   - Not checked: more than two players, a game between a PC and the Raspberry Pi, internet games (GameSpy is gone)
 - [x] The newest state of the decompilation is merged
-  - 3f4be3b of 26 December 2026. All recordings equal. Look once more before the release
+  - d7bdee9 of 26 December 2026. All recordings equal with gcc and clang, and the states of 3000 steps on all 48 levels are the same as before the merge
 
 ## Hidden features
 - [x] A list of what the original contains but never finished or never shows (docs/HIDDEN_FEATURES.md): menu entries, scripts, settings, code without a caller
