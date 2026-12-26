@@ -126,3 +126,18 @@ Bugs of the retail game (v1.1) that came up while porting. Each one gets an entr
 - **What happens:** when the answer to a ping takes more than two seconds, the function returns without giving its lock back. The next time the other thread asks for the time, it waits for ever.
 - **Seen:** with a debugger, while a host was flooded with packets.
 - **Fix:** the lock is given back.
+
+## 14. A damaged device.cfg ends the game at the start
+
+- **Where:** `ReadDeviceConfig` 0x436e20 and `GameApplication::Start` 0x4384b0.
+- **What happens:** only size and version of the file are checked. Its numbers for mixing rate, speakers and language are used as an index into small tables.
+- **Seen:** with damaged files on purpose.
+- **Fix:** a file with impossible numbers counts as missing, and the dialog for the settings comes. Saved games have a check sum already.
+
+## 15. Two threads use the heap for texts at the same time
+
+- **Where:** the heaps 0x4d8750 to 0x4d8920, `NetworkManager::RemoveHandler` 0x490990 and the thread 0x4915c0.
+- **What happens:** while a level of a network game is loaded or freed, a second thread keeps the connection alive. It uses the same heaps for texts, which have no lock, and
+  it can hand a message to the race that the first thread is just deleting. Both can write into memory that belongs to something else by then.
+- **Seen:** with the thread sanitizer at the end of a race in the local network.
+- **Fix:** a lock for the heaps, the lock of the connection when a receiver of messages is added or removed, and that of the clock when it is read.

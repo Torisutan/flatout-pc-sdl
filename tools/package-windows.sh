@@ -17,7 +17,7 @@ SDL=$WORK/SDL3-$SDL_VERSION
 cmake -S "$SOURCE" -B flatout -G Ninja -DCMAKE_TOOLCHAIN_FILE="$SOURCE/port/windows/toolchain.cmake" -DCMAKE_PREFIX_PATH="$SDL/x86_64-w64-mingw32"
 cmake --build flatout > flatout-build.log || { grep -A5 error flatout-build.log | head -60; exit 1; }
 
-VERSION=$(sed -n 's/^project(flatout VERSION \([0-9]*\.[0-9]*\).*/\1/p' "$SOURCE/CMakeLists.txt")
+VERSION=$(sed -n 's/^project(flatout VERSION \([0-9.]*\).*/\1/p' "$SOURCE/CMakeLists.txt")
 NAME=flatout-sdl-$VERSION-windows-x64
 rm -rf "$NAME"; mkdir -p "$NAME/licenses"
 x86_64-w64-mingw32-objcopy --only-keep-debug flatout/flatout.exe "$NAME.debug"

@@ -3,7 +3,7 @@
 An SDL3 port of *FlatOut*, the PC game from 2004, based on my decompilation,
 [flatout-pc-decomp](https://github.com/Torisutan/flatout-pc-decomp).
 
-The whole game runs on 64-bit Linux, on PCs and ARM: career, races, derbies, stunts, network games, with keyboard, gamepads and wheels. Splitscreen, which the original
+The whole game runs on 64-bit Linux, on PCs and ARM, and on 64-bit Windows: career, races, derbies, stunts, network games, with keyboard, gamepads and wheels. Splitscreen, which the original
 never finished, works too. The physics are bit-identical to the original in all 15 recorded races, derbies and stunts.
 
 **To play:** get the package from the [releases](https://github.com/Torisutan/flatout-pc-sdl/releases) and read [docs/PLAYERS.md](docs/PLAYERS.md), which also has the known problems.
@@ -12,7 +12,7 @@ You need your own copy of the game. There are no game files in this repo.
 
 ## Goals
 
-- Runs natively on other systems than Windows. Linux comes first; Windows, macOS and ARM after that. Consoles like the Wii and PSP are planned for later.
+- Runs natively on other systems than Windows. Linux came first, on PCs and ARM, then Windows; macOS after that. Consoles like the Wii and PSP are planned for later.
 - The simulation is bit-identical to v1.1: same input, same race. Video and sound are as close as possible.
 - OpenGL first, with rendering, sound, input and files behind interfaces, so that other backends can be added.
 
@@ -28,7 +28,8 @@ You need your own copy of the game. There are no game files in this repo.
 - [x] A choice of language, resolution, antialiasing and sound device at the first start or with `-setup`
 - [x] Splitscreen, which the original has in its files but never finished
 - [x] 64-bit Linux, also on ARM
-- [ ] Windows, macOS
+- [x] 64-bit Windows
+- [ ] macOS
 - [x] Multiplayer in the local network
 - [x] A package for Linux
 
@@ -44,7 +45,7 @@ ninja -C build
 build/flatout --data FOLDER_OF_THE_GAME
 ```
 
-Without `--data` it looks for the game itself. `tools/package.sh` makes the package of the releases, GitHub runs it for every commit. `-DSTRICT=ON` shows all warnings, see
+Without `--data` it looks for the game itself. `tools/package.sh` and `tools/package-windows.sh` make the packages of the releases, GitHub runs it for every commit. `-DSTRICT=ON` shows all warnings, see
 [docs/COMPILER_WARNINGS.md](docs/COMPILER_WARNINGS.md).
 
 `-DBUILD_32=ON` builds with 32 bits like the original, which needs SDL3 with 32 bits (`lib32-sdl3` on Arch Linux).
@@ -91,5 +92,6 @@ The branch `upstream` is the decompilation, unchanged. It's merged into `main`, 
 
 ## License
 
-See [LICENSE](LICENSE) and [THIRD_PARTY.md](THIRD_PARTY.md). FlatOut is a trademark of its respective holder. This project isn't affiliated with or endorsed by
+The port layer (`port/`, `tools/`, `docs/`) is under the MIT License. The reconstructed code of the game (`src/`, `include/`) isn't ours to license, see [LICENSE](LICENSE).
+Parts of others are in [THIRD_PARTY.md](THIRD_PARTY.md). FlatOut is a trademark of its respective holder. This project isn't affiliated with or endorsed by
 Bugbear Entertainment or the game's publishers.

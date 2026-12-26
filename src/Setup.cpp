@@ -68,6 +68,16 @@ static LRESULT SendDlgItemText(HWND dialog, int item, UINT message, WPARAM wPara
 	return SendDlgItemMessageA(dialog, item, message, wParam, (LPARAM)g_dialogText);
 }
 
+// port: whether the numbers of the file can be used as an index
+static bool IsValid(const DeviceConfig &config)
+{
+	bool hasLanguage = false;
+	for (int i = 0; i < g_numLanguages; i++)
+		hasLanguage |= config.m_language == g_languages[i];
+	return hasLanguage && config.m_mixRate >= 0 && config.m_mixRate < 4 && config.m_speakerMode >= 0 && config.m_speakerMode < 6
+		&& memchr(config.m_soundDriverName, 0, sizeof(config.m_soundDriverName));
+}
+
 // FUNCTION: FLATOUT 0x00436e20
 // name: inferred - returns 0 when there is no usable file, then the defaults are set
 int ReadDeviceConfig(const char *fileName)
@@ -81,7 +91,7 @@ int ReadDeviceConfig(const char *fileName)
 		if (size == sizeof(g_deviceConfig))
 		{
 			file.Read(&g_deviceConfig, size);
-			if (g_deviceConfig.m_version == DEVICE_CONFIG_VERSION)
+			if (g_deviceConfig.m_version == DEVICE_CONFIG_VERSION && IsValid(g_deviceConfig))	// port: only the version, RETAIL BUG 14
 				found = 1;
 		}
 		file.Close();

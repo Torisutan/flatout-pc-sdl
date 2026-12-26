@@ -1,6 +1,7 @@
 // What the C library of Visual C++ does differently: random numbers and text with characters of 16 bits.
 #include <ctype.h>
 #include <stdarg.h>
+#include <mutex>
 #include <string>
 #include <windows.h>
 #include "Port.h"
@@ -9,10 +10,24 @@ static __thread unsigned int s_random = 1;	// every thread has its own, like in 
 
 typedef std::basic_string<wchar_t, PortWideTraits> WideText;
 
+static std::mutex s_heapLock;			// needs no constructor, so it works before all global objects
+static __thread int s_heapDepth;		// the functions of the heap call each other
+
 extern "C"
 {
 #undef malloc
 void *PortMalloc(size_t size) { return calloc(1, size); }
+
+void PortLockHeaps()
+{
+	if (s_heapDepth++ == 0)
+		s_heapLock.lock();
+}
+void PortUnlockHeaps()
+{
+	if (--s_heapDepth == 0)
+		s_heapLock.unlock();
+}
 
 int PortRand()
 {

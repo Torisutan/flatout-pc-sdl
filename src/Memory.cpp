@@ -35,6 +35,7 @@ void PointerArray::Grow()
 // name: inferred - takes a block of the free list and returns its real size
 void *Heap::Alloc(unsigned int size, unsigned int *blockSize)
 {
+	HeapLock lock;	// port
 	unsigned int needed = GetBlockSize(size);
 	if (needed < sizeof(HeapBlock))
 		needed = sizeof(HeapBlock);
@@ -80,6 +81,7 @@ void *Heap::Alloc(unsigned int size)
 // name: inferred - puts memory back into the sorted free list and joins it with its neighbours
 void Heap::Free(void *memory, unsigned int size)
 {
+	HeapLock lock;	// port
 	HeapBlock *block = (HeapBlock *)memory;
 	size += ((unsigned char *)memory)[size];
 	if (!m_free)
@@ -127,6 +129,7 @@ void Heap::Free(void *memory, unsigned int size)
 // name: inferred - behaves like realloc, but is told the old size
 void *Heap::Realloc(void *memory, unsigned int oldSize, unsigned int newSize)
 {
+	HeapLock lock;	// port
 	unsigned char *bytes = (unsigned char *)memory;
 	if (!memory)
 		return Alloc(newSize);

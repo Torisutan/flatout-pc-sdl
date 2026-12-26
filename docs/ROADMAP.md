@@ -4,17 +4,18 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
 
 - **Windows**, 64 bits, built on Linux with MinGW (`tools/package-windows.sh`)
   - [x] Builds, and all 15 recordings are bit-identical (with Wine). Menus, garage, start of a race and F12 were seen with Wine
-  - [ ] Sound, gamepads, network and the choice of the folder tried on a real Windows, then a release with it
+  - [ ] Sound, gamepads, network and the choice of the folder tried on a real Windows. Released in 0.1.1 without that, at the wish of the owner
 - **Hardening**
   - [x] Address and undefined behaviour sanitizers with their strictest settings: no report in the 15 recordings, all 48 levels and network races
   - [x] Damaged packets and a flood of made up ones against a host, in the lobby and in the race: found bugs 12 and 13 of [RETAIL_BUGS.md](RETAIL_BUGS.md), fixed
   - [x] Thread sanitizer from the start to the grid of a race: only reports inside of the software renderer of Mesa
   - [x] `-Weverything` of clang: the kinds that can be bugs are looked through, the rest is style
-  - [ ] A use of freed memory, seen twice in the client while the host hung because of bug 13. Not seen again since that is fixed, the cause is not known
-  - [ ] Thread sanitizer in a network race and with splitscreen
-  - [ ] Memory leaks at a normal end
-  - [ ] Damaged saves and settings
-  - [ ] `-fanalyzer` for the files of the game: gcc 16 ends with an internal error in many of them, only the others are looked through
+  - [x] Thread sanitizer in a network race from the lobby to the end, and with splitscreen: found bug 15, two threads that use the same heap and a race that is just being
+        deleted. No report after the fix
+  - [x] A use of freed memory, seen twice in the client while the host hung because of bug 13: bug 15 fits, it was not seen again since. Not proven, because it could not be repeated
+  - [x] Memory leaks at a normal end, after a race: 48 bytes, one object of the menu scripts
+  - [x] Damaged saves and settings, cut off, with single wrong bytes and random: found bug 14, `device.cfg` with impossible numbers. Saved games have a check sum
+  - [x] `-fanalyzer` for the files of the game, with gcc 14 because gcc 16 ends with an internal error: about 20 of the most suspicious of 138 reports were checked in the code, none is a bug
 - **Launchers**: a `recomplauncher.json` in the release, an AppImage, and one folder for everything the game writes when a launcher names it (`RECOMPLAUNCHER_DATA`)
 - **Widescreen**: more to see at the sides instead of a stretched picture, menus and displays keep their shape
 - **Frame rate apart from the simulation**: the simulation keeps its steps of 10 ms, the picture is drawn as often as the screen can show it, with positions between two steps

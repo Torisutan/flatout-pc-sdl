@@ -1,13 +1,13 @@
 # FlatOut SDL
 
-*FlatOut* from 2004 as a native program for Linux. The races are calculated bit by bit as in version 1.1 of the original for Windows.
+*FlatOut* from 2004 as a native program for Linux and Windows, both with 64 bits. The races are calculated bit by bit as in version 1.1 of the original.
 Source, news and bug reports: https://github.com/Torisutan/flatout-pc-sdl
 
 **You need your own copy of the game.** Nothing of it is in this package.
 
 ## What you need
 
-- Linux with 64 bits (x86-64 or ARM), glibc 2.34 or newer: Ubuntu 22.04, Debian 12, Fedora 36, SteamOS 3 and everything after them
+- Linux with 64 bits (x86-64 or ARM), glibc 2.34 or newer: Ubuntu 22.04, Debian 12, Fedora 36, SteamOS 3 and everything after them. Or Windows 10 or 11 with 64 bits
 - Graphics with OpenGL 3.3, or 3.1 with `GL_ARB_sampler_objects`, like the Raspberry Pi 4
 - The files of the game with the patch 1.1
 
@@ -15,10 +15,10 @@ Source, news and bug reports: https://github.com/Torisutan/flatout-pc-sdl
 
 1. Install the game. The one on Steam works. Steam on Linux only downloads it when Proton is turned on for it (Properties, Compatibility).
 2. The game on Steam is version 1.0. Put the files of the patch 1.1 into its folder: `patch1.bfs`, `patch.ini` and its `flatout.exe`. Copies from a disc need the patch as well.
-3. Start `./flatout-sdl`. It looks for the game in the current folder, next to itself and in the folders of Steam. If it finds nothing, it asks for the folder. `--data FOLDER` names it directly.
+3. Start `./flatout-sdl`, on Windows `flatout-sdl.exe`, after unpacking everything. It looks for the game in the current folder, next to itself and in the folders of Steam. If it finds nothing, it asks for the folder. `--data FOLDER` names it directly.
 4. The first start asks for language, resolution and sound. `./flatout-sdl -setup` shows this window again.
 
-Saved games, options and pictures are in `~/.local/share/flatout-sdl`. Saved games that are in the folder of the game are copied there at the first start, the
+Saved games, options and pictures are in `~/.local/share/flatout-sdl`, on Windows in `%APPDATA%\flatout-sdl`. Saved games that are in the folder of the game are copied there at the first start, the
 folder of the game itself is never changed. Both programs read each other's saved games.
 
 ## Keys
@@ -52,6 +52,7 @@ Games in the local network work, also together with the original version 1.1 (te
 
 - The picture is 4:3 as in the original. Widescreen, more frames per second than the simulation has steps and more options are planned for later versions.
 - On a gamepad the prompts still show Enter and Esc.
+- The version for Windows is new. All recorded races are the same there, but sound, gamepads and network games were only tried with Wine or not at all.
 - Not tested yet: two real gamepads in splitscreen, more than two players in a network game, more than one screen, a real steering wheel.
 - On a Raspberry Pi 4 a race has about 25 frames per second.
 

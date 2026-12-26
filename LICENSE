@@ -1,10 +1,44 @@
-Copyright (c) 2026 the flatout-pc-sdl contributors. All rights reserved.
+This repository has two parts with different terms.
 
-No permission is granted to use, copy, modify, merge, publish, distribute, sublicense, or sell copies of the
-contents of this repository, except as permitted by GitHub's Terms of Service for viewing and forking public
-repositories.
+1. The port layer: the folders port/ and tools/, CMakeLists.txt, .github/ and docs/
+===================================================================================
 
-FlatOut is a trademark of its respective holder. This repository contains no code or data from the original game and
-is not affiliated with or endorsed by Bugbear Entertainment or the game's publishers.
+MIT License
 
-Parts that come from other authors are under the terms given in THIRD_PARTY.md.
+Copyright (c) 2026 the flatout-pc-sdl contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+2. The game code: the folders src/ and include/
+===============================================
+
+This code was reconstructed from the program of the game FlatOut. The rights
+in the original game belong to its owners, so the contributors cannot license
+it, and the MIT License above does not cover it. The programs in the releases
+contain this code too.
+
+Other parts
+===========
+
+third_party/ and the parts named in THIRD_PARTY.md are under the terms of
+their authors.
+
+FlatOut is a trademark of its respective holder. This repository contains no
+data from the original game and is not affiliated with or endorsed by Bugbear
+Entertainment or the game's publishers. To play, you need your own copy of it.

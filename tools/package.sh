@@ -22,7 +22,7 @@ cmake --install sdl > /dev/null
 cmake -S "$SOURCE" -B flatout -G Ninja -DSTATIC_SDL=ON -DCMAKE_PREFIX_PATH="$WORK/prefix"
 cmake --build flatout > flatout-build.log || { grep -A5 error flatout-build.log | head -60; exit 1; }
 
-VERSION=$(sed -n 's/^project(flatout VERSION \([0-9]*\.[0-9]*\).*/\1/p' "$SOURCE/CMakeLists.txt")
+VERSION=$(sed -n 's/^project(flatout VERSION \([0-9.]*\).*/\1/p' "$SOURCE/CMakeLists.txt")
 NAME=flatout-sdl-$VERSION-linux-$(uname -m)
 rm -rf "$NAME"; mkdir "$NAME"
 objcopy --only-keep-debug flatout/flatout "$NAME.debug"

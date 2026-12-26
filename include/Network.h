@@ -564,8 +564,21 @@ public:
 		m_totalTime += m_timer.m_frameTime;
 		LeaveCriticalSection(&m_lock);
 	}
-	int GetTime() const { return m_timer.m_time; }
-	unsigned int GetTotalTime() const { return m_totalTime; }
+	// port: with the lock, other threads call Update
+	int GetTime() const
+	{
+		EnterCriticalSection((CRITICAL_SECTION *)&m_lock);
+		int time = m_timer.m_time;
+		LeaveCriticalSection((CRITICAL_SECTION *)&m_lock);
+		return time;
+	}
+	unsigned int GetTotalTime() const
+	{
+		EnterCriticalSection((CRITICAL_SECTION *)&m_lock);
+		unsigned int time = m_totalTime;
+		LeaveCriticalSection((CRITICAL_SECTION *)&m_lock);
+		return time;
+	}
 
 	Timer m_timer;				// +0x20
 	unsigned int m_totalTime;	// +0x40, name: inferred - sum of the times between two calls of Update
@@ -1491,13 +1504,17 @@ public:
 	// name: inferred - expanded in the constructor of Session 0x4974c0
 	template <class T> void AddHandler(T *object, void (T::*function)(const NetworkMessage *message, const MessageSender &sender))
 	{
+		// port: the thread of Network calls the handlers under this lock, the original does not take it here (RETAIL BUG 15)
+		EnterCriticalSection(&m_transport->m_lock);
 		m_handlers.Add(new MemberHandler<T>(object, function));
+		LeaveCriticalSection(&m_transport->m_lock);
 	}
 	// name: inferred - called by the destructor of Session 0x497630
 	// INSTANCE: FLATOUT 0x0049a2a0 ??$RemoveHandler@VSession@@@NetworkManager@@QAEXPAVSession@@P81@AEXPBUNetworkMessage@@ABUMessageSender@@@Z@Z
 	template <class T> void RemoveHandler(T *object, void (T::*function)(const NetworkMessage *message, const MessageSender &sender))
 	{
 		MemberHandler<T> handler(object, function);
+		EnterCriticalSection(&m_transport->m_lock);	// port
 		for (MessageHandler **position = m_handlers.m_begin; position != m_handlers.m_end; position++)
 		{
 			if ((*position)->IsEqual(handler))
@@ -1507,6 +1524,7 @@ public:
 				break;
 			}
 		}
+		LeaveCriticalSection(&m_transport->m_lock);	// port
 	}
 
 	DWORD m_threadId;		// +0x00, name: inferred - last argument of CreateThread in 0x494c00

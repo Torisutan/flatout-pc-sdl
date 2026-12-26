@@ -119,6 +119,15 @@ struct HeapChunk
 };
 
 // name: inferred - first-fit heap; the byte behind the requested size holds the number of unused bytes of the block
+// port: two threads use the heaps in a network game, the original has no lock (RETAIL BUG 15)
+extern "C" void PortLockHeaps();
+extern "C" void PortUnlockHeaps();
+struct HeapLock
+{
+	HeapLock() { PortLockHeaps(); }
+	~HeapLock() { PortUnlockHeaps(); }
+};
+
 class Heap
 {
 public:
@@ -147,6 +156,7 @@ public:
 	// name: inferred - makes all chunks free again, expanded in 0x4a4040
 	void FreeAll()
 	{
+		HeapLock lock;	// port
 		HeapChunk *chunk = m_chunks;
 		m_free = NULL;
 		while (chunk)
