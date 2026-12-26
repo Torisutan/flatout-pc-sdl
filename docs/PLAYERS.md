@@ -31,6 +31,11 @@ With [RecompLauncher](https://recomplauncher.com) choose the folder of the game 
 | F12 | saves a picture, in a race |
 | Arrows, space, Ctrl | drive, handbrake, nitro. The rest and gamepads can be set in the options |
 
+## Frame rate
+
+A race is drawn as often as the screen can show it, also with more than 100 Hz. The driving itself is calculated in the same steps as in the original and does not change.
+The picture is up to a hundredth of a second behind. Start with `FLATOUT_SMOOTH=0` in the environment for the pictures of the original.
+
 ## Widescreen
 
 The settings (`-setup`) have wide sizes such as 1920 x 1080. The view gets wider and nothing is stretched. The films and a few pictures are 4:3 and keep their shape.
@@ -57,7 +62,7 @@ Games in the local network work, also together with the original version 1.1 (te
 
 ## Known problems
 
-- More frames per second than the simulation has steps and more options are planned for later versions.
+- More options for the graphics are planned for later versions.
 - On a gamepad the prompts still show Enter and Esc.
 - The version for Windows is new. All recorded races are the same there, but sound, gamepads and network games were only tried with Wine or not at all.
 - Not tested yet: two real gamepads in splitscreen, more than two players in a network game, more than one screen, a real steering wheel.

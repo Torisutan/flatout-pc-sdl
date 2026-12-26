@@ -4,6 +4,7 @@
 #define NODETREE_H
 
 #include "DynamicObject.h"
+#include "Smooth.h"
 
 enum
 {
@@ -13,6 +14,8 @@ enum
 // name: inferred - puts a node into the list of 0x006c44dc once, expanded in 0x42e490, 0x4c0340 and 0x4ef8e0
 inline void AddFlaggedNode(SceneNode *node)
 {
+	if (g_smoothing)	// port
+		SmoothNodeMoved(node);
 	if (!(node->m_flags & 1) && node->m_place)
 	{
 		node->m_flags |= 1;

@@ -196,6 +196,16 @@ The game keeps drawing for a screen of 4 to 3: `m_width` and `m_height` of the d
 `g_widening` the whole width divided by `m_width`. `RenderDevice::SetViewport` and the projection of `Unk40` (drawing in pixels) are the two places that know the whole screen, and
 `ViewVolume::Widen` makes a view of the scene wider. `GetScreenArea` includes the room at the sides, so that displays go to the edges. With 4 to 3 all of this does nothing.
 
+## Pictures between the steps
+
+`port/game/Smooth.cpp`. The original draws after each update, so at most 100 times a second. Here the picture shows the moment 10 ms ago: `AddFlaggedNode` reports what moves,
+`SmoothStep` remembers its last two places, `BeginSmoothPicture` puts everything between them and `EndSmoothPicture` back to the same bits. Between both only drawing may happen.
+`RaceLoop::DrawBetweenSteps` draws once more when no step is due. `FLATOUT_SMOOTH=0` turns it off, `FO_BETWEEN=2` draws two more pictures after each step of a replay.
+
+**The picture is not free of effects on the simulation:** `ParticleRenderer::ChooseDetail` lets only those systems make particles that were seen, and these take numbers from the generator
+of the computer drivers. So `CountVisible` asks the view of the original again: the exact place of the camera and 4 to 3. Whoever changes what is drawn, compares the recordings
+with it: a `device.cfg` with a wide size in the folder `Savegame` of the recordings, and `FO_BETWEEN`.
+
 ## Windows
 
 The build for Windows uses the same headers of `port/include`, not those of Windows. Functions that Windows has too get other names (`port/include/names.h`), because the libraries of the compiler

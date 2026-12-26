@@ -511,6 +511,7 @@ void ActiveNodes::Remove(SceneNode *node)
 // name: inferred - destructor, stores the vtable; forgets the node in the list of the nodes with flag 1
 SceneNode::~SceneNode()
 {
+	SmoothNodeGone(this);	// port
 	if (m_flags & 1)
 	{
 		SceneNode **p = g_flaggedNodes.Begin();

@@ -1965,6 +1965,86 @@ void ParticleRenderer::Draw(const CameraView *view, Material *material, float ne
 	DrawStrips(view);
 }
 
+// port: see DrawUncounted
+struct ParticleCounts
+{
+	unsigned int m_unk48;
+	unsigned int m_numDrawn;
+	float m_unk50;
+};
+
+// port: Draw without what ChooseDetail reads afterwards
+void ParticleRenderer::DrawUncounted(const CameraView *view, Material *material, float nearDistance, const Car *hiddenCar)
+{
+	static Array<ParticleCounts> counts;
+	unsigned int count = m_unk4.GetCount();
+	counts.Clear();
+	counts.Resize(count);
+	unsigned int i;
+	for (i = 0; i < count; i++)
+	{
+		const ParticleSystem *system = m_unk4[i];
+		counts[i].m_unk48 = system->m_unk48;
+		counts[i].m_numDrawn = system->m_numDrawn;
+		counts[i].m_unk50 = system->m_unk50;
+	}
+	Draw(view, material, nearDistance, hiddenCar);
+	for (i = 0; i < count; i++)
+	{
+		ParticleSystem *system = m_unk4[i];
+		system->m_unk48 = counts[i].m_unk48;
+		system->m_numDrawn = counts[i].m_numDrawn;
+		system->m_unk50 = counts[i].m_unk50;
+	}
+}
+
+// port: what Draw and DrawSprites leave behind for ChooseDetail, without a picture. It decides which systems get new particles, these take numbers from the
+// generator that the computer drivers use too, so the view of the original has to be asked and not the wider or later one of the picture
+void ParticleRenderer::CountVisible(const CameraView *view, float nearDistance, const Car *hiddenCar)
+{
+	if (!m_initialized)
+		Init();
+	FindVisible(view, hiddenCar);
+	const Matrix &matrix = view->m_worldMatrix;
+	g_particleViewPosition = *(const Vector3 *)matrix.m[3];
+	g_particleViewPlane.x = matrix.m[2][0];
+	g_particleViewPlane.y = matrix.m[2][1];
+	g_particleViewPlane.z = matrix.m[2][2];
+	g_particleViewPlane.w = -(matrix.m[2][0] * matrix.m[3][0] + matrix.m[2][1] * matrix.m[3][1] + matrix.m[2][2] * matrix.m[3][2]);
+	g_particleNearDistance = nearDistance;
+	g_particleFarDistance = view->m_farClipping;
+	int numSprites = 0;
+	ParticleSystem **end = m_systems.End();
+	ParticleSystem **next;
+	for (next = m_systems.Begin(); next != end; next++)
+	{
+		ParticleSystem *system = *next;
+		system->m_unk48 = 0;
+		Vector3 difference = *(const Vector3 *)view->m_matrix.m[3] - system->m_bounds.m_center;
+		float distance = difference.Length() - system->m_bounds.m_radius;
+		if (distance < system->m_unk50)
+			system->m_unk50 = distance;
+		numSprites += system->m_numParticles;
+	}
+	if (numSprites == 0)
+		return;
+	if (numSprites > 4096)
+		numSprites = 4096;
+	g_particleDistances.Clear();
+	g_particleSprites.Clear();
+	g_particleSprites.Resize(numSprites);
+	g_particleDistances.Resize(numSprites);
+	g_numParticleSprites = 0;
+	float width = g_displayAdapter->m_width * (1.0f / 3.0f);
+	g_particleSizeScale = 1.5707964f / view->m_fov * width;
+	for (next = m_systems.Begin(); next != end; next++)
+	{
+		if ((int)(g_numParticleSprites + (*next)->m_numParticles) > numSprites)
+			break;
+		(*next)->Draw(63);
+	}
+}
+
 // FUNCTION: FLATOUT 0x004767a0
 // name: inferred - collects the sprites of all visible systems and draws them from far to near
 void ParticleRenderer::DrawSprites(const CameraView *view)

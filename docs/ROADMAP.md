@@ -23,8 +23,12 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
 - **Widescreen**
   - [x] Sizes such as 1920 x 1080 and 3440 x 1440 in the settings, the first start takes the shape of the desktop. The view gets wider and is not stretched, for one player and with
         splitscreen, in the menus and the garage. Times, position, map and gauges are at the edges. Films, loading pictures and the background of "Select race" stay 4 to 3.
-        Pictures of 16 to 9 and 21 to 9 looked at, and a race with a wide picture is calculated bit by bit as one without
-- **Frame rate apart from the simulation**: the simulation keeps its steps of 10 ms, the picture is drawn as often as the screen can show it, with positions between two steps
+        Pictures of 16 to 9 and 21 to 9 looked at, and the 15 recordings are calculated bit by bit the same with a wide picture
+- **Frame rate apart from the simulation**
+  - [x] The race is drawn as often as the screen shows a picture, between the steps of 10 ms, and evenly at 60 Hz too. Cars, wheels, drivers, loose parts, objects of the track, shadows and
+        cameras are put to a place between the last two steps and back again. All 15 recordings stay the same bit by bit with two more pictures after each step, and in widescreen.
+        Measured in a race with 60, 144 and 240 pictures in a second: half of them are less than 0.2 ms beside the right moment. Not seen on a real screen with more than 60 Hz
+  - [ ] The menu, which is drawn as in the original
 - **Longer draw distance**: the game files let small things vanish between 50 and 450 m and plants at 150 m, and the far plane follows the option for the visibility. A factor on top,
   for the picture only: what the physics simulates must not depend on it
 - **More graphics options**: every size of the desktop, quality of shadows, reflections and textures, vertical sync, limit of the frame rate

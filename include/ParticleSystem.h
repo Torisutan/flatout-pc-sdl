@@ -485,6 +485,8 @@ public:
 	void Remove(ParticleSystem *system);
 	void Update(int timeStep);
 	void ChooseDetail();	// 0x00475ff0
+	void DrawUncounted(const CameraView *view, Material *material, float nearDistance, const Car *hiddenCar);	// port
+	void CountVisible(const CameraView *view, float nearDistance, const Car *hiddenCar);	// port
 	void Init();
 	void FindVisible(const CameraView *view, const Car *hiddenCar);
 	void Draw(const CameraView *view, Material *material, float nearDistance, const Car *hiddenCar);

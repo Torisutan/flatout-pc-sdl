@@ -21,6 +21,8 @@ static HWND s_window;	// the one with a picture
 bool HasPicture() { return s_picture; }
 void ChoosePicture(bool picture) { s_picture = picture; }
 
+static bool s_waitsForScreen;
+
 bool OpenGlWindow(HWND window)
 {
 	if (!window || !window->m_window)
@@ -44,13 +46,22 @@ bool OpenGlWindow(HWND window)
 		return false;
 	}
 	s_window = window;
-	if (IsReplay() || !SDL_GL_SetSwapInterval(1))
+	s_waitsForScreen = !IsReplay() && SDL_GL_SetSwapInterval(1);
+	if (!s_waitsForScreen)
 		SDL_GL_SetSwapInterval(0);
 	return true;
 }
 void *FindGlFunction(const char *name) { return (void *)SDL_GL_GetProcAddress(name); }
 void GetWindowPixels(int &width, int &height) { SDL_GetWindowSizeInPixels(s_window->m_window, &width, &height); }
 void SwapWindow() { SDL_GL_SwapWindow(s_window->m_window); }
+void WaitPrecisely(unsigned int microseconds) { SDL_DelayPrecise(microseconds * 1000ull); }
+unsigned int GetScreenPeriod()
+{
+	if (s_waitsForScreen && !(SDL_GetWindowFlags(s_window->m_window) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN | SDL_WINDOW_OCCLUDED)))
+		return 0;
+	const SDL_DisplayMode *mode = s_window ? SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(s_window->m_window)) : NULL;
+	return mode && mode->refresh_rate > 1.0f ? (unsigned int)(1000000.0f / mode->refresh_rate) : 16667;
+}
 
 // Keys are found by their place on the keyboard, letters by what is printed on them
 static int GetVirtualKey(const SDL_KeyboardEvent &event)

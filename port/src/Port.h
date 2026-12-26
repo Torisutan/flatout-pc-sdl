@@ -24,6 +24,7 @@ const unsigned int REPLAY_START = 1000000;	// the first value of GetClock
 unsigned int GetClock();			// milliseconds
 unsigned long long GetPreciseClock();	// microseconds
 void SleepClock(unsigned int time);
+void WaitPrecisely(unsigned int microseconds);
 long long GetTimeOfDay();
 
 // Called whenever the game has fetched all messages, which it does once per frame
@@ -46,6 +47,7 @@ bool OpenGlWindow(HWND__ *window);
 void *FindGlFunction(const char *name);
 void GetWindowPixels(int &width, int &height);
 void SwapWindow();
+unsigned int GetScreenPeriod();	// microseconds, 0 when SwapWindow waits for the screen
 void ShowPictureAgain();		// the last one, when the game stands still
 bool PortIsNetworkGame();
 

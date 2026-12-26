@@ -296,6 +296,8 @@ void Car::UpdateNodes()
 		{
 			m_unk1D30->m_matrix = body->m_worldMatrix;
 			m_unk1D30->m_worldMatrix = body->m_worldMatrix;
+			if (g_smoothing)	// port
+				SmoothNodeMoved(m_unk1D30);
 		}
 	}
 	for (int i = 0; i < 4; i++)
@@ -306,6 +308,8 @@ void Car::UpdateNodes()
 		{
 			node->m_matrix = m_wheels[i].m_matrix;
 			node->m_worldMatrix = m_wheels[i].m_worldMatrix;
+			if (g_smoothing)	// port
+				SmoothNodeMoved(node);
 		}
 	}
 	m_shadow->Update();

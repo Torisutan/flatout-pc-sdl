@@ -26,6 +26,7 @@
 #include "Random.h"
 #include "RenderDevice.h"
 #include "Replay.h"
+#include "Smooth.h"
 #include "SceneRenderer.h"
 #include "Session.h"
 #include "Scoring.h"
@@ -218,6 +219,54 @@ int RaceLoop::Run(Race *race)
 	return result;
 }
 
+// port: one more picture of the last step, seen a little later. The same calls as in Drive, but none that changes anything. False: not in this menu
+bool RaceLoop::DrawBetweenSteps(SceneRenderer *renderer, CameraView **views, int isReplay, int &menuState)
+{
+	if (menuState != INGAMEMENU_NONE && menuState != INGAMEMENU_COUNTDOWN && menuState != INGAMEMENU_REPLAY && menuState != INGAMEMENU_FINISH)
+		return false;
+	if (g_raceSpeed == RACESPEED_STOPPED)
+		return false;
+	float zoom[4];
+	int i;
+	for (i = 0; i < m_race->m_numViewports; i++)
+	{
+		Player *player = m_race->GetLocalPlayer(i);
+		float noise = player->m_unk4C0;
+		zoom[i] = !player->m_unk33C && noise > 0.25f ? (noise - 0.25f) * 4.0f * 0.3f + 1.0f : 1.0f;
+	}
+	RenderDevice *device = g_displayAdapter;
+	if (!device->BeginFrame(m_race->GetTime() * 0.001f - GetSmoothDelay()))
+		return false;
+	g_isBetweenSteps = true;
+	BeginSmoothPicture();
+	renderer->DrawRace(views, !isReplay, zoom);
+	EndSmoothPicture();
+	g_isBetweenSteps = false;
+	device->ResetWorldMatrix();
+	device->Unk40();
+	device->Unk84(0);
+	if (!isReplay)
+	{
+		for (i = 0; i < m_race->GetNumLocalPlayers(); i++)
+			m_race->GetLocalPlayer(i)->Unk30();
+	}
+	if (m_track->m_ingameMap && g_settings.m_ingameMap)
+		m_track->m_ingameMap->Draw(m_race);
+	if (!isReplay)
+		g_scoringManager->m_scoring->Unk24();
+	m_race->Unk28();
+	int songTime = m_race->m_unk1E24C - g_songStartTime;
+	if (songTime > 0 && songTime < 5000 && g_settings.m_ingameMusicVolume > 0)
+		DrawSong(songTime, 5000);
+	if (menuState != INGAMEMENU_NONE)
+		menuState = m_menu->Update(menuState);
+	device->Unk44();
+	device->EndFrame();
+	device->Present();
+	WaitForScreen();
+	return true;
+}
+
 // FUNCTION: FLATOUT 0x00452470
 // name: inferred - runs the race or its replay until it ends, the result says what comes next
 int RaceLoop::Drive(SceneRenderer *renderer, int isReplay)
@@ -283,6 +332,7 @@ int RaceLoop::Drive(SceneRenderer *renderer, int isReplay)
 		g_raceSpeed = 0;
 	}
 	m_paused = false;
+	StartSmoothing();	// port
 	int isFirstFrame = 1;
 	RaceClock clock;
 	clock.Reset();
@@ -356,6 +406,12 @@ int RaceLoop::Drive(SceneRenderer *renderer, int isReplay)
 		if (time < step)
 		{
 			restTime = time;
+			if (g_smoothing && !m_paused)	// port
+			{
+				SetSmoothTime(time + clock.m_average.m_rest * 0.125f, step);
+				if (DrawBetweenSteps(renderer, views, isReplay, menuState))
+					continue;
+			}
 			if (time < step / 2)
 				Sleep(1);
 			continue;
@@ -363,6 +419,7 @@ int RaceLoop::Drive(SceneRenderer *renderer, int isReplay)
 		g_controllerManager->Poll();
 		restTime = time % step;
 		time -= restTime;
+		unsigned int realTime = time;	// port
 		Race *race = m_race;
 		race->m_unk1E250 += time;
 		if (g_game->m_gameMode == GAMEMODE_SINGLEPLAYER && m_unk4)
@@ -396,7 +453,8 @@ int RaceLoop::Drive(SceneRenderer *renderer, int isReplay)
 		if (KeyboardController::IsKeyPressed('P') && g_game->m_eventType != EVENTTYPE_STUNT && g_raceSpeed == 0 && g_settings.m_unk24)
 			race->GetLocalPlayer(0)->m_car->Unk414580(10.0f);
 		UpdateCameraButtons();
-		if (!m_paused && g_raceSpeed != RACESPEED_STOPPED)
+		bool isMoving = !m_paused && g_raceSpeed != RACESPEED_STOPPED;	// port
+		if (isMoving)
 			m_race->Update(time);
 		if (isReplay)
 		{
@@ -426,6 +484,13 @@ int RaceLoop::Drive(SceneRenderer *renderer, int isReplay)
 			if (view->m_nearClipping < 0.05f)
 				view->m_nearClipping = 0.05f;
 		}
+		if (isMoving)	// port
+		{
+			SmoothStep(views, numViews, realTime, time);
+			SetSmoothTime(restTime + clock.m_average.m_rest * 0.125f, step);
+		}
+		else
+			SetSmoothStill();
 		for (i = 0; i < m_race->GetNumLocalPlayers(); i++)
 		{
 			Car *car = m_race->GetLocalPlayer(i)->m_car;
@@ -443,9 +508,11 @@ int RaceLoop::Drive(SceneRenderer *renderer, int isReplay)
 				zoom[i] = 1.0f;
 		}
 
-		if (!g_displayAdapter->BeginFrame(g_race->GetTime() * 0.001f))
+		if (!g_displayAdapter->BeginFrame(g_race->GetTime() * 0.001f - GetSmoothDelay()))	// port: GetSmoothDelay
 			continue;
+		BeginSmoothPicture();	// port
 		renderer->DrawRace(views, !isReplay, zoom);
+		EndSmoothPicture();	// port
 		g_displayAdapter->ResetWorldMatrix();
 		g_displayAdapter->Unk40();
 		g_displayAdapter->Unk84(0);
@@ -574,6 +641,12 @@ int RaceLoop::Drive(SceneRenderer *renderer, int isReplay)
 		}
 		m_race->UpdateSounds(numViews, views, time);
 		g_displayAdapter->Present();
+		WaitForScreen();	// port
+		for (i = 0; i < GetNumTestPictures() && isMoving && !quit && !m_paused; i++)	// port
+		{
+			SetSmoothTime(step * (i + 1.0f) / (GetNumTestPictures() + 1), step);
+			DrawBetweenSteps(renderer, views, isReplay, menuState);
+		}
 		if (KeyboardController::IsKeyPressed(VK_F12))
 		{
 			char fileName[MAX_PATH];
@@ -585,6 +658,7 @@ int RaceLoop::Drive(SceneRenderer *renderer, int isReplay)
 		g_controllerManager->ClearPressed();
 	}
 
+	StopSmoothing();	// port
 	m_race->StopSounds();
 	StopChannel(channel);
 	if (g_application->m_unk2C)

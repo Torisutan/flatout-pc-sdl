@@ -16,6 +16,8 @@ class RaceTrack;
 class SceneRenderer;
 
 // VTABLE: FLATOUT 0x00662b80
+class CameraView;
+
 // name: inferred - which player and which camera a part of the screen shows
 // INSTANCE: FLATOUT 0x00484730 ??_GViewSelection@@UAEPAXI@Z
 class ViewSelection
@@ -266,6 +268,7 @@ public:
 	}
 	int Run(Race *race);						// 0x00451ba0
 	int Drive(SceneRenderer *renderer, int isReplay);	// 0x00452470, name: inferred - returns when the race ends or starts again
+	bool DrawBetweenSteps(SceneRenderer *renderer, CameraView **views, int isReplay, int &menuState);	// port
 	void LoadSongPicture();						// 0x00451b50
 	void DrawSong(int time, int duration);		// 0x00453910
 	void UpdateCameraButtons();					// 0x00453ad0

@@ -3,6 +3,7 @@
 #include <windows.h>
 #include <math.h>
 #include <stdlib.h>
+#include "Smooth.h"
 #include "SceneRenderer.h"
 #include "Application.h"
 #include "DeviceBuffers.h"
@@ -375,9 +376,17 @@ void SceneRenderer::DrawRace(CameraView **views, int drawArrows, const float *fo
 	{
 		CameraView *view = views[i];
 		SetViewport(i, view);
-		g_particleRenderer.Draw(view, &scene->m_unkE80, view->m_nearClipping, m_insideCars[i]);
+		if (g_smoothing || g_sideWidth)	// port
+		{
+			g_particleRenderer.DrawUncounted(view, &scene->m_unkE80, view->m_nearClipping, m_insideCars[i]);
+			if (!g_isBetweenSteps)
+				g_particleRenderer.CountVisible(GetExactView(view), view->m_nearClipping, m_insideCars[i]);
+		}
+		else
+			g_particleRenderer.Draw(view, &scene->m_unkE80, view->m_nearClipping, m_insideCars[i]);
 	}
-	g_particleRenderer.ChooseDetail();
+	if (!g_isBetweenSteps)	// port
+		g_particleRenderer.ChooseDetail();
 	for (i = 0; i < numViewports; i++)
 	{
 		SetViewport(i, views[i]);

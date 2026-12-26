@@ -3,6 +3,7 @@
 #include "Car.h"
 #include "VectorTools.h"
 #include <math.h>
+#include "Smooth.h"
 
 // FUNCTION: FLATOUT 0x00417200
 // name: inferred - constructor, stores the vtable 0x65dcbc and connects the body with the car
@@ -104,6 +105,8 @@ void HingedObject::Unk20(PhysicsWorld *world, float time)
 	{
 		m_node->m_matrix = m_body.m_matrix;
 		m_node->m_worldMatrix = m_body.m_matrix;
+		if (g_smoothing)	// port
+			SmoothNodeMoved(m_node);
 		if (m_joint.m_flags & 4)
 		{
 			int atLow = 0;

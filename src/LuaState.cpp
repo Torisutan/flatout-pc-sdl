@@ -64,6 +64,7 @@ int LuaState::LoadFile(const char *name, int flags)
 			return 0;
 		case LUA_ERRSYNTAX:
 			LuaValue(m_state).ToString();
+			fprintf(stderr, "%s\n", lua_tostring(m_state, -1) ? lua_tostring(m_state, -1) : name);	// port: the original does not show it
 			FatalError("Load error");
 			retry = false;
 			break;
@@ -90,6 +91,7 @@ int LuaState::LoadBuffer(const char *text, int length, const char *name)
 			return 0;
 		case LUA_ERRSYNTAX:
 			LuaValue(m_state).ToString();
+			fprintf(stderr, "%s\n", lua_tostring(m_state, -1) ? lua_tostring(m_state, -1) : name);	// port: the original does not show it
 			FatalError("Load error");
 			retry = false;
 			break;

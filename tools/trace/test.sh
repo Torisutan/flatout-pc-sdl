@@ -9,7 +9,7 @@ W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
 check() {
 	local file=$1 name track time car
 	name=$(basename "$file" .bin); IFS=- read -r track car time <<< "$name"; track=${track#track}; car=${car#car}; time=${time%ms}
-	mkdir -p "$W/$name"; cp -r "$FROM/Savegame" "$W/$name/"; ln -s "$GAME"/* "$W/$name/" 2>/dev/null
+	mkdir -p "$W/$name"; cp -rL "$FROM/Savegame" "$W/$name/"; chmod -R u+w "$W/$name/Savegame"; ln -s "$GAME"/* "$W/$name/" 2>/dev/null
 	{ echo "TRACE_CAR = $car TRACE_TRACK = $track"; cat "$HERE/race.lua"; } > "$W/$name.lua"
 	local keys=input.txt; case $track in 19|20|46|47|48|49) keys=stunt.txt;; 22|23|24) keys=derby.txt;; esac
 	FO_SCRIPT=$W/$name.lua FO_INPUT=$HERE/$keys FO_FRAMETIME=$time FO_STEPS=$(python3 "$HERE/compare.py" --steps "$file") FO_TRACE=$W/$name.out \
