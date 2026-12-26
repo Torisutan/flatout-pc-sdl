@@ -10,6 +10,7 @@
 #include "Window.h"
 
 static bool s_fullScreen = true;
+static bool s_hasFocus = true, s_minimized;
 static WNDCLASSA s_class;
 static std::string s_className;
 static std::deque<MSG> s_messages;
@@ -86,6 +87,17 @@ static void Post(UINT message, WPARAM wParam, LPARAM lParam)
 	s_messages.push_back(entry);
 }
 
+// The original loses the screen when another window gets the focus. It stops then, and the race is paused
+static void UpdateActivity()
+{
+	static bool active = true;
+	SetSoundFocus(s_hasFocus);
+	bool now = (s_hasFocus && !s_minimized) || PortIsNetworkGame();
+	if (now != active && !IsReplay())
+		Post(WM_SIZE, now ? 0 : SIZE_MINIMIZED, now ? MAKELPARAM(s_window->m_width, s_window->m_height) : 0);
+	active = now;
+}
+
 static void FetchEvents()
 {
 	SDL_Event event;
@@ -97,14 +109,19 @@ static void FetchEvents()
 			Post(WM_CLOSE, 0, 0);
 			break;
 		case SDL_EVENT_WINDOW_MINIMIZED:
-			Post(WM_SIZE, SIZE_MINIMIZED, 0);
-			break;
 		case SDL_EVENT_WINDOW_RESTORED:
-			Post(WM_SIZE, 0, MAKELPARAM(s_window->m_width, s_window->m_height));
+			s_minimized = event.type == SDL_EVENT_WINDOW_MINIMIZED;
+			UpdateActivity();
+			break;
+		case SDL_EVENT_WINDOW_EXPOSED:
+			if (!s_hasFocus)
+				ShowPictureAgain();
 			break;
 		case SDL_EVENT_WINDOW_FOCUS_GAINED:
 		case SDL_EVENT_WINDOW_FOCUS_LOST:
-			Post(WM_ACTIVATEAPP, event.type == SDL_EVENT_WINDOW_FOCUS_GAINED, 0);
+			s_hasFocus = event.type == SDL_EVENT_WINDOW_FOCUS_GAINED;
+			Post(WM_ACTIVATEAPP, s_hasFocus, 0);
+			UpdateActivity();
 			break;
 		case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
 		case SDL_EVENT_GAMEPAD_BUTTON_UP:

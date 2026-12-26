@@ -28,6 +28,8 @@ You need your own copy of the game. There are no game files in this repo.
 - [ ] 64-bit, Windows, macOS, ARM
 - [ ] Multiplayer and releases
 
+What is left for the first release is in [docs/RELEASE_0.1.md](docs/RELEASE_0.1.md), what comes later in [docs/ROADMAP.md](docs/ROADMAP.md).
+
 ## Building
 
 Needs CMake, Ninja, gcc or clang, and SDL3 with 32 bits (`lib32-sdl3` on Arch Linux). The graphics card has to know OpenGL 3.3.

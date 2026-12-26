@@ -11,7 +11,9 @@ Every item is ticked with a note on what was checked. For all of them: `tools/tr
 - [x] A choice of resolution, sound and language, as the original has a dialog for them
   - Checked, 32-bit: first start without settings, with keyboard and mouse; language of the desktop (French); switching the language; no sound; antialiasing in a race; settings are kept after a restart; `-setup` only shows the dialog
   - Not checked: a gamepad in the dialog, a real second sound device
-- [ ] Window: Alt+Enter, minimise, losing the focus, closing it, leaving the game from the menu
+- [x] Window: Alt+Enter, minimise, losing the focus, closing it, leaving the game from the menu
+  - Checked, 32-bit under X11: Alt+Enter both ways, minimise and bring back in full screen and in a race, focus loss in the menu and in a race (silent, paused, next to no processor time, goes on), another window size, closing in the menu and in a race, "Quit game"
+  - Under Wayland only start and end. Not checked: more than one screen, focus loss in a network game
 - [ ] Saves: written, read again after a restart, those of the original are read
 
 ## 64 bits

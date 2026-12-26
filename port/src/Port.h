@@ -33,6 +33,8 @@ bool OpenGlWindow(HWND__ *window);
 void *FindGlFunction(const char *name);
 void GetWindowPixels(int &width, int &height);
 void SwapWindow();
+void ShowPictureAgain();		// the last one, when the game stands still
+bool PortIsNetworkGame();
 
 // The sound card asks from its own thread for samples: two sides, -1 to 1. False when there is none
 typedef void (*MixFunction)(float *samples, int count);
@@ -41,5 +43,6 @@ bool OpenSoundDevice(int frequency, MixFunction mix, int device);
 int CountSoundDevices();
 const char *GetSoundDeviceName(int device);
 void CloseSoundDevice();
+void SetSoundFocus(bool focus);		// silent without it, as FMOD in the original
 
 #endif

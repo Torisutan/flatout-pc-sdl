@@ -126,6 +126,11 @@ drawn as a list. It leaves out what means nothing here (display adapter, refresh
 - "Direct Sound" is SDL. A `device.cfg` with a sound driver that does not exist opens the dialog again, as in the original.
 - The font of SDL only has western letters, others lose their accents.
 
+## Window
+
+The original loses its full screen when another window gets the focus: the game stops and a race is paused. The port tells the game the same (`WM_SIZE` as for a minimised window), in a window too, and is
+silent meanwhile. A network game goes on, as others would have to wait. Alt+Enter changes between window and full screen, which has the size of the desktop; the picture keeps its shape.
+
 ## Films
 
 The game reads the AVI files and plays their sound itself. `port/src/VideoDecoder.cpp` only decodes the pictures. They are VP3, which libtheora decodes as Theora: it gets the tables of VP3

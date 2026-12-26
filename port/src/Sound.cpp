@@ -3,6 +3,7 @@
 //
 // Without a device the sounds advance with the clock of the game, so that nothing waits for ever for the end of one.
 #include <algorithm>
+#include <atomic>
 #include <math.h>
 #include <mutex>
 #include <stdio.h>
@@ -200,6 +201,9 @@ static void MixChannel(Channel &channel, float *buffer, int count)
 }
 
 // Fills the buffer with samples for two sides, from -1 to 1
+static std::atomic<bool> s_hasFocus(true);
+void SetSoundFocus(bool focus) { s_hasFocus = focus; }
+
 static void Mix(float *buffer, int count)
 {
 	LOCK();
@@ -210,7 +214,7 @@ static void Mix(float *buffer, int count)
 			MixChannel(channel, buffer, count);
 	}
 	for (int i = 0; i < count * 2; i++)
-		buffer[i] = std::max(-1.0f, std::min(1.0f, buffer[i] / 32768.0f));
+		buffer[i] = s_hasFocus ? std::max(-1.0f, std::min(1.0f, buffer[i] / 32768.0f)) : 0.0f;
 }
 
 static void Advance()

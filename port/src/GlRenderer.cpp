@@ -837,10 +837,17 @@ struct GlDevice : Counted<IDirect3DDevice9>
 };
 }
 
+static GlDevice *s_device;		// until s_open is false
+
 IDirect3DDevice9 *CreateGlDevice(HWND window, const D3DPRESENT_PARAMETERS &parameters)
 {
 	if (!OpenGlWindow(window) || !LoadFunctions())
 		return NULL;
 	s_open = true;
-	return new GlDevice(parameters);
+	return s_device = new GlDevice(parameters);
+}
+void ShowPictureAgain()
+{
+	if (s_open && s_device)
+		s_device->Present(NULL, NULL, NULL, NULL);
 }
