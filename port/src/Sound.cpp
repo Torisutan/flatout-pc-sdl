@@ -1,0 +1,479 @@
+// The sound library of the game (FMOD 3) as far as the game uses it, with a mixer of its own. Levels, panning, Doppler effect and the choice
+// of channels follow measurements of the original (tools/trace/soundprobe.py). The device is behind OpenSoundDevice.
+//
+// Without a device the sounds advance with the clock of the game, so that nothing waits for ever for the end of one.
+#include <algorithm>
+#include <math.h>
+#include <mutex>
+#include <stdio.h>
+#include <stdlib.h>
+#include <vector>
+#include <FMOD.h>
+#include <windows.h>
+#include "Port.h"
+#include "SoundData.h"
+
+struct Vector { float x, y, z; };
+static Vector operator-(const Vector &a, const Vector &b) { return { a.x - b.x, a.y - b.y, a.z - b.z }; }
+static float Dot(const Vector &a, const Vector &b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+static float Length(const Vector &a) { return sqrtf(Dot(a, a)); }
+static Vector ToVector(const float *p) { return p ? Vector{ p[0], p[1], p[2] } : Vector{ 0.0f, 0.0f, 0.0f }; }
+
+struct FSOUND_SAMPLE
+{
+	SoundSource *m_source;
+	unsigned int m_mode;
+	int m_frequency, m_volume, m_pan, m_priority;
+	float m_minDistance;
+};
+
+struct FSOUND_STREAM : FSOUND_SAMPLE
+{
+	int m_channel;
+};
+
+// Sound that the game makes piece by piece (the videos)
+class CallbackSource : public SoundSource
+{
+public:
+	void Get(unsigned int position, int &left, int &right) override
+	{
+		unsigned int piece = position / m_pieceLength;
+		std::vector<short> &samples = m_pieces[piece & 1];
+		if (m_numbers[piece & 1] != piece)
+		{
+			std::fill(samples.begin(), samples.end(), 0);
+			m_numbers[piece & 1] = piece;
+			m_callback(m_stream, &samples[0], samples.size() * 2, m_user);
+		}
+		const short *sample = &samples[position % m_pieceLength * m_channels];
+		left = sample[0];
+		right = sample[m_channels - 1];
+	}
+
+	FSOUND_STREAMCALLBACK m_callback;
+	FSOUND_STREAM *m_stream;
+	void *m_user;
+	unsigned int m_pieceLength;
+	std::vector<short> m_pieces[2];
+	unsigned int m_numbers[2] = { 0xFFFFFFFF, 0xFFFFFFFF };
+};
+
+struct FMUSIC_MODULE { int m_unused; };
+
+struct Channel
+{
+	const FSOUND_SAMPLE *m_sample;		// NULL: free
+	SoundSource *m_source;
+	int m_uses;							// the part of the handle that tells an old sound from the one that plays now
+	bool m_paused, m_reserved, m_placed, m_absolute;
+	int m_volume, m_pan, m_priority, m_frequency;
+	Vector m_position, m_velocity;
+	unsigned long long m_time;			// samples, 32 bits behind the point
+	int m_gain[2];						// of 256
+	float m_level[2], m_change[2];		// the level reaches the gain in 128 samples of 44100 Hz, however far it is
+	int m_reached[2];					// the gain it goes to
+	int m_rampLeft;
+};
+enum { NUM_CHANNELS = 64, INDEX_MASK = 0xFFF, USES_SHIFT = 12, MAX_USES = 0x7FFFF, MAX_LISTENERS = 4 };
+
+struct Listener { Vector m_position, m_velocity, m_right; };
+
+static std::recursive_mutex s_mutex;	// the device asks for samples from a thread of its own
+#define LOCK() std::lock_guard<std::recursive_mutex> lock(s_mutex)
+static Channel s_channels[NUM_CHANNELS];
+static int s_nextChannel, s_masterVolume = 255, s_mixRate = 44100;
+static Listener s_listeners[MAX_LISTENERS] = { { {}, {}, { 1.0f, 0.0f, 0.0f } } };
+static int s_listener, s_numListeners = 1;
+static bool s_hasDevice;
+static unsigned int s_lastClock;
+static FILE *s_file;
+
+static Channel *FindChannel(int handle)
+{
+	if (handle < 0 || (handle & INDEX_MASK) >= NUM_CHANNELS)
+		return NULL;
+	Channel &channel = s_channels[handle & INDEX_MASK];
+	return channel.m_sample && channel.m_uses == handle >> USES_SHIFT ? &channel : NULL;
+}
+
+// Calls the function for one channel or for all of them
+template <class Function> static signed char ForChannel(int handle, Function function)
+{
+	LOCK();
+	if (handle == FSOUND_ALL)
+	{
+		for (Channel &channel : s_channels)
+			function(channel);
+		return 1;
+	}
+	Channel *channel = FindChannel(handle);
+	if (channel)
+		function(*channel);
+	return channel != NULL;
+}
+
+// Gains and speed, all numbers cut to integers where FMOD does it
+static double UpdateChannel(Channel &channel)
+{
+	int volume = channel.m_volume, pan = channel.m_pan;
+	double speed = (double)channel.m_frequency / s_mixRate;
+	if (!channel.m_absolute)
+		volume = volume * s_masterVolume / 255;
+	if (!(channel.m_sample->m_mode & FSOUND_2D))
+	{
+		pan = 128;
+		if (channel.m_placed)
+		{
+			const Listener *listener = &s_listeners[0];
+			for (int i = 1; i < s_numListeners; i++)
+			{
+				if (Length(channel.m_position - s_listeners[i].m_position) < Length(channel.m_position - listener->m_position))
+					listener = &s_listeners[i];
+			}
+			Vector way = channel.m_position - listener->m_position;
+			float distance = Length(way), minDistance = channel.m_sample->m_minDistance;
+			if (distance > minDistance)
+				volume = volume * (int)(255.0f * minDistance / distance + 0.001f) / 255;	// a distance that is only rounded up is none
+			if (s_numListeners == 1 && distance > 0.0f)
+				pan = std::min(255, 128 + (int)(128.001f * Dot(way, listener->m_right) / distance));
+			// the change of the distance since a second ago
+			float change = Length(way - (channel.m_velocity - listener->m_velocity)) - distance;
+			speed *= std::max(0.01f, 1.0f + change / 340.0f);
+		}
+	}
+	int left = 255, right = 255;		// FSOUND_STEREOPAN
+	if (pan >= 0)
+	{
+		left = (int)(16.0f * sqrtf((float)(255 - pan)));
+		right = (int)(16.0f * sqrtf((float)pan));
+	}
+	channel.m_gain[0] = left * volume / 255;
+	channel.m_gain[1] = right * volume / 255;
+	return speed;
+}
+
+static void MixChannel(Channel &channel, float *buffer, int count)
+{
+	SoundSource &source = *channel.m_source;
+	bool loop = channel.m_sample->m_mode & FSOUND_LOOP_NORMAL;
+	unsigned long long step = (unsigned long long)(UpdateChannel(channel) * 4294967296.0);
+	unsigned int end = loop ? source.m_loopEnd : source.m_length;
+	if (channel.m_gain[0] != channel.m_reached[0] || channel.m_gain[1] != channel.m_reached[1])
+	{
+		channel.m_rampLeft = std::max(1, 128 * s_mixRate / 44100);
+		for (int side = 0; side < 2; side++)
+		{
+			channel.m_reached[side] = channel.m_gain[side];
+			channel.m_change[side] = (channel.m_gain[side] / 256.0f - channel.m_level[side]) / channel.m_rampLeft;
+		}
+	}
+	for (int i = 0; i < count; i++)
+	{
+		unsigned int position = channel.m_time >> 32;
+		if (position >= end)
+		{
+			if (!loop)
+			{
+				channel.m_sample = NULL;
+				return;
+			}
+			position = source.m_loopStart + (position - end) % (end - source.m_loopStart);
+			channel.m_time = (unsigned long long)position << 32 | (unsigned int)channel.m_time;
+		}
+		unsigned int next = position + 1 < end ? position + 1 : loop ? source.m_loopStart : position;
+		float part = (unsigned int)channel.m_time * (1.0f / 4294967296.0f);
+		int samples[2], following[2];
+		source.Get(position, samples[0], samples[1]);
+		source.Get(next, following[0], following[1]);
+		bool ramp = channel.m_rampLeft > 0;
+		if (ramp)
+			channel.m_rampLeft--;
+		for (int side = 0; side < 2; side++)
+		{
+			float &level = channel.m_level[side];
+			level = ramp && channel.m_rampLeft ? level + channel.m_change[side] : channel.m_reached[side] / 256.0f;
+			buffer[i * 2 + side] += (samples[side] + (following[side] - samples[side]) * part) * level;
+		}
+		channel.m_time += step;
+	}
+}
+
+// Fills the buffer with samples for two sides, from -1 to 1
+static void Mix(float *buffer, int count)
+{
+	LOCK();
+	std::fill(buffer, buffer + count * 2, 0.0f);
+	for (Channel &channel : s_channels)
+	{
+		if (channel.m_sample && !channel.m_paused)
+			MixChannel(channel, buffer, count);
+	}
+	for (int i = 0; i < count * 2; i++)
+		buffer[i] = std::max(-1.0f, std::min(1.0f, buffer[i] / 32768.0f));
+}
+
+static void Advance()
+{
+	if (s_hasDevice)
+		return;
+	LOCK();
+	float buffer[1024];
+	unsigned int now = GetClock();
+	int count = std::min(now - s_lastClock, s_file ? 60000u : 1000u) * s_mixRate / 1000;
+	s_lastClock = now;
+	for (; count > 0; count -= 512)
+	{
+		int size = std::min(count, 512);
+		Mix(buffer, size);
+		if (s_file)
+			fwrite(buffer, 8, size, s_file);
+	}
+}
+
+static int Play(int number, const FSOUND_SAMPLE *sample, bool paused)
+{
+	LOCK();
+	Advance();
+	if (!sample || !sample->m_source)
+		return -1;
+	int index = number >= 0 ? number & INDEX_MASK : -1;
+	if (index < 0)
+	{
+		// a free channel, else the one that matters least
+		int priority = sample->m_priority;
+		for (int i = 0; i < NUM_CHANNELS; i++)
+		{
+			int candidate = (s_nextChannel + i) % NUM_CHANNELS;
+			const Channel &channel = s_channels[candidate];
+			if (channel.m_reserved)
+				continue;
+			if (!channel.m_sample)
+			{
+				index = candidate;
+				break;
+			}
+			if (channel.m_priority < priority || (channel.m_priority == priority && index < 0))
+			{
+				index = candidate;
+				priority = channel.m_priority;
+			}
+		}
+	}
+	if (index < 0 || index >= NUM_CHANNELS)
+		return -1;
+	s_nextChannel = (index + 1) % NUM_CHANNELS;
+	Channel &channel = s_channels[index];
+	int uses = channel.m_uses % MAX_USES + 1;
+	bool reserved = channel.m_reserved;
+	channel = Channel();
+	channel.m_sample = sample;
+	channel.m_source = sample->m_source;
+	channel.m_uses = uses;
+	channel.m_reserved = reserved;
+	channel.m_paused = paused;
+	channel.m_volume = sample->m_volume;
+	channel.m_pan = sample->m_pan;
+	channel.m_priority = sample->m_priority;
+	channel.m_frequency = sample->m_frequency;
+	return uses << USES_SHIFT | index;
+}
+
+static void SetDefaults(FSOUND_SAMPLE &sample, SoundSource *source, unsigned int mode)
+{
+	sample.m_source = source;
+	sample.m_mode = mode;
+	sample.m_frequency = source->m_frequency;
+	sample.m_volume = 255;
+	sample.m_pan = source->m_channels == 2 ? -1 : 128;
+	sample.m_priority = 255;
+	sample.m_minDistance = 1.0f;
+}
+
+static int LimitVolume(int volume) { return std::max(0, std::min(255, volume)); }
+
+extern "C"
+{
+FSOUND_STREAM *FSOUND_Stream_Create(FSOUND_STREAMCALLBACK callback, int length, unsigned int mode, int frequency, void *user)
+{
+	CallbackSource *source = new CallbackSource;
+	source->m_channels = mode & FSOUND_STEREO ? 2 : 1;
+	source->m_frequency = frequency;
+	source->m_length = 0xFFFFFFFF;
+	source->m_callback = callback;
+	source->m_user = user;
+	source->m_pieceLength = std::max(1, length / (2 * source->m_channels));
+	for (std::vector<short> &piece : source->m_pieces)
+		piece.resize(source->m_pieceLength * source->m_channels);
+	FSOUND_STREAM *stream = new FSOUND_STREAM();
+	SetDefaults(*stream, source, FSOUND_2D);
+	stream->m_channel = -1;
+	source->m_stream = stream;
+	return stream;
+}
+FSOUND_STREAM *FSOUND_Stream_Open(const char *data, unsigned int mode, int, int length)
+{
+	SoundSource *source = NULL;
+	if (mode & FSOUND_LOADMEMORY)
+	{
+		source = ReadVorbis(data, length);
+		if (!source)
+			source = ReadBank(data, length);
+		if (!source)
+			source = ReadWave(data, length);
+	}
+	if (!source)
+		return NULL;
+	FSOUND_STREAM *stream = new FSOUND_STREAM();
+	SetDefaults(*stream, source, mode | FSOUND_2D);
+	stream->m_channel = -1;
+	return stream;
+}
+int FSOUND_Stream_GetOpenState(FSOUND_STREAM *stream) { return stream ? 0 : -1; }
+int FSOUND_Stream_PlayEx(int channel, FSOUND_STREAM *stream, FSOUND_DSPUNIT *, signed char paused)
+{
+	return stream ? stream->m_channel = Play(channel, stream, paused) : -1;
+}
+int FSOUND_Stream_Play(int channel, FSOUND_STREAM *stream) { return FSOUND_Stream_PlayEx(channel, stream, NULL, 0); }
+signed char FSOUND_Stream_Stop(FSOUND_STREAM *stream) { return stream && FSOUND_StopSound(stream->m_channel); }
+signed char FSOUND_Stream_Close(FSOUND_STREAM *stream)
+{
+	LOCK();
+	if (stream)
+	{
+		FSOUND_Stream_Stop(stream);
+		delete stream->m_source;
+		delete stream;
+	}
+	return 1;
+}
+signed char FSOUND_Stream_SetBufferSize(int) { return 1; }
+
+FSOUND_SAMPLE *FSOUND_Sample_Load(int, const char *data, unsigned int mode, int, int length)
+{
+	SoundSource *source = mode & FSOUND_LOADMEMORY ? ReadWave(data, length) : NULL;
+	if (!source)
+		return NULL;
+	FSOUND_SAMPLE *sample = new FSOUND_SAMPLE();
+	SetDefaults(*sample, source, mode);
+	return sample;
+}
+void FSOUND_Sample_Free(FSOUND_SAMPLE *sample)
+{
+	LOCK();
+	for (Channel &channel : s_channels)
+	{
+		if (channel.m_sample == sample)
+			channel.m_sample = NULL;
+	}
+	delete sample->m_source;
+	delete sample;
+}
+unsigned int FSOUND_Sample_GetLength(FSOUND_SAMPLE *sample) { return sample->m_source->m_length; }
+signed char FSOUND_Sample_GetDefaults(FSOUND_SAMPLE *sample, int *frequency, int *volume, int *pan, int *priority)
+{
+	if (frequency) *frequency = sample->m_frequency;
+	if (volume) *volume = sample->m_volume;
+	if (pan) *pan = sample->m_pan;
+	if (priority) *priority = sample->m_priority;
+	return 1;
+}
+signed char FSOUND_Sample_SetDefaults(FSOUND_SAMPLE *sample, int frequency, int volume, int pan, int priority)
+{
+	LOCK();
+	if (frequency != -1) sample->m_frequency = frequency;
+	if (volume != -1) sample->m_volume = LimitVolume(volume);
+	if (pan != -1) sample->m_pan = pan;
+	if (priority != -1) sample->m_priority = priority;
+	return 1;
+}
+signed char FSOUND_Sample_SetMode(FSOUND_SAMPLE *sample, unsigned int mode) { LOCK(); sample->m_mode = mode; return 1; }
+signed char FSOUND_Sample_SetMinMaxDistance(FSOUND_SAMPLE *sample, float distance, float) { LOCK(); sample->m_minDistance = distance; return 1; }
+
+// Banks with all samples: the game has the code but no such file
+FMUSIC_MODULE *FMUSIC_LoadSongEx(const char *, int, int, unsigned int, const int *, int) { return NULL; }
+int FMUSIC_GetOpenState(FMUSIC_MODULE *) { return -1; }
+signed char FMUSIC_FreeSong(FMUSIC_MODULE *) { return 1; }
+FSOUND_SAMPLE *FMUSIC_GetSample(FMUSIC_MODULE *, int) { return NULL; }
+
+int FSOUND_PlaySoundEx(int channel, FSOUND_SAMPLE *sample, FSOUND_DSPUNIT *, signed char paused) { return Play(channel, sample, paused); }
+int FSOUND_PlaySound(int channel, FSOUND_SAMPLE *sample) { return Play(channel, sample, false); }
+signed char FSOUND_StopSound(int channel) { return ForChannel(channel, [](Channel &c) { c.m_sample = NULL; }); }
+signed char FSOUND_SetPaused(int channel, signed char paused) { return ForChannel(channel, [=](Channel &c) { c.m_paused = paused; }); }
+signed char FSOUND_SetReserved(int channel, signed char reserved) { return ForChannel(channel, [=](Channel &c) { c.m_reserved = reserved; }); }
+signed char FSOUND_IsPlaying(int channel) { LOCK(); Advance(); return FindChannel(channel) != NULL; }
+signed char FSOUND_SetFrequency(int channel, int frequency) { return ForChannel(channel, [=](Channel &c) { c.m_frequency = std::max(frequency, 100); }); }
+signed char FSOUND_SetCurrentPosition(int channel, unsigned int position)
+{
+	return ForChannel(channel, [=](Channel &c) { c.m_time = (unsigned long long)position << 32; });
+}
+signed char FSOUND_SetVolume(int channel, int volume)
+{
+	return ForChannel(channel, [=](Channel &c) { c.m_volume = LimitVolume(volume); c.m_absolute = false; });
+}
+signed char FSOUND_SetVolumeAbsolute(int channel, int volume)
+{
+	return ForChannel(channel, [=](Channel &c) { c.m_volume = LimitVolume(volume); c.m_absolute = true; });
+}
+
+void FSOUND_3D_Listener_SetAttributes(const float *position, const float *velocity, float fx, float fy, float fz, float tx, float ty, float tz)
+{
+	LOCK();
+	Listener &listener = s_listeners[s_listener];
+	listener.m_position = ToVector(position);
+	listener.m_velocity = ToVector(velocity);
+	Vector right = { ty * fz - tz * fy, tz * fx - tx * fz, tx * fy - ty * fx };
+	float length = Length(right);
+	if (length > 0.0f)
+		listener.m_right = { right.x / length, right.y / length, right.z / length };
+}
+void FSOUND_3D_Listener_SetCurrent(int current, int count)
+{
+	LOCK();
+	s_listener = std::max(0, std::min<int>(current, MAX_LISTENERS - 1));
+	s_numListeners = std::max(1, std::min<int>(count, MAX_LISTENERS));
+}
+signed char FSOUND_3D_SetAttributes(int channel, const float *position, const float *velocity)
+{
+	return ForChannel(channel, [=](Channel &c)
+	{
+		c.m_position = ToVector(position);
+		c.m_velocity = ToVector(velocity);
+		c.m_placed = position != NULL;
+	});
+}
+
+void FSOUND_Close()
+{
+	if (s_hasDevice)
+		CloseSoundDevice();
+	s_hasDevice = false;
+	LOCK();
+	for (Channel &channel : s_channels)
+		channel.m_sample = NULL;
+	if (s_file)
+		fclose(s_file);
+	s_file = NULL;
+}
+signed char FSOUND_SetOutput(int) { return 1; }
+int FSOUND_GetOutput() { return 0; }
+int FSOUND_GetNumDrivers() { return 1; }
+const char *FSOUND_GetDriverName(int) { return "Primary Sound Driver"; }	// as in the settings that the original saves
+signed char FSOUND_SetDriver(int) { return 1; }
+void FSOUND_SetSpeakerMode(unsigned int) {}
+signed char FSOUND_SetMinHardwareChannels(int) { return 1; }
+signed char FSOUND_SetMaxHardwareChannels(int) { return 1; }
+signed char FSOUND_SetHWND(void *) { return 1; }
+signed char FSOUND_Init(int mixRate, int, unsigned int)
+{
+	s_mixRate = mixRate;
+	s_lastClock = GetClock();
+	s_hasDevice = !IsReplay() && OpenSoundDevice(mixRate, Mix);
+	const char *file = getenv("FO_SOUND");		// a replay writes what it plays as 32-bit floats for two sides
+	if (file && !s_hasDevice)
+		s_file = fopen(file, "wb");
+	return 1;
+}
+void FSOUND_Update() { Advance(); }
+void FSOUND_SetSFXMasterVolume(int volume) { LOCK(); s_masterVolume = LimitVolume(volume); }
+}

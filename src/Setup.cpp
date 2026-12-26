@@ -103,7 +103,7 @@ int ReadDeviceConfig(const char *fileName)
 		g_deviceConfig.m_soundDriver = 0;
 		FSOUND_SetOutput(g_deviceConfig.m_soundOutput);
 		strcpy(g_deviceConfig.m_soundDriverName, FSOUND_GetDriverName(0));
-		g_deviceConfig.m_mixRate = 1;
+		g_deviceConfig.m_mixRate = 2;	// port: 44 kHz. The original has 1 (22 kHz) and lets the player choose in the dialog
 		g_deviceConfig.m_unk60 = 0;
 		g_deviceConfig.m_speakerMode = 1;
 	}

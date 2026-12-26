@@ -30,6 +30,11 @@ add_library(zlib114 STATIC ${ZLIB})
 target_include_directories(zlib114 PUBLIC third_party/zlib-1.1.4)
 target_compile_options(zlib114 PRIVATE -std=gnu89 -w)
 
+add_library(vorbis STATIC third_party/stb/stb_vorbis.c)
+target_include_directories(vorbis PUBLIC third_party/stb)
+target_compile_definitions(vorbis PRIVATE STB_VORBIS_NO_STDIO STB_VORBIS_NO_PUSHDATA_API)
+target_compile_options(vorbis PRIVATE -w)
+
 # The game. src/lmem.c is its own version of a file of Lua
 file(GLOB GAME src/*.cpp src/lmem.c port/game/*.cpp)
 add_library(game OBJECT ${GAME})
@@ -51,7 +56,7 @@ target_precompile_headers(game PRIVATE $<$<COMPILE_LANGUAGE:CXX>:${CMAKE_CURRENT
 file(GLOB PORT port/src/*.cpp)
 add_executable(flatout ${PORT} $<TARGET_OBJECTS:game>)
 target_include_directories(flatout PRIVATE port/include include)
-target_link_libraries(flatout PRIVATE lua zlib114)
+target_link_libraries(flatout PRIVATE lua zlib114 vorbis)
 target_compile_options(flatout PRIVATE -std=gnu++17 -Wall -Wno-attributes $<$<CXX_COMPILER_ID:GNU>:-Wno-class-memaccess> -Wno-exceptions -Wno-overloaded-virtual -fshort-wchar -include compat.h)
 if(ORIGINAL_LAYOUT)
 	target_compile_definitions(flatout PRIVATE PORT_ORIGINAL_LAYOUT)

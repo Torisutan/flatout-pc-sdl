@@ -169,6 +169,77 @@ static void Probe()
 	TerminateProcess(GetCurrentProcess(), 0);
 }
 
+// Pushes the arguments from the last to the first and calls the function
+extern "C" __declspec(naked) u32 __cdecl CallWith(u32 address, const u32 *last, u32 count)
+{
+	__asm
+	{
+		push ebp
+		mov ebp, esp
+		push esi
+		push edi
+		push ebx
+		mov esi, [ebp + 12]
+		mov ecx, [ebp + 16]
+	next:
+		test ecx, ecx
+		jz ready
+		push dword ptr [esi]
+		sub esi, 4
+		dec ecx
+		jmp next
+	ready:
+		call dword ptr [ebp + 8]
+		lea esp, [ebp - 12]
+		pop ebx
+		pop edi
+		pop esi
+		pop ebp
+		ret
+	}
+}
+
+// FO_CALLS names a file with one call of a __stdcall function per line: address and up to 8 arguments, all hexadecimal. $n is the result of
+// line n, #x is the address of byte x of the file FO_CALLS_DATA. Address 0 waits for as many milliseconds as the first argument says. The
+// results go to the log, then the game ends. soundprobe.py uses it to measure what the sound library does.
+static void Calls()
+{
+	static char text[262144], data[1 << 20];
+	static u32 results[8192];
+	u32 size = ReadAll("FO_CALLS", text, sizeof(text) - 1), line = 0;
+	if (!size)
+		return;
+	ReadAll("FO_CALLS_DATA", data, sizeof(data));
+	for (const char *p = text; *p && line < 8192; line++)
+	{
+		u32 values[9], count = 0;
+		while (*p && *p != '\n' && count < 9)
+		{
+			while (*p == ' ')
+				p++;
+			bool offset = *p == '#';
+			if (offset)
+				p++;
+			values[count] = ProbeValue(p, results);
+			if (offset)
+				values[count] += (u32)data;
+			count++;
+			while (*p == ' ')
+				p++;
+		}
+		if (*p)
+			p++;
+		u32 address = count ? values[0] : 0, result = 0;
+		if (!address)
+			Sleep(count > 1 ? values[1] : 0);
+		else
+			result = CallWith(address, values + count - 1, count - 1);
+		results[line] = result;
+		Log("%u %x\r\n", line, result);
+	}
+	TerminateProcess(GetCurrentProcess(), 0);
+}
+
 // FO_ORDER names a file that gets the address of the shape at every call of CollisionSpace::AddShape. The original keeps the pairs of
 // a shape ordered by address, so the order of the contacts depends on the heap. A replay of the port takes the order from this file.
 static HANDLE g_order = INVALID_HANDLE_VALUE;
@@ -295,6 +366,7 @@ static void RunScript()
 	{
 		if (!ReadSetting("FO_PROBE_RACE", 0))
 			Probe();
+		Calls();
 		Log("script: %s\r\n", text ? text : "(no text)");
 		g_scriptSize = 0;
 		if (failed)
@@ -351,6 +423,10 @@ static BOOL WINAPI MyPeekMessage(MSG *message, HWND window, UINT first, UINT las
 		SavePictures();
 		g_frame++;
 		g_virtualTime += g_frameTime;
+		// FO_REALTIME=1 waits for the real clock, as recordings of the sound need it
+		static u32 realTime = ReadSetting("FO_REALTIME", 0) ? timeGetTime() - g_virtualTime : 0;
+		while (realTime && (int)(realTime + g_virtualTime - timeGetTime()) > 0)
+			Sleep(1);
 		RunScript();
 		if (g_step)
 			HoldKeys(g_frame - g_firstFrame);

@@ -64,6 +64,24 @@ What differs between Direct3D 9 and OpenGL and is easy to get wrong:
 - Constants of pixel shaders 1.x are cut to -1 to 1.
 - A mode of the display is only the size of the picture. It is scaled to the window, always 4 to 3 as in the original.
 
+## Sound
+
+The game uses FMOD 3. `Sound.cpp` has the functions that the game calls and a mixer behind them, `SoundData` reads WAV, Ogg Vorbis and the FSB banks with
+ADPCM (the music is in one or the other, depending on the edition). Only `SoundDevice.cpp` knows SDL: another platform needs `OpenSoundDevice`, which calls
+the mixer for samples, and `CloseSoundDevice`.
+
+How FMOD behaves was measured with `tools/trace/soundprobe.py`:
+
+- The gain of each side is a whole number of 256: `(int)(16 * sqrt(pan))` on the right and with `255 - pan` on the left, times the volume of 255.
+- 3D sounds: the volume is `(int)(255 * minDistance / distance)`, the pan `128 + (int)(128 * s)`, where s is the part of the direction that goes to the right.
+- Doppler: the pitch rises by (distance a second ago - distance now) / 340, with the relative speed. For fast sounds close by that is not the real effect.
+- With several listeners the nearest one counts and the sound is in the middle.
+- A new level is reached within 128 samples at 44100 Hz. Stopping and pausing have no ramp.
+- A channel handle contains a counter, so one of an old sound does nothing. Without a free channel the one with the lowest priority is taken, never a reserved one.
+
+Without a sound device, and in replays, sounds advance with the clock of the game. `FO_SOUND=file` writes the sound of a replay as 32-bit floats for two sides, at the
+rate in `Savegame/device.cfg`. The port starts with 44 kHz, the original with 22 kHz and a dialog to change it.
+
 ## Comparing with the original
 
 `tools/trace` records a race of the original under Wine. The port records the same race with the same variables:

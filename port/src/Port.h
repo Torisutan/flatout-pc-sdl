@@ -31,4 +31,9 @@ void *FindGlFunction(const char *name);
 void GetWindowPixels(int &width, int &height);
 void SwapWindow();
 
+// The sound card asks from its own thread for samples: two sides, -1 to 1. False when there is none
+typedef void (*MixFunction)(float *samples, int count);
+bool OpenSoundDevice(int frequency, MixFunction mix);
+void CloseSoundDevice();
+
 #endif

@@ -40,6 +40,7 @@ signed char F_API FSOUND_Stream_Close(FSOUND_STREAM *stream);	// 0x005fd983
 signed char F_API FSOUND_StopSound(int channel);	// 0x005ff7ed
 signed char F_API FSOUND_SetPaused(int channel, signed char paused);	// 0x005ffb20
 FSOUND_SAMPLE * F_API FSOUND_Sample_Load(int index, const char *name_or_data, unsigned int mode, int offset, int length);	// 0x00601d63
+void F_API FSOUND_Sample_Free(FSOUND_SAMPLE *sptr);	// port: the original never calls it
 unsigned int F_API FSOUND_Sample_GetLength(FSOUND_SAMPLE *sptr);	// 0x0060132f
 signed char F_API FSOUND_Sample_GetDefaults(FSOUND_SAMPLE *sptr, int *deffreq, int *defvol, int *defpan, int *defpri);	// 0x0060130f
 signed char F_API FSOUND_Sample_SetMode(FSOUND_SAMPLE *sptr, unsigned int mode);	// 0x00601760

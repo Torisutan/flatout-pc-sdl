@@ -101,3 +101,5 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
+
+The music is decoded by `stb_vorbis.c` by Sean Barrett and others (`third_party/stb`), which is in the public domain. Its licence text is at the end of the file.

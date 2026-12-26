@@ -81,6 +81,12 @@ void LoadMenuSounds()
 	int i;
 	FSOUND_SetReserved(FSOUND_ALL, false);
 	FSOUND_StopSound(FSOUND_ALL);
+	for (i = 0; i < MAX_SAMPLES; i++)	// RETAIL BUG 6
+	{
+		if (g_samples[i].m_sample)
+			FSOUND_Sample_Free(g_samples[i].m_sample);
+		g_samples[i].m_sample = NULL;
+	}
 	if (g_sampleBankFile)
 	{
 		FMUSIC_FreeSong(g_sampleBankFile);

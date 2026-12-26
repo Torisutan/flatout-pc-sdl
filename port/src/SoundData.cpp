@@ -1,0 +1,183 @@
+#include <algorithm>
+#include <string.h>
+#include "SoundData.h"
+#define STB_VORBIS_HEADER_ONLY
+#include "stb_vorbis.c"
+
+static unsigned int Read32(const unsigned char *data) { return data[0] | data[1] << 8 | data[2] << 16 | (unsigned int)data[3] << 24; }
+static unsigned int Read16(const unsigned char *data) { return data[0] | data[1] << 8; }
+
+class WaveSource : public SoundSource
+{
+public:
+	void Get(unsigned int position, int &left, int &right) override
+	{
+		left = m_samples[position * m_channels];
+		right = m_channels == 2 ? m_samples[position * 2 + 1] : left;
+	}
+
+	std::vector<short> m_samples;
+};
+
+SoundSource *ReadWave(const void *memory, unsigned int size)
+{
+	const unsigned char *data = (const unsigned char *)memory;
+	if (size < 12 || memcmp(data, "RIFF", 4) || memcmp(data + 8, "WAVE", 4))
+		return NULL;
+	WaveSource *wave = new WaveSource;
+	unsigned int format = 0, bits = 0;
+	for (unsigned int position = 12; position <= size && size - position >= 8;)
+	{
+		const unsigned char *chunk = data + position;
+		unsigned int length = std::min(Read32(chunk + 4), size - position - 8);
+		if (!memcmp(chunk, "fmt ", 4) && length >= 16)
+		{
+			format = Read16(chunk + 8);
+			wave->m_channels = Read16(chunk + 10);
+			wave->m_frequency = Read32(chunk + 12);
+			bits = Read16(chunk + 22);
+		}
+		else if (!memcmp(chunk, "data", 4) && format == 1 && (bits == 8 || bits == 16) && (wave->m_channels == 1 || wave->m_channels == 2))
+		{
+			unsigned int count = length / (bits / 8);
+			wave->m_length = count / wave->m_channels;
+			wave->m_samples.resize(count);
+			for (unsigned int i = 0; i < count; i++)
+				wave->m_samples[i] = bits == 16 ? (short)Read16(chunk + 8 + i * 2) : (chunk[8 + i] - 128) * 256;
+			break;
+		}
+		position += 8 + length + (length & 1);
+	}
+	wave->m_loopEnd = wave->m_length;
+	if (wave->m_length && wave->m_frequency > 0)
+		return wave;
+	delete wave;
+	return NULL;
+}
+
+// IMA ADPCM in blocks of 36 bytes per side for 64 samples: the first sample and the step, then the sides take turns every 4 bytes
+class AdpcmSource : public SoundSource
+{
+public:
+	enum { BLOCK_SAMPLES = 64, BLOCK_SIZE = 36 };
+
+	void Get(unsigned int position, int &left, int &right) override
+	{
+		unsigned int number = position / BLOCK_SAMPLES;
+		Block &block = m_blocks[number & 1];
+		if (block.m_number != number)
+			Decode(block, number);
+		left = block.m_samples[0][position % BLOCK_SAMPLES];
+		right = block.m_samples[m_channels - 1][position % BLOCK_SAMPLES];
+	}
+
+	const unsigned char *m_data;
+
+private:
+	struct Block { unsigned int m_number = 0xFFFFFFFF; short m_samples[2][BLOCK_SAMPLES]; };
+
+	void Decode(Block &block, unsigned int number)
+	{
+		static const short steps[89] = { 7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97, 107, 118,
+			130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494, 544, 598, 658, 724, 796, 876, 963, 1060, 1166, 1282, 1411, 1552, 1707,
+			1878, 2066, 2272, 2499, 2749, 3024, 3327, 3660, 4026, 4428, 4871, 5358, 5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899, 15289,
+			16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767 };
+		static const signed char changes[8] = { -1, -1, -1, -1, 2, 4, 6, 8 };
+		const unsigned char *data = m_data + number * BLOCK_SIZE * m_channels;
+		block.m_number = number;
+		for (int side = 0; side < m_channels; side++)
+		{
+			const unsigned char *head = data + side * 4;
+			int sample = (short)Read16(head), index = std::min<int>(head[2], 88);
+			block.m_samples[side][0] = sample;
+			for (int i = 1; i < BLOCK_SAMPLES; i++)
+			{
+				int nibble = i - 1;
+				int code = data[(1 + nibble / 8) * 4 * m_channels + side * 4 + nibble % 8 / 2] >> (nibble & 1) * 4 & 15;
+				int step = steps[index], change = step >> 3;
+				if (code & 4) change += step;
+				if (code & 2) change += step >> 1;
+				if (code & 1) change += step >> 2;
+				sample = std::max(-32768, std::min(32767, code & 8 ? sample - change : sample + change));
+				index = std::max(0, std::min(88, index + changes[code & 7]));
+				block.m_samples[side][i] = sample;
+			}
+		}
+	}
+
+	Block m_blocks[2];
+};
+
+SoundSource *ReadBank(const void *memory, unsigned int size)
+{
+	const unsigned char *data = (const unsigned char *)memory;
+	enum { HEADER = 24, ENTRY = 64, ADPCM = 0x400000, STEREO = 0x40 };
+	if (size < HEADER + ENTRY || memcmp(data, "FSB3", 4) || Read32(data + 4) < 1)
+		return NULL;
+	const unsigned char *entry = data + HEADER;
+	unsigned int start = HEADER + Read32(data + 8), mode = Read32(entry + 48);
+	if (!(mode & ADPCM) || start > size)
+		return NULL;
+	AdpcmSource *source = new AdpcmSource;
+	source->m_data = data + start;
+	source->m_channels = mode & STEREO ? 2 : 1;
+	source->m_frequency = Read32(entry + 52);
+	source->m_length = std::min(Read32(entry + 32), (size - start) / (AdpcmSource::BLOCK_SIZE * source->m_channels) * AdpcmSource::BLOCK_SAMPLES);
+	source->m_loopStart = Read32(entry + 40);
+	source->m_loopEnd = std::min(Read32(entry + 44) + 1, source->m_length);
+	if (source->m_loopStart >= source->m_loopEnd)
+		source->m_loopStart = 0;
+	if (source->m_length && source->m_frequency > 0)
+		return source;
+	delete source;
+	return NULL;
+}
+
+class VorbisSource : public SoundSource
+{
+public:
+	~VorbisSource() { stb_vorbis_close(m_file); }
+	void Get(unsigned int position, int &left, int &right) override
+	{
+		unsigned int number = position / PIECE;
+		if (m_numbers[number & 1] != number)
+		{
+			if (m_next != number)
+				stb_vorbis_seek(m_file, number * PIECE);
+			short *samples = m_samples[number & 1];
+			int count = stb_vorbis_get_samples_short_interleaved(m_file, 2, samples, PIECE * 2);
+			std::fill(samples + count * 2, samples + PIECE * 2, 0);
+			m_numbers[number & 1] = number;
+			m_next = number + 1;
+		}
+		const short *sample = m_samples[number & 1] + position % PIECE * 2;
+		left = sample[0];
+		right = sample[1];
+	}
+
+	stb_vorbis *m_file;
+
+private:
+	enum { PIECE = 1024 };
+	short m_samples[2][PIECE * 2];
+	unsigned int m_numbers[2] = { 0xFFFFFFFF, 0xFFFFFFFF }, m_next = 0;
+};
+
+SoundSource *ReadVorbis(const void *data, unsigned int size)
+{
+	if (size < 4 || memcmp(data, "OggS", 4))
+		return NULL;
+	stb_vorbis *file = stb_vorbis_open_memory((const unsigned char *)data, size, NULL, NULL);
+	if (!file)
+		return NULL;
+	VorbisSource *source = new VorbisSource;
+	source->m_file = file;
+	stb_vorbis_info info = stb_vorbis_get_info(file);
+	source->m_frequency = info.sample_rate;
+	source->m_channels = info.channels;
+	source->m_length = source->m_loopEnd = stb_vorbis_stream_length_in_samples(file);
+	if (source->m_length)
+		return source;
+	delete source;
+	return NULL;
+}

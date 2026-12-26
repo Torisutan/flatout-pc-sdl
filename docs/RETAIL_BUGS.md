@@ -10,11 +10,12 @@ Bugs of the retail game (v1.1) that came up while porting. Each one gets an entr
 
 | No. | Status | Bug |
 |---|---|---|
-| 1 | open | Crash at the start without a sound device |
+| 1 | fixed | Crash at the start without a sound device |
 | 2 | fixed | Write behind the list of visible sectors |
 | 3 | fixed | Read in front of the list of zlib blocks |
 | 4 | fixed | Members of the game and the cars are read before they are set |
 | 5 | fixed | The order of the contacts depends on memory addresses |
+| 6 | fixed | The samples of every race stay in memory |
 
 ## 1. Crash at the start without a sound device
 
@@ -23,7 +24,7 @@ Bugs of the retail game (v1.1) that came up while porting. Each one gets an entr
   NULL when there is no driver, and `strcpy` reads from it.
 - **Seen:** v1.1 under Wine with sound switched off.
 - **Same pattern, not tried:** `CheckDeviceConfig` (0x436f80) and the setup dialog also copy driver names without a check.
-- **Fix:** none yet, the port does not have this code so far. Planned: an empty name, and the game runs without sound.
+- **Fix:** the sound library of the port always has a name for its driver. Without a device the game runs on without sound.
 
 ## 2. Write behind the list of visible sectors
 
@@ -59,3 +60,11 @@ Bugs of the retail game (v1.1) that came up while porting. Each one gets an entr
   and in single precision the order changes the result. So the same race can differ when the heap is laid out differently.
 - **Fix:** bodies are numbered when they are made and the pairs are ordered by that number, which is the same on every platform. In all five
   recordings this gives the same race as the addresses of the original. The recorder can also write the order of the original (`FO_ORDER`).
+
+## 6. The samples of every race stay in memory
+
+- **Where:** `LoadMenuSounds` 0x411d40 and the end of `RaceLoop::Run`, which sets the number of samples to 0.
+- **What happens:** the samples are loaded as `FSOUND_UNMANAGED`, which FMOD leaves to the game to free. The game never does: the table of
+  samples is filled anew for the menu and for every race, and the old samples are lost.
+- **Seen:** in the code only. How much memory the original loses has not been measured.
+- **Fix:** `LoadMenuSounds` frees all samples of the table before it loads them again.

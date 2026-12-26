@@ -3,7 +3,7 @@
 An SDL3 port of *FlatOut*, the PC game from 2004, based on my decompilation,
 [flatout-pc-decomp](https://github.com/Torisutan/flatout-pc-decomp).
 
-**Work in progress.** On 32-bit Linux the menus, the career and races run with picture and keyboard. There is no sound yet, no gamepad and no video.
+**Work in progress.** On 32-bit Linux the menus, the career and races run with picture, sound, music and keyboard. There is no gamepad and no video yet.
 Its physics are bit-identical to the original in all recorded races: 9,300 steps on four tracks.
 
 You need your own copy of the game. There are no game files in this repo.
@@ -20,7 +20,8 @@ You need your own copy of the game. There are no game files in this repo.
 - [x] 32-bit Linux build that loads a track, without graphics
 - [x] Same physics as the original, tested with the recordings
 - [x] Rendering with OpenGL, menus and races with the keyboard
-- [ ] Sound and music, gamepads and wheels, videos
+- [x] Sound and music
+- [ ] Gamepads and wheels, videos, a choice of resolution
 - [ ] 64-bit, Windows, macOS, ARM
 - [ ] Multiplayer and releases
 
@@ -51,6 +52,7 @@ the game a fixed clock, starts a race, presses keys from a small script and writ
 | `compare.py` | compares two recordings bit by bit and shows the first step that differs |
 | `test.sh` | runs all recorded races with the port and compares them |
 | `pictures.py` | compares pictures of the original and the port |
+| `soundprobe.py` | plays test tones with the sound library of the original and measures levels, panning and pitch |
 
 Two recordings with the same input are identical, also when they start at different times. There are five so far: one track with 40 ms and with 17 ms per
 frame and three more tracks with 40 ms. They are normal races with eight cars, stunts and derbies are still missing. Pressing one key a frame later is found at the first step where it matters.
@@ -58,6 +60,9 @@ frame and three more tracks with 40 ms. They are normal races with eight cars, s
 With `FO_SHOTS="5 200"` both the original and the port save the picture at these frames, the port needs `FO_PICTURE=1` for that. In the frames compared
 so far, on four tracks and in the menu, about 1% of the pixels or fewer differ by more than 8 of 255, mostly in the leaves of trees. The loading picture has 9%, because it is compressed while loading and
 D3DX does that a little differently. The original draws with Wine there.
+
+The mixer follows these measurements: levels and panning of all test tones are the same as in the original, to 1/256. In two races the loudness over time
+correlates with 0.997. The original loads in real time while its sound is recorded, so the two can't be compared sample by sample.
 
 Recordings contain data of the game, so they aren't in the repo.
 
