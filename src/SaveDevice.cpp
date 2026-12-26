@@ -1,5 +1,7 @@
 // Saved games as files on the hard disk.
 // File name: inferred (functions 0x4a5db0..0x4a6a50 in address order).
+#include "Settings.h"
+#include "PlayerProfile.h"
 #include "SaveDevice.h"
 #include <windows.h>
 #include <stdio.h>
@@ -204,6 +206,21 @@ void DiskSaveDevice::Format()
 	m_lastError = 0;
 }
 
+// port: whether the scripts can work with the numbers of a profile, RETAIL BUG 16
+static bool IsValidProfile(const unsigned char *data)
+{
+	const PlayerProfileData *profile = (const PlayerProfileData *)data;
+	bool hasEnd = false;
+	for (int i = 0; i < 17; i++)
+		hasEnd |= profile->m_name[i] == 0;
+	return hasEnd && profile->m_version <= 0x12
+		&& profile->m_carType >= -1 && profile->m_carType <= g_settings.m_numCars
+		&& profile->m_carSkin >= -1 && profile->m_carSkin < 256
+		&& profile->m_characterType >= 0 && profile->m_characterType < 256
+		&& profile->m_currentClass >= 0 && profile->m_currentClass <= 4
+		&& profile->m_numUpgrades >= 0 && profile->m_numUpgrades <= 40;
+}
+
 // FUNCTION: FLATOUT 0x004a6500
 // name: inferred - slot 10, reads a file into the buffer
 SaveFile *DiskSaveDevice::Load(int device, unsigned int slot)
@@ -231,6 +248,11 @@ SaveFile *DiskSaveDevice::Load(int device, unsigned int slot)
 		}
 		file.Read(m_buffer, fileSize);
 		file.Close();
+		if (device == SAVE_PLAYER && !IsValidProfile(m_buffer + sizeof(SaveHeader)))	// port
+		{
+			m_lastError = 1;
+			return NULL;
+		}
 		DiskSaveFile *saveFile = g_saveFile;
 		saveFile->m_file = NULL;
 		saveFile->m_device = device;

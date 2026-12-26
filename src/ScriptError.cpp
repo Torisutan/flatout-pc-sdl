@@ -1,5 +1,6 @@
 // Messages about errors in scripts.
 // File name: inferred (0x4d7c00 is the error function that 0x4d5ad0 gives to lua_pcall).
+#include <stdio.h>
 #include "Memory.h"
 #include "ScriptError.h"
 
@@ -29,6 +30,7 @@ int ReportScriptError(lua_State *L)
 	lua_pop(L, 1);
 	PushTraceback(L);
 	const char *message = lua_tostring(L, -1);
+	fprintf(stderr, "%s\n", message ? message : "");	// port: the original computes the message and does not show it
 	FatalError("Runtime error");
 	lua_settop(L, top);
 	return 0;

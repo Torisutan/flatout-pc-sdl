@@ -132,7 +132,7 @@ Bugs of the retail game (v1.1) that came up while porting. Each one gets an entr
 - **Where:** `ReadDeviceConfig` 0x436e20 and `GameApplication::Start` 0x4384b0.
 - **What happens:** only size and version of the file are checked. Its numbers for mixing rate, speakers and language are used as an index into small tables.
 - **Seen:** with damaged files on purpose.
-- **Fix:** a file with impossible numbers counts as missing, and the dialog for the settings comes. Saved games have a check sum already.
+- **Fix:** a file with impossible numbers counts as missing, and the dialog for the settings comes.
 
 ## 15. Two threads use the heap for texts at the same time
 
@@ -141,3 +141,11 @@ Bugs of the retail game (v1.1) that came up while porting. Each one gets an entr
   it can hand a message to the race that the first thread is just deleting. Both can write into memory that belongs to something else by then.
 - **Seen:** with the thread sanitizer at the end of a race in the local network.
 - **Fix:** a lock for the heaps, the lock of the connection when a receiver of messages is added or removed, and that of the clock when it is read.
+
+## 16. A damaged saved game ends the game in the menu
+
+- **Where:** `DiskSaveDevice::Load` 0x4a6500, `Game::FinishReadPlayerData` 0x444040.
+- **What happens:** only the size of the file is checked. The scripts look up the car and its upgrades in their tables, find nothing, and the game stops with "Runtime error" without
+  saying which file is to blame. It happens in the menu of the profiles, so the broken one cannot be deleted there either.
+- **Seen:** with files full of random numbers.
+- **Fix:** a profile with impossible numbers is treated like one with a wrong size. Text of script errors goes to the terminal, the original puts it together and does not show it.
