@@ -30,7 +30,8 @@ void ShowError(const char *what)
 // Copies to the card
 struct Uploader
 {
-	enum { SIZE = 8 << 20 };
+	enum { SIZE = 8 << 20, ROOM = 128 << 10 };
+	struct Copy { SDL_GPUTransferBuffer *m_from; SDL_GPUBuffer *m_to; Uint32 m_place, m_offset, m_size, m_room; };
 
 	SDL_GPUCopyPass *GetPass()
 	{
@@ -51,6 +52,17 @@ struct Uploader
 	// The list of the picture, with everything copied
 	SDL_GPUCommandBuffer *Finish()
 	{
+		for (const Copy &copy : m_copies)
+		{
+			SDL_GPUTransferBufferLocation from = { copy.m_from, copy.m_place };
+			SDL_GPUBufferRegion to = { copy.m_to, copy.m_offset, copy.m_size };
+			SDL_UploadToGPUBuffer(GetPass(), &from, &to, false);
+			Release(copy.m_from);
+		}
+		m_copies.clear();
+		if (m_memory)
+			SDL_UnmapGPUTransferBuffer(s_gpu, m_buffer);
+		m_memory = NULL;
 		if (!m_commands)
 			m_commands = SDL_AcquireGPUCommandBuffer(s_gpu);
 		else if (m_pass)
@@ -59,25 +71,57 @@ struct Uploader
 		m_commands = NULL;
 		m_pass = NULL;
 		m_place = 0;
+		m_picture++;
 		return commands;
 	}
-	// Memory that the card can copy from, with these bytes. Release has to follow after the copy
-	SDL_GPUTransferBuffer *Put(const void *data, Uint32 size, Uint32 &place)
+	// Memory that the card can copy from, with these bytes. Release has to follow after the copy. room: how much of it is kept for later
+	SDL_GPUTransferBuffer *Put(const void *data, Uint32 size, Uint32 &place, Uint32 room = 0)
 	{
-		bool own = size > SIZE - m_place;
-		if (!own && !m_buffer)
+		if (max(size, room) > SIZE - m_place)
+		{
+			SDL_GPUTransferBuffer *own = Make(size);
+			place = 0;
+			if (void *memory = SDL_MapGPUTransferBuffer(s_gpu, own, false))
+				memcpy(memory, data, size);
+			else
+				ShowError("no memory for a copy");
+			SDL_UnmapGPUTransferBuffer(s_gpu, own);
+			return own;
+		}
+		if (!m_buffer)
 			m_buffer = Make(SIZE);
-		SDL_GPUTransferBuffer *buffer = own ? Make(size) : m_buffer;
-		place = own ? 0 : m_place;
-		char *memory = (char *)SDL_MapGPUTransferBuffer(s_gpu, buffer, !own && !m_place);
-		if (memory)
-			memcpy(memory + place, data, size);
+		if (!m_memory)
+			m_memory = (char *)SDL_MapGPUTransferBuffer(s_gpu, m_buffer, true);
+		place = m_place;
+		if (m_memory)
+			memcpy(m_memory + place, data, size);
 		else
-			ShowError("no memory for a copy");
-		SDL_UnmapGPUTransferBuffer(s_gpu, buffer);
-		if (!own)
-			m_place = min((m_place + size + 255) & ~255u, (Uint32)SIZE);
-		return buffer;
+			ShowError("no memory for copies");
+		m_place = min((m_place + max(size, room) + 255) & ~255u, (Uint32)SIZE);
+		return m_buffer;
+	}
+	// A part of a buffer. The game fills some of them bit by bit, and as every copy is a job of its own on some cards, what follows on the last part joins it.
+	// last: the number of the last copy for the same buffer, valid in picture
+	void PutBuffer(SDL_GPUBuffer *buffer, const char *memory, Uint32 from, Uint32 to, Uint32 &last, unsigned int &picture)
+	{
+		if (picture == m_picture && last < m_copies.size() && m_copies[last].m_to == buffer)
+		{
+			Copy &copy = m_copies[last];
+			Uint32 end = copy.m_offset + copy.m_size;
+			if (from >= end && from - end < 256 && to - copy.m_offset <= copy.m_room && m_memory)
+			{
+				memcpy(m_memory + copy.m_place + copy.m_size, memory + end, to - end);
+				copy.m_size = to - copy.m_offset;
+				return;
+			}
+		}
+		Copy copy = { NULL, buffer, 0, from, to - from, ROOM };
+		copy.m_from = Put(memory + from, copy.m_size, copy.m_place, ROOM);
+		if (copy.m_from != m_buffer)
+			copy.m_room = 0;
+		last = (Uint32)m_copies.size();
+		picture = m_picture;
+		m_copies.push_back(copy);
 	}
 	void Release(SDL_GPUTransferBuffer *buffer)
 	{
@@ -93,7 +137,10 @@ struct Uploader
 	SDL_GPUCommandBuffer *m_commands = NULL;
 	SDL_GPUCopyPass *m_pass = NULL;
 	SDL_GPUTransferBuffer *m_buffer = NULL;
+	char *m_memory = NULL;		// of it, while a picture is made
 	Uint32 m_place = 0;
+	std::vector<Copy> m_copies;	// to buffers, until the end of the picture
+	unsigned int m_picture = 1;
 } s_uploader;
 
 // What the draws of this picture may still use
@@ -149,20 +196,15 @@ template <class T> struct GpuBuffer : MemoryBuffer<T>
 			s_counts.m_overwritten += !made;
 		}
 		if (this->m_changedFrom < this->m_changedTo && m_buffer)
-		{
-			SDL_GPUTransferBufferLocation from = {};
-			SDL_GPUBufferRegion to = { m_buffer, this->m_changedFrom, this->m_changedTo - this->m_changedFrom };
-			from.transfer_buffer = s_uploader.Put(this->m_memory.data() + to.offset, to.size, from.offset);
-			SDL_UploadToGPUBuffer(s_uploader.GetPass(), &from, &to, false);
-			s_uploader.Release(from.transfer_buffer);
-		}
+			s_uploader.PutBuffer(m_buffer, this->m_memory.data(), this->m_changedFrom, this->m_changedTo, m_lastCopy, m_copyPicture);
 		this->m_changedFrom = ~0u;
 		this->m_changedTo = 0;
 		this->m_discarded = this->m_overwritten = false;
 	}
 	SDL_GPUBufferUsageFlags m_usage;
 	SDL_GPUBuffer *m_buffer = NULL;
-	unsigned int m_version = 0;
+	unsigned int m_version = 0, m_copyPicture = 0;
+	Uint32 m_lastCopy = 0;
 };
 typedef GpuBuffer<IDirect3DVertexBuffer9> GpuVertexBuffer;
 typedef GpuBuffer<IDirect3DIndexBuffer9> GpuIndexBuffer;
@@ -340,17 +382,18 @@ struct GpuPixelShader : Counted<IDirect3DPixelShader9>
 			FreeShader(entry.second.m_shader);
 	}
 	struct Variant { SDL_GPUShader *m_shader; int m_numSamplers; };
-	const Variant &Get(unsigned int cubes)
+	const Variant &Get(unsigned int cubes, int function = D3DCMP_ALWAYS, int reference = 0)
 	{
-		auto found = m_variants.find(cubes);
+		unsigned int key = cubes | (unsigned int)function << 8 | (unsigned int)reference << 16;
+		auto found = m_variants.find(key);
 		if (found != m_variants.end())
 			return found->second;
-		SpirvShader code = WriteSpirvPixelShader(m_code, cubes);
+		SpirvShader code = WriteSpirvPixelShader(m_code, cubes, function, reference);
 		Variant variant = { MakeShader(code, true), code.m_numSamplers };
-		return m_variants[cubes] = variant;
+		return m_variants[key] = variant;
 	}
 	ShaderCode m_code;
-	std::map<unsigned int, Variant> m_variants;		// by the textures that are cubes
+	std::map<unsigned int, Variant> m_variants;		// by the textures that are cubes and the alpha test
 };
 
 // Everything that Vulkan has in one object. Only numbers, so that it can be compared as memory
@@ -889,7 +932,7 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 		UseViewport();
 		m_list.Add(Command::VERTICES, m_clearVertices->m_buffer, 0, 0, 0, m_noInput->m_buffer);
 		const float vertexData[8] = { 1.0f / m_viewport.Width, 1.0f / m_viewport.Height };
-		float pixelData[1 + NUM_PIXEL_CONSTANTS][4] = { { (float)D3DCMP_ALWAYS } };
+		const float pixelData[1 + NUM_PIXEL_CONSTANTS][4] = {};
 		m_list.AddData(Command::VERTEX_DATA, vertexData, sizeof(vertexData));
 		m_list.AddData(Command::PIXEL_DATA, pixelData, sizeof(pixelData));
 		m_list.Add(Command::DRAW, NULL, 0, 3);
@@ -909,10 +952,7 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 		if (m_states[state] != value)
 		{
 			m_states[state] = value;
-			if (state == D3DRS_ALPHATESTENABLE || state == D3DRS_ALPHAFUNC || state == D3DRS_ALPHAREF)
-				m_pixelPushed = false;
-			else
-				m_pipelineChanged = true;
+			m_pipelineChanged = true;
 		}
 		return D3D_OK;
 	}
@@ -1202,7 +1242,8 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 		GpuVertexShader *vertexShader = m_onScreen ? m_screenShader : m_vertexShader;
 		if (m_pipelineChanged || m_key.m_type != (DWORD)type || m_cubes != cubes)
 		{
-			const GpuPixelShader::Variant &pixel = m_pixelShader->Get(cubes);
+			int function = m_states[D3DRS_ALPHATESTENABLE] ? min(m_states[D3DRS_ALPHAFUNC], (DWORD)D3DCMP_ALWAYS) : (int)D3DCMP_ALWAYS;
+			const GpuPixelShader::Variant &pixel = m_pixelShader->Get(cubes, function, function == D3DCMP_ALWAYS ? 0 : m_states[D3DRS_ALPHAREF] & 255);
 			m_cubes = cubes;
 			m_numSamplers = pixel.m_numSamplers;
 			m_key.m_vertex = (size_t)vertexShader->m_shader;
@@ -1255,8 +1296,6 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 		}
 		if (!m_pixelPushed)
 		{
-			m_pixelData[0][0] = (float)(m_states[D3DRS_ALPHATESTENABLE] ? m_states[D3DRS_ALPHAFUNC] : D3DCMP_ALWAYS);
-			m_pixelData[0][1] = (float)(m_states[D3DRS_ALPHAREF] & 255);
 			m_list.AddData(Command::PIXEL_DATA, m_pixelData, sizeof(m_pixelData));
 			m_pixelPushed = true;
 		}

@@ -157,7 +157,7 @@ std::string WriteScreenVertexShader()
 		+ "	float w = 1.0 / v0.w;\n	oPos = vec4((v0.x * pixel.x * 2.0 - 1.0) * w, (1.0 - v0.y * pixel.y * 2.0) * w, v0.z * w, w);\n	oD0 = v2bgra.zyxw;\n	oT0 = v3;\n	oT1 = v4;\n" + s_vertexEnd;
 }
 
-std::string WritePixelShader(const ShaderCode &code, unsigned int cubes)
+std::string WritePixelShader(const ShaderCode &code, unsigned int cubes, bool alphaTest)
 {
 	std::string text = "in vec4 d0;\nin vec4 d1;\nin vec4 c0t;\nin vec4 c1t;\nin vec4 c2t;\nin vec4 c3t;\nout vec4 color;\nuniform vec4 pc[8];\nuniform int alphaFunction;\nuniform float alphaReference;\n";
 	for (int i = 0; i < NUM_SAMPLERS; i++)
@@ -165,9 +165,9 @@ std::string WritePixelShader(const ShaderCode &code, unsigned int cubes)
 	text += "void main()\n{\n	vec4 v0 = d0, v1 = d1, t0 = c0t, t1 = c1t, t2 = c2t, t3 = c3t;\n	vec4 r0 = vec4(0.0), r1 = vec4(0.0), pairA, pairB;\n";
 	text += WriteBody(code, cubes);
 	// The alpha test compares the 8 bits that the picture gets
-	text += "	float a = floor(clamp(r0.w, 0.0, 1.0) * 255.0 + 0.5);\n"
-		"	if (alphaFunction != 8 && !(alphaFunction == 5 ? a > alphaReference : alphaFunction == 7 ? a >= alphaReference : alphaFunction == 2 ? a < alphaReference\n"
-		"		: alphaFunction == 4 ? a <= alphaReference : alphaFunction == 3 ? a == alphaReference : alphaFunction == 6 ? a != alphaReference : false))\n		discard;\n"
-		"	color = r0;\n}\n";
-	return text;
+	if (alphaTest)
+		text += "	float a = floor(clamp(r0.w, 0.0, 1.0) * 255.0 + 0.5);\n"
+			"	if (alphaFunction != 8 && !(alphaFunction == 5 ? a > alphaReference : alphaFunction == 7 ? a >= alphaReference : alphaFunction == 2 ? a < alphaReference\n"
+			"		: alphaFunction == 4 ? a <= alphaReference : alphaFunction == 3 ? a == alphaReference : alphaFunction == 6 ? a != alphaReference : false))\n		discard;\n";
+	return text + "	color = r0;\n}\n";
 }

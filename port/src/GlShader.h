@@ -12,7 +12,7 @@ int CountConstants(const ShaderCode &code);
 std::string WriteVertexShader(const ShaderCode &code);
 // The vertices are on the screen already, in pixels
 std::string WriteScreenVertexShader();
-// cubes: a bit for each texture that is a cube
-std::string WritePixelShader(const ShaderCode &code, unsigned int cubes);
+// cubes: a bit for each texture that is a cube. Without the alpha test the card can leave out hidden pixels before it calculates them
+std::string WritePixelShader(const ShaderCode &code, unsigned int cubes, bool alphaTest);
 
 #endif

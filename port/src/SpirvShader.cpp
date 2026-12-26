@@ -51,7 +51,7 @@ struct Writer
 		m_blockVector = Type(OpTypePointer, { Uniform, m_vector[4] });
 		Add(m_decorations, OpDecorate, { m_block, DescriptorSet, pixel ? 3u : 1u });
 		Add(m_decorations, OpDecorate, { m_block, Binding, 0 });
-		m_port = Load(m_vector[4], Value(OpAccessChain, m_blockVector, { m_block, Integer(0) }));
+		m_port = pixel ? 0 : Load(m_vector[4], Value(OpAccessChain, m_blockVector, { m_block, Integer(0) }));
 	}
 
 	Id NewId() { return m_numIds++; }
@@ -288,25 +288,26 @@ struct Writer
 		Add(m_body, OpReturn, {});
 	}
 	// The alpha test compares the 8 bits that the picture gets
-	void WritePixel()
+	void WritePixel(int function, int reference)
 	{
-		Id color = Register(FILE_TEMP, 0), function = Part(m_port, 0), reference = Part(m_port, 1);
-		Id alpha = Call(FClamp, m_float, { Part(color, 3), Float(0), Float(1) });
-		alpha = Call(Floor, m_float, { Value(OpFAdd, m_float, { Value(OpFMul, m_float, { alpha, Float(255) }), Float(0.5f) }) });
-		static const struct { int m_function; Op m_op; } tests[] = { { 2, OpFOrdLessThan }, { 3, OpFOrdEqual }, { 4, OpFOrdLessThanEqual }, { 5, OpFOrdGreaterThan },
-			{ 6, OpFOrdNotEqual }, { 7, OpFOrdGreaterThanEqual } };
-		Id passes = Value(OpFOrdEqual, m_bool, { function, Float(8) });
-		for (const auto &test : tests)
+		static const Op tests[] = { OpFOrdLessThan, OpFOrdEqual, OpFOrdLessThanEqual, OpFOrdGreaterThan, OpFOrdNotEqual, OpFOrdGreaterThanEqual };	// D3DCMP_LESS and so on
+		Id color = Register(FILE_TEMP, 0);
+		if (function == 1)
 		{
-			Id chosen = Value(OpFOrdEqual, m_bool, { function, Float((float)test.m_function) });
-			passes = Value(OpLogicalOr, m_bool, { passes, Value(OpLogicalAnd, m_bool, { chosen, Value(test.m_op, m_bool, { alpha, reference }) }) });
+			Add(m_body, OpKill, {});
+			return;
 		}
-		Id fails = NewId(), end = NewId();
-		Add(m_body, OpSelectionMerge, { end, 0 });
-		Add(m_body, OpBranchConditional, { passes, end, fails });
-		Add(m_body, OpLabel, { fails });
-		Add(m_body, OpKill, {});
-		Add(m_body, OpLabel, { end });
+		if (function >= 2 && function <= 7)
+		{
+			Id alpha = Call(FClamp, m_float, { Part(color, 3), Float(0), Float(1) });
+			alpha = Call(Floor, m_float, { Value(OpFAdd, m_float, { Value(OpFMul, m_float, { alpha, Float(255) }), Float(0.5f) }) });
+			Id passes = Value(tests[function - 2], m_bool, { alpha, Float((float)reference) }), fails = NewId(), end = NewId();
+			Add(m_body, OpSelectionMerge, { end, 0 });
+			Add(m_body, OpBranchConditional, { passes, end, fails });
+			Add(m_body, OpLabel, { fails });
+			Add(m_body, OpKill, {});
+			Add(m_body, OpLabel, { end });
+		}
 		Add(m_body, OpStore, { Interface(m_vector[4], Output, Location, 0), color });
 		Add(m_body, OpReturn, {});
 	}
@@ -373,12 +374,12 @@ SpirvShader WriteSpirvScreenVertexShader()
 	return w.Finish();
 }
 
-SpirvShader WriteSpirvPixelShader(const ShaderCode &code, unsigned int cubes)
+SpirvShader WriteSpirvPixelShader(const ShaderCode &code, unsigned int cubes, int function, int reference)
 {
 	Writer writer(true, NUM_PIXEL_CONSTANTS, cubes);
 	for (int i = 0; i < 6; i++)
 		writer.Register(i < 2 ? FILE_INPUT : FILE_TEXTURE, i < 2 ? i : i - 2) = writer.Load(writer.m_vector[4], writer.Interface(writer.m_vector[4], Input, Location, i));
 	writer.WriteBody(code);
-	writer.WritePixel();
+	writer.WritePixel(function, reference);
 	return writer.Finish();
 }

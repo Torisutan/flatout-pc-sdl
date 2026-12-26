@@ -413,7 +413,7 @@ struct Program
 struct ProgramKey
 {
 	const void *m_vertex, *m_pixel;
-	unsigned int m_cubes;
+	unsigned int m_cubes;	// and ALPHA_TEST
 	bool operator<(const ProgramKey &other) const
 	{
 		return m_vertex != other.m_vertex ? m_vertex < other.m_vertex : m_pixel != other.m_pixel ? m_pixel < other.m_pixel : m_cubes < other.m_cubes;
@@ -1019,13 +1019,14 @@ struct GlDevice : Counted<IDirect3DDevice9>
 			gl.SamplerParameteri(sampler, GL_TEXTURE_MAX_ANISOTROPY_EXT, states[D3DSAMP_MINFILTER] == D3DTEXF_ANISOTROPIC ? min((int)states[D3DSAMP_MAXANISOTROPY], s_maxAnisotropy) : 1);
 	}
 
+	enum { ALPHA_TEST = 1 << NUM_SAMPLERS };
 	Program &FindProgram(bool onScreen, unsigned int cubes)
 	{
 		ProgramKey key = { onScreen ? NULL : m_vertexShader, m_pixelShader, cubes };
 		Program &program = m_programs[key];
 		if (program.m_program)
 			return program;
-		std::string vertexText = onScreen ? WriteScreenVertexShader() : m_vertexShader->m_text, pixelText = WritePixelShader(m_pixelShader->m_code, cubes);
+		std::string vertexText = onScreen ? WriteScreenVertexShader() : m_vertexShader->m_text, pixelText = WritePixelShader(m_pixelShader->m_code, cubes, (cubes & ALPHA_TEST) != 0);
 		if (s_collector.m_on)
 		{
 			vertexText = UseCollectedConstants(vertexText, false);
@@ -1128,6 +1129,8 @@ struct GlDevice : Counted<IDirect3DDevice9>
 				UseSampler(i);
 		}
 		m_samplersChanged = 0;
+		if (m_states[D3DRS_ALPHATESTENABLE] && m_states[D3DRS_ALPHAFUNC] != D3DCMP_ALWAYS)
+			cubes |= ALPHA_TEST;
 
 		static_cast<GlVertexBuffer *>(m_vertices)->Use();
 		if (m_layoutChanged || m_firstVertex != firstVertex)
