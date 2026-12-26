@@ -477,7 +477,8 @@ void MenuCar::CreateModel()
 	data = SkipString(data);
 	data = SkipString(data);
 	data += 2 * sizeof(int);
-	Matrix matrix = *(const Matrix *)data;
+	Matrix matrix;
+	memcpy(&matrix, data, sizeof(matrix));	// port: data is not aligned to 16
 	model.m_node.m_matrix = matrix;
 	model.m_node.m_worldMatrix = matrix;
 	model.m_node.m_lods.Clear();

@@ -303,11 +303,52 @@ static void RunScript()
 	lua_settop(L, -2);
 }
 
+// FO_SHOTS="100 500" saves the picture at these frames, as port/game/Replay.cpp does for the port. The names start with FO_SHOTNAME
+static void SavePictures()
+{
+	char list[256], name[MAX_PATH], start[MAX_PATH] = "shot";
+	void *device = AT(void *, 0x6c0098);
+	if (!device || !GetEnvironmentVariableA("FO_SHOTS", list, sizeof(list)))
+		return;
+	int now = g_step ? (int)(g_frame - g_firstFrame) : -(int)g_frame;
+	GetEnvironmentVariableA("FO_SHOTNAME", start, sizeof(start));
+	for (const char *p = list; *p;)
+	{
+		int sign = 1, number = 0;
+		while (*p == ' ')
+			p++;
+		if (*p == '-')
+		{
+			sign = -1;
+			p++;
+		}
+		for (; *p >= '0' && *p <= '9'; p++)
+			number = number * 10 + *p - '0';
+		if (sign * number == now)
+		{
+			wsprintfA(name, "%s%d.bmp", start, now);
+			Log("picture %d, timer %u ms\r\n", now, AT(u32, AT(u32, 0x6c009c) + 0x18));
+			__asm
+			{
+				lea eax, name
+				push eax
+				mov ecx, device
+				mov eax, 0x506bd0
+				call eax
+			}
+			return;
+		}
+		if (*p && *p != ' ')
+			return;
+	}
+}
+
 static BOOL WINAPI MyPeekMessage(MSG *message, HWND window, UINT first, UINT last, UINT flags)
 {
 	BOOL result = PeekMessageA(message, window, first, last, flags);
 	if (!result && GetCurrentThreadId() == g_mainThread)
 	{
+		SavePictures();
 		g_frame++;
 		g_virtualTime += g_frameTime;
 		RunScript();

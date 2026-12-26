@@ -1,28 +1,138 @@
-// The window, its messages and what else belongs to the desktop. There is no real window yet.
+// The window, its messages and what else belongs to the desktop. Without a picture (see HasPicture) there is no real window.
 #include <chrono>
 #include <deque>
 #include <mutex>
 #include <thread>
+#include <SDL3/SDL.h>
 #include <dinput.h>
 #include <windows.h>
 #include "Port.h"
 
-struct HWND__ { WNDPROC m_procedure; std::string m_class; int m_width, m_height; };
+struct HWND__ { WNDPROC m_procedure; std::string m_class; int m_width, m_height; SDL_Window *m_window; SDL_GLContext m_context; };
 static WNDCLASSA s_class;
 static std::string s_className;
 static std::deque<MSG> s_messages;
 static HOOKPROC s_keyboardHook;
+static bool s_picture = true;
+static HWND s_window;	// the one with a picture
 
-void SendKey(int virtualKey, bool down)
+bool HasPicture() { return s_picture; }
+void ChoosePicture(bool picture) { s_picture = picture; }
+
+bool OpenGlWindow(HWND window)
+{
+	if (!window || !window->m_window)
+		return false;
+	window->m_context = SDL_GL_CreateContext(window->m_window);
+	if (!window->m_context)
+	{
+		fprintf(stderr, "no OpenGL 3.3: %s\n", SDL_GetError());
+		return false;
+	}
+	s_window = window;
+	if (IsReplay() || !SDL_GL_SetSwapInterval(1))
+		SDL_GL_SetSwapInterval(0);
+	return true;
+}
+void *FindGlFunction(const char *name) { return (void *)SDL_GL_GetProcAddress(name); }
+void GetWindowPixels(int &width, int &height) { SDL_GetWindowSizeInPixels(s_window->m_window, &width, &height); }
+void SwapWindow() { SDL_GL_SwapWindow(s_window->m_window); }
+
+// Keys are found by their place on the keyboard, letters by what is printed on them
+static int GetVirtualKey(const SDL_KeyboardEvent &event)
+{
+	static const struct { SDL_Scancode m_code; int m_key; } keys[] =
+	{
+		{ SDL_SCANCODE_RETURN, 0x0D }, { SDL_SCANCODE_ESCAPE, 0x1B }, { SDL_SCANCODE_BACKSPACE, 0x08 }, { SDL_SCANCODE_TAB, 0x09 }, { SDL_SCANCODE_SPACE, 0x20 },
+		{ SDL_SCANCODE_PAGEUP, 0x21 }, { SDL_SCANCODE_PAGEDOWN, 0x22 }, { SDL_SCANCODE_END, 0x23 }, { SDL_SCANCODE_HOME, 0x24 },
+		{ SDL_SCANCODE_LEFT, 0x25 }, { SDL_SCANCODE_UP, 0x26 }, { SDL_SCANCODE_RIGHT, 0x27 }, { SDL_SCANCODE_DOWN, 0x28 }, { SDL_SCANCODE_PRINTSCREEN, 0x2C },
+		{ SDL_SCANCODE_INSERT, 0x2D }, { SDL_SCANCODE_DELETE, 0x2E }, { SDL_SCANCODE_PAUSE, 0x13 }, { SDL_SCANCODE_CAPSLOCK, 0x14 },
+		{ SDL_SCANCODE_LSHIFT, 0x10 }, { SDL_SCANCODE_RSHIFT, 0x10 }, { SDL_SCANCODE_LCTRL, 0x11 }, { SDL_SCANCODE_RCTRL, 0x11 }, { SDL_SCANCODE_LALT, 0x12 },
+		{ SDL_SCANCODE_RALT, 0x12 }, { SDL_SCANCODE_KP_ENTER, 0x0D }, { SDL_SCANCODE_KP_MULTIPLY, 0x6A }, { SDL_SCANCODE_KP_PLUS, 0x6B }, { SDL_SCANCODE_KP_MINUS, 0x6D },
+		{ SDL_SCANCODE_KP_PERIOD, 0x6E }, { SDL_SCANCODE_KP_DIVIDE, 0x6F }, { SDL_SCANCODE_NUMLOCKCLEAR, 0x90 }, { SDL_SCANCODE_SCROLLLOCK, 0x91 },
+		{ SDL_SCANCODE_SEMICOLON, 0xBA }, { SDL_SCANCODE_EQUALS, 0xBB }, { SDL_SCANCODE_COMMA, 0xBC }, { SDL_SCANCODE_MINUS, 0xBD }, { SDL_SCANCODE_PERIOD, 0xBE },
+		{ SDL_SCANCODE_SLASH, 0xBF }, { SDL_SCANCODE_GRAVE, 0xC0 }, { SDL_SCANCODE_LEFTBRACKET, 0xDB }, { SDL_SCANCODE_BACKSLASH, 0xDC }, { SDL_SCANCODE_RIGHTBRACKET, 0xDD },
+		{ SDL_SCANCODE_APOSTROPHE, 0xDE }, { SDL_SCANCODE_NONUSBACKSLASH, 0xE2 }
+	};
+	SDL_Scancode code = event.scancode;
+	if (event.key >= 'a' && event.key <= 'z')
+		return event.key - 'a' + 'A';
+	if (code >= SDL_SCANCODE_1 && code <= SDL_SCANCODE_9)
+		return '1' + code - SDL_SCANCODE_1;
+	if (code == SDL_SCANCODE_0)
+		return '0';
+	if (code >= SDL_SCANCODE_F1 && code <= SDL_SCANCODE_F12)
+		return 0x70 + code - SDL_SCANCODE_F1;
+	if (code >= SDL_SCANCODE_KP_1 && code <= SDL_SCANCODE_KP_9)
+		return 0x61 + code - SDL_SCANCODE_KP_1;
+	if (code == SDL_SCANCODE_KP_0)
+		return 0x60;
+	for (const auto &key : keys)
+	{
+		if (key.m_code == code)
+			return key.m_key;
+	}
+	return 0;
+}
+
+static void Post(UINT message, WPARAM wParam, LPARAM lParam)
+{
+	MSG entry = {};
+	entry.hwnd = s_window;
+	entry.message = message;
+	entry.wParam = wParam;
+	entry.lParam = lParam;
+	s_messages.push_back(entry);
+}
+
+static void FetchEvents()
+{
+	SDL_Event event;
+	while (SDL_PollEvent(&event))
+	{
+		switch (event.type)
+		{
+		case SDL_EVENT_QUIT:
+			Post(WM_CLOSE, 0, 0);
+			break;
+		case SDL_EVENT_WINDOW_MINIMIZED:
+			Post(WM_SIZE, SIZE_MINIMIZED, 0);
+			break;
+		case SDL_EVENT_WINDOW_RESTORED:
+			Post(WM_SIZE, 0, MAKELPARAM(s_window->m_width, s_window->m_height));
+			break;
+		case SDL_EVENT_WINDOW_FOCUS_GAINED:
+		case SDL_EVENT_WINDOW_FOCUS_LOST:
+			Post(WM_ACTIVATEAPP, event.type == SDL_EVENT_WINDOW_FOCUS_GAINED, 0);
+			break;
+		case SDL_EVENT_KEY_DOWN:
+		case SDL_EVENT_KEY_UP:
+			if (event.key.down && event.key.scancode == SDL_SCANCODE_RETURN && event.key.mod & SDL_KMOD_ALT)
+			{
+				if (!event.key.repeat)
+					SDL_SetWindowFullscreen(s_window->m_window, !(SDL_GetWindowFlags(s_window->m_window) & SDL_WINDOW_FULLSCREEN));
+			}
+			else if (!IsReplay())
+			{
+				if (int key = GetVirtualKey(event.key))
+					SendKey(key, event.key.down, event.key.repeat);
+			}
+			break;
+		}
+	}
+}
+
+void SendKey(int virtualKey, bool down, bool repeated)
 {
 	if (s_keyboardHook)
-		s_keyboardHook(HC_ACTION, virtualKey, down ? 1 : (LPARAM)0xC0000001);
+		s_keyboardHook(HC_ACTION, virtualKey, down ? (repeated ? 0x40000001 : 1) : (LPARAM)0xC0000001);
 }
 
 unsigned long long GetPreciseClock()
 {
+	// From zero in a replay too: the timer of the application is made, and reads the clock, before the replay starts
 	static const auto start = std::chrono::steady_clock::now();
-	return IsReplay() ? GetClock() * 1000ull : std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count();
+	return IsReplay() ? (GetClock() - REPLAY_START) * 1000ull : std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count();
 }
 
 // No joysticks yet
@@ -95,14 +205,48 @@ LRESULT SendDlgItemMessageW(HWND, int, UINT, WPARAM, LPARAM) { return 0; }
 
 ATOM RegisterClassA(const WNDCLASSA *window) { s_class = *window; s_className = window->lpszClassName; return 1; }
 BOOL UnregisterClassA(LPCSTR, HINSTANCE) { return TRUE; }
-HWND CreateWindowExA(DWORD, LPCSTR, LPCSTR, DWORD, int, int, int width, int height, HWND, HMENU, HINSTANCE, LPVOID)
+HWND CreateWindowExA(DWORD, LPCSTR, LPCSTR title, DWORD, int, int, int width, int height, HWND, HMENU, HINSTANCE, LPVOID)
 {
-	HWND window = new HWND__{ s_class.lpfnWndProc, s_className, width, height };
+	HWND window = new HWND__{ s_class.lpfnWndProc, s_className, width, height, NULL, NULL };
+	if (s_picture)
+	{
+		if (!SDL_Init(SDL_INIT_VIDEO))
+		{
+			fprintf(stderr, "no display: %s\n", SDL_GetError());
+			delete window;
+			return NULL;
+		}
+		SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+		SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
+		SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+		SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 0);
+		SDL_WindowFlags flags = SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+		if (!getenv("FLATOUT_WINDOW") && !IsReplay())
+			flags |= SDL_WINDOW_FULLSCREEN;
+		window->m_window = SDL_CreateWindow(title, width, height, flags);
+		if (!window->m_window)
+		{
+			fprintf(stderr, "no window: %s\n", SDL_GetError());
+			delete window;
+			return NULL;
+		}
+		SDL_HideCursor();
+	}
 	SendMessageA(window, WM_ACTIVATEAPP, TRUE, 0);
 	SendMessageA(window, WM_SIZE, 0, MAKELPARAM(width, height));
 	return window;
 }
-BOOL DestroyWindow(HWND window) { delete window; return TRUE; }
+BOOL DestroyWindow(HWND window)
+{
+	if (window->m_context)
+		SDL_GL_DestroyContext(window->m_context);
+	if (window->m_window)
+		SDL_DestroyWindow(window->m_window);
+	if (s_window == window)
+		s_window = NULL;
+	delete window;
+	return TRUE;
+}
 BOOL ShowWindow(HWND, int) { return TRUE; }
 BOOL UpdateWindow(HWND) { return TRUE; }
 BOOL EnableWindow(HWND, BOOL) { return FALSE; }
@@ -111,6 +255,8 @@ LRESULT DefWindowProcA(HWND, UINT, WPARAM, LPARAM) { return 0; }
 LRESULT SendMessageA(HWND window, UINT message, WPARAM wParam, LPARAM lParam) { return window ? window->m_procedure(window, message, wParam, lParam) : 0; }
 BOOL PeekMessageA(MSG *message, HWND, UINT, UINT, UINT flags)
 {
+	if (s_messages.empty() && s_window)
+		FetchEvents();
 	if (s_messages.empty())
 	{
 		ReplayFrame();
@@ -153,8 +299,31 @@ HHOOK SetWindowsHookExA(int id, HOOKPROC function, HINSTANCE, DWORD)
 BOOL UnhookWindowsHookEx(HHOOK) { s_keyboardHook = NULL; return TRUE; }
 LRESULT CallNextHookEx(HHOOK, int, WPARAM, LPARAM) { return 0; }
 HKL GetKeyboardLayout(DWORD) { return NULL; }
-SHORT GetKeyState(int) { return 0; }
-int ToAscii(UINT, UINT, const BYTE *, WORD *, UINT) { return 0; }
+SHORT GetKeyState(int key)
+{
+	SDL_Keymod mask = key == VK_SHIFT ? SDL_KMOD_SHIFT : key == VK_CONTROL ? SDL_KMOD_CTRL : SDL_KMOD_NONE;
+	return s_window && SDL_GetModState() & mask ? (SHORT)0x8000 : 0;
+}
+// The character of a key that was just pressed, with the layout of the keyboard
+int ToAscii(UINT virtualKey, UINT, const BYTE *, WORD *characters, UINT)
+{
+	if (!s_window)
+		return 0;
+	for (int code = 0; code < SDL_SCANCODE_COUNT; code++)
+	{
+		SDL_KeyboardEvent event = {};
+		event.scancode = (SDL_Scancode)code;
+		event.key = SDL_GetKeyFromScancode(event.scancode, SDL_KMOD_NONE, false);
+		if (GetVirtualKey(event) != (int)virtualKey)
+			continue;
+		SDL_Keycode key = SDL_GetKeyFromScancode(event.scancode, SDL_GetModState(), false);
+		if (key <= 0 || key > 255)
+			return 0;
+		characters[0] = key;
+		return 1;
+	}
+	return 0;
+}
 HINSTANCE ShellExecuteA(HWND, LPCSTR, LPCSTR, LPCSTR, LPCSTR, int) { return NULL; }
 
 HRESULT DirectInput8Create(HINSTANCE, DWORD, REFIID, LPVOID *out, IUnknown *) { static NoInput input; *out = &input; return S_OK; }

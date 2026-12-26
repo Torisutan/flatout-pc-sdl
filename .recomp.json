@@ -12,5 +12,5 @@
   "links": [
     { "label": "Decompilation", "url": "https://github.com/Torisutan/flatout-pc-decomp" }
   ],
-  "notes": "Not playable yet. You need your own copy of the game. The SHA-1 is that of flatout.exe v1.1, the version the port is based on."
+  "notes": "Menus and races run on 32-bit Linux with picture and keyboard, sound is missing. You need your own copy of the game. The SHA-1 is that of flatout.exe v1.1, the version the port is based on."
 }

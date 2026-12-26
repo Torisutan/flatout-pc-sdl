@@ -1,9 +1,11 @@
 // The part of Direct3D 9 that the game draws with. This is the lowest layer of the renderer: a backend implements IDirect3D9 and
-// IDirect3DDevice9 (port/src/NullRenderer.cpp draws nothing). Names and values are those of the public interface.
+// IDirect3DDevice9 (port/src/GlRenderer.cpp with OpenGL, port/src/NullRenderer.cpp draws nothing). Names and values are those of the public interface.
 #ifndef PORT_D3D9_H
 #define PORT_D3D9_H
 
 #include <windows.h>
+
+struct ShaderCode;	// port/src/ShaderCode.h
 
 enum D3DFORMAT
 {
@@ -318,6 +320,8 @@ struct IDirect3DIndexBuffer9 : IDirect3DResource9
 	virtual HRESULT Unlock() = 0;
 };
 struct IDirect3DVertexDeclaration9 : IUnknown {};
+struct IDirect3DVertexShader9 : IUnknown {};
+struct IDirect3DPixelShader9 : IUnknown {};
 struct IDirect3DSurface9 : IDirect3DResource9
 {
 	virtual HRESULT GetDesc(D3DSURFACE_DESC *desc) = 0;
@@ -383,6 +387,13 @@ struct IDirect3DDevice9 : IUnknown
 	virtual HRESULT CreateVertexDeclaration(const D3DVERTEXELEMENT9 *elements, IDirect3DVertexDeclaration9 **declaration) = 0;
 	virtual HRESULT SetVertexDeclaration(IDirect3DVertexDeclaration9 *declaration) = 0;
 	virtual HRESULT SetFVF(DWORD fvf) = 0;
+	// Only the effects (port/src/Effect.cpp) use these. Not as in Direct3D: the code is not compiled
+	virtual HRESULT CreateVertexShader(const ShaderCode &code, IDirect3DVertexShader9 **shader) = 0;
+	virtual HRESULT CreatePixelShader(const ShaderCode &code, IDirect3DPixelShader9 **shader) = 0;
+	virtual HRESULT SetVertexShader(IDirect3DVertexShader9 *shader) = 0;
+	virtual HRESULT SetPixelShader(IDirect3DPixelShader9 *shader) = 0;
+	virtual HRESULT GetRenderState(D3DRENDERSTATETYPE state, DWORD *value) = 0;
+	virtual HRESULT GetSamplerState(DWORD sampler, D3DSAMPLERSTATETYPE type, DWORD *value) = 0;
 	virtual HRESULT SetVertexShaderConstantF(UINT start, const float *data, UINT count) = 0;
 	virtual HRESULT SetPixelShaderConstantF(UINT start, const float *data, UINT count) = 0;
 	virtual HRESULT SetStreamSource(UINT stream, IDirect3DVertexBuffer9 *buffer, UINT offset, UINT stride) = 0;

@@ -36,6 +36,7 @@ int main(int count, char **arguments)
 		else
 			commandLine += (commandLine.empty() ? "" : " ") + std::string(arguments[i]);
 	}
+	ChoosePicture(!getenv("FO_SCRIPT") || getenv("FO_PICTURE"));	// a comparison with a recording only needs the simulation
 	StartReplay();	// before the folder changes, its files are relative to the one of the caller
 	if (folder && !SetCurrentDirectoryA(folder))
 	{

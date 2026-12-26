@@ -9,6 +9,7 @@ std::string FindPath(const char *name);
 
 // Clock in milliseconds. A replay counts frames instead of the real time
 bool IsReplay();
+const unsigned int REPLAY_START = 1000000;	// the first value of GetClock
 unsigned int GetClock();			// milliseconds
 unsigned long long GetPreciseClock();	// microseconds
 void SleepClock(unsigned int time);
@@ -18,6 +19,16 @@ long long GetTimeOfDay();
 void ReplayFrame();
 void StartReplay();
 // The keyboard hook of the game with a key of Windows
-void SendKey(int virtualKey, bool down);
+void SendKey(int virtualKey, bool down, bool repeated = false);
+
+// False: the game runs without window and sound card, as the comparison with the recordings does
+bool HasPicture();
+void ChoosePicture(bool picture);
+// Shows what the renderer has drawn. The window and everything of SDL is in Window.cpp
+struct HWND__;
+bool OpenGlWindow(HWND__ *window);
+void *FindGlFunction(const char *name);
+void GetWindowPixels(int &width, int &height);
+void SwapWindow();
 
 #endif

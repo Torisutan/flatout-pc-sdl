@@ -1,0 +1,18 @@
+// Writes GLSL from the instructions of a shader. The text fits OpenGL 3.3 and OpenGL ES 3.0.
+#ifndef PORT_GLSHADER_H
+#define PORT_GLSHADER_H
+
+#include <string>
+#include "ShaderCode.h"
+
+enum { NUM_VERTEX_CONSTANTS = 168, NUM_PIXEL_CONSTANTS = 8, NUM_SAMPLERS = 4 };
+
+// The highest constant that the shader reads and one more
+int CountConstants(const ShaderCode &code);
+std::string WriteVertexShader(const ShaderCode &code);
+// The vertices are on the screen already, in pixels
+std::string WriteScreenVertexShader();
+// cubes: a bit for each texture that is a cube
+std::string WritePixelShader(const ShaderCode &code, unsigned int cubes);
+
+#endif

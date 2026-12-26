@@ -39,6 +39,31 @@ They are worth running after each sync with the decompilation.
 
 New memory is filled with zeros, because the simulation reads members that were never set (bug 4 in [RETAIL_BUGS.md](RETAIL_BUGS.md)).
 
+## Rendering
+
+The game draws with Direct3D 9 and with effect files of D3DX (`data/shader/*.sha`). The port has both, as far as the game uses them:
+
+| File in `port/src` | |
+|---|---|
+| `Resources` | textures, buffers and the adapter, the same for every renderer |
+| `Effect.cpp` | reads the effect files and sets their states |
+| `ShaderCode` | the assembly of the shaders (`vs.1.1`, `ps.1.1`) as a list of instructions |
+| `Pictures` | picture formats, with reading and writing of DXT |
+| `GlRenderer.cpp`, `GlShader` | OpenGL 3.3. Only these files know OpenGL |
+| `NullRenderer.cpp` | draws nothing, for comparing the simulation |
+
+A new backend is a class behind `IDirect3DDevice9` that gets the shaders as instructions. The OpenGL one only uses what OpenGL ES 3.0 has too, but for the anisotropic
+filter and compressed textures. The game also has effects for cards without pixel shaders (`emu_*`, `fix_*`), which the port does not read yet. They could help on consoles.
+
+What differs between Direct3D 9 and OpenGL and is easy to get wrong:
+
+- The middle of a pixel is at a whole number in Direct3D 9, so everything moves by half a pixel.
+- Pictures are drawn upside down, so that the first row in memory is the upper one. This makes render targets right without exceptions, and it turns the winding around.
+- `D3DXFX_DONOTSAVESHADERSTATE` keeps shaders and constants out, all other states of an effect are restored at its end.
+- Vertices with `POSITIONT` are in pixels and skip the vertex shader.
+- Constants of pixel shaders 1.x are cut to -1 to 1.
+- A mode of the display is only the size of the picture. It is scaled to the window, always 4 to 3 as in the original.
+
 ## Comparing with the original
 
 `tools/trace` records a race of the original under Wine. The port records the same race with the same variables:
@@ -58,3 +83,6 @@ functions at every call, and `watchdiff.py` shows the first call that differs.
 - `wchar_t` has 16 bits (`-fshort-wchar`) and the wide functions of the system have 32, so `compat.h` has its own.
 - The game moves objects with strings as plain memory. A string class with a pointer into itself breaks that, therefore the old string of
   libstdc++ is used.
+
+Files of the game are read with casts at places that are not aligned. x86 does not mind, except where a compiler takes SSE for a `Matrix`: copy those with `memcpy`.
+Processors that cannot read an unaligned integer (PSP) will need more. `-fsanitize=alignment` finds the places, reports about `ObjectNode` are harmless: trees do not have its matrix.

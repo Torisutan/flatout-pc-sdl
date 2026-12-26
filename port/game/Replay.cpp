@@ -2,19 +2,24 @@
 // It gives the game a clock that advances by a fixed time per frame, starts the race with the game's own scripts, holds the
 // keys of an input script and writes the state of all cars and a hash of all active bodies before every step of the physics.
 //
+// With FO_PICTURE=1 there is a picture, and FO_SHOTS="100 500" saves it as FO_SHOTNAME + number + ".bmp" at these frames (counted from
+// the first step of the race, before it from the start with a minus).
+//
 // FO_SCRIPT, FO_INPUT, FO_TRACE, FO_STEPS and FO_FRAMETIME have the same meaning as for tools/trace/trace.cpp.
 #include <unistd.h>
+#include "Application.h"
 #include "Controller.h"
 #include "Player.h"
 #include "Race.h"
 #include "Random.h"
+#include "RenderDevice.h"
 #include "ScriptHost.h"
 #include "../src/Port.h"
 
 extern "C" unsigned int PortRandState();
 
 static bool s_replay;
-static unsigned int s_time = 1000000, s_frameTime = 10, s_maxSteps = 6000, s_frame, s_step, s_firstFrame;
+static unsigned int s_time = REPLAY_START, s_frameTime = 10, s_maxSteps = 6000, s_frame, s_step, s_firstFrame;
 static DWORD s_mainThread;
 static std::string s_script;
 static FILE *s_out;
@@ -151,10 +156,32 @@ static void RunScript()
 	lua_settop(L, -2);
 }
 
+static void SavePictures()
+{
+	static std::vector<int> frames;
+	static bool read;
+	if (!read)
+	{
+		read = true;
+		std::istringstream numbers(getenv("FO_SHOTS") ? getenv("FO_SHOTS") : "");
+		for (int frame; numbers >> frame;)
+			frames.push_back(frame);
+	}
+	int now = s_step ? (int)(s_frame - s_firstFrame) : -(int)s_frame;
+	if (std::find(frames.begin(), frames.end(), now) == frames.end() || !g_renderDevice)
+		return;
+	char name[512];
+	const char *start = getenv("FO_SHOTNAME");
+	snprintf(name, sizeof(name), "%s%d.bmp", start ? start : "shot", now);
+	g_renderDevice->SaveScreen(name);
+	fprintf(stderr, "replay: picture %d, timer %u ms\n", now, g_application->m_timer.m_time);
+}
+
 void ReplayFrame()
 {
 	if (!s_replay || GetCurrentThreadId() != s_mainThread)
 		return;
+	SavePictures();
 	s_frame++;
 	s_time += s_frameTime;
 	RunScript();

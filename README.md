@@ -3,7 +3,7 @@
 An SDL3 port of *FlatOut*, the PC game from 2004, based on my decompilation,
 [flatout-pc-decomp](https://github.com/Torisutan/flatout-pc-decomp).
 
-**Not playable yet.** The game builds for 32-bit Linux, starts, loads a track and runs a race on its own, but there is no picture, sound or input so far.
+**Work in progress.** On 32-bit Linux the menus, the career and races run with picture and keyboard. There is no sound yet, no gamepad and no video.
 Its physics are bit-identical to the original in all recorded races: 9,300 steps on four tracks.
 
 You need your own copy of the game. There are no game files in this repo.
@@ -19,13 +19,14 @@ You need your own copy of the game. There are no game files in this repo.
 - [x] Recordings of the original that can be repeated exactly
 - [x] 32-bit Linux build that loads a track, without graphics
 - [x] Same physics as the original, tested with the recordings
-- [ ] Playable: rendering, input, sound, menus, saves, videos
+- [x] Rendering with OpenGL, menus and races with the keyboard
+- [ ] Sound and music, gamepads and wheels, videos
 - [ ] 64-bit, Windows, macOS, ARM
 - [ ] Multiplayer and releases
 
 ## Building
 
-Needs CMake, Ninja and gcc or clang with the 32-bit libraries.
+Needs CMake, Ninja, gcc or clang, and SDL3 with 32 bits (`lib32-sdl3` on Arch Linux). The graphics card has to know OpenGL 3.3.
 
 ```
 cmake -B build -G Ninja
@@ -34,6 +35,8 @@ build/flatout --data FOLDER_OF_THE_GAME
 ```
 
 The folder needs the archives of the game, `patch1.bfs` and `flatout.exe` of the patch 1.1. [docs/PORTING.md](docs/PORTING.md) describes how the port works.
+
+The game starts in full screen, `FLATOUT_WINDOW=1` starts it in a window. Alt+Enter switches.
 
 ## Testing against the original
 
@@ -47,9 +50,14 @@ the game a fixed clock, starts a race, presses keys from a small script and writ
 | `input.txt` | the keys: frame, then up to two of `U` `D` `L` `R` `E` (arrows, Enter) |
 | `compare.py` | compares two recordings bit by bit and shows the first step that differs |
 | `test.sh` | runs all recorded races with the port and compares them |
+| `pictures.py` | compares pictures of the original and the port |
 
 Two recordings with the same input are identical, also when they start at different times. There are five so far: one track with 40 ms and with 17 ms per
 frame and three more tracks with 40 ms. They are normal races with eight cars, stunts and derbies are still missing. Pressing one key a frame later is found at the first step where it matters.
+
+With `FO_SHOTS="5 200"` both the original and the port save the picture at these frames, the port needs `FO_PICTURE=1` for that. In the frames compared
+so far, on four tracks and in the menu, about 1% of the pixels or fewer differ by more than 8 of 255, mostly in the leaves of trees. The loading picture has 9%, because it is compressed while loading and
+D3DX does that a little differently. The original draws with Wine there.
 
 Recordings contain data of the game, so they aren't in the repo.
 

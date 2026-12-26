@@ -1,0 +1,814 @@
+// The renderer with OpenGL 3.3. The game draws into a picture of its own size, which is then scaled to the window.
+//
+// Only what OpenGL ES 3.0 has as well is used, but for the anisotropic filter and the compressed textures, which are extensions there.
+#include <map>
+#include <stdio.h>
+#include <string>
+#include "GlShader.h"
+#include "Pictures.h"
+#include "Resources.h"
+#undef APIENTRY
+#include <SDL3/SDL_opengl.h>
+
+#ifndef GL_COMPRESSED_RGBA_S3TC_DXT1_EXT
+#define GL_COMPRESSED_RGBA_S3TC_DXT1_EXT 0x83F1
+#define GL_COMPRESSED_RGBA_S3TC_DXT3_EXT 0x83F2
+#define GL_COMPRESSED_RGBA_S3TC_DXT5_EXT 0x83F3
+#endif
+#ifndef GL_TEXTURE_MAX_ANISOTROPY_EXT
+#define GL_TEXTURE_MAX_ANISOTROPY_EXT 0x84FE
+#endif
+
+#define GL_FUNCTIONS(F) \
+	F(PFNGLACTIVETEXTUREPROC, ActiveTexture) F(PFNGLCOMPRESSEDTEXIMAGE2DPROC, CompressedTexImage2D) F(PFNGLGENBUFFERSPROC, GenBuffers) \
+	F(PFNGLDELETEBUFFERSPROC, DeleteBuffers) F(PFNGLBINDBUFFERPROC, BindBuffer) F(PFNGLBUFFERDATAPROC, BufferData) F(PFNGLBUFFERSUBDATAPROC, BufferSubData) \
+	F(PFNGLGENVERTEXARRAYSPROC, GenVertexArrays) F(PFNGLBINDVERTEXARRAYPROC, BindVertexArray) F(PFNGLDELETEVERTEXARRAYSPROC, DeleteVertexArrays) \
+	F(PFNGLVERTEXATTRIBPOINTERPROC, VertexAttribPointer) F(PFNGLENABLEVERTEXATTRIBARRAYPROC, EnableVertexAttribArray) \
+	F(PFNGLDISABLEVERTEXATTRIBARRAYPROC, DisableVertexAttribArray) F(PFNGLVERTEXATTRIB4FPROC, VertexAttrib4f) \
+	F(PFNGLCREATESHADERPROC, CreateShader) F(PFNGLSHADERSOURCEPROC, ShaderSource) F(PFNGLCOMPILESHADERPROC, CompileShader) F(PFNGLGETSHADERIVPROC, GetShaderiv) \
+	F(PFNGLGETSHADERINFOLOGPROC, GetShaderInfoLog) F(PFNGLDELETESHADERPROC, DeleteShader) F(PFNGLCREATEPROGRAMPROC, CreateProgram) \
+	F(PFNGLATTACHSHADERPROC, AttachShader) F(PFNGLBINDATTRIBLOCATIONPROC, BindAttribLocation) F(PFNGLLINKPROGRAMPROC, LinkProgram) \
+	F(PFNGLGETPROGRAMIVPROC, GetProgramiv) F(PFNGLGETPROGRAMINFOLOGPROC, GetProgramInfoLog) F(PFNGLUSEPROGRAMPROC, UseProgram) \
+	F(PFNGLDELETEPROGRAMPROC, DeleteProgram) F(PFNGLGETUNIFORMLOCATIONPROC, GetUniformLocation) F(PFNGLUNIFORM1IPROC, Uniform1i) \
+	F(PFNGLUNIFORM1FPROC, Uniform1f) F(PFNGLUNIFORM2FPROC, Uniform2f) F(PFNGLUNIFORM4FVPROC, Uniform4fv) \
+	F(PFNGLGENFRAMEBUFFERSPROC, GenFramebuffers) F(PFNGLDELETEFRAMEBUFFERSPROC, DeleteFramebuffers) F(PFNGLBINDFRAMEBUFFERPROC, BindFramebuffer) \
+	F(PFNGLFRAMEBUFFERTEXTURE2DPROC, FramebufferTexture2D) F(PFNGLFRAMEBUFFERRENDERBUFFERPROC, FramebufferRenderbuffer) \
+	F(PFNGLCHECKFRAMEBUFFERSTATUSPROC, CheckFramebufferStatus) F(PFNGLBLITFRAMEBUFFERPROC, BlitFramebuffer) F(PFNGLGENRENDERBUFFERSPROC, GenRenderbuffers) \
+	F(PFNGLDELETERENDERBUFFERSPROC, DeleteRenderbuffers) F(PFNGLBINDRENDERBUFFERPROC, BindRenderbuffer) F(PFNGLRENDERBUFFERSTORAGEPROC, RenderbufferStorage) \
+	F(PFNGLGENSAMPLERSPROC, GenSamplers) F(PFNGLDELETESAMPLERSPROC, DeleteSamplers) F(PFNGLBINDSAMPLERPROC, BindSampler) \
+	F(PFNGLSAMPLERPARAMETERIPROC, SamplerParameteri) F(PFNGLCLEARDEPTHFPROC, ClearDepthf) \
+	/* of OpenGL 1.1 */ \
+	F(decltype(&glEnable), Enable) F(decltype(&glDisable), Disable) F(decltype(&glBlendFunc), BlendFunc) F(decltype(&glDepthFunc), DepthFunc) \
+	F(decltype(&glDepthMask), DepthMask) F(decltype(&glCullFace), CullFace) F(decltype(&glFrontFace), FrontFace) \
+	F(decltype(&glPolygonOffset), PolygonOffset) F(decltype(&glViewport), Viewport) \
+	F(decltype(&glScissor), Scissor) F(decltype(&glClear), Clear) \
+	F(decltype(&glClearColor), ClearColor) F(decltype(&glClearStencil), ClearStencil) \
+	F(decltype(&glGenTextures), GenTextures) F(decltype(&glDeleteTextures), DeleteTextures) F(decltype(&glBindTexture), BindTexture) \
+	F(decltype(&glTexParameteri), TexParameteri) F(decltype(&glPixelStorei), PixelStorei) \
+	F(decltype(&glTexImage2D), TexImage2D) \
+	F(decltype(&glReadPixels), ReadPixels) \
+	F(decltype(&glDrawElements), DrawElements) F(decltype(&glDrawArrays), DrawArrays) \
+	F(decltype(&glGetError), GetError) F(decltype(&glGetString), GetString) F(decltype(&glGetFloatv), GetFloatv)
+
+namespace
+{
+#define DECLARE(type, name) type name;
+struct Functions { GL_FUNCTIONS(DECLARE) } gl;
+#undef DECLARE
+bool s_open;		// there is a context, objects can still go after its end
+int s_maxAnisotropy;
+
+bool LoadFunctions()
+{
+	bool found = true;
+#define LOAD(type, name) if (!(gl.name = (decltype(gl.name))FindGlFunction("gl" #name))) { fprintf(stderr, "OpenGL: no function gl" #name "\n"); found = false; }
+	GL_FUNCTIONS(LOAD)
+#undef LOAD
+	return found;
+}
+
+template <class T> struct GlBuffer : MemoryBuffer<T>
+{
+	GlBuffer(UINT size, GLenum target, DWORD usage) : MemoryBuffer<T>(size), m_target(target), m_usage(usage & D3DUSAGE_DYNAMIC ? GL_STREAM_DRAW : GL_STATIC_DRAW) {}
+	~GlBuffer()
+	{
+		if (m_buffer && s_open)
+			gl.DeleteBuffers(1, &m_buffer);
+	}
+	// Binds it and gives it what the game has written since
+	void Use()
+	{
+		UINT size = this->m_memory.size();
+		bool made = !m_buffer;
+		if (made)
+			gl.GenBuffers(1, &m_buffer);
+		gl.BindBuffer(m_target, m_buffer);
+		if (made)
+			gl.BufferData(m_target, size, this->m_memory.data(), m_usage);
+		else if (this->m_changedFrom < this->m_changedTo)
+		{
+			if (this->m_discarded)
+				gl.BufferData(m_target, size, NULL, m_usage);
+			gl.BufferSubData(m_target, this->m_changedFrom, this->m_changedTo - this->m_changedFrom, this->m_memory.data() + this->m_changedFrom);
+		}
+		this->m_changedFrom = ~0u;
+		this->m_changedTo = 0;
+		this->m_discarded = false;
+	}
+	GLenum m_target, m_usage;
+	GLuint m_buffer = 0;
+};
+typedef GlBuffer<IDirect3DVertexBuffer9> GlVertexBuffer;
+typedef GlBuffer<IDirect3DIndexBuffer9> GlIndexBuffer;
+
+struct GlTexture
+{
+	explicit GlTexture(SurfaceLevels &levels, bool cube) : m_levels(levels), m_target(cube ? GL_TEXTURE_CUBE_MAP : GL_TEXTURE_2D)
+	{
+		for (MemorySurface *surface : levels.m_surfaces)
+			surface->m_owner = this;
+	}
+	~GlTexture()
+	{
+		if (m_texture && s_open)
+			gl.DeleteTextures(1, &m_texture);
+	}
+	void Use()
+	{
+		bool made = !m_texture;
+		if (made)
+			gl.GenTextures(1, &m_texture);
+		gl.BindTexture(m_target, m_texture);
+		if (!made && !m_levels.IsChanged())
+			return;
+		if (made)
+		{
+			gl.TexParameteri(m_target, GL_TEXTURE_MAX_LEVEL, m_levels.m_count - 1);
+			gl.TexParameteri(m_target, GL_TEXTURE_MIN_FILTER, m_levels.m_count > 1 ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR);
+		}
+		for (size_t i = 0; i < m_levels.m_surfaces.size(); i++)
+		{
+			MemorySurface &surface = *m_levels.m_surfaces[i];
+			if (made || surface.m_changed)
+				Upload(surface, m_target == GL_TEXTURE_2D ? GL_TEXTURE_2D : GL_TEXTURE_CUBE_MAP_POSITIVE_X + i / m_levels.m_count, i % m_levels.m_count);
+			surface.m_changed = false;
+		}
+	}
+	void Upload(MemorySurface &surface, GLenum target, int level)
+	{
+		const D3DSURFACE_DESC &desc = surface.m_desc;
+		if (surface.m_compressed)
+		{
+			GLenum format = desc.Format == D3DFMT_DXT1 ? GL_COMPRESSED_RGBA_S3TC_DXT1_EXT : desc.Format == D3DFMT_DXT2 || desc.Format == D3DFMT_DXT3
+				? GL_COMPRESSED_RGBA_S3TC_DXT3_EXT : GL_COMPRESSED_RGBA_S3TC_DXT5_EXT;
+			surface.m_memory.resize(surface.m_pitch * surface.GetNumRows());
+			gl.CompressedTexImage2D(target, level, format, desc.Width, desc.Height, 0, surface.m_memory.size(), surface.m_memory.data());
+			return;
+		}
+		std::vector<unsigned char> pixels;
+		if (!surface.m_memory.empty())
+			DecodePicture(surface.m_memory.data(), desc.Format, surface.m_pitch, desc.Width, desc.Height, NULL, pixels);
+		gl.TexImage2D(target, level, desc.Format == D3DFMT_X8R8G8B8 ? GL_RGB8 : GL_RGBA8, desc.Width, desc.Height, 0,
+			GL_RGBA, GL_UNSIGNED_BYTE, pixels.empty() ? NULL : pixels.data());
+	}
+	SurfaceLevels &m_levels;
+	GLenum m_target;
+	GLuint m_texture = 0;
+};
+struct GlFlatTexture : MemoryTexture, GlTexture
+{
+	GlFlatTexture(UINT width, UINT height, UINT levels, DWORD usage, D3DFORMAT format, D3DPOOL pool) : MemoryTexture(width, height, levels, usage, format, pool), GlTexture(m_levels, false) {}
+	using MemoryTexture::m_levels;
+};
+struct GlCubeTexture : MemoryCubeTexture, GlTexture
+{
+	GlCubeTexture(UINT edge, UINT levels, DWORD usage, D3DFORMAT format, D3DPOOL pool) : MemoryCubeTexture(edge, levels, usage, format, pool), GlTexture(m_levels, true) {}
+	using MemoryCubeTexture::m_levels;
+};
+GlTexture *GetGlTexture(IDirect3DBaseTexture9 *texture)
+{
+	if (!texture)
+		return NULL;
+	if (texture->GetType() == D3DRTYPE_CUBETEXTURE)
+		return static_cast<GlCubeTexture *>(texture);
+	return static_cast<GlFlatTexture *>(texture);
+}
+
+// A picture or a depth buffer that is no texture
+struct GlSurface : MemorySurface
+{
+	GlSurface(UINT width, UINT height, D3DFORMAT format, DWORD usage) : MemorySurface(width, height, format, usage)
+	{
+		gl.GenRenderbuffers(1, &m_buffer);
+		gl.BindRenderbuffer(GL_RENDERBUFFER, m_buffer);
+		gl.RenderbufferStorage(GL_RENDERBUFFER, usage & D3DUSAGE_DEPTHSTENCIL ? GL_DEPTH24_STENCIL8 : GL_RGBA8, width, height);
+	}
+	~GlSurface()
+	{
+		if (s_open)
+			gl.DeleteRenderbuffers(1, &m_buffer);
+	}
+	GLuint m_buffer;
+};
+
+struct GlVertexShader : Counted<IDirect3DVertexShader9>
+{
+	explicit GlVertexShader(const ShaderCode &code) : m_text(WriteVertexShader(code)), m_numConstants(CountConstants(code)) {}
+	std::string m_text;
+	int m_numConstants;
+};
+struct GlPixelShader : Counted<IDirect3DPixelShader9>
+{
+	explicit GlPixelShader(const ShaderCode &code) : m_code(code) {}
+	ShaderCode m_code;
+};
+
+struct Program
+{
+	GLuint m_program = 0;
+	GLint m_vertexConstants, m_pixelConstants, m_pixel, m_alphaFunction, m_alphaReference;
+	int m_numVertexConstants;
+	unsigned int m_vertexVersion = 0, m_pixelVersion = 0;	// the constants that it has
+	int m_lastAlphaFunction = -1, m_lastAlphaReference = -1;
+	float m_lastPixel[2] = { 0, 0 };
+};
+struct ProgramKey
+{
+	const void *m_vertex, *m_pixel;
+	unsigned int m_cubes;
+	bool operator<(const ProgramKey &other) const
+	{
+		return m_vertex != other.m_vertex ? m_vertex < other.m_vertex : m_pixel != other.m_pixel ? m_pixel < other.m_pixel : m_cubes < other.m_cubes;
+	}
+};
+
+GLuint Compile(GLenum type, const std::string &text)
+{
+	std::string complete = "#version 330\n" + text;
+	const char *source = complete.c_str();
+	GLuint shader = gl.CreateShader(type);
+	gl.ShaderSource(shader, 1, &source, NULL);
+	gl.CompileShader(shader);
+	GLint compiled;
+	gl.GetShaderiv(shader, GL_COMPILE_STATUS, &compiled);
+	if (!compiled)
+	{
+		char log[2048] = "";
+		gl.GetShaderInfoLog(shader, sizeof(log), NULL, log);
+		fprintf(stderr, "OpenGL: %s\n%s\n", log, source);
+	}
+	return shader;
+}
+
+struct GlDevice : Counted<IDirect3DDevice9>
+{
+	explicit GlDevice(const D3DPRESENT_PARAMETERS &parameters) : m_parameters(parameters)
+	{
+		GLfloat anisotropy = 1;
+		gl.GetFloatv(0x84FF, &anisotropy);
+		gl.GetError();	// without the extension the last call is one
+		s_maxAnisotropy = (int)anisotropy;
+		gl.GenVertexArrays(1, &m_vertexArray);
+		gl.BindVertexArray(m_vertexArray);
+		gl.GenFramebuffers(1, &m_drawFrame);
+		gl.GenFramebuffers(1, &m_screenFrame);
+		gl.GenSamplers(NUM_SAMPLERS, m_samplers);
+		for (int i = 0; i < NUM_SAMPLERS; i++)
+			gl.BindSampler(i, m_samplers[i]);
+		gl.PixelStorei(GL_UNPACK_ALIGNMENT, 1);
+		gl.Enable(GL_SCISSOR_TEST);
+		gl.FrontFace(GL_CW);
+
+		m_states[D3DRS_ZENABLE] = 1;
+		m_states[D3DRS_ZWRITEENABLE] = 1;
+		m_states[D3DRS_ZFUNC] = D3DCMP_LESSEQUAL;
+		m_states[D3DRS_CULLMODE] = D3DCULL_CCW;
+		m_states[D3DRS_SRCBLEND] = D3DBLEND_ONE;
+		m_states[D3DRS_DESTBLEND] = D3DBLEND_ZERO;
+		m_states[D3DRS_ALPHAFUNC] = D3DCMP_ALWAYS;
+		for (DWORD (&sampler)[NUM_SAMPLER_STATES] : m_samplerStates)
+		{
+			sampler[D3DSAMP_ADDRESSU] = sampler[D3DSAMP_ADDRESSV] = sampler[D3DSAMP_ADDRESSW] = D3DTADDRESS_WRAP;
+			sampler[D3DSAMP_MAGFILTER] = sampler[D3DSAMP_MINFILTER] = D3DTEXF_POINT;
+			sampler[D3DSAMP_MAXANISOTROPY] = 1;
+		}
+		MakeScreen();
+	}
+	~GlDevice()
+	{
+		for (IDirect3DBaseTexture9 *&texture : m_textures)
+			SetReference(texture, (IDirect3DBaseTexture9 *)NULL);
+		SetReference(m_target, (IDirect3DSurface9 *)NULL);
+		SetReference(m_depth, (IDirect3DSurface9 *)NULL);
+		SetReference(m_vertices, (IDirect3DVertexBuffer9 *)NULL);
+		SetReference(m_indices, (IDirect3DIndexBuffer9 *)NULL);
+		SetReference(m_declaration, (IDirect3DVertexDeclaration9 *)NULL);
+		m_screen->Release();
+		for (auto &entry : m_programs)
+			gl.DeleteProgram(entry.second.m_program);
+		gl.DeleteSamplers(NUM_SAMPLERS, m_samplers);
+		gl.DeleteFramebuffers(1, &m_drawFrame);
+		gl.DeleteFramebuffers(1, &m_screenFrame);
+		gl.DeleteVertexArrays(1, &m_vertexArray);
+		s_open = false;
+	}
+	void MakeScreen()
+	{
+		m_screen = new GlSurface(m_parameters.BackBufferWidth, m_parameters.BackBufferHeight, m_parameters.BackBufferFormat, D3DUSAGE_RENDERTARGET);
+		GlSurface *depth = new GlSurface(m_parameters.BackBufferWidth, m_parameters.BackBufferHeight, m_parameters.AutoDepthStencilFormat, D3DUSAGE_DEPTHSTENCIL);
+		SetReference(m_target, (IDirect3DSurface9 *)m_screen);
+		SetReference(m_depth, (IDirect3DSurface9 *)depth);
+		depth->Release();
+		gl.BindFramebuffer(GL_FRAMEBUFFER, m_screenFrame);
+		gl.FramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, m_screen->m_buffer);
+		m_viewport.X = m_viewport.Y = 0;
+		m_viewport.Width = m_parameters.BackBufferWidth;
+		m_viewport.Height = m_parameters.BackBufferHeight;
+		m_viewport.MaxZ = 1.0f;
+		m_targetChanged = m_viewportChanged = true;
+	}
+
+	HRESULT TestCooperativeLevel() { return D3D_OK; }
+	UINT GetAvailableTextureMem() { return 256u << 20; }
+	HRESULT EvictManagedResources() { return D3D_OK; }
+	HRESULT GetDeviceCaps(D3DCAPS9 *caps) { Adapter::GetCaps(caps); return D3D_OK; }
+	HRESULT GetDisplayMode(UINT, D3DDISPLAYMODE *mode)
+	{
+		mode->Width = m_parameters.BackBufferWidth;
+		mode->Height = m_parameters.BackBufferHeight;
+		mode->RefreshRate = 60;
+		mode->Format = m_parameters.BackBufferFormat;
+		return D3D_OK;
+	}
+	HRESULT Reset(D3DPRESENT_PARAMETERS *parameters)
+	{
+		m_parameters = *parameters;
+		m_screen->Release();
+		MakeScreen();
+		return D3D_OK;
+	}
+	HRESULT Present(const RECT *, const RECT *, HWND, const RGNDATA *)
+	{
+		int width, height;
+		GetWindowPixels(width, height);
+		int from[2] = { (int)m_parameters.BackBufferWidth, (int)m_parameters.BackBufferHeight };
+		// The game always draws for a screen of 4 to 3, a mode of 5 to 4 has pixels that are not square
+		int shownWidth = min(width, height * 4 / 3), shownHeight = min(height, width * 3 / 4);
+		int left = (width - shownWidth) / 2, bottom = (height - shownHeight) / 2;
+		gl.Disable(GL_SCISSOR_TEST);
+		gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+		gl.ClearColor(0, 0, 0, 1);
+		gl.Clear(GL_COLOR_BUFFER_BIT);
+		gl.BindFramebuffer(GL_READ_FRAMEBUFFER, m_screenFrame);
+		gl.BlitFramebuffer(0, 0, from[0], from[1], left, bottom + shownHeight, left + shownWidth, bottom, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+		gl.Enable(GL_SCISSOR_TEST);
+		SwapWindow();
+		m_targetChanged = true;
+		static bool shown;
+		GLenum error = gl.GetError();
+		if (error && !shown)
+		{
+			fprintf(stderr, "OpenGL: error 0x%x\n", error);
+			shown = true;
+		}
+		return D3D_OK;
+	}
+	HRESULT GetFrontBufferData(UINT, IDirect3DSurface9 *surface)
+	{
+		D3DSURFACE_DESC desc;
+		D3DLOCKED_RECT locked;
+		surface->GetDesc(&desc);
+		if (desc.Width != m_parameters.BackBufferWidth || desc.Height != m_parameters.BackBufferHeight || desc.Format != D3DFMT_A8R8G8B8 || FAILED(surface->LockRect(&locked, NULL, 0)))
+			return D3DERR_INVALIDCALL;
+		gl.BindFramebuffer(GL_READ_FRAMEBUFFER, m_screenFrame);
+		gl.PixelStorei(GL_PACK_ALIGNMENT, 1);
+		gl.ReadPixels(0, 0, desc.Width, desc.Height, GL_RGBA, GL_UNSIGNED_BYTE, locked.pBits);
+		unsigned char *pixel = (unsigned char *)locked.pBits;
+		for (UINT i = 0; i < desc.Width * desc.Height; i++, pixel += 4)
+			std::swap(pixel[0], pixel[2]);
+		m_targetChanged = true;
+		return surface->UnlockRect();
+	}
+
+	HRESULT CreateTexture(UINT width, UINT height, UINT levels, DWORD usage, D3DFORMAT format, D3DPOOL pool, IDirect3DTexture9 **texture, HANDLE *)
+	{
+		*texture = new GlFlatTexture(width, height, levels, usage, format, pool);
+		return D3D_OK;
+	}
+	HRESULT CreateCubeTexture(UINT edge, UINT levels, DWORD usage, D3DFORMAT format, D3DPOOL pool, IDirect3DCubeTexture9 **texture, HANDLE *)
+	{
+		*texture = new GlCubeTexture(edge, levels, usage, format, pool);
+		return D3D_OK;
+	}
+	HRESULT CreateVertexBuffer(UINT size, DWORD usage, DWORD, D3DPOOL, IDirect3DVertexBuffer9 **buffer, HANDLE *)
+	{
+		*buffer = new GlVertexBuffer(size, GL_ARRAY_BUFFER, usage);
+		return D3D_OK;
+	}
+	HRESULT CreateIndexBuffer(UINT size, DWORD usage, D3DFORMAT, D3DPOOL, IDirect3DIndexBuffer9 **buffer, HANDLE *)
+	{
+		*buffer = new GlIndexBuffer(size, GL_ELEMENT_ARRAY_BUFFER, usage);
+		return D3D_OK;
+	}
+	HRESULT CreateDepthStencilSurface(UINT width, UINT height, D3DFORMAT format, D3DMULTISAMPLE_TYPE, DWORD, BOOL, IDirect3DSurface9 **surface, HANDLE *)
+	{
+		*surface = new GlSurface(width, height, format, D3DUSAGE_DEPTHSTENCIL);
+		return D3D_OK;
+	}
+	HRESULT CreateOffscreenPlainSurface(UINT width, UINT height, D3DFORMAT format, D3DPOOL pool, IDirect3DSurface9 **surface, HANDLE *)
+	{
+		*surface = new MemorySurface(width, height, format, 0, pool);
+		return D3D_OK;
+	}
+	HRESULT UpdateTexture(IDirect3DBaseTexture9 *source, IDirect3DBaseTexture9 *destination)
+	{
+		if (!source || !destination || source->GetType() != destination->GetType())
+			return D3DERR_INVALIDCALL;
+		GetGlTexture(destination)->m_levels.CopyFrom(GetGlTexture(source)->m_levels);
+		return D3D_OK;
+	}
+
+	HRESULT SetRenderTarget(DWORD, IDirect3DSurface9 *surface)
+	{
+		if (!surface)
+			return D3DERR_INVALIDCALL;
+		SetReference(m_target, surface);
+		D3DSURFACE_DESC desc;
+		surface->GetDesc(&desc);
+		m_viewport.X = m_viewport.Y = 0;	// Direct3D does this as well
+		m_viewport.Width = desc.Width;
+		m_viewport.Height = desc.Height;
+		m_viewport.MinZ = 0.0f;
+		m_viewport.MaxZ = 1.0f;
+		m_targetChanged = m_viewportChanged = true;
+		return D3D_OK;
+	}
+	HRESULT GetRenderTarget(DWORD, IDirect3DSurface9 **surface) { m_target->AddRef(); *surface = m_target; return D3D_OK; }
+	HRESULT SetDepthStencilSurface(IDirect3DSurface9 *surface) { SetReference(m_depth, surface); m_targetChanged = true; return D3D_OK; }
+	HRESULT GetDepthStencilSurface(IDirect3DSurface9 **surface)
+	{
+		*surface = m_depth;
+		if (!m_depth)
+			return D3DERR_NOTFOUND;
+		m_depth->AddRef();
+		return D3D_OK;
+	}
+	HRESULT BeginScene() { return D3D_OK; }
+	HRESULT EndScene() { return D3D_OK; }
+	HRESULT Clear(DWORD, const RECT *, DWORD flags, D3DCOLOR color, float z, DWORD stencil)
+	{
+		UseTarget();
+		GLbitfield bits = 0;
+		if (flags & D3DCLEAR_TARGET)
+		{
+			gl.ClearColor((color >> 16 & 255) / 255.0f, (color >> 8 & 255) / 255.0f, (color & 255) / 255.0f, (color >> 24) / 255.0f);
+			bits |= GL_COLOR_BUFFER_BIT;
+		}
+		if (flags & D3DCLEAR_ZBUFFER && m_depth)
+		{
+			gl.ClearDepthf(z);
+			gl.DepthMask(GL_TRUE);
+			m_statesChanged = true;
+			bits |= GL_DEPTH_BUFFER_BIT;
+		}
+		if (flags & D3DCLEAR_STENCIL && m_depth)
+		{
+			gl.ClearStencil(stencil);
+			bits |= GL_STENCIL_BUFFER_BIT;
+		}
+		gl.Clear(bits);
+		return D3D_OK;
+	}
+
+	HRESULT SetViewport(const D3DVIEWPORT9 *viewport) { m_viewport = *viewport; m_viewportChanged = true; return D3D_OK; }
+	HRESULT GetViewport(D3DVIEWPORT9 *viewport) { *viewport = m_viewport; return D3D_OK; }
+	HRESULT SetRenderState(D3DRENDERSTATETYPE state, DWORD value)
+	{
+		if (state >= NUM_RENDER_STATES)
+			return D3DERR_INVALIDCALL;
+		if (m_states[state] != value)
+		{
+			m_states[state] = value;
+			m_statesChanged = true;
+		}
+		return D3D_OK;
+	}
+	HRESULT GetRenderState(D3DRENDERSTATETYPE state, DWORD *value)
+	{
+		if (state >= NUM_RENDER_STATES)
+			return D3DERR_INVALIDCALL;
+		*value = m_states[state];
+		return D3D_OK;
+	}
+	HRESULT SetTexture(DWORD stage, IDirect3DBaseTexture9 *texture)
+	{
+		if (stage >= NUM_SAMPLERS)
+			return D3DERR_INVALIDCALL;
+		SetReference(m_textures[stage], texture);
+		return D3D_OK;
+	}
+	HRESULT SetSamplerState(DWORD sampler, D3DSAMPLERSTATETYPE type, DWORD value)
+	{
+		if (sampler >= NUM_SAMPLERS || type >= NUM_SAMPLER_STATES)
+			return D3DERR_INVALIDCALL;
+		if (m_samplerStates[sampler][type] != value)
+		{
+			m_samplerStates[sampler][type] = value;
+			m_samplersChanged |= 1 << sampler;
+		}
+		return D3D_OK;
+	}
+	HRESULT GetSamplerState(DWORD sampler, D3DSAMPLERSTATETYPE type, DWORD *value)
+	{
+		if (sampler >= NUM_SAMPLERS || type >= NUM_SAMPLER_STATES)
+			return D3DERR_INVALIDCALL;
+		*value = m_samplerStates[sampler][type];
+		return D3D_OK;
+	}
+	// The shaders do all of this
+	HRESULT SetTransform(D3DTRANSFORMSTATETYPE, const D3DMATRIX *) { return D3D_OK; }
+	HRESULT SetMaterial(const D3DMATERIAL9 *) { return D3D_OK; }
+	HRESULT SetLight(DWORD, const D3DLIGHT9 *) { return D3D_OK; }
+	HRESULT LightEnable(DWORD, BOOL) { return D3D_OK; }
+	HRESULT SetTextureStageState(DWORD, D3DTEXTURESTAGESTATETYPE, DWORD) { return D3D_OK; }
+	HRESULT SetFVF(DWORD) { return D3DERR_INVALIDCALL; }
+
+	HRESULT CreateVertexDeclaration(const D3DVERTEXELEMENT9 *elements, IDirect3DVertexDeclaration9 **declaration) { *declaration = new VertexDeclaration(elements); return D3D_OK; }
+	HRESULT SetVertexDeclaration(IDirect3DVertexDeclaration9 *declaration) { SetReference(m_declaration, declaration); return D3D_OK; }
+	HRESULT CreateVertexShader(const ShaderCode &code, IDirect3DVertexShader9 **shader) { *shader = new GlVertexShader(code); return D3D_OK; }
+	HRESULT CreatePixelShader(const ShaderCode &code, IDirect3DPixelShader9 **shader) { *shader = new GlPixelShader(code); return D3D_OK; }
+	// An effect that goes takes its shaders with it. The game frees effects only together with the device
+	HRESULT SetVertexShader(IDirect3DVertexShader9 *shader) { m_vertexShader = static_cast<GlVertexShader *>(shader); return D3D_OK; }
+	HRESULT SetPixelShader(IDirect3DPixelShader9 *shader) { m_pixelShader = static_cast<GlPixelShader *>(shader); return D3D_OK; }
+	HRESULT SetVertexShaderConstantF(UINT start, const float *data, UINT count)
+	{
+		if (start + count > NUM_VERTEX_CONSTANTS)
+			return D3DERR_INVALIDCALL;
+		memcpy(m_vertexConstants[start], data, count * sizeof(m_vertexConstants[0]));
+		m_vertexVersion++;
+		return D3D_OK;
+	}
+	HRESULT SetPixelShaderConstantF(UINT start, const float *data, UINT count)
+	{
+		if (start + count > NUM_PIXEL_CONSTANTS)
+			return D3DERR_INVALIDCALL;
+		// The versions 1.x only have numbers from -1 to 1
+		for (UINT i = 0; i < count * 4; i++)
+			m_pixelConstants[start][i] = max(-1.0f, min(1.0f, data[i]));
+		m_pixelVersion++;
+		return D3D_OK;
+	}
+	HRESULT SetStreamSource(UINT, IDirect3DVertexBuffer9 *buffer, UINT offset, UINT stride) { SetReference(m_vertices, buffer); m_streamOffset = offset; m_stride = stride; return D3D_OK; }
+	HRESULT SetIndices(IDirect3DIndexBuffer9 *buffer) { SetReference(m_indices, buffer); return D3D_OK; }
+
+	HRESULT DrawPrimitive(D3DPRIMITIVETYPE type, UINT start, UINT count)
+	{
+		if (!count || !Prepare(start))
+			return D3DERR_INVALIDCALL;
+		gl.DrawArrays(GetPrimitive(type), 0, GetNumVertices(type, count));
+		return D3D_OK;
+	}
+	HRESULT DrawIndexedPrimitive(D3DPRIMITIVETYPE type, INT base, UINT, UINT, UINT start, UINT count)
+	{
+		if (!count || !m_indices || !Prepare(base))
+			return D3DERR_INVALIDCALL;
+		static_cast<GlIndexBuffer *>(m_indices)->Use();
+		gl.DrawElements(GetPrimitive(type), GetNumVertices(type, count), GL_UNSIGNED_SHORT, (const void *)(size_t)(start * 2));
+		return D3D_OK;
+	}
+
+	static GLenum GetPrimitive(D3DPRIMITIVETYPE type)
+	{
+		static const GLenum types[] = { GL_POINTS, GL_POINTS, GL_LINES, GL_LINE_STRIP, GL_TRIANGLES, GL_TRIANGLE_STRIP, GL_TRIANGLE_FAN };
+		return types[type];
+	}
+	static UINT GetNumVertices(D3DPRIMITIVETYPE type, UINT count)
+	{
+		switch (type)
+		{
+		case D3DPT_LINELIST: return count * 2;
+		case D3DPT_LINESTRIP: return count + 1;
+		case D3DPT_TRIANGLELIST: return count * 3;
+		case D3DPT_TRIANGLESTRIP: case D3DPT_TRIANGLEFAN: return count + 2;
+		default: return count;
+		}
+	}
+
+	// Binds the picture that is drawn into
+	void UseTarget()
+	{
+		if (m_targetChanged)
+		{
+			gl.BindFramebuffer(GL_FRAMEBUFFER, m_drawFrame);
+			if (GlSurface *surface = dynamic_cast<GlSurface *>(m_target))
+				gl.FramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, surface->m_buffer);
+			else if (GlTexture *texture = (GlTexture *)static_cast<MemorySurface *>(m_target)->m_owner)
+			{
+				gl.ActiveTexture(GL_TEXTURE0);
+				texture->Use();
+				GLenum target = GL_TEXTURE_2D;
+				for (size_t i = 0; texture->m_target == GL_TEXTURE_CUBE_MAP && i < texture->m_levels.m_surfaces.size(); i++)
+				{
+					if (texture->m_levels.m_surfaces[i] == m_target)
+						target = GL_TEXTURE_CUBE_MAP_POSITIVE_X + i / texture->m_levels.m_count;
+				}
+				gl.FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, target, texture->m_texture, 0);
+			}
+			GlSurface *depth = dynamic_cast<GlSurface *>(m_depth);
+			gl.FramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, depth ? depth->m_buffer : 0);
+			static bool shown;
+			GLenum status = gl.CheckFramebufferStatus(GL_FRAMEBUFFER);
+			if (status != GL_FRAMEBUFFER_COMPLETE && !shown)
+			{
+				fprintf(stderr, "OpenGL: cannot draw into this picture, 0x%x\n", status);
+				shown = true;
+			}
+			m_targetChanged = false;
+			m_statesChanged = true;
+		}
+		if (m_viewportChanged)
+		{
+			gl.Viewport(m_viewport.X, m_viewport.Y, m_viewport.Width, m_viewport.Height);
+			gl.Scissor(m_viewport.X, m_viewport.Y, m_viewport.Width, m_viewport.Height);
+			m_viewportChanged = false;
+		}
+	}
+	static GLenum GetFunction(DWORD function) { return GL_NEVER + function - D3DCMP_NEVER; }
+	static GLenum GetBlend(DWORD blend)
+	{
+		static const GLenum blends[] = { GL_ONE, GL_ZERO, GL_ONE, GL_SRC_COLOR, GL_ONE_MINUS_SRC_COLOR, GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_DST_ALPHA, GL_ONE_MINUS_DST_ALPHA,
+			GL_DST_COLOR, GL_ONE_MINUS_DST_COLOR };
+		return blends[blend < 11 ? blend : 0];
+	}
+	static void Enable(GLenum what, bool enable) { enable ? gl.Enable(what) : gl.Disable(what); }
+	void UseStates()
+	{
+		if (!m_statesChanged)
+			return;
+		m_statesChanged = false;
+		Enable(GL_DEPTH_TEST, m_states[D3DRS_ZENABLE] && m_depth);
+		gl.DepthMask(m_states[D3DRS_ZWRITEENABLE] != 0);
+		gl.DepthFunc(GetFunction(m_states[D3DRS_ZFUNC]));
+		Enable(GL_BLEND, m_states[D3DRS_ALPHABLENDENABLE]);
+		gl.BlendFunc(GetBlend(m_states[D3DRS_SRCBLEND]), GetBlend(m_states[D3DRS_DESTBLEND]));
+		// The picture stands upside down, so what turns clockwise in Direct3D turns the other way here, and with GL_CW that is the back
+		Enable(GL_CULL_FACE, m_states[D3DRS_CULLMODE] != D3DCULL_NONE);
+		gl.CullFace(m_states[D3DRS_CULLMODE] == D3DCULL_CW ? GL_BACK : GL_FRONT);
+		float bias, slope;
+		memcpy(&bias, &m_states[D3DRS_DEPTHBIAS], 4);
+		memcpy(&slope, &m_states[D3DRS_SLOPESCALEDEPTHBIAS], 4);
+		Enable(GL_POLYGON_OFFSET_FILL, bias != 0.0f || slope != 0.0f);
+		gl.PolygonOffset(slope, bias * 16777216.0f);
+	}
+	void UseSampler(int i)
+	{
+		const DWORD *states = m_samplerStates[i];
+		static const GLenum addresses[] = { GL_REPEAT, GL_REPEAT, GL_MIRRORED_REPEAT, GL_CLAMP_TO_EDGE };
+		GLuint sampler = m_samplers[i];
+		gl.SamplerParameteri(sampler, GL_TEXTURE_WRAP_S, addresses[states[D3DSAMP_ADDRESSU] & 3]);
+		gl.SamplerParameteri(sampler, GL_TEXTURE_WRAP_T, addresses[states[D3DSAMP_ADDRESSV] & 3]);
+		gl.SamplerParameteri(sampler, GL_TEXTURE_WRAP_R, addresses[states[D3DSAMP_ADDRESSW] & 3]);
+		bool linear = states[D3DSAMP_MINFILTER] >= D3DTEXF_LINEAR;
+		static const GLenum filters[2][3] = { { GL_NEAREST, GL_NEAREST_MIPMAP_NEAREST, GL_NEAREST_MIPMAP_LINEAR }, { GL_LINEAR, GL_LINEAR_MIPMAP_NEAREST, GL_LINEAR_MIPMAP_LINEAR } };
+		gl.SamplerParameteri(sampler, GL_TEXTURE_MIN_FILTER, filters[linear][min(states[D3DSAMP_MIPFILTER], (DWORD)2)]);
+		gl.SamplerParameteri(sampler, GL_TEXTURE_MAG_FILTER, states[D3DSAMP_MAGFILTER] >= D3DTEXF_LINEAR ? GL_LINEAR : GL_NEAREST);
+		if (s_maxAnisotropy > 1)
+			gl.SamplerParameteri(sampler, GL_TEXTURE_MAX_ANISOTROPY_EXT, states[D3DSAMP_MINFILTER] == D3DTEXF_ANISOTROPIC ? min((int)states[D3DSAMP_MAXANISOTROPY], s_maxAnisotropy) : 1);
+	}
+
+	Program &FindProgram(bool onScreen, unsigned int cubes)
+	{
+		ProgramKey key = { onScreen ? NULL : m_vertexShader, m_pixelShader, cubes };
+		Program &program = m_programs[key];
+		if (program.m_program)
+			return program;
+		GLuint vertex = Compile(GL_VERTEX_SHADER, onScreen ? WriteScreenVertexShader() : m_vertexShader->m_text);
+		GLuint pixel = Compile(GL_FRAGMENT_SHADER, WritePixelShader(m_pixelShader->m_code, cubes));
+		GLuint made = program.m_program = gl.CreateProgram();
+		gl.AttachShader(made, vertex);
+		gl.AttachShader(made, pixel);
+		static const char *inputs[NUM_INPUTS] = { "v0", "v1", "v2bgra", "v3", "v4" };
+		for (int i = 0; i < NUM_INPUTS; i++)
+			gl.BindAttribLocation(made, i, inputs[i]);
+		gl.LinkProgram(made);
+		GLint linked;
+		gl.GetProgramiv(made, GL_LINK_STATUS, &linked);
+		if (!linked)
+		{
+			char log[2048] = "";
+			gl.GetProgramInfoLog(made, sizeof(log), NULL, log);
+			fprintf(stderr, "OpenGL: %s\n", log);
+		}
+		gl.DeleteShader(vertex);
+		gl.DeleteShader(pixel);
+		gl.UseProgram(made);
+		m_program = NULL;
+		program.m_vertexConstants = gl.GetUniformLocation(made, "vc");
+		program.m_pixelConstants = gl.GetUniformLocation(made, "pc");
+		program.m_pixel = gl.GetUniformLocation(made, "pixel");
+		program.m_alphaFunction = gl.GetUniformLocation(made, "alphaFunction");
+		program.m_alphaReference = gl.GetUniformLocation(made, "alphaReference");
+		program.m_numVertexConstants = onScreen ? 0 : m_vertexShader->m_numConstants;
+		for (int i = 0; i < NUM_SAMPLERS; i++)
+		{
+			char name[3] = { 's', (char)('0' + i), 0 };
+			gl.Uniform1i(gl.GetUniformLocation(made, name), i);
+		}
+		return program;
+	}
+
+	// Everything that has to be there before a call that draws
+	bool Prepare(int firstVertex)
+	{
+		VertexDeclaration *declaration = static_cast<VertexDeclaration *>(m_declaration);
+		if (!m_vertices || !declaration || !m_vertexShader || !m_pixelShader)
+			return false;
+		UseTarget();
+		UseStates();
+		unsigned int cubes = 0;
+		for (int i = 0; i < NUM_SAMPLERS; i++)
+		{
+			GlTexture *texture = GetGlTexture(m_textures[i]);
+			gl.ActiveTexture(GL_TEXTURE0 + i);
+			if (texture)
+			{
+				texture->Use();
+				if (texture->m_target == GL_TEXTURE_CUBE_MAP)
+					cubes |= 1 << i;
+			}
+			else
+				gl.BindTexture(GL_TEXTURE_2D, 0);
+			if (m_samplersChanged & 1 << i)
+				UseSampler(i);
+		}
+		m_samplersChanged = 0;
+
+		static_cast<GlVertexBuffer *>(m_vertices)->Use();
+		unsigned int inputs = 0;
+		bool onScreen = false;
+		for (const D3DVERTEXELEMENT9 &element : declaration->m_elements)
+		{
+			int input;
+			switch (element.Usage)
+			{
+			case D3DDECLUSAGE_POSITIONT: onScreen = true;	// falls through
+			case D3DDECLUSAGE_POSITION: input = INPUT_POSITION; break;
+			case D3DDECLUSAGE_NORMAL: input = INPUT_NORMAL; break;
+			case D3DDECLUSAGE_COLOR: input = INPUT_COLOR; break;
+			case D3DDECLUSAGE_TEXCOORD: input = INPUT_TEXCOORD0 + element.UsageIndex; break;
+			default: continue;
+			}
+			if (input >= NUM_INPUTS)
+				continue;
+			bool color = element.Type == D3DDECLTYPE_D3DCOLOR;
+			inputs |= 1 << input;
+			gl.VertexAttribPointer(input, color ? 4 : element.Type + 1, color ? GL_UNSIGNED_BYTE : GL_FLOAT, color, m_stride,
+				(const void *)(size_t)(m_streamOffset + firstVertex * (int)m_stride + element.Offset));
+		}
+		for (int i = 0; i < NUM_INPUTS; i++)
+		{
+			if ((inputs ^ m_inputs) & 1 << i)
+				inputs & 1 << i ? gl.EnableVertexAttribArray(i) : gl.DisableVertexAttribArray(i);
+		}
+		m_inputs = inputs;
+
+		Program &program = FindProgram(onScreen, cubes);
+		if (m_program != &program)
+		{
+			gl.UseProgram(program.m_program);
+			m_program = &program;
+		}
+		if (program.m_vertexVersion != m_vertexVersion && program.m_numVertexConstants)
+		{
+			gl.Uniform4fv(program.m_vertexConstants, program.m_numVertexConstants, m_vertexConstants[0]);
+			program.m_vertexVersion = m_vertexVersion;
+		}
+		if (program.m_pixelVersion != m_pixelVersion)
+		{
+			gl.Uniform4fv(program.m_pixelConstants, NUM_PIXEL_CONSTANTS, m_pixelConstants[0]);
+			program.m_pixelVersion = m_pixelVersion;
+		}
+		int function = m_states[D3DRS_ALPHATESTENABLE] ? m_states[D3DRS_ALPHAFUNC] : D3DCMP_ALWAYS, reference = m_states[D3DRS_ALPHAREF] & 255;
+		if (program.m_lastAlphaFunction != function)
+			gl.Uniform1i(program.m_alphaFunction, program.m_lastAlphaFunction = function);
+		if (program.m_lastAlphaReference != reference)
+			gl.Uniform1f(program.m_alphaReference, program.m_lastAlphaReference = reference);
+		float pixel[2] = { 1.0f / m_viewport.Width, 1.0f / m_viewport.Height };
+		if (memcmp(pixel, program.m_lastPixel, sizeof(pixel)))
+		{
+			gl.Uniform2f(program.m_pixel, pixel[0], pixel[1]);
+			memcpy(program.m_lastPixel, pixel, sizeof(pixel));
+		}
+		return true;
+	}
+
+	static const int NUM_RENDER_STATES = 210, NUM_SAMPLER_STATES = 14;
+	D3DPRESENT_PARAMETERS m_parameters;
+	GlSurface *m_screen = NULL;
+	GLuint m_vertexArray = 0, m_drawFrame = 0, m_screenFrame = 0, m_samplers[NUM_SAMPLERS];
+	IDirect3DSurface9 *m_target = NULL, *m_depth = NULL;
+	D3DVIEWPORT9 m_viewport = {};
+	bool m_targetChanged = true, m_viewportChanged = true, m_statesChanged = true;
+	unsigned int m_samplersChanged = ~0u, m_inputs = 0;
+	DWORD m_states[NUM_RENDER_STATES] = {}, m_samplerStates[NUM_SAMPLERS][NUM_SAMPLER_STATES] = {};
+	IDirect3DBaseTexture9 *m_textures[NUM_SAMPLERS] = {};
+	IDirect3DVertexBuffer9 *m_vertices = NULL;
+	IDirect3DIndexBuffer9 *m_indices = NULL;
+	IDirect3DVertexDeclaration9 *m_declaration = NULL;
+	UINT m_streamOffset = 0, m_stride = 0;
+	GlVertexShader *m_vertexShader = NULL;
+	GlPixelShader *m_pixelShader = NULL;
+	float m_vertexConstants[NUM_VERTEX_CONSTANTS][4] = {}, m_pixelConstants[NUM_PIXEL_CONSTANTS][4] = {};
+	unsigned int m_vertexVersion = 1, m_pixelVersion = 1;
+	std::map<ProgramKey, Program> m_programs;
+	Program *m_program = NULL;
+};
+}
+
+IDirect3DDevice9 *CreateGlDevice(HWND window, const D3DPRESENT_PARAMETERS &parameters)
+{
+	if (!OpenGlWindow(window) || !LoadFunctions())
+		return NULL;
+	s_open = true;
+	return new GlDevice(parameters);
+}
