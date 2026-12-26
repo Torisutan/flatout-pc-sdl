@@ -15,4 +15,4 @@ What the original contains but never finished or never shows. Work in progress.
   (`IngameMenu.cpp`). The names are Finnish: nelio, risti, ympyra and kolmio are square, cross, circle and triangle.
 - **In the texture:** L1, L2, R1, R2, the triggers, both sticks, the cross, start, back, select and the black and white buttons of the first Xbox are still there. On the places of the four
   symbols of the PlayStation and of A, B, X and Y are Enter and Esc.
-- **State:** planned for after 0.1 ([ROADMAP.md](ROADMAP.md)). The eight buttons need new pictures, the port cannot bring those of the consoles.
+- **State:** planned for after 0.1 ([ROADMAP.md](ROADMAP.md)). The eight buttons need pictures. The port can read those of the console versions from a file of the player, but not bring them along.
