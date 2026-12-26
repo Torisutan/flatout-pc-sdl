@@ -101,3 +101,11 @@ Bugs of the retail game (v1.1) that came up while porting. Each one gets an entr
 - **What happens:** when the disk is full or the folder cannot be written, the game goes on as if it had saved.
 - **Seen:** with a folder that is read-only.
 - **Fix:** the port shows a message once, with the file and the reason.
+
+## 11. Two sound names are too long
+
+- **Where:** `SoundBank::SetSoundName` 0x410660, names of `data/sound/surface_sounds.bed`.
+- **What happens:** a sound has 32 bytes for its name, `Surface/tyres_snowdeep_roll_2.wav` and `..._skid_2.wav` need 34. The rest goes into the volume behind it. The volume is
+  set later, so nobody notices.
+- **Seen:** with the checks of `_FORTIFY_SOURCE`, which end the program there.
+- **Fix:** 48 bytes for the name.

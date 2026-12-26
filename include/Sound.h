@@ -269,7 +269,11 @@ inline void SetChannelVolume(int channel, int volume)
 // name: inferred - a sound that a bank can play. 0x4109b0 moves volume and pitch to their targets and passes them on to the voice.
 struct BankSound
 {
+#ifdef PORT_ORIGINAL_LAYOUT
 	char m_name[32];		// +0x00
+#else
+	char m_name[48];		// port: two names in surface_sounds.bed have 33 characters
+#endif
 	float m_volume;			// +0x20
 	float m_targetVolume;	// +0x24
 	int m_channelVolume;	// +0x28

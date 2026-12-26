@@ -55,7 +55,7 @@ Every item is ticked with a note on what was checked. For all of them: `tools/tr
 - [x] Splitscreen: an entry in the menu, two players with their own controllers, two views, results. The entry is added when the script is loaded, no changed game file is published. Off or invisible to the simulation of a normal race
   - Checked: from the menu to the race with keyboard and (virtual) gamepad, the other way round, and both on one keyboard, each moves only their own car; pause; two whole races driven by the autopilot with results, replay and back to the menu.
     No reports from sanitizers, all 15 recordings are still equal with gcc and clang
-  - Not checked: two real gamepads, how the results look
+  - Not checked: two real gamepads
 - [x] A decision for each of the others: made to work, or why not
 
 ## Release
