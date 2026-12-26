@@ -9,7 +9,7 @@ Network *g_networkScript;
 const char *Network::s_className;
 
 Timer Network::s_timer;
-char g_networkMemory[sizeof(Network)];
+__declspec(align(16)) char g_networkMemory[sizeof(Network)];	// port: aligned for the object in it
 
 const luaL_reg Network::s_functions[] =
 {

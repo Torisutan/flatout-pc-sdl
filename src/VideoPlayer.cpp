@@ -699,7 +699,7 @@ int VideoPlayer::ShowFrame(int frame)
 	const unsigned char *picture = (const unsigned char *)m_picture;
 	m_unk298 = 1;
 	VideoTile *tile = m_tiles;
-	int copy;
+	int copy = 0;	// port: was not set without a texture
 	if (tile->m_source)
 	{
 		switch (tile->m_source->m_format)

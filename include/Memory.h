@@ -21,8 +21,13 @@ inline void *operator new[](size_t size) { return malloc(size); }
 // INSTANCE: FLATOUT 0x004d86b0 ??_V@YAXPAX@Z
 // The library class exception uses the copy that is not expanded:
 // INSTANCE: FLATOUT 0x0062b920 ??3@YAXPAX@Z
-inline void operator delete(void *memory) { free(memory); }
-inline void operator delete[](void *memory) { free(memory); }
+inline void operator delete(void *memory) throw() { free(memory); }
+inline void operator delete[](void *memory) throw() { free(memory); }
+#if __cplusplus >= 201402L
+// port: newer C++ passes the size too
+inline void operator delete(void *memory, size_t) throw() { free(memory); }
+inline void operator delete[](void *memory, size_t) throw() { free(memory); }
+#endif
 
 // name: inferred - three pointers to 4-byte elements: first, one past the last, end of the allocation (0x4d86c0, 0x4d8700)
 class PointerArray

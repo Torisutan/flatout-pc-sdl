@@ -55,7 +55,11 @@ if(ORIGINAL_LAYOUT)
 	target_compile_definitions(game PRIVATE PORT_ORIGINAL_LAYOUT)
 endif()
 set_source_files_properties(src/lmem.c PROPERTIES LANGUAGE C)
-target_compile_options(game PRIVATE -w -fshort-wchar $<$<COMPILE_LANGUAGE:CXX>:-std=gnu++98>
+option(STRICT "Show the warnings of the game's code too, which are off because it is kept as it was" OFF)
+if(NOT STRICT)
+	target_compile_options(game PRIVATE -w)
+endif()
+target_compile_options(game PRIVATE -fshort-wchar $<$<COMPILE_LANGUAGE:CXX>:-std=gnu++98>
 	$<$<AND:$<COMPILE_LANGUAGE:CXX>,$<CXX_COMPILER_ID:GNU>>:-fpermissive>
 	$<$<AND:$<COMPILE_LANGUAGE:CXX>,$<CXX_COMPILER_ID:Clang>>:-Wno-error=address-of-temporary>
 )

@@ -17,7 +17,7 @@
 NetworkManager *g_network;
 unsigned int g_numNetworkUsers;
 NetworkClock g_networkClock;
-char g_transportMemory[sizeof(NetworkTransport)];
+__declspec(align(16)) char g_transportMemory[sizeof(NetworkTransport)];	// port: aligned for the object in it
 const char *g_networkVersion = "FO02";
 NetId g_unk6B3260;
 

@@ -7,7 +7,7 @@ Source, news and bug reports: https://github.com/Torisutan/flatout-pc-sdl
 
 ## What you need
 
-- Linux with 64 bits (x86-64 or ARM), glibc 2.35 or newer: Ubuntu 22.04, Debian 12, Fedora 36, SteamOS 3 and everything after them
+- Linux with 64 bits (x86-64 or ARM), glibc 2.34 or newer: Ubuntu 22.04, Debian 12, Fedora 36, SteamOS 3 and everything after them
 - Graphics with OpenGL 3.3, or 3.1 with `GL_ARB_sampler_objects`, like the Raspberry Pi 4
 - The files of the game with the patch 1.1
 
@@ -18,7 +18,7 @@ Source, news and bug reports: https://github.com/Torisutan/flatout-pc-sdl
 3. Start `./flatout-sdl`. It looks for the game in the current folder, next to itself and in the folders of Steam. If it finds nothing, it asks for the folder. `--data FOLDER` names it directly.
 4. The first start asks for language, resolution and sound. `./flatout-sdl -setup` shows this window again.
 
-Saved games, options and pictures (F12) are in `~/.local/share/flatout-sdl`. Saved games that are in the folder of the game are copied there at the first start, the
+Saved games, options and pictures are in `~/.local/share/flatout-sdl`. Saved games that are in the folder of the game are copied there at the first start, the
 folder of the game itself is never changed. Both programs read each other's saved games.
 
 ## Keys
@@ -26,17 +26,27 @@ folder of the game itself is never changed. Both programs read each other's save
 | | |
 |---|---|
 | Alt+Enter | full screen or window. `FLATOUT_WINDOW=1` starts in a window |
-| F12 | picture |
+| F12 | saves a picture, in a race |
 | Arrows, space, Ctrl | drive, handbrake, nitro. The rest and gamepads can be set in the options |
 
 ## Splitscreen
 
 The original has it in its files, but not in the menu of the PC. Here it is under Multiplayer. Each player drives with the device that chooses their car. When both use
-the keyboard, the second player has W, A, S, D, Shift for the handbrake, Q for the nitro, E for the camera and T to get back to the track.
+the keyboard, the first one keeps the keys of the options and the second one has:
+
+| | Usual | If the first player drives with W, A, S, D |
+|---|---|---|
+| Accelerate, brake, steer | W, S, A, D | arrows |
+| Handbrake | Shift | Delete |
+| Nitro | Q | End |
+| Camera | E | Page up |
+| Look back | X | Page down |
+| Back to the track | T | Home |
+| Gears down, up | 1, 2 | Numpad 1, 2 |
 
 ## Network games
 
-Games in the local network work, also together with the original version 1.1 on Windows. The search for games on the internet does not, because its service was switched off.
+Games in the local network work, also together with the original version 1.1 (tested with Wine). The search for games on the internet does not, because its service was switched off.
 
 ## Known problems
 

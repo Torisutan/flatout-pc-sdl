@@ -832,7 +832,7 @@ void FreeLostTextures()
 // name: inferred - makes what 0x50ae70 has freed, without the pixels. The exe only tests TEXTURE_LOADED: & binds tighter than |
 void RestoreTextures()
 {
-	HRESULT result;
+	HRESULT result = D3D_OK;	// port: was not set for other kinds
 	for (ListNode<DeviceTexture *> *node = g_deviceTextures.m_next; node != &g_deviceTextures; node = node->m_next)
 	{
 		DeviceTexture *texture = node->m_item;

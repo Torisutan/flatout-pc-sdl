@@ -4955,15 +4955,13 @@ void EditText::Draw(unsigned int layer)
 	DrawRectangle(line, &color);
 
 	Font *font = m_font->m_renderer;
-	wchar_t text[1024];
-	char ansiText[1024];
+	wchar_t text[1024];	// port: the exe also makes a copy with sprintf and %S that nobody reads
 	float width = 0.0f;
 	float height = 0.0f;
 	wcscpy(text, m_text.c_str());
 	font->GetTextSize(text, &width, &height, 0);
 	area.m_position.x = g_textScaleX * area.m_position.x;
 	area.m_position.y = g_textScaleY * area.m_position.y + height;
-	sprintf(ansiText, "%S", text);
 	if (m_hasSelection)
 	{
 		Color selectionColor;
@@ -5008,7 +5006,6 @@ void EditText::Draw(unsigned int layer)
 	area.m_position = GetScreenPosition();
 	area.m_size = GetSize();
 	text[m_cursor] = 0;
-	sprintf(ansiText, "%S", text);
 	if (g_application->m_timer.m_time % (m_blinkTime * 2) < m_blinkTime)
 	{
 		float cursorX = 0.0f;
@@ -5059,7 +5056,11 @@ const char *EditText::GetTextBuffer()
 	const wchar_t *text = m_textBuffer.c_str();
 	if (!text)
 		return NULL;
-	_snprintf(buffer, m_textBufferSize + 1, "%S", text);
+	// port: was _snprintf with %S, which has other wide characters outside of Windows
+	int length;
+	for (length = 0; length < m_textBufferSize && length < (int)sizeof(buffer) - 1 && text[length]; length++)
+		buffer[length] = (unsigned int)text[length] > 0xFF ? '?' : (char)text[length];
+	buffer[length] = 0;
 	m_textBufferAnsi = buffer;
 	return m_textBufferAnsi.c_str();
 }

@@ -62,7 +62,14 @@ Every item is ticked with a note on what was checked. For all of them: `tools/tr
 - [x] Finds the game folder, says clearly what is missing, writes to a folder of the user
   - Checked in empty home folders: nothing found, a part of the files, a wrong folder, a second Steam library, choosing the folder and starting again; saved games of the original are copied and the folder of the game stays as it was;
     a folder for saved games that is read-only gives a message. Not checked: the folder dialog of a desktop, only a stand-in for it
-- [ ] A package that runs on other distributions, with SDL3 inside, built and tested by CI
-- [ ] README for players, licences, known problems
-- [ ] A strict compiler run at the end: gcc and clang with all useful warnings (`-Wall -Wextra` and more, static analysis), every finding fixed or explained
+- [x] A package that runs on other distributions, with SDL3 inside, built and tested by CI
+  - Built by GitHub in Ubuntu 22.04 for x86-64 and ARM, needs only glibc 2.34. Checked with the files that GitHub built: all 15 recordings are equal on a PC and on a Raspberry Pi 4;
+    it starts in Debian 12, Fedora, Arch and openSUSE. A package built the same way here shows the menu and plays sound
+  - The checks that Ubuntu's compiler adds found a name without enough room (docs/RETAIL_BUGS.md, 11). With them on, 48 levels run for 2000 steps, level 21 does not exist in the game
+  - Not checked: playing with a real graphics card and desktop on each of these distributions
+- [x] README for players, licences, known problems
+  - docs/PLAYERS.md is also in the package, with the licences of SDL3, Lua, zlib and theora
+- [x] A strict compiler run at the end: gcc and clang with all useful warnings (`-Wall -Wextra` and more, static analysis), every finding fixed or explained
+  - docs/COMPILER_WARNINGS.md: seven findings fixed, the rest explained by kind. The warnings of the game's code were off before, `-DSTRICT=ON` shows them
+  - Checked after that: all 15 recordings equal with gcc and clang, menus with sanitizers without reports
 - [ ] Version 0.1 is tagged and published with the package

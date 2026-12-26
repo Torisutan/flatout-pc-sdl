@@ -9,6 +9,7 @@
 EngineSound::EngineSound()
 {
 	m_bank.Init(0, 0);
+	m_unkA28 = m_unkA54 = 0;	// port: Reset reads them even if Load has not set them
 	m_position.Clear();
 	m_velocity.Clear();
 	m_gearSample = 0;

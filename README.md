@@ -3,8 +3,10 @@
 An SDL3 port of *FlatOut*, the PC game from 2004, based on my decompilation,
 [flatout-pc-decomp](https://github.com/Torisutan/flatout-pc-decomp).
 
-**Work in progress.** On 32-bit Linux the menus, the career and races run with picture, sound, music, videos, keyboard, gamepads and wheels.
-Its physics are bit-identical to the original in all recorded races: 9,300 steps on four tracks.
+The whole game runs on 64-bit Linux, on PCs and ARM: career, races, derbies, stunts, network games, with keyboard, gamepads and wheels. Splitscreen, which the original
+never finished, works too. The physics are bit-identical to the original in all 15 recorded races, derbies and stunts.
+
+**To play:** get the package from the [releases](https://github.com/Torisutan/flatout-pc-sdl/releases) and read [docs/PLAYERS.md](docs/PLAYERS.md), which also has the known problems.
 
 You need your own copy of the game. There are no game files in this repo.
 
@@ -24,10 +26,11 @@ You need your own copy of the game. There are no game files in this repo.
 - [x] Gamepads with vibration, wheels with force feedback
 - [x] Videos
 - [x] A choice of language, resolution, antialiasing and sound device at the first start or with `-setup`
-- [ ] Splitscreen, which the original has in its files but never finished
+- [x] Splitscreen, which the original has in its files but never finished
 - [x] 64-bit Linux, also on ARM
 - [ ] Windows, macOS
-- [ ] Multiplayer and releases
+- [x] Multiplayer in the local network
+- [x] A package for Linux
 
 What is left for the first release is in [docs/RELEASE_0.1.md](docs/RELEASE_0.1.md), what comes later in [docs/ROADMAP.md](docs/ROADMAP.md).
 
@@ -40,6 +43,9 @@ cmake -B build -G Ninja
 ninja -C build
 build/flatout --data FOLDER_OF_THE_GAME
 ```
+
+Without `--data` it looks for the game itself. `tools/package.sh` makes the package of the releases, GitHub runs it for every commit. `-DSTRICT=ON` shows all warnings, see
+[docs/COMPILER_WARNINGS.md](docs/COMPILER_WARNINGS.md).
 
 `-DBUILD_32=ON` builds with 32 bits like the original, which needs SDL3 with 32 bits (`lib32-sdl3` on Arch Linux).
 
@@ -62,8 +68,8 @@ the game a fixed clock, starts a race, presses keys from a small script and writ
 | `pictures.py` | compares pictures of the original and the port |
 | `soundprobe.py` | plays test tones with the sound library of the original and measures levels, panning and pitch |
 
-Two recordings with the same input are identical, also when they start at different times. There are five so far: one track with 40 ms and with 17 ms per
-frame and three more tracks with 40 ms. They are normal races with eight cars, stunts and derbies are still missing. Pressing one key a frame later is found at the first step where it matters.
+Two recordings with the same input are identical, also when they start at different times. There are 15 so far: normal races
+with eight cars, one of them with 40 ms and with 17 ms per frame, derbies and stunts. Pressing one key a frame later is found at the first step where it matters.
 
 With `FO_SHOTS="5 200"` both the original and the port save the picture at these frames, the port needs `FO_PICTURE=1` for that. In the frames compared
 so far, on four tracks and in the menu, about 1% of the pixels or fewer differ by more than 8 of 255, mostly in the leaves of trees. The loading picture has 9%, because it is compressed while loading and
