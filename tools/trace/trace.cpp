@@ -169,6 +169,37 @@ static void Probe()
 	TerminateProcess(GetCurrentProcess(), 0);
 }
 
+// FO_ORDER names a file that gets the address of the shape at every call of CollisionSpace::AddShape. The original keeps the pairs of
+// a shape ordered by address, so the order of the contacts depends on the heap. A replay of the port takes the order from this file.
+static HANDLE g_order = INVALID_HANDLE_VALUE;
+
+extern "C" void __cdecl BeforeAddShape(u32 shape)
+{
+	DWORD done;
+	if (g_order != INVALID_HANDLE_VALUE)
+		WriteFile(g_order, &shape, 4, &done, NULL);
+}
+
+extern "C" __declspec(naked) void AddShapeHook()
+{
+	__asm
+	{
+		pushfd
+		pushad
+		push esi
+		call BeforeAddShape
+		add esp, 4
+		popad
+		popfd
+		push 0x4aab90
+		ret
+	}
+}
+
+// The original reads members that it has never set (docs/RETAIL_BUGS.md, 4). With what is left in the memory two recordings can differ.
+static LPVOID WINAPI MyHeapAlloc(HANDLE heap, DWORD flags, SIZE_T size) { return HeapAlloc(heap, flags | HEAP_ZERO_MEMORY, size); }
+static LPVOID WINAPI MyHeapReAlloc(HANDLE heap, DWORD flags, LPVOID memory, SIZE_T size) { return HeapReAlloc(heap, flags | HEAP_ZERO_MEMORY, memory, size); }
+
 // Record: step, race time, frame, hash of the Mersenne Twister, hash and number of the active bodies, number of cars, state of rand(),
 // then per car matrix (64 bytes), rotation (16), speed (12) and turning speed (12)
 extern "C" void __cdecl BeforeStep(u8 *world)
@@ -590,6 +621,16 @@ extern "C" BOOL WINAPI DllMain(HINSTANCE, DWORD reason, void *)
 	Patch(0x6310c4, (u32)MyCounter);
 	Patch(0x6310c8, (u32)MyFrequency);
 	Patch(0x6310c0, (u32)MySleep);
+	if (ReadSetting("FO_ZERO", 1))
+	{
+		Patch(0x631190, (u32)MyHeapAlloc);
+		Patch(0x631160, (u32)MyHeapReAlloc);
+	}
+	if (GetEnvironmentVariableA("FO_ORDER", path, sizeof(path)))
+	{
+		g_order = CreateFileA(path, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS, 0, NULL);
+		Patch(0x4aab7e, (u32)AddShapeHook - 0x4aab7d - 5);
+	}
 	CreateThread(NULL, 0, DialogThread, NULL, 0, NULL);
 	Log("ready, %u bytes of script, %u rows of input\r\n", g_scriptSize, g_numInputs);
 	return TRUE;

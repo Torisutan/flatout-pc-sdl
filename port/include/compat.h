@@ -80,6 +80,8 @@ extern "C" void PortSrand(unsigned int seed);
 
 #ifdef __cplusplus
 void PortBeforeStep();	// port/game/Replay.cpp
+struct CollisionShape;
+void PortOrderShape(CollisionShape *shape);
 #endif
 
 extern "C" char *_strlwr(char *text);

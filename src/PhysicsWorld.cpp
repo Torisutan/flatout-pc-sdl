@@ -10,6 +10,9 @@ int g_lastShapeGroup;
 // name: inferred - constructor, the forces and the previous place are set once more behind ClearMotion
 RigidBody::RigidBody()
 {
+	// port: about the order of the addresses in the original, but the same on every platform
+	static unsigned int count;
+	m_order = ++count;
 	m_reactivationVelocity = m_startWakeupVelocity = m_wakeupVelocity = 1.25f;
 	m_flags = 0x80000032;
 	m_matrix.SetIdentity();

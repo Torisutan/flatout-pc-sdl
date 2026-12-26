@@ -266,7 +266,7 @@ public:
 	BodyRecord m_unk1AC;		// +0x1AC
 	ListNode<RigidBody *> *m_activeNode;	// +0x1D4
 	float m_startWakeupVelocity;	// +0x1D8
-	int m_unk1DC;				// +0x1DC
+	unsigned int m_order;		// +0x1DC, port: takes the place of the address where the original orders by it, see CollisionSpace::AddPair
 };
 
 // name: inferred - expanded in 0x4c95e0, the body goes to the end of its group

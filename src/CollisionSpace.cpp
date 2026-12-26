@@ -4,6 +4,9 @@
 #include "DynamicObject.h"
 #include <malloc.h>
 
+// port: the original compares the addresses of the shapes, which depend on the heap
+static bool IsBehind(const CollisionShape *a, const CollisionShape *b) { return a->m_body->m_order > b->m_body->m_order; }
+
 // FUNCTION: FLATOUT 0x004aa7f0
 // name: inferred - constructor, 0x4ad3a0 calls it first
 CollisionSpace::CollisionSpace() : m_pool(sizeof(ShapePair), 2048, POOL_SAME)
@@ -109,6 +112,7 @@ void CollisionSpace::AddBody(RigidBody *body)
 // name: inferred - puts the four ends into the lists and makes pairs with all shapes that overlap
 void CollisionSpace::AddShape(CollisionShape *shape, const CenterBox &box)
 {
+	PortOrderShape(shape);
 	shape->m_box.m_x.m_center = ToFixed(box.m_center.x);
 	shape->m_box.m_y.m_center = ToFixed(box.m_center.y);
 	shape->m_box.m_z.m_center = ToFixed(box.m_center.z);
@@ -483,9 +487,9 @@ void CollisionSpace::AddPair(CollisionShape *a, CollisionShape *b)
 	}
 	ShapePair *pair;
 	ShapeLink *link = a->m_links;
-	if (link && link->GetOther() <= b)
+	if (link && !IsBehind(link->GetOther(), b))
 	{
-		while (link->m_next && link->m_next->GetOther() <= b)
+		while (link->m_next && !IsBehind(link->m_next->GetOther(), b))
 			link = link->m_next;
 		if (link->GetOther() == b)
 			return;
@@ -507,9 +511,9 @@ void CollisionSpace::AddPair(CollisionShape *a, CollisionShape *b)
 	}
 	a->m_numLinks++;
 	link = b->m_links;
-	if (link && link->GetOther() <= a)
+	if (link && !IsBehind(link->GetOther(), a))
 	{
-		while (link->m_next && link->m_next->GetOther() <= a)
+		while (link->m_next && !IsBehind(link->m_next->GetOther(), a))
 			link = link->m_next;
 		pair->m_links[1].m_next = link->m_next;
 		pair->m_links[1].m_previous = link;
@@ -544,7 +548,7 @@ void CollisionSpace::RemovePair(CollisionShape *a, CollisionShape *b)
 	for (ShapeLink *link = a->m_links; link; link = link->m_next)
 	{
 		CollisionShape *other = link->GetOther();
-		if (other > b)
+		if (IsBehind(other, b))
 			return;
 		if (other == b)
 		{

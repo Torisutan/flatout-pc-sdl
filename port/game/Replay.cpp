@@ -170,6 +170,23 @@ static unsigned int Hash(unsigned int hash, const void *data, size_t size)
 	return hash;
 }
 
+// FO_ORDER is what tools/trace/trace.cpp has written for the original: the address of the shape at every call of AddShape
+void PortOrderShape(CollisionShape *shape)
+{
+	static std::string order = s_replay ? ReadAll("FO_ORDER") : std::string();
+	static size_t place;
+	if (order.empty())
+		return;
+	if (place + 4 > order.size())
+	{
+		fprintf(stderr, "replay: more shapes than in FO_ORDER, step %u\n", s_step);
+		order.clear();
+		return;
+	}
+	memcpy(&shape->m_body->m_order, order.data() + place, 4);
+	place += 4;
+}
+
 void PortBeforeStep()
 {
 	if (!s_replay)
