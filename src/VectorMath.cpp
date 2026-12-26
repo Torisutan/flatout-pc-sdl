@@ -80,78 +80,22 @@ void Matrix::SetFromQuaternion(const Quaternion &q)
 
 // FUNCTION: FLATOUT 0x00501cd0
 // name: inferred - full product with all four columns
-// evidence: inline assembly - this is stored in the frame and read back at once, a frame that nothing else needs, the FPU code is ordered by hand
-Matrix &Matrix::operator*=(const Matrix &m)
+// The original has inline assembly here. The order of the sums is that of its instructions, and a row is stored before the next one is read
+Matrix &Matrix::operator*=(const Matrix &other)
 {
-	__asm
+	for (int i = 0; i < 4; i++)
 	{
-		mov ecx, this
-		mov edx, m
-		mov eax, 4
-	nextRow:
-		fld dword ptr [ecx]
-		fld dword ptr [edx]
-		fmul st, st(1)
-		fld dword ptr [edx + 4]
-		fmul st, st(2)
-		fld dword ptr [edx + 8]
-		fmul st, st(3)
-		fld dword ptr [edx + 12]
-		fmulp st(4), st
-		fld dword ptr [ecx + 4]
-		fld dword ptr [edx + 16]
-		fmul st, st(1)
-		fld dword ptr [edx + 20]
-		fmul st, st(2)
-		fxch st(1)
-		faddp st(5), st
-		fld dword ptr [edx + 24]
-		fmul st, st(2)
-		fxch st(1)
-		faddp st(4), st
-		fld dword ptr [edx + 28]
-		fmulp st(2), st
-		faddp st(2), st
-		faddp st(4), st
-		fld dword ptr [ecx + 8]
-		fld dword ptr [edx + 32]
-		fmul st, st(1)
-		fld dword ptr [edx + 36]
-		fmul st, st(2)
-		fxch st(1)
-		faddp st(5), st
-		fld dword ptr [edx + 40]
-		fmul st, st(2)
-		fxch st(1)
-		faddp st(4), st
-		fld dword ptr [edx + 44]
-		fmulp st(2), st
-		faddp st(2), st
-		faddp st(4), st
-		fld dword ptr [ecx + 12]
-		fld dword ptr [edx + 48]
-		fmul st, st(1)
-		fld dword ptr [edx + 52]
-		fmul st, st(2)
-		fxch st(1)
-		faddp st(5), st
-		fld dword ptr [edx + 56]
-		fmul st, st(2)
-		fxch st(1)
-		faddp st(4), st
-		fld dword ptr [edx + 60]
-		fmulp st(2), st
-		faddp st(2), st
-		faddp st(4), st
-		fxch st(2)
-		fstp dword ptr [ecx]
-		fstp dword ptr [ecx + 4]
-		fstp dword ptr [ecx + 8]
-		fstp dword ptr [ecx + 12]
-		add ecx, 16
-		dec eax
-		jne nextRow
+		float x = m[i][0], y = m[i][1], z = m[i][2], w = m[i][3];
+		float r0 = x * other.m[0][0] + y * other.m[1][0] + z * other.m[2][0] + w * other.m[3][0];
+		float r1 = x * other.m[0][1] + y * other.m[1][1] + z * other.m[2][1] + w * other.m[3][1];
+		float r2 = x * other.m[0][2] + y * other.m[1][2] + z * other.m[2][2] + w * other.m[3][2];
+		float r3 = x * other.m[0][3] + y * other.m[1][3] + z * other.m[2][3] + w * other.m[3][3];
+		m[i][0] = r0;
+		m[i][1] = r1;
+		m[i][2] = r2;
+		m[i][3] = r3;
 	}
+	return *this;
 }
 
 // FUNCTION: FLATOUT 0x00501d80
@@ -314,412 +258,133 @@ void Matrix::SetRelative(const Matrix &a, const Matrix &b)
 
 // FUNCTION: FLATOUT 0x00502320
 // name: inferred - a times b with the last column too
-// evidence: inline assembly - this is stored in the frame and read back at once, a frame that nothing else needs, the FPU code is ordered by hand
+// The original has inline assembly here. The order of the sums is that of its instructions, and a row is stored before the next one is read
 void Matrix::SetFullProduct(const Matrix &a, const Matrix &b)
 {
-	__asm
+	for (int i = 0; i < 4; i++)
 	{
-		mov ecx, a
-		mov edx, b
-		mov eax, this
-		mov ebx, 4
-	nextRow:
-		fld dword ptr [ecx]
-		fld dword ptr [edx]
-		fmul st, st(1)
-		fld dword ptr [edx + 4]
-		fmul st, st(2)
-		fld dword ptr [edx + 8]
-		fmul st, st(3)
-		fld dword ptr [edx + 12]
-		fmulp st(4), st
-		fld dword ptr [ecx + 4]
-		fld dword ptr [edx + 16]
-		fmul st, st(1)
-		fld dword ptr [edx + 20]
-		fmul st, st(2)
-		fxch st(1)
-		faddp st(5), st
-		fld dword ptr [edx + 24]
-		fmul st, st(2)
-		fxch st(1)
-		faddp st(4), st
-		fld dword ptr [edx + 28]
-		fmulp st(2), st
-		faddp st(2), st
-		faddp st(4), st
-		fld dword ptr [ecx + 8]
-		fld dword ptr [edx + 32]
-		fmul st, st(1)
-		fld dword ptr [edx + 36]
-		fmul st, st(2)
-		fxch st(1)
-		faddp st(5), st
-		fld dword ptr [edx + 40]
-		fmul st, st(2)
-		fxch st(1)
-		faddp st(4), st
-		fld dword ptr [edx + 44]
-		fmulp st(2), st
-		faddp st(2), st
-		faddp st(4), st
-		fld dword ptr [ecx + 12]
-		fld dword ptr [edx + 48]
-		fmul st, st(1)
-		fld dword ptr [edx + 52]
-		fmul st, st(2)
-		fxch st(1)
-		faddp st(5), st
-		fld dword ptr [edx + 56]
-		fmul st, st(2)
-		fxch st(1)
-		faddp st(4), st
-		fld dword ptr [edx + 60]
-		fmulp st(2), st
-		faddp st(2), st
-		faddp st(4), st
-		fxch st(2)
-		fstp dword ptr [eax]
-		fstp dword ptr [eax + 4]
-		fstp dword ptr [eax + 8]
-		fstp dword ptr [eax + 12]
-		add ecx, 0x10
-		add eax, 0x10
-		dec ebx
-		jne nextRow
+		float x = a.m[i][0], y = a.m[i][1], z = a.m[i][2], w = a.m[i][3];
+		float r0 = x * b.m[0][0] + y * b.m[1][0] + z * b.m[2][0] + w * b.m[3][0];
+		float r1 = x * b.m[0][1] + y * b.m[1][1] + z * b.m[2][1] + w * b.m[3][1];
+		float r2 = x * b.m[0][2] + y * b.m[1][2] + z * b.m[2][2] + w * b.m[3][2];
+		float r3 = x * b.m[0][3] + y * b.m[1][3] + z * b.m[2][3] + w * b.m[3][3];
+		m[i][0] = r0;
+		m[i][1] = r1;
+		m[i][2] = r2;
+		m[i][3] = r3;
 	}
 }
 
 // FUNCTION: FLATOUT 0x005023e0
 // name: inferred - this times the other matrix, the last column stays
-// evidence: inline assembly - this is stored in the frame and read back at once, a frame that nothing else needs, the FPU code is ordered by hand
+// The original has inline assembly here. The order of the sums is that of its instructions, and a row is stored before the next one is read
 void Matrix::Multiply(const Matrix &other)
 {
-	__asm
+	for (int i = 0; i < 4; i++)
 	{
-		mov ecx, this
-		mov edx, other
-		mov eax, 4
-	nextRow:
-		fld dword ptr [ecx]
-		fld dword ptr [edx]
-		fmul st, st(1)
-		fld dword ptr [edx + 4]
-		fmul st, st(2)
-		fld dword ptr [edx + 8]
-		fmulp st(3), st
-		fld dword ptr [ecx + 4]
-		fld dword ptr [edx + 16]
-		fmul st, st(1)
-		fld dword ptr [edx + 20]
-		fmul st, st(2)
-		fld dword ptr [edx + 24]
-		fmulp st(3), st
-		fxch st(1)
-		faddp st(4), st
-		faddp st(2), st
-		faddp st(3), st
-		fld dword ptr [ecx + 8]
-		fld dword ptr [edx + 32]
-		fmul st, st(1)
-		fld dword ptr [edx + 36]
-		fmul st, st(2)
-		fld dword ptr [edx + 40]
-		fmulp st(3), st
-		fxch st(1)
-		faddp st(4), st
-		faddp st(2), st
-		faddp st(3), st
-		fxch st(1)
-		fstp dword ptr [ecx]
-		fstp dword ptr [ecx + 4]
-		fstp dword ptr [ecx + 8]
-		add ecx, 0x10
-		dec eax
-		jne nextRow
-		fld dword ptr [ecx - 16]
-		fadd dword ptr [edx + 48]
-		fld dword ptr [ecx - 12]
-		fadd dword ptr [edx + 52]
-		fld dword ptr [ecx - 8]
-		fadd dword ptr [edx + 56]
-		fxch st(2)
-		fstp dword ptr [ecx - 16]
-		fstp dword ptr [ecx - 12]
-		fstp dword ptr [ecx - 8]
+		float x = m[i][0], y = m[i][1], z = m[i][2];
+		float r0 = x * other.m[0][0] + y * other.m[1][0] + z * other.m[2][0];
+		float r1 = x * other.m[0][1] + y * other.m[1][1] + z * other.m[2][1];
+		float r2 = x * other.m[0][2] + y * other.m[1][2] + z * other.m[2][2];
+		m[i][0] = r0;
+		m[i][1] = r1;
+		m[i][2] = r2;
 	}
+	m[3][0] += other.m[3][0];
+	m[3][1] += other.m[3][1];
+	m[3][2] += other.m[3][2];
 }
 
 // FUNCTION: FLATOUT 0x00502470
 // name: inferred - product of two matrices with rotation and position
-// evidence: inline assembly - this is stored in the frame and read back at once, a frame that nothing else needs, the FPU code is ordered by hand
+// The original has inline assembly here. The order of the sums is that of its instructions, and a row is stored before the next one is read
 void Matrix::SetProduct(const Matrix &a, const Matrix &b)
 {
-	__asm
+	for (int i = 0; i < 4; i++)
 	{
-		mov ecx, a
-		mov edx, b
-		mov eax, this
-		mov ebx, 4
-	nextRow:
-		fld dword ptr [ecx]
-		fld dword ptr [edx]
-		fmul st, st(1)
-		fld dword ptr [edx + 4]
-		fmul st, st(2)
-		fld dword ptr [edx + 8]
-		fmulp st(3), st
-		fld dword ptr [ecx + 4]
-		fld dword ptr [edx + 16]
-		fmul st, st(1)
-		fld dword ptr [edx + 20]
-		fmul st, st(2)
-		fld dword ptr [edx + 24]
-		fmulp st(3), st
-		fxch st(1)
-		faddp st(4), st
-		faddp st(2), st
-		faddp st(3), st
-		fld dword ptr [ecx + 8]
-		fld dword ptr [edx + 32]
-		fmul st, st(1)
-		fld dword ptr [edx + 36]
-		fmul st, st(2)
-		fld dword ptr [edx + 40]
-		fmulp st(3), st
-		fxch st(1)
-		faddp st(4), st
-		faddp st(2), st
-		faddp st(3), st
-		fxch st(1)
-		fstp dword ptr [eax]
-		fstp dword ptr [eax + 4]
-		fstp dword ptr [eax + 8]
-		mov dword ptr [eax + 12], 0
-		add ecx, 16
-		add eax, 16
-		dec ebx
-		jne nextRow
-		fld dword ptr [eax - 16]
-		fadd dword ptr [edx + 48]
-		fld dword ptr [eax - 12]
-		fadd dword ptr [edx + 52]
-		fld dword ptr [eax - 8]
-		fadd dword ptr [edx + 56]
-		fxch st(2)
-		fstp dword ptr [eax - 16]
-		fstp dword ptr [eax - 12]
-		fstp dword ptr [eax - 8]
-		mov dword ptr [eax - 4], 0x3f800000
+		float x = a.m[i][0], y = a.m[i][1], z = a.m[i][2];
+		float r0 = x * b.m[0][0] + y * b.m[1][0] + z * b.m[2][0];
+		float r1 = x * b.m[0][1] + y * b.m[1][1] + z * b.m[2][1];
+		float r2 = x * b.m[0][2] + y * b.m[1][2] + z * b.m[2][2];
+		m[i][0] = r0;
+		m[i][1] = r1;
+		m[i][2] = r2;
+		m[i][3] = 0.0f;
 	}
+	m[3][0] += b.m[3][0];
+	m[3][1] += b.m[3][1];
+	m[3][2] += b.m[3][2];
+	m[3][3] = 1.0f;
 }
 
 // FUNCTION: FLATOUT 0x00502510
 // name: inferred - the same for the part that turns
-// evidence: inline assembly - this is stored in the frame and read back at once, a frame that nothing else needs, the FPU code is ordered by hand
+// The original has inline assembly here. The order of the sums is that of its instructions, and a row is stored before the next one is read
 void Matrix::MultiplyRotation(const Matrix &other)
 {
-	__asm
+	for (int i = 0; i < 3; i++)
 	{
-		mov ecx, this
-		mov edx, other
-		mov eax, 3
-	nextRow:
-		fld dword ptr [ecx]
-		fld dword ptr [edx]
-		fmul st, st(1)
-		fld dword ptr [edx + 4]
-		fmul st, st(2)
-		fld dword ptr [edx + 8]
-		fmulp st(3), st
-		fld dword ptr [ecx + 4]
-		fld dword ptr [edx + 16]
-		fmul st, st(1)
-		fld dword ptr [edx + 20]
-		fmul st, st(2)
-		fld dword ptr [edx + 24]
-		fmulp st(3), st
-		fxch st(1)
-		faddp st(4), st
-		faddp st(2), st
-		faddp st(3), st
-		fld dword ptr [ecx + 8]
-		fld dword ptr [edx + 32]
-		fmul st, st(1)
-		fld dword ptr [edx + 36]
-		fmul st, st(2)
-		fld dword ptr [edx + 40]
-		fmulp st(3), st
-		fxch st(1)
-		faddp st(4), st
-		faddp st(2), st
-		faddp st(3), st
-		fxch st(1)
-		fstp dword ptr [ecx]
-		fstp dword ptr [ecx + 4]
-		fstp dword ptr [ecx + 8]
-		add ecx, 0x10
-		dec eax
-		jne nextRow
+		float x = m[i][0], y = m[i][1], z = m[i][2];
+		float r0 = x * other.m[0][0] + y * other.m[1][0] + z * other.m[2][0];
+		float r1 = x * other.m[0][1] + y * other.m[1][1] + z * other.m[2][1];
+		float r2 = x * other.m[0][2] + y * other.m[1][2] + z * other.m[2][2];
+		m[i][0] = r0;
+		m[i][1] = r1;
+		m[i][2] = r2;
 	}
 }
 
 // FUNCTION: FLATOUT 0x00502580
 // name: inferred - the same for the rotation only
-// evidence: inline assembly - this is stored in the frame and read back at once, a frame that nothing else needs, the FPU code is ordered by hand
+// The original has inline assembly here. The order of the sums is that of its instructions, and a row is stored before the next one is read
 void Matrix::SetRotationProduct(const Matrix &a, const Matrix &b)
 {
-	__asm
+	for (int i = 0; i < 3; i++)
 	{
-		mov ecx, a
-		mov edx, b
-		mov eax, this
-		mov ebx, 3
-	nextRow:
-		fld dword ptr [ecx]
-		fld dword ptr [edx]
-		fmul st, st(1)
-		fld dword ptr [edx + 4]
-		fmul st, st(2)
-		fld dword ptr [edx + 8]
-		fmulp st(3), st
-		fld dword ptr [ecx + 4]
-		fld dword ptr [edx + 16]
-		fmul st, st(1)
-		fld dword ptr [edx + 20]
-		fmul st, st(2)
-		fld dword ptr [edx + 24]
-		fmulp st(3), st
-		fxch st(1)
-		faddp st(4), st
-		faddp st(2), st
-		faddp st(3), st
-		fld dword ptr [ecx + 8]
-		fld dword ptr [edx + 32]
-		fmul st, st(1)
-		fld dword ptr [edx + 36]
-		fmul st, st(2)
-		fld dword ptr [edx + 40]
-		fmulp st(3), st
-		fxch st(1)
-		faddp st(4), st
-		faddp st(2), st
-		faddp st(3), st
-		fxch st(1)
-		fstp dword ptr [eax]
-		fstp dword ptr [eax + 4]
-		fstp dword ptr [eax + 8]
-		mov dword ptr [eax + 12], 0
-		add ecx, 16
-		add eax, 16
-		dec ebx
-		jne nextRow
+		float x = a.m[i][0], y = a.m[i][1], z = a.m[i][2];
+		float r0 = x * b.m[0][0] + y * b.m[1][0] + z * b.m[2][0];
+		float r1 = x * b.m[0][1] + y * b.m[1][1] + z * b.m[2][1];
+		float r2 = x * b.m[0][2] + y * b.m[1][2] + z * b.m[2][2];
+		m[i][0] = r0;
+		m[i][1] = r1;
+		m[i][2] = r2;
+		m[i][3] = 0.0f;
 	}
 }
 
 // FUNCTION: FLATOUT 0x00502600
 // name: inferred - a times b turned round, only the part that turns
-// evidence: inline assembly - this is stored in the frame and read back at once, a frame that nothing else needs, the FPU code is ordered by hand
+// The original has inline assembly here. The order of the sums is that of its instructions, and a row is stored before the next one is read
 void Matrix::SetProductTransposed(const Matrix &a, const Matrix &b)
 {
-	__asm
+	for (int i = 0; i < 3; i++)
 	{
-		mov ecx, a
-		mov edx, b
-		mov eax, this
-		mov ebx, 3
-	nextRow:
-		fld dword ptr [ecx]
-		fld dword ptr [edx]
-		fmul st, st(1)
-		fld dword ptr [edx + 16]
-		fmul st, st(2)
-		fld dword ptr [edx + 32]
-		fmulp st(3), st
-		fld dword ptr [ecx + 4]
-		fld dword ptr [edx + 4]
-		fmul st, st(1)
-		fld dword ptr [edx + 20]
-		fmul st, st(2)
-		fld dword ptr [edx + 36]
-		fmulp st(3), st
-		fxch st(1)
-		faddp st(4), st
-		faddp st(2), st
-		faddp st(3), st
-		fld dword ptr [ecx + 8]
-		fld dword ptr [edx + 8]
-		fmul st, st(1)
-		fld dword ptr [edx + 24]
-		fmul st, st(2)
-		fld dword ptr [edx + 40]
-		fmulp st(3), st
-		fxch st(1)
-		faddp st(4), st
-		faddp st(2), st
-		faddp st(3), st
-		fxch st(1)
-		fstp dword ptr [eax]
-		fstp dword ptr [eax + 4]
-		fstp dword ptr [eax + 8]
-		mov dword ptr [eax + 12], 0
-		add ecx, 0x10
-		add eax, 0x10
-		dec ebx
-		jne nextRow
+		float x = a.m[i][0], y = a.m[i][1], z = a.m[i][2];
+		float r0 = x * b.m[0][0] + y * b.m[0][1] + z * b.m[0][2];
+		float r1 = x * b.m[1][0] + y * b.m[1][1] + z * b.m[1][2];
+		float r2 = x * b.m[2][0] + y * b.m[2][1] + z * b.m[2][2];
+		m[i][0] = r0;
+		m[i][1] = r1;
+		m[i][2] = r2;
+		m[i][3] = 0.0f;
 	}
 }
 
 // FUNCTION: FLATOUT 0x00502680
 // name: inferred - the same with the first one turned round
-// evidence: inline assembly - this is stored in the frame and read back at once, a frame that nothing else needs, the FPU code is ordered by hand
+// The original has inline assembly here. The order of the sums is that of its instructions, and a row is stored before the next one is read
 void Matrix::SetTransposedProduct(const Matrix &a, const Matrix &b)
 {
-	__asm
+	for (int i = 0; i < 3; i++)
 	{
-		mov ecx, a
-		mov edx, b
-		mov eax, this
-		mov ebx, 3
-	nextRow:
-		fld dword ptr [ecx]
-		fld dword ptr [edx]
-		fmul st, st(1)
-		fld dword ptr [edx + 4]
-		fmul st, st(2)
-		fld dword ptr [edx + 8]
-		fmulp st(3), st
-		fld dword ptr [ecx + 16]
-		fld dword ptr [edx + 16]
-		fmul st, st(1)
-		fld dword ptr [edx + 20]
-		fmul st, st(2)
-		fld dword ptr [edx + 24]
-		fmulp st(3), st
-		fxch st(1)
-		faddp st(4), st
-		faddp st(2), st
-		faddp st(3), st
-		fld dword ptr [ecx + 32]
-		fld dword ptr [edx + 32]
-		fmul st, st(1)
-		fld dword ptr [edx + 36]
-		fmul st, st(2)
-		fld dword ptr [edx + 40]
-		fmulp st(3), st
-		fxch st(1)
-		faddp st(4), st
-		faddp st(2), st
-		faddp st(3), st
-		fxch st(1)
-		fstp dword ptr [eax]
-		fstp dword ptr [eax + 4]
-		fstp dword ptr [eax + 8]
-		mov dword ptr [eax + 12], 0
-		add ecx, 4
-		add eax, 16
-		dec ebx
-		jne nextRow
+		float x = a.m[0][i], y = a.m[1][i], z = a.m[2][i];
+		float r0 = x * b.m[0][0] + y * b.m[1][0] + z * b.m[2][0];
+		float r1 = x * b.m[0][1] + y * b.m[1][1] + z * b.m[2][1];
+		float r2 = x * b.m[0][2] + y * b.m[1][2] + z * b.m[2][2];
+		m[i][0] = r0;
+		m[i][1] = r1;
+		m[i][2] = r2;
+		m[i][3] = 0.0f;
 	}
 }
 

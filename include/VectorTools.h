@@ -12,348 +12,101 @@ inline void Normalize(Vector3 &v)
 }
 
 // name: inferred - vector at right angles to both
-// evidence: inline assembly - the same instructions in the same registers, always expanded: 113 places in 60 functions, 0x004012f0 and 0x00401b80 among them
+// The original has inline assembly here. The order of the sums is that of its instructions
 __forceinline void SetCross(Vector3 &result, const Vector3 &a, const Vector3 &b)
 {
-	__asm
-	{
-		mov ecx, a
-		mov edx, b
-		mov eax, result
-		fld dword ptr [ecx + 4]
-		fmul dword ptr [edx + 8]
-		fld dword ptr [ecx + 8]
-		fmul dword ptr [edx]
-		fld dword ptr [ecx]
-		fmul dword ptr [edx + 4]
-		fld dword ptr [ecx + 8]
-		fmul dword ptr [edx + 4]
-		fld dword ptr [ecx]
-		fmul dword ptr [edx + 8]
-		fld dword ptr [ecx + 4]
-		fmul dword ptr [edx]
-		fxch st(2)
-		fsubp st(5), st
-		fsubp st(3), st
-		fsubp st(1), st
-		fxch st(2)
-		fstp dword ptr [eax]
-		fstp dword ptr [eax + 4]
-		fstp dword ptr [eax + 8]
-	}
+	float x = a.y * b.z - a.z * b.y;
+	float y = a.z * b.x - a.x * b.z;
+	float z = a.x * b.y - a.y * b.x;
+	result.x = x;
+	result.y = y;
+	result.z = z;
 }
 
 // name: inferred - moves a point into the space of the matrix, also in place (0x485cb0)
-// evidence: inline assembly - the same instructions in the same registers, always expanded: 82 places in 53 functions, 0x00413260 and 0x004133b0 among them
+// The original has inline assembly here. The order of the sums is that of its instructions
 __forceinline void TransformPoint(Vector3 &result, const Vector3 &v, const Matrix &matrix)
 {
-	__asm
-	{
-		mov ecx, v
-		mov edx, matrix
-		mov eax, result
-		fld dword ptr [ecx]
-		fmul dword ptr [edx]
-		fld dword ptr [ecx]
-		fmul dword ptr [edx + 4]
-		fld dword ptr [ecx]
-		fmul dword ptr [edx + 8]
-		fld dword ptr [ecx + 4]
-		fmul dword ptr [edx + 16]
-		fld dword ptr [ecx + 4]
-		fmul dword ptr [edx + 20]
-		fld dword ptr [ecx + 4]
-		fmul dword ptr [edx + 24]
-		fxch st(2)
-		faddp st(5), st
-		faddp st(3), st
-		faddp st(1), st
-		fld dword ptr [ecx + 8]
-		fmul dword ptr [edx + 32]
-		fld dword ptr [ecx + 8]
-		fmul dword ptr [edx + 36]
-		fld dword ptr [ecx + 8]
-		fmul dword ptr [edx + 40]
-		fxch st(2)
-		faddp st(5), st
-		faddp st(3), st
-		faddp st(1), st
-		fxch st(2)
-		fadd dword ptr [edx + 48]
-		fxch st(1)
-		fadd dword ptr [edx + 52]
-		fxch st(2)
-		fadd dword ptr [edx + 56]
-		fxch st(1)
-		fstp dword ptr [eax]
-		fstp dword ptr [eax + 8]
-		fstp dword ptr [eax + 4]
-	}
+	float x = v.x * matrix.m[0][0] + v.y * matrix.m[1][0] + v.z * matrix.m[2][0] + matrix.m[3][0];
+	float y = v.x * matrix.m[0][1] + v.y * matrix.m[1][1] + v.z * matrix.m[2][1] + matrix.m[3][1];
+	float z = v.x * matrix.m[0][2] + v.y * matrix.m[1][2] + v.z * matrix.m[2][2] + matrix.m[3][2];
+	result.x = x;
+	result.y = y;
+	result.z = z;
 }
 
 // name: inferred - the same for one point in place, a form of its own with two pointers
-// evidence: inline assembly - the same instructions in the same registers, the result goes back through ecx: 0x00418290, 0x00413750 and twice in 0x004f88d0
+// The original has inline assembly here. The order of the sums is that of its instructions
 __forceinline void TransformPoint(Vector3 &v, const Matrix &matrix)
 {
-	__asm
-	{
-		mov ecx, v
-		mov edx, matrix
-		fld dword ptr [ecx]
-		fmul dword ptr [edx]
-		fld dword ptr [ecx]
-		fmul dword ptr [edx + 4]
-		fld dword ptr [ecx]
-		fmul dword ptr [edx + 8]
-		fld dword ptr [ecx + 4]
-		fmul dword ptr [edx + 16]
-		fld dword ptr [ecx + 4]
-		fmul dword ptr [edx + 20]
-		fld dword ptr [ecx + 4]
-		fmul dword ptr [edx + 24]
-		fxch st(2)
-		faddp st(5), st
-		faddp st(3), st
-		faddp st(1), st
-		fld dword ptr [ecx + 8]
-		fmul dword ptr [edx + 32]
-		fld dword ptr [ecx + 8]
-		fmul dword ptr [edx + 36]
-		fld dword ptr [ecx + 8]
-		fmul dword ptr [edx + 40]
-		fxch st(2)
-		faddp st(5), st
-		faddp st(3), st
-		faddp st(1), st
-		fxch st(2)
-		fadd dword ptr [edx + 48]
-		fxch st(1)
-		fadd dword ptr [edx + 52]
-		fxch st(2)
-		fadd dword ptr [edx + 56]
-		fxch st(1)
-		fstp dword ptr [ecx]
-		fstp dword ptr [ecx + 8]
-		fstp dword ptr [ecx + 4]
-	}
+	float x = v.x * matrix.m[0][0] + v.y * matrix.m[1][0] + v.z * matrix.m[2][0] + matrix.m[3][0];
+	float y = v.x * matrix.m[0][1] + v.y * matrix.m[1][1] + v.z * matrix.m[2][1] + matrix.m[3][1];
+	float z = v.x * matrix.m[0][2] + v.y * matrix.m[1][2] + v.z * matrix.m[2][2] + matrix.m[3][2];
+	v.x = x;
+	v.y = y;
+	v.z = z;
 }
 
 // name: inferred - moves a point into the space of the matrix, also in place (0x485cb0), four floats, the last one stays
-// evidence: inline assembly - the same instructions in the same registers, always expanded: 82 places in 53 functions, 0x00413260 and 0x004133b0 among them
+// The original has inline assembly here. The order of the sums is that of its instructions
 __forceinline void TransformPoint(Vector4 &result, const Vector4 &v, const Matrix &matrix)
 {
-	__asm
-	{
-		mov ecx, v
-		mov edx, matrix
-		mov eax, result
-		fld dword ptr [ecx]
-		fmul dword ptr [edx]
-		fld dword ptr [ecx]
-		fmul dword ptr [edx + 4]
-		fld dword ptr [ecx]
-		fmul dword ptr [edx + 8]
-		fld dword ptr [ecx + 4]
-		fmul dword ptr [edx + 16]
-		fld dword ptr [ecx + 4]
-		fmul dword ptr [edx + 20]
-		fld dword ptr [ecx + 4]
-		fmul dword ptr [edx + 24]
-		fxch st(2)
-		faddp st(5), st
-		faddp st(3), st
-		faddp st(1), st
-		fld dword ptr [ecx + 8]
-		fmul dword ptr [edx + 32]
-		fld dword ptr [ecx + 8]
-		fmul dword ptr [edx + 36]
-		fld dword ptr [ecx + 8]
-		fmul dword ptr [edx + 40]
-		fxch st(2)
-		faddp st(5), st
-		faddp st(3), st
-		faddp st(1), st
-		fxch st(2)
-		fadd dword ptr [edx + 48]
-		fxch st(1)
-		fadd dword ptr [edx + 52]
-		fxch st(2)
-		fadd dword ptr [edx + 56]
-		fxch st(1)
-		fstp dword ptr [eax]
-		fstp dword ptr [eax + 8]
-		fstp dword ptr [eax + 4]
-	}
+	float x = v.x * matrix.m[0][0] + v.y * matrix.m[1][0] + v.z * matrix.m[2][0] + matrix.m[3][0];
+	float y = v.x * matrix.m[0][1] + v.y * matrix.m[1][1] + v.z * matrix.m[2][1] + matrix.m[3][1];
+	float z = v.x * matrix.m[0][2] + v.y * matrix.m[1][2] + v.z * matrix.m[2][2] + matrix.m[3][2];
+	result.x = x;
+	result.y = y;
+	result.z = z;
 }
 
 Vector3 Refract(Vector3 normal, Vector3 direction, float index);	// 0x004bafa0
 
 // name: inferred - turns a vector without moving it, also in place (0x480dc0), four floats, the last one stays
-// evidence: inline assembly - the same instructions in the same registers, always expanded: 50 places in 21 functions, 0x00408eb0 and 0x004189d0 among them
+// The original has inline assembly here. The order of the sums is that of its instructions
 __forceinline void Rotate(Vector4 &result, const Vector4 &v, const Matrix &matrix)
 {
-	__asm
-	{
-		mov ecx, v
-		mov edx, matrix
-		mov eax, result
-		fld dword ptr [ecx]
-		fmul dword ptr [edx]
-		fld dword ptr [ecx]
-		fmul dword ptr [edx + 4]
-		fld dword ptr [ecx]
-		fmul dword ptr [edx + 8]
-		fld dword ptr [ecx + 4]
-		fmul dword ptr [edx + 16]
-		fld dword ptr [ecx + 4]
-		fmul dword ptr [edx + 20]
-		fld dword ptr [ecx + 4]
-		fmul dword ptr [edx + 24]
-		fxch st(2)
-		faddp st(5), st
-		faddp st(3), st
-		faddp st(1), st
-		fld dword ptr [ecx + 8]
-		fmul dword ptr [edx + 32]
-		fld dword ptr [ecx + 8]
-		fmul dword ptr [edx + 36]
-		fld dword ptr [ecx + 8]
-		fmul dword ptr [edx + 40]
-		fxch st(2)
-		faddp st(5), st
-		faddp st(3), st
-		faddp st(1), st
-		fxch st(2)
-		fstp dword ptr [eax]
-		fstp dword ptr [eax + 4]
-		fstp dword ptr [eax + 8]
-	}
+	float x = v.x * matrix.m[0][0] + v.y * matrix.m[1][0] + v.z * matrix.m[2][0];
+	float y = v.x * matrix.m[0][1] + v.y * matrix.m[1][1] + v.z * matrix.m[2][1];
+	float z = v.x * matrix.m[0][2] + v.y * matrix.m[1][2] + v.z * matrix.m[2][2];
+	result.x = x;
+	result.y = y;
+	result.z = z;
 }
 
 // name: inferred - turns a vector without moving it, also in place (0x480dc0)
-// evidence: inline assembly - the same instructions in the same registers, always expanded: 50 places in 21 functions, 0x00408eb0 and 0x004189d0 among them
+// The original has inline assembly here. The order of the sums is that of its instructions
 __forceinline void Rotate(Vector3 &result, const Vector3 &v, const Matrix &matrix)
 {
-	__asm
-	{
-		mov ecx, v
-		mov edx, matrix
-		mov eax, result
-		fld dword ptr [ecx]
-		fmul dword ptr [edx]
-		fld dword ptr [ecx]
-		fmul dword ptr [edx + 4]
-		fld dword ptr [ecx]
-		fmul dword ptr [edx + 8]
-		fld dword ptr [ecx + 4]
-		fmul dword ptr [edx + 16]
-		fld dword ptr [ecx + 4]
-		fmul dword ptr [edx + 20]
-		fld dword ptr [ecx + 4]
-		fmul dword ptr [edx + 24]
-		fxch st(2)
-		faddp st(5), st
-		faddp st(3), st
-		faddp st(1), st
-		fld dword ptr [ecx + 8]
-		fmul dword ptr [edx + 32]
-		fld dword ptr [ecx + 8]
-		fmul dword ptr [edx + 36]
-		fld dword ptr [ecx + 8]
-		fmul dword ptr [edx + 40]
-		fxch st(2)
-		faddp st(5), st
-		faddp st(3), st
-		faddp st(1), st
-		fxch st(2)
-		fstp dword ptr [eax]
-		fstp dword ptr [eax + 4]
-		fstp dword ptr [eax + 8]
-	}
+	float x = v.x * matrix.m[0][0] + v.y * matrix.m[1][0] + v.z * matrix.m[2][0];
+	float y = v.x * matrix.m[0][1] + v.y * matrix.m[1][1] + v.z * matrix.m[2][1];
+	float z = v.x * matrix.m[0][2] + v.y * matrix.m[1][2] + v.z * matrix.m[2][2];
+	result.x = x;
+	result.y = y;
+	result.z = z;
 }
 
 // name: inferred - the other way round, from the world into the body, four floats, the last one stays
-// evidence: inline assembly - the same instructions in the same registers, always expanded: 29 places in 15 functions, 0x00427e90 and 0x0042c680 among them
+// The original has inline assembly here. The order of the sums is that of its instructions
 __forceinline void RotateInverse(Vector4 &result, const Matrix &matrix, const Vector4 &v)
 {
-	__asm
-	{
-		mov ecx, v
-		mov edx, matrix
-		mov eax, result
-		fld dword ptr [ecx]
-		fmul dword ptr [edx]
-		fld dword ptr [ecx]
-		fmul dword ptr [edx + 16]
-		fld dword ptr [ecx]
-		fmul dword ptr [edx + 32]
-		fld dword ptr [ecx + 4]
-		fmul dword ptr [edx + 4]
-		fld dword ptr [ecx + 4]
-		fmul dword ptr [edx + 20]
-		fld dword ptr [ecx + 4]
-		fmul dword ptr [edx + 36]
-		fxch st(2)
-		faddp st(5), st
-		faddp st(3), st
-		faddp st(1), st
-		fld dword ptr [ecx + 8]
-		fmul dword ptr [edx + 8]
-		fld dword ptr [ecx + 8]
-		fmul dword ptr [edx + 24]
-		fld dword ptr [ecx + 8]
-		fmul dword ptr [edx + 40]
-		fxch st(2)
-		faddp st(5), st
-		faddp st(3), st
-		faddp st(1), st
-		fxch st(2)
-		fstp dword ptr [eax]
-		fstp dword ptr [eax + 4]
-		fstp dword ptr [eax + 8]
-	}
+	float x = v.x * matrix.m[0][0] + v.y * matrix.m[0][1] + v.z * matrix.m[0][2];
+	float y = v.x * matrix.m[1][0] + v.y * matrix.m[1][1] + v.z * matrix.m[1][2];
+	float z = v.x * matrix.m[2][0] + v.y * matrix.m[2][1] + v.z * matrix.m[2][2];
+	result.x = x;
+	result.y = y;
+	result.z = z;
 }
 
 // name: inferred - the other way round, from the world into the body
-// evidence: inline assembly - the same instructions in the same registers, always expanded: 29 places in 15 functions, 0x00427e90 and 0x0042c680 among them
+// The original has inline assembly here. The order of the sums is that of its instructions
 __forceinline void RotateInverse(Vector3 &result, const Matrix &matrix, const Vector3 &v)
 {
-	__asm
-	{
-		mov ecx, v
-		mov edx, matrix
-		mov eax, result
-		fld dword ptr [ecx]
-		fmul dword ptr [edx]
-		fld dword ptr [ecx]
-		fmul dword ptr [edx + 16]
-		fld dword ptr [ecx]
-		fmul dword ptr [edx + 32]
-		fld dword ptr [ecx + 4]
-		fmul dword ptr [edx + 4]
-		fld dword ptr [ecx + 4]
-		fmul dword ptr [edx + 20]
-		fld dword ptr [ecx + 4]
-		fmul dword ptr [edx + 36]
-		fxch st(2)
-		faddp st(5), st
-		faddp st(3), st
-		faddp st(1), st
-		fld dword ptr [ecx + 8]
-		fmul dword ptr [edx + 8]
-		fld dword ptr [ecx + 8]
-		fmul dword ptr [edx + 24]
-		fld dword ptr [ecx + 8]
-		fmul dword ptr [edx + 40]
-		fxch st(2)
-		faddp st(5), st
-		faddp st(3), st
-		faddp st(1), st
-		fxch st(2)
-		fstp dword ptr [eax]
-		fstp dword ptr [eax + 4]
-		fstp dword ptr [eax + 8]
-	}
+	float x = v.x * matrix.m[0][0] + v.y * matrix.m[0][1] + v.z * matrix.m[0][2];
+	float y = v.x * matrix.m[1][0] + v.y * matrix.m[1][1] + v.z * matrix.m[1][2];
+	float z = v.x * matrix.m[2][0] + v.y * matrix.m[2][1] + v.z * matrix.m[2][2];
+	result.x = x;
+	result.y = y;
+	result.z = z;
 }
 
 // name: inferred - clears the three signs in place, expanded three times in 0x4b45e0, where the bits are masked with 0x7fffffff
