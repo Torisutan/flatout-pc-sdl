@@ -12,7 +12,7 @@
 
 namespace
 {
-enum { MORE = 3000, BACK, FIRST_OPTION = 3100, FIRST_OPTION_LABEL = 3200 };
+enum { LANGUAGE = 1011, MORE = 3000, BACK, FIRST_OPTION = 3100, FIRST_OPTION_LABEL = 3200 };
 enum Kind { TITLE, CHOICE, SLIDER, CHECK, BUTTON };
 
 struct Row
@@ -25,7 +25,7 @@ struct Row
 // Items of the dialog 101 of the game. Those are left out that mean nothing here: the display adapter, the refresh rate, the type of speakers and hardware sound
 const std::vector<Row> s_settings =
 {
-	{ 1011, 1037, CHOICE, 74 },
+	{ LANGUAGE, 1037, CHOICE, 74 },
 	{ 0, 1113, TITLE, 108 }, { 1001, 1115, CHOICE, 134 }, { 1013, 1027, CHOICE, 160 }, { 1085, 1116, SLIDER, 186 }, { 1003, 1003, CHECK, 212 },
 	{ 0, 1118, TITLE, 250 }, { 1010, 1121, CHOICE, 276 }, { 1101, 1120, CHOICE, 302 }, { 1028, 1033, CHOICE, 328 },
 	{ MORE, MORE, BUTTON, 362 }, { 1, 1, BUTTON, 396 }, { 2, 2, BUTTON, 424 }
@@ -103,19 +103,22 @@ struct Dialog : HWND__
 	}
 	void FillOptions()
 	{
-		GetItem(MORE).m_text = "Picture";
-		GetItem(BACK).m_text = "Back";
+		Item &languages = GetItem(LANGUAGE);
+		int language = languages.m_selected >= 0 ? (int)languages.m_entries[languages.m_selected].m_data : 0;
+		GetItem(MORE).m_text = TranslateOption("Picture", language);
+		GetItem(BACK).m_text = TranslateOption("Back", language);
 		for (int i = 0; i < NUM_PORT_OPTIONS; i++)
 		{
 			const PortOption &option = g_portOptions[i];
 			Item &item = GetItem(FIRST_OPTION + i);
-			GetItem(FIRST_OPTION_LABEL + i).m_text = option.m_label;
-			float value = GetSavedOption(i);
+			GetItem(FIRST_OPTION_LABEL + i).m_text = TranslateOption(option.m_label, language);
+			bool isNew = item.m_entries.empty();
+			item.m_entries.clear();
 			for (const PortChoice &choice : option.m_choices)
 			{
-				if (choice.m_value == value)
+				if (isNew && choice.m_value == GetSavedOption(i))
 					item.m_selected = (int)item.m_entries.size();
-				item.m_entries.push_back({ choice.m_text, 0 });
+				item.m_entries.push_back({ TranslateOption(choice.m_text, language), 0 });
 			}
 		}
 	}
@@ -143,6 +146,8 @@ struct Dialog : HWND__
 			item.m_selected = (std::max(item.m_selected, 0) + step + count) % count;
 			if (item.m_id < MORE)
 				Send(WM_COMMAND, MAKELONG(item.m_id, CBN_SELENDOK), (LPARAM)(HWND)&item);
+			if (item.m_id == LANGUAGE)
+				FillOptions();
 		}
 		else if (row.m_kind == SLIDER)
 		{

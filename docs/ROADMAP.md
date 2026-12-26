@@ -53,7 +53,7 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
   - [x] `flatout-sdl -setup` has a page "Picture": draw distance, car shadows (off, as in the original, two and four times as sharp), motion, pictures per second (30 to 240, as the screen, no limit)
         and vertical sync. They are in `Savegame/port.cfg`. Operated in a virtual screen; 30, 60 and 550 pictures per second measured; the recordings are the same.
         All usual sizes and that of the desktop were there already. Reflections are fixed pictures in the original, there is nothing to choose
-  - [ ] The page in all languages of the game
+  - [x] The page in the languages of the game. Only Russian is in English, as the font of the dialog has no Russian letters
   - [ ] Larger textures or models in place of those of the game
 - **OpenGL 4.6**: a renderer that uses what is new since 3.1, before Vulkan, as it needs the same groundwork: constants in buffers that stay mapped, many calls that draw bundled into one
   (indirect), textures without binding, shaders compiled to SPIR-V. Chosen by itself where the driver has it. The present one stays for others, such as the Raspberry Pi 4 with OpenGL 3.1

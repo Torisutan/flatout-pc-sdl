@@ -17,6 +17,37 @@ const PortOption g_portOptions[NUM_PORT_OPTIONS] =
 		{ 165, "165" }, { 240, "240" }, { -1, "No limit" } } },
 	{ "vsync", "Vertical sync", 1, { { 1, "On" }, { 0, "Off" } } },
 };
+// English, French, German, Italian, Spanish, Czech, Polish and Hungarian. The font of the dialog has the letters of western Europe, others are without their accents
+static const char *const s_texts[][8] =
+{
+	{ "Picture", "Image", "Bild", "Immagine", "Imagen", "Obraz", "Obraz", "Kép" },
+	{ "Back", "Retour", "Zurück", "Indietro", "Volver", "Zpet", "Wstecz", "Vissza" },
+	{ "Draw distance", "Distance de vue", "Sichtweite", "Distanza visiva", "Distancia de visión", "Dohlednost", "Zasieg widzenia", "Látótávolság" },
+	{ "Car shadows", "Ombres des voitures", "Schatten der Autos", "Ombre delle auto", "Sombras de los coches", "Stíny aut", "Cienie aut", "Autók árnyéka" },
+	{ "Motion", "Mouvement", "Bewegung", "Movimento", "Movimiento", "Pohyb", "Ruch", "Mozgás" },
+	{ "Pictures per second", "Images par seconde", "Bilder pro Sekunde", "Immagini al secondo", "Imágenes por segundo", "Snímky za sekundu", "Klatki na sekunde", "Képkocka/mp" },
+	{ "Vertical sync", "Synchro verticale", "Vertikale Synchronisation", "Sincronia verticale", "Sincronización vertical", "Vertikální synchronizace", "Synchronizacja pionowa", "Függoleges szinkron" },
+	{ "Half", "Moitié", "Halb", "Metà", "Mitad", "Polovicní", "Polowa", "Fele" },
+	{ "Original", "Original", "Original", "Originale", "Original", "Puvodní", "Oryginalny", "Eredeti" },
+	{ "Off", "Non", "Aus", "No", "No", "Vypnuto", "Wyl.", "Ki" },
+	{ "On", "Oui", "An", "Sì", "Sí", "Zapnuto", "Wl.", "Be" },
+	{ "Sharp", "Nettes", "Scharf", "Nitide", "Nítidas", "Ostré", "Ostre", "Éles" },
+	{ "Very sharp", "Très nettes", "Sehr scharf", "Molto nitide", "Muy nítidas", "Velmi ostré", "Bardzo ostre", "Nagyon éles" },
+	{ "Smooth", "Fluide", "Flüssig", "Fluido", "Fluido", "Plynulý", "Plynny", "Folyamatos" },
+	{ "As the screen", "Comme l'écran", "Wie der Bildschirm", "Come lo schermo", "Como la pantalla", "Podle obrazovky", "Jak ekran", "Mint a képernyo" },
+	{ "No limit", "Sans limite", "Unbegrenzt", "Senza limite", "Sin límite", "Bez omezení", "Bez limitu", "Korlátlan" },
+};
+const char *TranslateOption(const char *text, int language)
+{
+	static const int columns[] = { 0, 1, 2, 3, 4, 0, 5, 0, 6, 7 };		// by the numbers of the game. The font has no Russian letters
+	for (const auto &row : s_texts)
+	{
+		if (!strcmp(row[0], text))
+			return row[language >= 0 && language < 10 ? columns[language] : 0];
+	}
+	return text;
+}
+
 static float s_values[NUM_PORT_OPTIONS];
 static bool s_read;
 
