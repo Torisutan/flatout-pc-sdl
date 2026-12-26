@@ -14,7 +14,10 @@ Every item is ticked with a note on what was checked. For all of them: `tools/tr
 - [x] Window: Alt+Enter, minimise, losing the focus, closing it, leaving the game from the menu
   - Checked, 32-bit under X11: Alt+Enter both ways, minimise and bring back in full screen and in a race, focus loss in the menu and in a race (silent, paused, next to no processor time, goes on), another window size, closing in the menu and in a race, "Quit game"
   - Under Wayland only start and end. Not checked: more than one screen, focus loss in a network game
-- [ ] Saves: written, read again after a restart, those of the original are read
+- [x] Saves: written, read again after a restart, those of the original are read
+  - Checked, 32-bit: a profile with a bought car is there after a restart; the original under Wine continues the career of the port and the port that of the original; the files of both are the same but for the name typed in
+  - A damaged, empty or cut file and a folder that cannot be written do not stop the game. It does not say so when nothing could be saved, which belongs to the user folder below
+  - Not checked: saves after a finished race (with the whole races below)
 
 ## 64 bits
 - [ ] Builds and starts with 64 bits

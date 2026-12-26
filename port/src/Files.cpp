@@ -60,6 +60,9 @@ std::string FindPath(const char *name)
 	return found;
 }
 
+// The game goes on with a file it could not open, as Windows only reports an error for it. -1 does the same here
+static int GetFile(HANDLE handle) { return handle && handle != INVALID_HANDLE_VALUE ? static_cast<FileHandle *>((Handle *)handle)->m_file : -1; }
+
 extern "C"
 {
 int _stat(const char *name, struct _stat *status)
@@ -92,8 +95,10 @@ HANDLE CreateFileA(LPCSTR name, DWORD access, DWORD, SECURITY_ATTRIBUTES *, DWOR
 // Reads with an OVERLAPPED are finished when the function returns, which the game allows for
 BOOL ReadFile(HANDLE handle, LPVOID buffer, DWORD size, LPDWORD done, LPOVERLAPPED overlapped)
 {
-	int file = static_cast<FileHandle *>((Handle *)handle)->m_file;
+	int file = GetFile(handle);
 	DWORD total = 0;
+	if (done)
+		*done = 0;
 	while (total < size)
 	{
 		ssize_t result = overlapped ? pread(file, (char *)buffer + total, size - total, (off_t)overlapped->Offset + total)
@@ -118,8 +123,10 @@ BOOL ReadFile(HANDLE handle, LPVOID buffer, DWORD size, LPDWORD done, LPOVERLAPP
 
 BOOL WriteFile(HANDLE handle, LPCVOID buffer, DWORD size, LPDWORD done, LPOVERLAPPED)
 {
-	int file = static_cast<FileHandle *>((Handle *)handle)->m_file;
+	int file = GetFile(handle);
 	DWORD total = 0;
+	if (done)
+		*done = 0;
 	while (total < size)
 	{
 		ssize_t result = write(file, (const char *)buffer + total, size - total);
@@ -139,14 +146,14 @@ BOOL WriteFile(HANDLE handle, LPCVOID buffer, DWORD size, LPDWORD done, LPOVERLA
 
 DWORD SetFilePointer(HANDLE handle, LONG distance, LONG *, DWORD method)
 {
-	off_t result = lseek(static_cast<FileHandle *>((Handle *)handle)->m_file, distance, method == FILE_BEGIN ? SEEK_SET : method == FILE_END ? SEEK_END : SEEK_CUR);
+	off_t result = lseek(GetFile(handle), distance, method == FILE_BEGIN ? SEEK_SET : method == FILE_END ? SEEK_END : SEEK_CUR);
 	return result < 0 ? INVALID_SET_FILE_POINTER : (DWORD)result;
 }
 
 DWORD GetFileSize(HANDLE handle, LPDWORD high)
 {
 	struct stat status;
-	if (fstat(static_cast<FileHandle *>((Handle *)handle)->m_file, &status))
+	if (fstat(GetFile(handle), &status))
 		return INVALID_FILE_SIZE;
 	if (high)
 		*high = 0;
