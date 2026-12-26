@@ -46,4 +46,14 @@ __forceinline float GetRandomFloat()
 	return GetRandom() * (1.0f / 4294967296.0f);
 }
 
+// port: the same times a small whole number. The original multiplies the integer by a single constant and rounds once: a number below 2^31 reaches the
+// multiplication with all its bits, a larger one was rounded when 2^32 was added
+__forceinline float GetRandomFloat(int scale)
+{
+	unsigned int value = (unsigned int)GetRandom();
+	if (value & 0x80000000)
+		return (float)value * (scale / 4294967296.0f);
+	return (float)((long long)value * scale) * (1.0f / 4294967296.0f);
+}
+
 #endif

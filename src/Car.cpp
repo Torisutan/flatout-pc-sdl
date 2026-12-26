@@ -343,7 +343,7 @@ void Car::Unk414580(float strength)
 		bodySpeed.x = (0.5f - GetRandomFloat()) * 4.0f + speed.x;
 		bodySpeed.y = (0.5f - GetRandomFloat()) * 4.0f + speed.y;
 		bodySpeed.z = (0.5f - GetRandomFloat()) * 4.0f + speed.z;
-		float forward = (GetRandomFloat() * 3.0f + 1.0f) * s_ejectSpeeds[i];
+		float forward = (GetRandomFloat(3) + 1.0f) * s_ejectSpeeds[i];
 		bodySpeed.x += direction.x * forward;
 		bodySpeed.y += direction.y * forward;
 		bodySpeed.z += direction.z * forward;
@@ -417,7 +417,7 @@ void Car::Unk4150f0(float speed, float angle)
 	RigidBody *bodies = m_ragdoll.m_bodies;
 	for (int i = 0; i < m_ragdoll.m_numBodies; i++)
 	{
-		float forward = (GetRandomFloat() * 3.0f + 1.0f) * s_launchSpeeds[i];
+		float forward = (GetRandomFloat(3) + 1.0f) * s_launchSpeeds[i];
 		bodies[i].m_speed.x = m_body.m_matrix.m[2][0] * forward + velocity.x;
 		bodies[i].m_speed.y = m_body.m_matrix.m[2][1] * forward + velocity.y;
 		bodies[i].m_speed.z = m_body.m_matrix.m[2][2] * forward + velocity.z;
@@ -466,7 +466,7 @@ void Car::ReleaseRagdoll(const RagdollMessage *message)
 		bodySpeed.x = (0.5f - GetRandomFloat()) * 4.0f + speed.x;
 		bodySpeed.y = (0.5f - GetRandomFloat()) * 4.0f + speed.y;
 		bodySpeed.z = (0.5f - GetRandomFloat()) * 4.0f + speed.z;
-		float up = (GetRandomFloat() * 3.0f + 1.0f) * s_ragdollSpeeds[i];
+		float up = (GetRandomFloat(3) + 1.0f) * s_ragdollSpeeds[i];
 		bodySpeed.x += m_body.m_matrix.m[2][0] * up;
 		bodySpeed.y += m_body.m_matrix.m[2][1] * up;
 		bodySpeed.z += m_body.m_matrix.m[2][2] * up;
