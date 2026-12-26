@@ -121,7 +121,7 @@ struct PlayerMessage : public NetworkMessage
 {
 	PlayerMessage() : NetworkMessage(0x65, 0x33) {}
 	// name: inferred - the number as it lies in the message, 0x499940 passes its address on
-	const NetworkId &GetUserId() const { return *(const NetworkId *)&m_userId; }
+	NetworkId GetUserId() const { return NetworkId(m_userId); }	// port: a copy, the address is not even
 
 	int m_connection;				// +0x02
 	int m_userId;					// +0x06, the number in a NetworkId
@@ -389,7 +389,7 @@ struct JoinMessage : public NetworkMessage
 {
 	JoinMessage() : NetworkMessage(3, 0x2D) {}
 	// name: inferred - the number as it lies in the message, 0x499390 passes its address on
-	const NetworkId &GetUserId(int player) const { return *(const NetworkId *)&m_players[player]; }
+	NetworkId GetUserId(int player) const { return NetworkId(m_players[player]); }	// port: a copy, the address is not even
 
 	NetId m_netId;				// +0x02
 	unsigned char m_numPlayers;	// +0x1E
@@ -650,6 +650,7 @@ public:
 		return true;
 	}
 	static void Destroy(NetworkPacket *packet);				// 0x004a1120
+	bool IsWellFormed() const;	// port: not in the original, RETAIL BUG 12
 	void Release();											// 0x004a10e0
 	void SetTime(int time);									// 0x004a38e0
 

@@ -211,6 +211,8 @@ void NetworkRace::OnMessage(const NetworkMessage *message, const MessageSender &
 {
 	if (m_unk1E25C)
 		return;
+	if ((message->m_type == 0x6B || message->m_type == 0x6C || message->m_type == 0x70) && ((const CarMessage *)message)->m_player >= GetNumPlayers())
+		return;	// port: RETAIL BUG 12
 	switch (message->m_type)
 	{
 	case 0x6B:

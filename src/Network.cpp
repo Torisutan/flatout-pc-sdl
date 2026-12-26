@@ -64,7 +64,10 @@ void NetworkClock::Synchronize(const PingAnswerMessage *message)
 	int answerDelay = message->m_delay;
 	int delay = m_timer.m_time - message->m_time - answerDelay;
 	if (delay > 2000)
+	{
+		LeaveCriticalSection(&m_lock);	// port: RETAIL BUG 13
 		return;
+	}
 	m_delays.Add(delay);
 	if (m_limitCountdown == 0)
 	{
@@ -571,7 +574,9 @@ void NetworkManager::OnNetId(MessagePointer<NetIdMessage> message)
 	EnterCriticalSection(&transport->m_lock);
 	if (m_ownConnection != message->m_connection)
 	{
-		if (transport->AddConnection(message->m_netId, message->m_connection, false) == -1)
+		NetId netId;	// port: a copy, the address is not even
+		memcpy(&netId, &message->m_netId, sizeof(netId));
+		if (transport->AddConnection(netId, message->m_connection, false) == -1)
 			Disconnect();
 		else if (m_joinedTime < 2000)
 			m_newConnections.Add(message->m_connection);

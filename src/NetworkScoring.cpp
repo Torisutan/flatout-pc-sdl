@@ -16,6 +16,13 @@ static int CompareRaceResults(const void *first, const void *second);
 static int CompareDerbyResults(const void *first, const void *second);
 static int __cdecl CompareDoubleSmashResults(const void *first, const void *second);
 
+// port: messages of the race name a driver, all but 0x88
+static bool HasDriver(const NetworkMessage *message, int numDrivers)
+{
+	bool names = (message->m_type >= 0x83 && message->m_type <= 0x87) || message->m_type == 0x89 || message->m_type == 0x8A;
+	return !names || ((const RaceMessage *)message)->m_player < numDrivers;
+}
+
 // FUNCTION: FLATOUT 0x00492110
 // name: inferred - returns the member
 bool NetworkRaceResult::Unk18()
@@ -249,6 +256,11 @@ void NetworkRaceScoring::Update(int time)
 	NetworkMessage *message = g_network->GetRaceMessage();
 	while (message)
 	{
+		if (!HasDriver(message, m_numResults))	// port: RETAIL BUG 12
+		{
+			message = g_network->GetRaceMessage();
+			continue;
+		}
 		if (message->m_type == 0x83)
 		{
 			NetworkRaceResult *result = (NetworkRaceResult *)GetResult(((RaceMessage *)message)->m_player);
@@ -264,7 +276,7 @@ void NetworkRaceScoring::Update(int time)
 		else if (message->m_type == 0x85)
 		{
 			NetworkRaceResult *result = (NetworkRaceResult *)GetResult(((RaceMessage *)message)->m_player);
-			if (!result->IsOut())
+			if (!result->IsOut() && result->m_numLapTimes < 10)	// port: the array has 10, RETAIL BUG 12
 			{
 				int lapTime = ((RaceMessage *)message)->m_time;
 				result->m_lapTimes[result->m_numLapTimes] = lapTime;
@@ -625,6 +637,11 @@ void NetworkDerbyScoring::Update(int time)
 	NetworkMessage *message = g_network->GetRaceMessage();
 	while (message)
 	{
+		if (!HasDriver(message, m_numResults))	// port: RETAIL BUG 12
+		{
+			message = g_network->GetRaceMessage();
+			continue;
+		}
 		if (message->m_type == 0x86)
 		{
 			NetworkDerbyResult *result = (NetworkDerbyResult *)GetResult(((RaceMessage *)message)->m_player);
@@ -901,6 +918,11 @@ void NetworkDoubleSmashScoring::Update(int time)
 	NetworkMessage *message = g_network->GetRaceMessage();
 	while (message)
 	{
+		if (!HasDriver(message, m_numResults))	// port: RETAIL BUG 12
+		{
+			message = g_network->GetRaceMessage();
+			continue;
+		}
 		if (message->m_type == 0x8A)
 		{
 			NetworkDoubleSmashResult *result = (NetworkDoubleSmashResult *)GetResult(((RaceValueMessage *)message)->m_player);

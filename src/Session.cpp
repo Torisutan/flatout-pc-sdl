@@ -59,7 +59,10 @@ SessionInfo UnpackSessionInfo(const PackedSessionInfo &packed)
 	SessionInfo info;
 	info.m_sessionId = NetworkId(packed.m_sessionId);
 	info.m_netId = packed.m_netId;
-	info.m_sessionName = packed.m_sessionName;
+	wchar_t name[16];	// port: the text may have no end, RETAIL BUG 12
+	memcpy(name, packed.m_sessionName, sizeof(name));
+	name[15] = 0;
+	info.m_sessionName = name;
 	info.m_stageNr = packed.m_stageNr;
 	info.m_trackType = packed.m_trackType;
 	info.m_oldSessionId = packed.m_oldSessionId;
@@ -91,6 +94,7 @@ SessionInfo UnpackSessionInfo(const PackedSessionInfo &packed)
 PackedSessionInfo PackSessionInfo(const SessionInfo &info)
 {
 	PackedSessionInfo packed;
+	memset(&packed, 0, sizeof(packed));	// port: nothing of the stack goes over the network
 	packed.m_sessionId = info.m_sessionId.m_id;
 	packed.m_netId = info.m_netId;
 	wcscpy(packed.m_sessionName, info.m_sessionName.c_str());
@@ -624,11 +628,12 @@ void Session::OnMessage(const NetworkMessage *message, const MessageSender &send
 		if (message->m_type == 0x68)
 		{
 			const PlayerReadyMessage *ready = (const PlayerReadyMessage *)message;
-			int index = FindPlayer(ready->m_userId);
+			NetworkId user(ready->m_userId.m_id);	// port: a copy, the address is not even
+			int index = FindPlayer(user);
 			if (index != -1 && m_progress != SESSION_STARTING)
 			{
 				m_players[index]->ChangeReady(ready->m_ready != 0);
-				PlayerReadyAnswerMessage answer(ready->m_userId, ready->m_ready);
+				PlayerReadyAnswerMessage answer(user, ready->m_ready);
 				g_network->Send(sender.m_connection, &answer, 1);
 			}
 		}
@@ -636,7 +641,8 @@ void Session::OnMessage(const NetworkMessage *message, const MessageSender &send
 	else if (message->m_type == 0x69)
 	{
 		const PlayerReadyAnswerMessage *ready = (const PlayerReadyAnswerMessage *)message;
-		int index = FindLocalPlayer(ready->m_userId);
+		NetworkId user(ready->m_userId.m_id);	// port: a copy, the address is not even
+		int index = FindLocalPlayer(user);
 		if (index != -1)
 			m_localPlayers[index]->ChangeReady(ready->m_ready != 0);
 	}
@@ -927,6 +933,8 @@ void Session::OnJoin(MessagePointer<JoinMessage> message, const MessageSender &s
 	if (!m_isHost || m_raceStarted)
 		return;
 
+	NetId clientId;	// port: a copy, the address is not even
+	memcpy(&clientId, &message->m_netId, sizeof(clientId));
 	int numPublic = 0;
 	int numPrivate = 0;
 	FixedArray<SessionPlayer *, 4> players;
@@ -936,7 +944,7 @@ void Session::OnJoin(MessagePointer<JoinMessage> message, const MessageSender &s
 		int index = FindPlayer(message->GetUserId(j));
 		if (index != -1)
 		{
-			int connection = g_network->AddClient(message->m_netId, sender.m_netId);
+			int connection = g_network->AddClient(clientId, sender.m_netId);
 			if (m_players[index]->m_connection == connection)
 				return;
 			RemovePlayerAt(index, connection);
@@ -966,9 +974,10 @@ void Session::OnJoin(MessagePointer<JoinMessage> message, const MessageSender &s
 		players.Add(player);
 	}
 
-	if (m_info.m_maxPublicSlots - m_info.m_filledPublicSlots >= numPublic && m_info.m_maxPrivateSlots - m_info.m_filledPrivateSlots >= numPrivate)
+	if (m_info.m_maxPublicSlots - m_info.m_filledPublicSlots >= numPublic && m_info.m_maxPrivateSlots - m_info.m_filledPrivateSlots >= numPrivate
+		&& m_players.GetCount() + players.GetCount() <= 8)	// port: there is no room for more
 	{
-		int connection = g_network->AddClient(message->m_netId, sender.m_netId);
+		int connection = g_network->AddClient(clientId, sender.m_netId);
 		if (connection != -1)
 		{
 			for (i = 0; i < m_players.GetCount(); i++)
@@ -1036,6 +1045,8 @@ void Session::OnPlayer(MessagePointer<PlayerMessage> message)
 	switch (message->m_action)
 	{
 	case PLAYERMESSAGE_ADD:
+		if (m_players.GetCount() >= 8 || FindPlayer(message->GetUserId()) != -1)	// port: RETAIL BUG 12
+			break;
 		{
 			int index = FindLocalPlayer(message->GetUserId());
 			if (index != -1)
@@ -1066,6 +1077,8 @@ void Session::OnPlayer(MessagePointer<PlayerMessage> message)
 		else
 		{
 			int index = FindPlayer(message->GetUserId());
+			if (index == -1)	// port: RETAIL BUG 12
+				break;
 			m_players[index]->OnRemove();
 			if (m_voiceManager && FindLocalPlayer(message->GetUserId()) == -1)
 				m_voiceManager->RemovePlayer(m_players[index]->m_voiceManagerPlayer);
@@ -1078,7 +1091,7 @@ void Session::OnPlayer(MessagePointer<PlayerMessage> message)
 		}
 		break;
 	case PLAYERMESSAGE_UPDATE:
-		if (!IsLocalPlayer(message->GetUserId()))
+		if (!IsLocalPlayer(message->GetUserId()) && FindPlayer(message->GetUserId()) != -1)	// port: RETAIL BUG 12
 			m_players[FindPlayer(message->GetUserId())]->ReadMessage(*message);
 		break;
 	}

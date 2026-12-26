@@ -398,7 +398,17 @@ void NetworkTransport::SendPackets()
 		ReceivedData &received = m_received[i];
 		NetworkPacket *packet = received.m_packet;
 		address = received.m_address;
+		if (received.m_size < sizeof(PacketHeader) || received.m_size > sizeof(PacketHeader) + PACKET_DATA_SIZE)	// port: RETAIL BUG 12
+		{
+			packet->Release();
+			continue;
+		}
 		packet->m_size = (unsigned short)received.m_size - (int)sizeof(PacketHeader);
+		if (!packet->IsWellFormed())	// port: RETAIL BUG 12
+		{
+			packet->Release();
+			continue;
+		}
 		if (g_session)
 		{
 			VoiceManager *voiceManager = g_session->m_voiceManager;

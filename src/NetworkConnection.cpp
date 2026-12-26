@@ -301,6 +301,68 @@ NetworkConnection::~NetworkConnection()
 		m_sent[i].m_packet->Release();
 }
 
+// port: how long a message is at least behind its two first bytes. -1 for types that nobody reads
+static int GetLeastLength(int type)
+{
+	switch (type)
+	{
+	case 1: return sizeof(PacketReceivedMessage) - 2;
+	case 2: return 2 + sizeof(PacketHeader);
+	case 3: return sizeof(JoinMessage) - 2;
+	case 9: return sizeof(PingMessage) - 2;
+	case 10: return sizeof(PingAnswerMessage) - 2;
+	case 13: return sizeof(NetIdMessage) - 2;
+	case 0x10: return sizeof(VoiceMessage) - 2;
+	case 0x65: return sizeof(PlayerMessage) - 2;
+	case 0x66: return sizeof(SessionInfoMessage) - 2;
+	case 0x67: return sizeof(StartRaceMessage) - 2;
+	case 0x68: return sizeof(PlayerReadyMessage) - 2;
+	case 0x69: return sizeof(PlayerReadyAnswerMessage) - 2;
+	case 0x6B: return sizeof(CarMessage) - 2;
+	case 0x6C: return 0x14;		// CarDamageMessage
+	case 0x6F: return sizeof(CountdownMessage) - 2;
+	case 0x70: return sizeof(RagdollMessage) - 2;
+	case 0x72: return sizeof(RaceStartMessage) - 2;
+	case 0x73: return 0x0E;		// RaceTimeMessage, has a byte that is not sent
+	case 0x7D: return sizeof(RelayMessage) - 2;
+	case 4: case 14: case 0x7E: case 0x7F: return sizeof(ConnectionMessage) - 2;
+	case 0x83: case 0x85: case 0x86: case 0x87: return sizeof(RaceMessage) - 2;
+	case 0x84: case 0x89: case 0x8A: return sizeof(RaceValueMessage) - 2;
+	case 0x88: return sizeof(ConnectionLostMessage) - 2;
+	}
+	return 0;
+}
+
+// port: whether all messages lie inside of the packet and have what is read of them, so that packets of strangers do no harm. RETAIL BUG 12
+bool NetworkPacket::IsWellFormed() const
+{
+	if (m_size > PACKET_DATA_SIZE)
+		return false;
+	for (int position = 0; position < m_size; )
+	{
+		const NetworkMessage *message = (const NetworkMessage *)&m_data[position];
+		if (position + 2 > m_size || position + message->GetSize() > m_size || message->m_subType < GetLeastLength(message->m_type))
+			return false;
+		if (message->m_type == 2)
+		{
+			int size = ((const PacketMessage *)message)->m_size;
+			if (size < (int)sizeof(PacketHeader) || 4 + size > message->GetSize())
+				return false;
+		}
+		if (message->m_type == 3 && ((const JoinMessage *)message)->m_numPlayers > 4)
+			return false;
+		if (message->m_type == 0x84 || message->m_type == 0x89 || message->m_type == 0x8A)
+		{
+			// Results are sorted by it, which needs a number
+			float value = ((const RaceValueMessage *)message)->m_value;
+			if (!(value > -1e30f && value < 1e30f))
+				return false;
+		}
+		position += message->GetSize();
+	}
+	return true;
+}
+
 // FUNCTION: FLATOUT 0x004a2af0
 // name: inferred - lists a packet and all that are inside it
 void NetworkConnection::ReadPacket(NetworkPacket *packet, FixedArray<NetworkPacket *, 512> *packets)
@@ -325,7 +387,7 @@ void NetworkConnection::ReadPacket(NetworkPacket *packet, FixedArray<NetworkPack
 				inner->m_writePosition = 0;
 				inner->m_position = 0;
 				inner->m_voiceSize = 0;
-				memcpy(&inner->m_header, header, size);
+				memcpy(&inner->m_header, header, size);	// port: IsWellFormed has looked at the size
 				inner->m_id = 0;
 			}
 			LeaveCriticalSection(&g_packetLock.m_lock);
@@ -333,6 +395,11 @@ void NetworkConnection::ReadPacket(NetworkPacket *packet, FixedArray<NetworkPack
 			{
 				m_disconnect = true;
 				break;
+			}
+			if (!inner->IsWellFormed())	// port: RETAIL BUG 12
+			{
+				inner->Release();
+				continue;
 			}
 			ReadPacket(inner, packets);
 		}
@@ -363,7 +430,7 @@ void NetworkConnection::Receive(NetworkPacket *packet, const sockaddr_in *addres
 	{
 		FrameNumber previous = m_receivedNumber;
 		m_receivedNumber.Unwrap(header->m_number);
-		unsigned short time = (unsigned short)(m_receivedNumber - previous) * (unsigned short)g_sendIntervals[header->m_rate];
+		unsigned short time = (unsigned short)(m_receivedNumber - previous) * (unsigned short)g_sendIntervals[header->m_rate & 3];	// port: has 4 entries, the packet can say 7. RETAIL BUG 12
 		m_statistics.Add(time, g_networkClock.GetTime(), packet->m_size + (int)sizeof(PacketHeader));
 		m_sendRate.m_unk1C = header->m_unk10;
 		if (m_sendRate.m_list)
@@ -571,7 +638,7 @@ int PacketWindow::Add(unsigned int id, NetworkPacket *packet)
 {
 	if (id < m_nextId)
 		return ADD_OLD;
-	int index = id - m_nextId;
+	unsigned int index = id - m_nextId;	// port: int, which gets negative with a wrong number. RETAIL BUG 12
 	if (index >= NUM_QUEUED_PACKETS)
 		return ADD_TOO_EARLY;
 	int position = m_first + index;

@@ -8,6 +8,14 @@
 #include "RenderDevice.h"
 #include "Texture.h"
 
+// port: the numbers of the file can be at any address
+static int ReadNumber(const char *data)
+{
+	int number;
+	memcpy(&number, data, sizeof(number));
+	return number;
+}
+
 // FUNCTION: FLATOUT 0x00460060
 // name: inferred - constructor, 0x460260 calls it for both models
 MenuModel::MenuModel()
@@ -265,7 +273,7 @@ void MenuCar::CreateModel()
 	TextureManager::SetSharedDirectory("data/cars/shared");
 	Scene *scene = g_scene;
 	data += sizeof(int);	// version of the file, not checked
-	int numMaterials = *(const int *)data;
+	int numMaterials = ReadNumber(data);
 	data += sizeof(int);
 	model.m_numMaterials = numMaterials;
 	for (int i = 0; i < numMaterials; i++)
@@ -285,14 +293,16 @@ void MenuCar::CreateModel()
 		CopyBytes(&material.m_flags, data, sizeof(int));
 		data += sizeof(int);
 		data += sizeof(int);
-		int type = *(const int *)data;
+		int type = ReadNumber(data);
 		data += sizeof(int);
 		int shader = type;
 		material.m_unk8C = type;
 		data += 2 * sizeof(int);
-		MaterialNumbers unk44 = *(const MaterialNumbers *)data;
+		MaterialNumbers unk44;
+		CopyBytes(&unk44, data, sizeof(unk44));
 		data += sizeof(MaterialNumbers);
-		MaterialNumbers unk48 = *(const MaterialNumbers *)data;
+		MaterialNumbers unk48;
+		CopyBytes(&unk48, data, sizeof(unk48));
 		data += sizeof(MaterialNumbers);
 		data += 17 * sizeof(float);	// the colors, see MaterialRecord
 		String textureName = data;
@@ -334,13 +344,13 @@ void MenuCar::CreateModel()
 			material.m_unk90 = g_renderDevice->GetUnk2C8(shader);
 	}
 	int header[16];		// the records of the file, as in 0x4c3290
-	int numBuffers = *(const int *)data;
+	int numBuffers = ReadNumber(data);
 	data += sizeof(int);
 	model.m_buffers = new ModelBuffer[numBuffers];
 	for (int j = 0; j < numBuffers; j++)
 	{
 		ModelBuffer &buffer = model.m_buffers[j];
-		int type = *(const int *)data;
+		int type = ReadNumber(data);
 		data += sizeof(int);
 		if (type == BUFFER_VERTICES)
 		{
@@ -399,7 +409,7 @@ void MenuCar::CreateModel()
 		else
 			FatalError("Invalid stream in file");
 	}
-	int numParts = *(const int *)data;
+	int numParts = ReadNumber(data);
 	data += sizeof(int);
 	for (int k = 0; k < numParts; k++)
 	{
@@ -414,7 +424,7 @@ void MenuCar::CreateModel()
 		data += 7 * sizeof(int) + 2 * sizeof(Vector3);	// center and half of the size are not used
 		part.m_memory = NULL;
 		part.m_indices = NULL;
-		int numUsed = *(const int *)data;
+		int numUsed = ReadNumber(data);
 		data += sizeof(int);
 		for (int n = 0; n < numUsed; n++)
 		{
@@ -459,7 +469,7 @@ void MenuCar::CreateModel()
 		memcpy(box, data, sizeof(box));
 		data += sizeof(box);
 		data += sizeof(int);
-		int numUsed = *(const int *)data;
+		int numUsed = ReadNumber(data);
 		data += sizeof(int);
 		model.m_model.m_bounds.m_min.SetDifference(box[0], box[1]);
 		model.m_model.m_bounds.m_max.SetSum(box[0], box[1]);
@@ -468,7 +478,7 @@ void MenuCar::CreateModel()
 		model.m_model.m_parts.Clear();
 		for (int m = 0; m < numUsed; m++)
 		{
-			model.m_model.m_parts.Add(&model.m_parts[*(const int *)data]);
+			model.m_model.m_parts.Add(&model.m_parts[ReadNumber(data)]);
 			data += sizeof(int);
 		}
 	}

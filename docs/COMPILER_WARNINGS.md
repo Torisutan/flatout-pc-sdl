@@ -17,6 +17,17 @@ what is left is explained here.
 | `g_transportMemory`, `g_networkMemory` | objects with pointers were made in memory without alignment |
 | `operator delete` | was declared without `throw()` and without the form with a size |
 
+## Found and fixed after 0.1
+
+| Where | What |
+|---|---|
+| Packets of the network | lengths, counts and player numbers were believed (docs/RETAIL_BUGS.md, 12), and a lock was not given back (13) |
+| `FloatToInt` | shifted by more than 31 for small and very large numbers. x86 and ARM ignore the upper bits, now it says so |
+| `BfsStream::AllocateZlib` | gave zlib memory at multiples of 4, its pointers need 8 |
+| `NodePlace`, `VisibleSector` | called every node an `ObjectNode`, also those of the track, which have less alignment |
+| `BfsEntry`, `CarDamageData`, models of the menu, messages | numbers at odd addresses are now read as such |
+| `ngcotouv`, `hvalue` of Lua | asked NULL for the address of a member |
+
 ## What is left
 
 | Warning | Why it stays |

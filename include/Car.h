@@ -261,7 +261,7 @@ enum ResetReason
 };
 
 // name: inferred - damage of a car in bytes, 255 is new; 0x42a980 fills it and 0x42ab70 reads it
-struct CarDamageData
+struct __attribute__((packed)) CarDamageData	// port: packed, it lies in messages too
 {
 	int m_time;						// +0x00
 	unsigned char m_brakes[4];		// +0x04
@@ -270,6 +270,7 @@ struct CarDamageData
 	unsigned char m_engine;			// +0x10
 	unsigned char m_unk11;			// +0x11, Engine::m_unk124
 	unsigned char m_unk12;			// +0x12, Engine::m_unk128
+	unsigned char m_padding;		// port: the size stays 20
 };
 
 class LoadingScreen;

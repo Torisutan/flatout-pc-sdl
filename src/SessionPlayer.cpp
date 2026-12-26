@@ -115,7 +115,9 @@ PlayerMessage SessionPlayer::GetPlayerMessage(int action) const
 	message.m_connection = m_connection;
 	message.m_userId = m_userId.m_id;
 	message.m_action = action;
-	wcscpy(message.m_name, m_name.c_str());
+	wchar_t name[16] = { 0 };	// port: nothing of the stack goes over the network
+	wcsncpy(name, m_name.c_str(), 15);
+	memcpy(message.m_name, name, sizeof(name));
 	message.m_carNum = m_carNum;
 	message.m_carSkin = m_carSkin;
 	message.m_unk38 = m_unk38;
@@ -134,7 +136,10 @@ void SessionPlayer::ReadMessage(const PlayerMessage &message)
 	if (m_voiceManagerPlayer)
 		m_voiceManagerPlayer->m_connection = message.m_connection;
 	m_userId = NetworkId(message.m_userId);
-	m_name = message.m_name;
+	wchar_t name[16];	// port: the text may have no end, RETAIL BUG 12
+	memcpy(name, message.m_name, sizeof(name));
+	name[15] = 0;
+	m_name = name;
 	m_carNum = message.m_carNum;
 	m_carSkin = message.m_carSkin;
 	m_unk38 = message.m_unk38;

@@ -30,11 +30,18 @@ public:
 	T &GetLast() const { return m_end[-1]; }
 	void RemoveLast() { m_end--; }
 	void Clear() { m_end = m_begin; }
-	void Add(const T &element) { new (m_end++) T(element); }
+	// port: does nothing when it is full. The original writes behind it, and other machines can cause that
+	void Add(const T &element)
+	{
+		if (m_end < m_storageEnd)
+			new (m_end++) T(element);
+	}
 
 	// name: inferred - closes the gap with memmove like Array::Remove, expanded in 0x498300 and 0x499940
 	void Remove(T *element)
 	{
+		if (element >= m_end)	// port: was not there
+			return;
 		unsigned int size = (char *)m_end - (char *)element;
 		if (size > sizeof(T))
 			memmove(element, element + 1, size - sizeof(T));

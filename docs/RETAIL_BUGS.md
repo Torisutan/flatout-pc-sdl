@@ -109,3 +109,20 @@ Bugs of the retail game (v1.1) that came up while porting. Each one gets an entr
   set later, so nobody notices.
 - **Seen:** with the checks of `_FORTIFY_SOURCE`, which end the program there.
 - **Fix:** 48 bytes for the name.
+
+## 12. Packets from the network are not checked
+
+- **Where:** `NetworkConnection::ReadPacket` 0x4a2af0, `NetworkTransport` 0x4a1e20, `Session::OnPlayer` 0x499940 and `OnJoin` 0x499390, `NetworkRace::OnMessage` 0x490a10, the results in
+  0x492770, 0x4936b0 and 0x494070, `FixedArray::Add`.
+- **What happens:** the game believes every length, count and player number in a packet. A packet inside of another one says itself how long it is, and that many bytes are copied into a
+  block of 272 bytes. Whoever can send packets to a running network game can overwrite its memory, without taking part in it. Damaged packets can do the same by chance.
+- **Seen:** in the code, and with the address sanitizer while packets were damaged on purpose.
+- **Fix:** `NetworkPacket::IsWellFormed` throws packets away whose messages do not fit, players that do not exist are ignored, and full lists take nothing more. Packets of the original
+  game are all accepted, so both can still play together. **The original game itself stays open to this: use it only in networks you trust.**
+
+## 13. A slow answer of the host stops the game for ever
+
+- **Where:** `NetworkClock::Synchronize` 0x494800.
+- **What happens:** when the answer to a ping takes more than two seconds, the function returns without giving its lock back. The next time the other thread asks for the time, it waits for ever.
+- **Seen:** with a debugger, while a host was flooded with packets.
+- **Fix:** the lock is given back.
