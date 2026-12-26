@@ -5,8 +5,8 @@ if TRACE_WAIT < 100 then return "wait" end
 GameFlow.SetGameMode("SINGLEPLAYER")
 GameFlow.SetEventType("RACE")
 GameFlow.SetSubEventType("RACE_NORMAL")
-GameFlow.SetPlayerCar(0)
+GameFlow.SetPlayerCar(TRACE_CAR or 0)
 GameFlow.SetAutoTransmission(TRUE)
 tuning_setplayerequipment(1)
-race(1)()
+race(TRACE_TRACK or 1)()
 return "started"

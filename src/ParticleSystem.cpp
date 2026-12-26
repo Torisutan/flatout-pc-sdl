@@ -1331,10 +1331,10 @@ void WaterParticleSystem::Unk4705c0(CarWheel *wheel, Car *car)
 	particle.m_size = size;
 	particle.m_fadePeak = fadePeak;
 	particle.m_weight = 1.0f;
-	unsigned int red = (unsigned int)(((m_color >> 16) & 0xFF) * tint.x);
-	unsigned int green = (unsigned int)(((m_color >> 8) & 0xFF) * tint.y);
-	unsigned int blue = (unsigned int)((m_color & 0xFF) * tint.z);
-	unsigned int opacity = (unsigned int)((m_color >> 24) * alpha);
+	unsigned int red = (unsigned int)(Rounded)(((m_color >> 16) & 0xFF) * tint.x);
+	unsigned int green = (unsigned int)(Rounded)(((m_color >> 8) & 0xFF) * tint.y);
+	unsigned int blue = (unsigned int)(Rounded)((m_color & 0xFF) * tint.z);
+	unsigned int opacity = (unsigned int)(Rounded)((m_color >> 24) * alpha);
 	if (red > 255)
 		red = 255;
 	if (green > 255)
@@ -1667,9 +1667,9 @@ void ExhaustParticleSystem::AddFire(Car *car, const Vector3 &smokePosition, cons
 		unsigned int column = (random & 2) | 4;
 		unsigned int row = ((random & 4) | 0x18) >> 1;
 		particle->m_unkC = (row + 2) << 24 | (column + 2) << 16 | row << 8 | column;
-		color.m_red = (unsigned char)(((m_color >> 16) & 0xFF) * b);
-		color.m_green = (unsigned char)(((m_color >> 8) & 0xFF) * b);
-		color.m_blue = (unsigned char)((m_color & 0xFF) * b);
+		color.m_red = (unsigned char)(Rounded)(((m_color >> 16) & 0xFF) * b);
+		color.m_green = (unsigned char)(Rounded)(((m_color >> 8) & 0xFF) * b);
+		color.m_blue = (unsigned char)(Rounded)((m_color & 0xFF) * b);
 		particle->m_color.m_value = color.m_value;
 		particle->m_color.m_alpha = (unsigned char)(Rounded)((strength + 1.0f) * 0.5f * fade * 255.0f);
 		particle->m_size = (GetRandomFloat() + 1.0f) * 0.2f;

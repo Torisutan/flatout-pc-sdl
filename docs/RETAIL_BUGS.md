@@ -14,6 +14,7 @@ Bugs of the retail game (v1.1) that came up while porting. Each one gets an entr
 | 2 | fixed | Write behind the list of visible sectors |
 | 3 | fixed | Read in front of the list of zlib blocks |
 | 4 | fixed | Members of the game and the cars are read before they are set |
+| 5 | fixed | The order of the contacts depends on memory addresses |
 
 ## 1. Crash at the start without a sound device
 
@@ -45,5 +46,16 @@ Bugs of the retail game (v1.1) that came up while porting. Each one gets an entr
   `Game::m_playerClass` when no class was chosen.
 - **What happens:** the result depends on what the memory held before. Different contents change the race from the first step (tried in the
   port with memory filled with 0xAA and 0xFF).
-- **Fix:** all new memory of the game is filled with zeros, which is what Windows gives for new pages.
-- **Not proven:** that the original always finds zeros there, for example in a second race.
+- **Seen in the original:** `Car::LoadSuspension` 0x42b920 fills every member of the rear suspension but the first one (+0x1218), and nothing
+  else writes it. `Car::UpdateWheelAxes` 0x417bd0 reads it: 0 is a rigid rear axle, anything else are wheels that move on their own. On one
+  track the first recording found 0 there and all later ones what an older object had left, and the race differed from the first step.
+- **Fix:** all new memory of the game is filled with zeros, which is what Windows gives for new pages. The recorder in `tools/trace` does the
+  same for the original, otherwise recordings are not repeatable.
+
+## 5. The order of the contacts depends on memory addresses
+
+- **Where:** `CollisionSpace::AddPair` 0x4ab650 and `RemovePair`.
+- **What happens:** each shape keeps its pairs ordered by the address of the other shape. The solver goes through the contacts in that order,
+  and in single precision the order changes the result. So the same race can differ when the heap is laid out differently.
+- **Fix:** bodies are numbered when they are made and the pairs are ordered by that number, which is the same on every platform. In all five
+  recordings this gives the same race as the addresses of the original. The recorder can also write the order of the original (`FO_ORDER`).

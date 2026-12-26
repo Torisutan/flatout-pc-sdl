@@ -220,8 +220,8 @@ void Matrix::SetFromAngles(float x, float y, float z)
 void Matrix::SetFromAxisAngle(const Vector3 &axis, float angle)
 {
 	m[3][3] = 1.0f;
-	float s = sinf(angle);
-	float c = cosf(angle);
+	Extended s = sinf(angle);	// port: Extended, see SetFromAngles
+	Extended c = cosf(angle);
 	float t = 1.0f - c;
 	float tx = t * axis.x;
 	float tz = t * axis.z;

@@ -1,0 +1,22 @@
+#!/bin/bash
+# Runs the races of all recordings with the port, at the same time, and compares them: test.sh FLATOUT GAME [RECORDINGS]
+#   FLATOUT     the port
+#   GAME        folder with the archives and flatout.exe v1.1, is not written to
+#   RECORDINGS  folder with trackN-carC-Fms.bin (reference/traces): track, car and milliseconds per frame, and the folder Savegame with the settings
+set -u
+HERE=$(cd "$(dirname "$0")" && pwd); BIN=$(realpath "$1"); GAME=$(realpath "$2"); FROM=$(realpath "${3:-$HERE/../../reference/traces}")
+W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
+check() {
+	local file=$1 name track time car
+	name=$(basename "$file" .bin); IFS=- read -r track car time <<< "$name"; track=${track#track}; car=${car#car}; time=${time%ms}
+	mkdir -p "$W/$name"; cp -r "$FROM/Savegame" "$W/$name/"; ln -s "$GAME"/* "$W/$name/" 2>/dev/null
+	{ echo "TRACE_CAR = $car TRACE_TRACK = $track"; cat "$HERE/race.lua"; } > "$W/$name.lua"
+	FO_SCRIPT=$W/$name.lua FO_INPUT=$HERE/input.txt FO_FRAMETIME=$time FO_STEPS=$(python3 "$HERE/compare.py" --steps "$file") FO_TRACE=$W/$name.out \
+		timeout "${LIMIT:-120}" "$BIN" --data "$W/$name" > "$W/$name.log" 2>&1
+	[ -s "$W/$name.out" ] || { echo "$name: no recording"; tail -5 "$W/$name.log"; return 1; }
+	echo "$name: $(python3 "$HERE/compare.py" "$file" "$W/$name.out")"
+	python3 "$HERE/compare.py" "$file" "$W/$name.out" > /dev/null
+}
+pids=(); for file in "$FROM"/track*.bin; do check "$file" & pids+=($!); done
+failed=0; for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
+exit $failed

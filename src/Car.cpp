@@ -1213,7 +1213,7 @@ void Car::Unk42efe0()
 			waterStrength = contact->m_strength;
 			strongestWater = contact;
 		}
-		if (contact->m_unk18.LengthSquared() > 2.0f)
+		if (contact->m_unk18.LengthSquaredLastY() > 2.0f)
 		{
 			if ((contact->m_otherBody && contact->m_otherBody->m_shape.m_category & 4) || scene->m_groundKinds[contact->m_unk2C].m_sparks)
 				m_debris->AddSplinters(this, *contact);

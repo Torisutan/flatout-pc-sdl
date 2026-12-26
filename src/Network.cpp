@@ -68,7 +68,7 @@ void NetworkClock::Synchronize(const PingAnswerMessage *message)
 	m_delays.Add(delay);
 	if (m_limitCountdown == 0)
 	{
-		m_delayLimit = GetSmallestDelay((unsigned int)(m_delays.GetCount() * 0.5f));
+		m_delayLimit = GetSmallestDelay((unsigned int)(Rounded)(m_delays.GetCount() * 0.5f));
 		m_limitCountdown = 5;
 	}
 	else

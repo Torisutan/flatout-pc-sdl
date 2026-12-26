@@ -4,7 +4,7 @@ An SDL3 port of *FlatOut*, the PC game from 2004, based on my decompilation,
 [flatout-pc-decomp](https://github.com/Torisutan/flatout-pc-decomp).
 
 **Not playable yet.** The game builds for 32-bit Linux, starts, loads a track and runs a race on its own, but there is no picture, sound or input so far.
-Its physics are close to those of the original, not identical yet.
+Its physics are bit-identical to the original in all recorded races: 9,300 steps on four tracks.
 
 You need your own copy of the game. There are no game files in this repo.
 
@@ -18,7 +18,7 @@ You need your own copy of the game. There are no game files in this repo.
 
 - [x] Recordings of the original that can be repeated exactly
 - [x] 32-bit Linux build that loads a track, without graphics
-- [ ] Same physics as the original, tested with the recordings
+- [x] Same physics as the original, tested with the recordings
 - [ ] Playable: rendering, input, sound, menus, saves, videos
 - [ ] 64-bit, Windows, macOS, ARM
 - [ ] Multiplayer and releases
@@ -46,9 +46,10 @@ the game a fixed clock, starts a race, presses keys from a small script and writ
 | `record.sh` | records a race. Needs Wine, Xvfb and a copy of the game that it may write to |
 | `input.txt` | the keys: frame, then up to two of `U` `D` `L` `R` `E` (arrows, Enter) |
 | `compare.py` | compares two recordings bit by bit and shows the first step that differs |
+| `test.sh` | runs all recorded races with the port and compares them |
 
-Two recordings with the same input are identical, also when they start at different times (1,600 steps with 40 ms frames and 1,100 with 17 ms frames, one
-track so far). Pressing one key a frame later is found at the first step where it matters.
+Two recordings with the same input are identical, also when they start at different times. There are five so far: one track with 40 ms and with 17 ms per
+frame and three more tracks with 40 ms. They are normal races with eight cars, stunts and derbies are still missing. Pressing one key a frame later is found at the first step where it matters.
 
 Recordings contain data of the game, so they aren't in the repo.
 
