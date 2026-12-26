@@ -39,8 +39,12 @@ Every item is ticked with a note on what was checked. For all of them: `tools/tr
   - Checked: all three derbies, one arena and all six stunts with 2500 steps each, with the driver flying out and up to 55 moving bodies. Equal with gcc and clang, 32 and 64 bits, and on ARM
 - [x] Every track and every stunt event loads and runs for a while
   - Checked: all 48 levels of `levels.bed` (there is no 21) with 2000 steps and 16 different cars, with address and undefined behaviour sanitizers and no report. A picture of each was looked at
-- [ ] A whole race from the start to the results and back, several in a row, memory stays level
+- [x] A whole race from the start to the results and back, several in a row, memory stays level
+  - Checked: `FO_RACES` on races, arena, derby and all stunts, several each, with results, replay and back. 16 races on a track and 24 in an arena stay at the same memory.
+    With sanitizers two bugs of the original were found and fixed: bytes behind packed values
 - [ ] LAN games: they work, or the menu says that they do not
+  - Works: port with port, and port with the original as the host: search, lobby, choice of the car, countdown, race, seeing each other. No reports from sanitizers
+  - Left: a race to the results and back to the lobby, the port as the host of the original, a player who leaves, 32 with 64 bits and the Raspberry Pi
 - [ ] The newest state of the decompilation is merged
 
 ## Hidden features
@@ -52,4 +56,5 @@ Every item is ticked with a note on what was checked. For all of them: `tools/tr
 - [ ] Finds the game folder, says clearly what is missing, writes to a folder of the user
 - [ ] A package that runs on other distributions, with SDL3 inside, built and tested by CI
 - [ ] README for players, licences, known problems
+- [ ] A strict compiler run at the end: gcc and clang with all useful warnings (`-Wall -Wextra` and more, static analysis), every finding fixed or explained
 - [ ] Version 0.1 is tagged and published with the package

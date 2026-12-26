@@ -137,6 +137,7 @@ struct PlayerMessage : public NetworkMessage
 };
 
 // name: inferred - SessionInfo in 90 bytes, 0x4969d0 and 0x496820 convert between them. Members are named after those of SessionInfo
+// port: "unsigned char : 0" goes on to the next byte. Visual C++ does so when a member does not fit into the rest of the byte, others cut it in two
 struct PackedSessionInfo
 {
 	int m_sessionId;			// +0x00, the number in a NetworkId
@@ -146,6 +147,7 @@ struct PackedSessionInfo
 	unsigned __int64 m_oldSessionId;	// +0x41
 	unsigned char m_eventType : 2;			// bits 0 to 1 of the byte at +0x49
 	unsigned char m_subEventType : 4;		// bits 2 to 5 of the byte at +0x49
+	unsigned char : 0;
 	unsigned char m_maxPublicSlots : 4;		// bits 0 to 3 of the byte at +0x4A
 	unsigned char m_filledPublicSlots : 4;	// bits 4 to 7 of the byte at +0x4A
 	unsigned char m_maxPrivateSlots : 4;	// bits 0 to 3 of the byte at +0x4B
@@ -155,6 +157,7 @@ struct PackedSessionInfo
 	unsigned char m_allowGuests : 1;		// bit 0 of the byte at +0x4D
 	unsigned char m_language : 4;			// bits 1 to 4 of the byte at +0x4D
 	unsigned char m_voice : 2;				// bits 5 to 6 of the byte at +0x4D
+	unsigned char : 0;
 	unsigned char m_carClass : 6;			// bits 0 to 5 of the byte at +0x4E
 	unsigned char m_carUpgrades : 2;		// bits 6 to 7 of the byte at +0x4E
 	unsigned char m_ratedGame : 1;			// bit 0 of the byte at +0x4F
@@ -162,10 +165,13 @@ struct PackedSessionInfo
 	unsigned char m_damageLevel : 1;		// bit 2 of the byte at +0x4F
 	unsigned char m_resetTimer : 2;			// bits 3 to 4 of the byte at +0x4F
 	unsigned char m_simulationLevel : 1;	// bit 5 of the byte at +0x4F
+	unsigned char : 0;
 	unsigned char m_minSkill : 6;			// bits 0 to 5 of the byte at +0x50
+	unsigned char : 0;
 	unsigned char m_maxSkill : 6;			// bits 0 to 5 of the byte at +0x51
 	__int64 m_averageSkill;		// +0x52
 };
+typedef char PackedSessionInfoSize[sizeof(PackedSessionInfo) == 0x5A ? 1 : -1];	// port: it is sent
 
 // name: inferred - the host describes its session, 0x49a1a0
 struct SessionInfoMessage : public NetworkMessage
@@ -598,7 +604,13 @@ public:
 
 extern MemoryPool g_connectionPool;		// 0x00694d5c, name: inferred - 0x4a1ac0 takes the memory of a connection from it
 extern MemoryPool g_packetPool;			// 0x00694d74
-extern CRITICAL_SECTION g_packetLock;	// 0x00694d90
+// port: the lock was a CRITICAL_SECTION that nobody initialized. In the exe it is the member of a LockedObject at 0x694d8c with the initializer 0x62f3f0
+struct PacketLock : public CRITICAL_SECTION
+{
+	PacketLock() { InitializeCriticalSection(this); }
+	~PacketLock() { DeleteCriticalSection(this); }
+};
+extern PacketLock g_packetLock;	// 0x00694d90
 
 #pragma pack(push, 1)
 // name: inferred - what is sent of a NetworkPacket before the messages, 14 bytes in 0x4a5630

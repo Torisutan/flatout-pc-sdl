@@ -5,10 +5,17 @@
 // With FO_PICTURE=1 there is a picture, and FO_SHOTS="100 500" saves it as FO_SHOTNAME + number + ".bmp" at these frames (counted from
 // the first step of the race, before it from the start with a minus).
 //
+// FO_RACES=N drives N whole races from the start to the results and back to the menu instead of the input script: it holds the keys that
+// lead the car along the line of the computer drivers, presses Enter in the menus of the race and writes down their states and the memory in use.
+// FO_SCRIPT runs again for every race.
+//
 // FO_SCRIPT, FO_INPUT, FO_TRACE, FO_STEPS and FO_FRAMETIME have the same meaning as for tools/trace/trace.cpp.
 #include <unistd.h>
 #include "Application.h"
 #include "Controller.h"
+#include "DriverList.h"
+#include "Game.h"
+#include "IngameMenu.h"
 #include "Player.h"
 #include "Race.h"
 #include "Random.h"
@@ -23,6 +30,8 @@ static unsigned int s_time = REPLAY_START, s_frameTime = 10, s_maxSteps = 6000, 
 static DWORD s_mainThread;
 static std::string s_script;
 static FILE *s_out;
+static int s_races;		// still to drive, with FO_RACES
+static std::string s_raceScript;
 
 // a row holds until the next one
 struct Input { unsigned int m_frame; unsigned char m_keys[2]; };
@@ -86,6 +95,11 @@ void StartReplay()
 		s_frameTime = atoi(text);
 	if (const char *text = getenv("FO_STEPS"))
 		s_maxSteps = atoi(text);
+	if (const char *text = getenv("FO_RACES"))
+	{
+		s_races = atoi(text);
+		s_raceScript = s_script;
+	}
 	if (const char *name = getenv("FO_TRACE"))
 		s_out = fopen(name, "wb");
 	std::istringstream lines(ReadAll("FO_INPUT"));
@@ -115,12 +129,22 @@ static void Stop(int code)
 	_exit(code);
 }
 
-static void HoldKeys(unsigned int frame)
+// Of the process, 0 where the system has no such file
+static long GetMemoryInUse()
+{
+	long pages = 0, resident = 0;
+	if (FILE *file = fopen("/proc/self/statm", "r"))
+	{
+		if (fscanf(file, "%ld %ld", &pages, &resident) != 2)
+			resident = 0;
+		fclose(file);
+	}
+	return resident * sysconf(_SC_PAGESIZE);
+}
+
+static void HoldKeys(const unsigned char (&wanted)[2])
 {
 	static unsigned char held[2];
-	unsigned char wanted[2] = { 0, 0 };
-	for (size_t i = 0; i < s_input.size() && s_input[i].m_frame <= frame; i++)
-		memcpy(wanted, s_input[i].m_keys, 2);
 	for (int k = 0; k < 2; k++)
 	{
 		if (held[k] && held[k] != wanted[0] && held[k] != wanted[1])
@@ -132,6 +156,127 @@ static void HoldKeys(unsigned int frame)
 			SendKey(wanted[j], true);
 	}
 	memcpy(held, wanted, 2);
+}
+
+static void HoldInput(unsigned int frame)
+{
+	unsigned char wanted[2] = { 0, 0 };
+	for (size_t i = 0; i < s_input.size() && s_input[i].m_frame <= frame; i++)
+		memcpy(wanted, s_input[i].m_keys, 2);
+	HoldKeys(wanted);
+}
+
+// The keys that lead the car of the player along the line of the computer drivers
+static void ChooseDriverKeys(unsigned char (&keys)[2])
+{
+	static int restFrames;
+	const Player *player = g_race->GetLocalPlayer(0);
+	const AILine *line = g_driverList->m_raceLine;
+	const RigidBody &body = player->m_car->m_body;
+	const float (*matrix)[4] = body.m_matrix.m;
+	float speed = sqrtf(body.m_speed.x * body.m_speed.x + body.m_speed.z * body.m_speed.z);
+	keys[0] = VK_UP;
+	if (g_game->m_eventType == EVENTTYPE_STUNT)
+	{
+		// Down the ramp, and the driver flies when the key for the nitro is let go
+		if (g_race->m_unk1E24C > 6000 && g_race->m_unk1E24C < 7500)
+			keys[1] = VK_CONTROL;
+		return;
+	}
+	if (!line || !line->m_numPoints)
+		return;
+	restFrames = speed < 1.5f && g_race->m_unk1E24C > 3000 ? restFrames + 1 : 0;
+	if (restFrames > 80)
+	{
+		keys[0] = 'R';		// back to the track
+		restFrames = 0;
+		return;
+	}
+	// The nearest place on the line, its points are up to 50 m apart
+	int segment = 0;
+	float part = 0.0f, least = 1e30f;
+	for (int i = 0; i < line->m_numPoints; i++)
+	{
+		const Vector3 &from = line->GetPoint(i), &to = line->GetPoint(i + 1);
+		float x = to.x - from.x, z = to.z - from.z, length = x * x + z * z;
+		float t = length > 0.0f ? ((matrix[3][0] - from.x) * x + (matrix[3][2] - from.z) * z) / length : 0.0f;
+		t = max(0.0f, min(1.0f, t));
+		x = from.x + x * t - matrix[3][0];
+		z = from.z + z * t - matrix[3][2];
+		if (x * x + z * z < least)
+		{
+			least = x * x + z * z;
+			segment = i;
+			part = t;
+		}
+	}
+	// How far the line is to the side at some distances ahead, 1 for a right angle and more
+	float sides[3];
+	for (int k = 0; k < 3; k++)
+	{
+		float left = k == 0 ? 6.0f + speed * 0.45f : speed * (k == 1 ? 1.0f : 1.8f) + 8.0f, x = 0.0f, z = 0.0f, t = part;
+		for (int i = segment; ; i++, t = 0.0f)
+		{
+			const Vector3 &from = line->GetPoint(i), &to = line->GetPoint(i + 1);
+			x = to.x - from.x;
+			z = to.z - from.z;
+			float length = sqrtf(x * x + z * z), rest = length * (1.0f - t);
+			if (left <= rest)
+			{
+				t += left / length;
+				x = from.x + x * t - matrix[3][0];
+				z = from.z + z * t - matrix[3][2];
+				break;
+			}
+			left -= rest;
+		}
+		sides[k] = (x * matrix[0][0] + z * matrix[0][2]) / sqrtf(x * x + z * z + 0.01f);
+		if (x * matrix[2][0] + z * matrix[2][2] < 0.0f)
+			sides[k] = sides[k] > 0.0f ? 1.5f : -1.5f;
+	}
+	// The keys move the steering bit by bit. Turning already counts against it, or the car swings from side to side
+	float steering = sides[0] * 2.2f - body.m_unk120.y * 0.25f;
+	steering = max(-1.0f, min(1.0f, steering));
+	if (fabsf(steering - player->m_steering) > 0.08f)
+		keys[1] = steering > player->m_steering ? VK_RIGHT : VK_LEFT;
+	float bend = max(fabsf(sides[0]), max(fabsf(sides[1]), fabsf(sides[2])));
+	float wanted = 48.0f - 38.0f * min(bend * 1.2f, 1.0f);
+	if (speed > wanted + 3.0f)
+		keys[0] = VK_DOWN;
+	else if (speed > wanted)
+		keys[0] = 0;
+}
+
+static void DriveRaces()
+{
+	static int lastState = -1, frames;
+	static bool wasRace;
+	unsigned char keys[2] = { 0, 0 };
+	bool isRace = !g_game->m_gui && g_race && s_script.empty() && g_game->m_raceLoop.m_menu;
+	if (isRace)
+	{
+		int state = g_game->m_raceLoop.m_menu->m_state;
+		if (state != lastState)
+			fprintf(stderr, "replay: step %u, time %d, menu %d, lap %d\n", s_step, g_race->m_unk1E24C, state, g_race->GetLocalPlayer(0)->m_unk448);
+		frames = state == lastState ? frames + 1 : 0;
+		lastState = state;
+		if (state == INGAMEMENU_NONE)
+			ChooseDriverKeys(keys);
+		else if (frames % 20 > 16)
+			keys[0] = VK_RETURN;
+		else if (state == INGAMEMENU_AFTER_SAVE && frames >= 6 && frames <= 8)
+			keys[0] = VK_DOWN;		// from "restart" to "quit"
+		wasRace = true;
+	}
+	else if (g_game->m_gui && wasRace)
+	{
+		wasRace = false;
+		fprintf(stderr, "replay: race over, step %u, %ld KB in use\n", s_step, GetMemoryInUse() / 1024);
+		if (--s_races <= 0)
+			Stop(0);
+		s_script = s_raceScript;
+	}
+	HoldKeys(keys);
 }
 
 static void RunScript()
@@ -185,8 +330,10 @@ void ReplayFrame()
 	s_frame++;
 	s_time += s_frameTime;
 	RunScript();
-	if (s_step)
-		HoldKeys(s_frame - s_firstFrame);
+	if (!s_raceScript.empty())
+		DriveRaces();
+	else if (s_step)
+		HoldInput(s_frame - s_firstFrame);
 }
 
 static unsigned int Hash(unsigned int hash, const void *data, size_t size)

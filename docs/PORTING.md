@@ -96,6 +96,18 @@ The game writes into its folder (`Savegame`), so a copy is better for this. `too
 To find where two races part, `tools/trace/watch.py` (port, in gdb) and `FO_WATCH` (original) save the memory behind the arguments of chosen
 functions at every call, and `watchdiff.py` shows the first call that differs.
 
+`FO_RACES=3` instead of `FO_INPUT` drives three whole races by itself, with results, replay and the way back to the menu, and writes the states of the race menu
+and the memory in use to the log. This finds what only happens at the end of a race or after many of them.
+
+## Network
+
+The game talks UDP through Winsock 2. `port/src/Sockets.cpp` has the functions that it calls, `Udp.cpp` below it is all that knows the sockets of the system.
+
+- Games are found with broadcasts on port 23757, the race runs on port 23756. A broadcast goes to every network of the machine; Windows takes one of them.
+- Messages are structs, sent as they are in memory. Visual C++ starts a new byte when a bit field does not fit into the rest of the last one, gcc and clang do not:
+  `unsigned char : 0` in the struct does it for all. Nearly every message has its length in the constructor, compare it with `sizeof` minus 2.
+- The port and the original can play together. A test on one machine needs two network namespaces, with a default route each, because the original sends to 255.255.255.255.
+
 ## Compilers
 
 - `wchar_t` has 16 bits (`-fshort-wchar`) and the wide functions of the system have 32, so `compat.h` has its own.

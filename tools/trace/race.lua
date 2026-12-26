@@ -17,4 +17,5 @@ GameFlow.SetPlayerCar(TRACE_CAR or 0)
 GameFlow.SetAutoTransmission(TRUE)
 tuning_setplayerequipment(1)
 race(TRACE_TRACK or 1)()
+TRACE_WAIT = 0
 return "started"

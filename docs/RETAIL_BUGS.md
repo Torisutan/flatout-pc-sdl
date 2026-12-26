@@ -16,6 +16,9 @@ Bugs of the retail game (v1.1) that came up while porting. Each one gets an entr
 | 4 | fixed | Members of the game and the cars are read before they are set |
 | 5 | fixed | The order of the contacts depends on memory addresses |
 | 6 | fixed | The samples of every race stay in memory |
+| 7 | fixed | Joining a network game passes addresses through floats |
+| 8 | fixed | Packed values touch bytes behind their memory |
+| 9 | fixed | More than four network addresses overwrite memory |
 
 ## 1. Crash at the start without a sound device
 
@@ -76,3 +79,18 @@ Bugs of the retail game (v1.1) that came up while porting. Each one gets an entr
   here and hold 24 bits. A higher address is rounded, unless its lowest bits are 0, and the game then reads a wrong place.
 - **Seen:** in the code only. The heap of the original usually lies low enough.
 - **Fix:** the address is passed as light userdata, which Lua keeps as a pointer.
+
+## 8. Packed values touch bytes behind their memory
+
+- **Where:** everywhere where bits are packed, as in `Car::WriteState` 0x428ee0, `Player::WriteCarMessage` 0x44a4f0 and 0x414580 (the driver leaves the car).
+- **What happens:** four bytes are read and written for each value, even if it needs only one. At the end of a message or of the recording for the
+  replay (after ten minutes of race) they are behind the memory. They are written back as they were.
+- **Seen:** with a sanitizer. Without effect in practice.
+- **Fix:** bytes without bits of the value are left alone.
+
+## 9. More than four network addresses overwrite memory
+
+- **Where:** `GetOwnNetId` 0x4a0d50.
+- **What happens:** it writes every address of the machine into an array for four. With more, as virtual machines and tunnels add them, it writes behind the object.
+- **Seen:** in the code only.
+- **Fix:** `gethostbyname` of the port returns at most four, those that can reach a whole network first.

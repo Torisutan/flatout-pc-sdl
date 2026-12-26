@@ -14,9 +14,13 @@ template <int position, int count> inline void SetBits(unsigned char *bytes, uns
 	unsigned char *p = bytes + (position >> 3);
 	value <<= shift;
 	p[0] = (unsigned char)((p[0] & (mask >> 24)) | (value >> 24));
-	p[1] = (unsigned char)((p[1] & (mask >> 16)) | (value >> 16));
-	p[2] = (unsigned char)((p[2] & (mask >> 8)) | (value >> 8));
-	p[3] = (unsigned char)((p[3] & mask) | value);
+	// port: the exe writes all four bytes. Those without bits of the value keep theirs, but can be behind the end of the message
+	if (shift < 24)
+		p[1] = (unsigned char)((p[1] & (mask >> 16)) | (value >> 16));
+	if (shift < 16)
+		p[2] = (unsigned char)((p[2] & (mask >> 8)) | (value >> 8));
+	if (shift < 8)
+		p[3] = (unsigned char)((p[3] & mask) | value);
 }
 
 // name: inferred - SetBits as a macro, for the functions that expand it more often than the compiler expands an inline function (0x428ee0, 0x433fd0).
@@ -31,9 +35,12 @@ template <int position, int count> inline void SetBits(unsigned char *bytes, uns
 		unsigned char *p = (bytes) + (first >> 3); \
 		bits <<= shift; \
 		p[0] = (unsigned char)((p[0] & (mask >> 24)) | (bits >> 24)); \
-		p[1] = (unsigned char)((p[1] & (mask >> 16)) | (bits >> 16)); \
-		p[2] = (unsigned char)((p[2] & (mask >> 8)) | (bits >> 8)); \
-		p[3] = (unsigned char)((p[3] & mask) | bits); \
+		if (shift < 24) \
+			p[1] = (unsigned char)((p[1] & (mask >> 16)) | (bits >> 16)); \
+		if (shift < 16) \
+			p[2] = (unsigned char)((p[2] & (mask >> 8)) | (bits >> 8)); \
+		if (shift < 8) \
+			p[3] = (unsigned char)((p[3] & mask) | bits); \
 	}
 
 // name: inferred - the opposite of SetBits, expanded in 0x415580

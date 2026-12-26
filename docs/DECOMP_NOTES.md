@@ -61,3 +61,4 @@ Their address lies inside a larger object. As globals of their own they are a se
 |---|---|---|---|
 | 20 | `Car` +0x1218 | Kind of the rear axle, read by 0x417bd0 and never written, so it depends on what the heap held. Bug 4 in [RETAIL_BUGS.md](RETAIL_BUGS.md) | open |
 | 21 | 0x4ab650 | The pairs of a shape are ordered by address, so the race depends on the heap. Bug 5 | open |
+| 22 | 0x694d90 | `g_packetLock` is never initialized. It is the member of a global `LockedObject` at 0x694d8c: the initializer 0x62f3f0 calls `InitializeCriticalSection`, and 0x630220 at the end sets the vtable 0x660590. Without it every network game hangs | open |
