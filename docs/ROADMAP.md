@@ -34,7 +34,7 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
         way of drawing of the original. 10 ms with `FLATOUT_SMOOTH=0`. At 144 Hz 15 instead of 17 ms. No picture came late. On a card that is too slow nothing changes
   - [ ] Not measured with a real screen, whose own delay comes on top, nor on Windows
 - **More performance**
-  - [ ] Measure where the time goes, on a PC and on a Raspberry Pi 4: simulation, preparing the picture, OpenGL calls, waiting for the graphics card
+  - [ ] Measure where the time goes, on a Raspberry Pi 4, as a PC of today is far too fast for a game of 2004: simulation, preparing the picture, OpenGL calls, waiting for the graphics card
   - [ ] Work on the largest parts. Find out with these numbers whether threads are worth it: for the picture beside the simulation, for
         the shadows, or for the calls of OpenGL. The simulation itself stays on one, as its order decides the bits. Known so far: with pictures between the steps the shadows of all cars are calculated again for each picture. The recordings have to stay the same
 - **Longer draw distance**: the game files let small things vanish between 50 and 450 m and plants at 150 m, and the far plane follows the option for the visibility. A factor on top,
