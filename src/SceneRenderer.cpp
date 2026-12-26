@@ -142,7 +142,7 @@ void SceneRenderer::FindVisible(int index, const CameraView *view)
 	float scale = 256.0f;
 	if (m_numViewports > 1)
 		scale = 128.0f;
-	m_nodes->FindAllVisible(view, (VisibleSector **)&m_visible.m_end, scale / (float)tan(view->m_fov * 0.5f));
+	m_nodes->FindAllVisible(view, (VisibleSector **)&m_visible.m_end, scale * g_drawDistance / (float)tan(view->m_fov * 0.5f));	// port: g_drawDistance
 	if (m_visible.GetCount() > m_maxVisible)
 		m_maxVisible = m_visible.GetCount();
 }
@@ -169,7 +169,8 @@ void SceneRenderer::DrawRace(CameraView **views, int drawArrows, const float *fo
 		else
 			view->m_aspectRatio = ratio;
 		view->m_unk11C = atanf(view->m_fov * 0.5f) * 1.2820513f;
-		view->m_volume.SetPerspective(view->m_fov, 1.0f / view->m_aspectRatio, view->m_nearClipping, view->m_farClipping);
+		// port: m_farClipping stays as it is, the particles take it and influence the random numbers
+		view->m_volume.SetPerspective(view->m_fov, 1.0f / view->m_aspectRatio, view->m_nearClipping, view->m_farClipping * max(g_drawDistance, 1.0f));
 		view->m_volume.Widen(g_widening);	// port
 	}
 	device->Unk80();
@@ -557,6 +558,8 @@ void SceneRenderer::InitPlants()
 			m_plantEnd = 150.0f;
 			m_plantStart = 100.0f;
 		}
+		m_plantEnd *= g_drawDistance;	// port
+		m_plantStart *= g_drawDistance;
 		s_plantEnd = m_plantEnd;
 		s_plantStart = m_plantStart;
 		s_unk68BDB8 = 255;
@@ -616,8 +619,8 @@ void SceneRenderer::DrawPlants(CameraView *view, RenderDevice *device, float nea
 	int numSectors = m_visible.GetCount();
 	if (numSectors == 0)
 		return;
-	float distances[1024];
-	Sector *sectors[1024];
+	float *distances = (float *)_alloca(numSectors * sizeof(float));	// port: 1024 in the original
+	Sector **sectors = (Sector **)_alloca(numSectors * sizeof(Sector *));
 	int i;
 	for (i = 0; i < numSectors; i++)
 	{

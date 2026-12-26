@@ -112,18 +112,19 @@ void Tree::SetDetail(int detail)
 void Tree::Draw(const CameraView *view, int a, DrawList *lists)
 {
 	float distance = GetDistance(view);
-	if (distance > s_maxDistance[m_kind])
+	const float factor = g_drawDistance;	// port
+	if (distance > s_maxDistance[m_kind] * factor)
 		return;
 	unsigned int nearAlpha = 255;
 	unsigned int farAlpha = 0;
-	if (m_far && distance > s_fadeStart[m_kind])
+	if (m_far && distance > s_fadeStart[m_kind] * factor)
 	{
 		farAlpha = nearAlpha;
-		if (distance > s_fadeEnd[m_kind])
+		if (distance > s_fadeEnd[m_kind] * factor)
 			nearAlpha = 0;
 		else
 		{
-			nearAlpha -= (unsigned int)(Rounded)((distance - s_fadeStart[m_kind]) * s_fadeScale[m_kind]);
+			nearAlpha -= (unsigned int)(Rounded)((distance / factor - s_fadeStart[m_kind]) * s_fadeScale[m_kind]);
 			farAlpha -= nearAlpha;
 		}
 	}
@@ -170,7 +171,7 @@ void Tree::Draw(const CameraView *view, int a, DrawList *lists)
 void Tree::DrawFar(const CameraView *view, DrawList *lists) const
 {
 	float distance = GetDistance(view);
-	if (distance > s_farDistance[m_kind])
+	if (distance > s_farDistance[m_kind] * g_drawDistance)
 		return;
 	if (m_far)
 	{
@@ -639,6 +640,11 @@ void DrawLists::DrawFarTrees(int layer, Material *material)
 		next++;
 	}
 	RadixSort(distances, (void **)entries, count, 1);
+	if (count > 4096)	// port: more do not fit into the buffer of the indices, the farthest are left out
+	{
+		entries += count - 4096;
+		count = 4096;
+	}
 	device->ResetWorldMatrix();
 	m_place = NULL;
 	g_treeDrawCall.m_material = material;

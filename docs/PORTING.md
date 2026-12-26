@@ -206,6 +206,11 @@ The game keeps drawing for a screen of 4 to 3: `m_width` and `m_height` of the d
 of the computer drivers. So `CountVisible` asks the view of the original again: the exact place of the camera and 4 to 3. Whoever changes what is drawn, compares the recordings
 with it: a `device.cfg` with a wide size in the folder `Savegame` of the recordings, and `FO_BETWEEN`.
 
+## Draw distance
+
+`g_drawDistance` is a factor for everything that depends on the distance while a race is drawn. `CameraView::m_farClipping` stays without it, as the particles read it and the random numbers of the
+simulation depend on what they see. What is visible at all also comes from a list for each place of a track, made by the developers, which no factor changes.
+
 ## Pace and input lag
 
 `port/src/Pace.cpp`. After a picture was shown, the race waits as long as the work of the last pictures allows, and reads the input only then. For this the card finishes each picture before

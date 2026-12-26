@@ -497,7 +497,7 @@ void DrawWires(const PointerList<Wire *> &wires, const CameraView *view, Materia
 	matrix *= projection;
 	Frustum frustum;
 	frustum.SetPlanes(matrix);
-	Wire *visible[256];		// their number is not checked
+	Wire **visible = (Wire **)_alloca((wires.End() - wires.Begin() + 1) * sizeof(Wire *));		// port: 256 in the original, their number was not checked
 	int numWires = 0;
 	for (Wire **p = wires.Begin(); p != wires.End(); p++)
 	{

@@ -122,7 +122,17 @@ struct DrawList
 
 	void Clear() { m_end = m_begin; }	// expanded in 0x4f38a0
 	// name: inferred - expanded twice in 0x473bb0 and in 0x4ef570, no test for the end of the storage
-	void Add(const DrawEntry &entry) { *m_end++ = entry; }
+	void Add(const DrawEntry &entry)
+	{
+		if (m_end == m_storageEnd)	// port: for a wide picture and a longer view
+		{
+			int count = GetCount();
+			m_begin = (DrawEntry *)realloc(m_begin, (count * 2 + 64) * sizeof(DrawEntry));
+			m_end = m_begin + count;
+			m_storageEnd = m_begin + count * 2 + 64;
+		}
+		*m_end++ = entry;
+	}
 
 	DrawEntry *m_begin;			// +0x00
 	DrawEntry *m_end;			// +0x04

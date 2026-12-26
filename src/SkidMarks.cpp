@@ -265,8 +265,8 @@ void DrawSkidMarks(Material *material, CameraView *view)
 	g_skidMaterial = material;
 	g_skidMaterialIsSet = 0;
 	ViewVolume volume = view->m_volume;
-	if (volume.m_far > 150.0f)
-		volume.m_far = 150.0f;
+	if (volume.m_far > 150.0f * g_drawDistance)
+		volume.m_far = 150.0f * g_drawDistance;	// port: g_drawDistance
 	BoxCuller culler;
 	culler.Set(view->m_worldMatrix, volume);
 	int numParts = 0;

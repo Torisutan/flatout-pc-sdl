@@ -27,8 +27,9 @@ struct VisibleList
 {
 	VisibleList()
 	{
-		char *memory = (char *)malloc(0x10000);
-		m_limit = memory + 0x10000;
+		const int size = 32768 * sizeof(VisibleSector);	// port: 0x10000 in the original, for 8192
+		char *memory = (char *)malloc(size);
+		m_limit = memory + size;
 		m_begin = memory;
 		m_end = memory;
 	}

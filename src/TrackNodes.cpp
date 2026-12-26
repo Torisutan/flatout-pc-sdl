@@ -1,4 +1,5 @@
 // File name: inferred, see TrackNodes.h.
+#include "RenderDevice.h"
 #include "TrackNodes.h"
 #include <math.h>
 
@@ -26,7 +27,7 @@ void TrackModel::Draw(const CameraView *view, int a, DrawList *lists)
 	offset.x = matrix->m[3][0] - view->m_worldMatrix.m[3][0];
 	offset.y = matrix->m[3][1] - view->m_worldMatrix.m[3][1];
 	offset.z = matrix->m[3][2] - view->m_worldMatrix.m[3][2];
-	Model *model = m_lods.Select(offset.x * offset.x + offset.y * offset.y + offset.z * offset.z);
+	Model *model = m_lods.Select((offset.x * offset.x + offset.y * offset.y + offset.z * offset.z) / (g_drawDistance * g_drawDistance));	// port: g_drawDistance
 	if (model)
 	{
 		DrawEntry entry;

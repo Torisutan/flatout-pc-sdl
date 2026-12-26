@@ -42,11 +42,17 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
   - [x] Are threads worth it? Not for the simulation, whose order decides the bits, and hardly for a pool of threads: all of the game together is a fifth of the time. Only one thread for the calls of
         OpenGL would help, and only where the processor is the limit: at 640x480 a third less time at best, at 1280x720 nothing. The one of Mesa does not work with the chip of the Pi.
   - [ ] Such a thread, best together with Vulkan, where the calls are made anew anyway
+  - [ ] Measure on the Pi: the constants in uniform buffers instead of one call each, and a vertex array for each layout instead of one that changes 100 to 150 times in a picture
   - [ ] Less work for the graphics chip: comes with the graphics options (shadows, reflections, antialiasing)
-- **Longer draw distance**: the game files let small things vanish between 50 and 450 m and plants at 150 m, and the far plane follows the option for the visibility. A factor on top,
-  for the picture only: what the physics simulates must not depend on it
+- **Longer draw distance**
+  - [x] `FLATOUT_DISTANCE=2` in the environment doubles all distances at which something disappears or loses detail: small things, trees, plants, skid marks and the far plane, from 0.25 to 4.
+        Far trees are whole ones then instead of flat pictures. It costs up to more than twice the calls that draw, so 1 stays the default. The simulation is the same with 4, also with pictures
+        between the steps, the pictures with 1 are the same as before, and the sanitizers find nothing with 4. Lists of a fixed size that the original does not check grow now
+  - [ ] A choice in the settings, together with the graphics options
 - **More graphics options**: every size of the desktop, quality of shadows, reflections and textures, vertical sync, limit of the frame rate
-- **Vulkan**: a second renderer behind the same interface as the one for OpenGL, probably with the GPU interface of SDL3, which also brings Metal for macOS and Direct3D 12 for Windows
+- **OpenGL 4.6**: a renderer that uses what is new since 3.1, before Vulkan, as it needs the same groundwork: constants in buffers that stay mapped, many calls that draw bundled into one
+  (indirect), textures without binding, shaders compiled to SPIR-V. Chosen by itself where the driver has it. The present one stays for others, such as the Raspberry Pi 4 with OpenGL 3.1
+- **Vulkan**: another renderer behind the same interface as the one for OpenGL, probably with the GPU interface of SDL3, which also brings Metal for macOS and Direct3D 12 for Windows
 - **Button symbols that follow the input**: Xbox or PlayStation symbols as soon as a button of such a gamepad is pressed, Enter and Esc again with the keyboard.
   SDL knows the kind of gamepad, and the game knows which controller was used last. What is still in the game files and what has to be drawn:
   [HIDDEN_FEATURES.md](HIDDEN_FEATURES.md)

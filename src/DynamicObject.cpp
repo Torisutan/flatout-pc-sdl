@@ -533,7 +533,7 @@ void ObjectNode::Draw(const CameraView *view, int a, DrawList *lists)
 	delta.x = m_worldMatrix.m[3][0] - view->m_worldMatrix.m[3][0];
 	delta.y = m_worldMatrix.m[3][1] - view->m_worldMatrix.m[3][1];
 	delta.z = m_worldMatrix.m[3][2] - view->m_worldMatrix.m[3][2];
-	Model *model = m_lods.Select((delta.x * delta.x + delta.y * delta.y + delta.z * delta.z) * view->m_unk11C);
+	Model *model = m_lods.Select((delta.x * delta.x + delta.y * delta.y + delta.z * delta.z) * view->m_unk11C / (g_drawDistance * g_drawDistance));	// port: g_drawDistance
 	if (!model)
 		return;
 	ModelUpdater *updater = model->m_updater;

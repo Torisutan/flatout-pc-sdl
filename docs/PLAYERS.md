@@ -36,6 +36,8 @@ With [RecompLauncher](https://recomplauncher.com) choose the folder of the game 
 A race is drawn as often as the screen can show it, also with more than 100 Hz. The driving itself is calculated in the same steps as in the original and does not change.
 The input still arrives earlier on the screen than in the original. Start with `FLATOUT_SMOOTH=0` in the environment for the shortest way, the picture is less even then.
 
+`FLATOUT_DISTANCE=2` lets you see trees, plants and small things from twice the distance (0.25 to 4). It needs more computing power, 1 is the original.
+
 ## Widescreen
 
 The settings (`-setup`) have wide sizes such as 1920 x 1080. The view gets wider and nothing is stretched. The films and a few pictures are 4:3 and keep their shape.

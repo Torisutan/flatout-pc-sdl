@@ -3,6 +3,7 @@
 #   FLATOUT     the port
 #   GAME        folder with the archives and flatout.exe v1.1, is not written to
 #   RECORDINGS  folder with trackN-carC-Fms.bin (reference/traces): track, car and milliseconds per frame, and the folder Savegame with the settings
+# JOBS=N runs at most N at the same time, LIMIT=S gives each S seconds
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd); BIN=$(realpath "$1"); GAME=$(realpath "$2"); FROM=$(realpath "${3:-$HERE/../../reference/traces}")
 W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
@@ -18,6 +19,9 @@ check() {
 	echo "$name: $(python3 "$HERE/compare.py" "$file" "$W/$name.out")"
 	python3 "$HERE/compare.py" "$file" "$W/$name.out" > /dev/null
 }
-pids=(); for file in "$FROM"/track*.bin; do check "$file" & pids+=($!); done
+pids=(); for file in "$FROM"/track*.bin; do
+	while [ "$(jobs -rp | wc -l)" -ge "${JOBS:-$(nproc)}" ]; do wait -n; done
+	check "$file" & pids+=($!)
+done
 failed=0; for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
 exit $failed

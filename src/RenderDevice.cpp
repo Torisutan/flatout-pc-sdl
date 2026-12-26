@@ -25,6 +25,7 @@ int g_unk6C0104;
 IDirect3DVertexDeclaration9 *g_vertexDeclaration;
 int g_unk6C010C;
 float g_widening = 1.0f;	// port
+float g_drawDistance = 1.0f;	// port
 int g_sideWidth;			// port
 bool g_keepShape;			// port
 static bool s_targetIsTexture;	// port
@@ -335,6 +336,9 @@ HWND RenderDevice::Open(HWND parent, HINSTANCE instance, const char *title, HICO
 	// port: wider than 4 to 3
 	g_sideWidth = 0;
 	g_widening = 1.0f;
+	const char *distance = getenv("FLATOUT_DISTANCE");	// port
+	if (distance)
+		g_drawDistance = max(0.25f, min(4.0f, (float)atof(distance)));
 	if (width * 3 > height * 4)
 	{
 		g_sideWidth = (width - height * 4 / 3) / 2;
