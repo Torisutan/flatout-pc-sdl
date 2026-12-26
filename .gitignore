@@ -13,3 +13,8 @@ docs/journal.jsonl
 *.lib
 *.map
 *.pdb
+
+# The original game and recordings of it stay out of the repository
+/reference/
+*.bfs
+*.bin
