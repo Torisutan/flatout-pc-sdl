@@ -17,7 +17,6 @@ Every item is ticked with a note on what was checked. For all of them: `tools/tr
 - [x] Saves: written, read again after a restart, those of the original are read
   - Checked, 32-bit: a profile with a bought car is there after a restart; the original under Wine continues the career of the port and the port that of the original; the files of both are the same but for the name typed in
   - A damaged, empty or cut file and a folder that cannot be written do not stop the game. It does not say so when nothing could be saved, which belongs to the user folder below
-  - Not checked: saves after a finished race (with the whole races below)
 
 ## 64 bits
 - [x] Builds and starts with 64 bits
@@ -42,6 +41,7 @@ Every item is ticked with a note on what was checked. For all of them: `tools/tr
 - [x] A whole race from the start to the results and back, several in a row, memory stays level
   - Checked: `FO_RACES` on races, arena, derby and all stunts, several each, with results, replay and back. 16 races on a track and 24 in an arena stay at the same memory.
     With sanitizers two bugs of the original were found and fixed: bytes behind packed values
+- [ ] The profile after a finished career race: prize, result and unlocked races are saved and there after a restart
 - [x] LAN games: they work, or the menu says that they do not
   - Checked in a network of its own: port with port over a whole race with results and back to the lobby, 64 with 32 bits, the host or another player leaves.
     Port with the original, each as the host: search, lobby, choice of the car, race, leaving. No reports from sanitizers
