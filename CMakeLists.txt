@@ -101,7 +101,10 @@ if(WIN32)
 elseif(STATIC_SDL)
 	find_package(SDL3 REQUIRED CONFIG COMPONENTS SDL3-static)
 	target_link_libraries(flatout PRIVATE SDL3::SDL3-static)
-	target_link_options(flatout PRIVATE -static-libgcc -static-libstdc++)
+	if(NOT APPLE)
+		# There the C++ library is a part of the system
+		target_link_options(flatout PRIVATE -static-libgcc -static-libstdc++)
+	endif()
 else()
 	# The package of a system with 64 bits does not name its library for 32 bits, the linker finds it
 	find_path(SDL3_INCLUDE SDL3/SDL.h REQUIRED)

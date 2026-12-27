@@ -89,3 +89,38 @@ jobs:
         with:
           name: math-macos
           path: math.txt
+  macos-package:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the package
+        run: |
+          brew install --quiet ninja librsvg
+          bash tools/package-macos.sh output
+      - name: The package starts on both kinds of chips, and says that the game is missing
+        run: |
+          mkdir test && ditto -x -k output/flatout-sdl-*-macos.zip test
+          cd test/flatout-sdl-*-macos
+          codesign --verify --strict "FlatOut SDL.app"
+          program="FlatOut SDL.app/Contents/MacOS/flatout-sdl"
+          arch -x86_64 /usr/bin/true || softwareupdate --install-rosetta --agree-to-license
+          for chip in arm64 x86_64; do
+            echo "== $chip"
+            arch -$chip "$program" --version | tee version.txt
+            grep -q "FlatOut SDL" version.txt
+            if FO_SCRIPT=none.lua arch -$chip "$program" --data nowhere 2> message.txt; then echo "no error without the game"; exit 1; fi
+            cat message.txt
+            grep -q "Cannot open the folder" message.txt
+          done
+      - name: The program looks for the game next to the package
+        run: |
+          cd test/flatout-sdl-*-macos
+          touch filesystem.ini
+          cd /
+          FO_SCRIPT=none.lua "$OLDPWD/FlatOut SDL.app/Contents/MacOS/flatout-sdl" 2> /tmp/message.txt || true
+          cat /tmp/message.txt
+          grep -q "The game in .*flatout-sdl-.*-macos is not complete" /tmp/message.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flatout-sdl-macos
+          path: output/*

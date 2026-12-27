@@ -160,7 +160,16 @@ static std::vector<std::string> ListFolders()
 	if (image && strrchr(image, '/'))
 		folders.push_back(std::string(image, strrchr(image, '/') - image));
 	if (const char *program = SDL_GetBasePath())
+	{
 		folders.push_back(program);
+#ifdef __APPLE__
+		// That is Contents/Resources inside of FlatOut SDL.app, the player sees only the folder around it
+		std::string path = program;
+		size_t end = path.rfind(".app/Contents/");
+		if (end != std::string::npos)
+			folders.push_back(path.substr(0, path.rfind('/', end) + 1));
+#endif
+	}
 #ifdef _WIN32
 	std::vector<std::string> steams(1, GetSteamFolder());
 #else
