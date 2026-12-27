@@ -88,4 +88,9 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
   SDL knows the kind of gamepad, and the game knows which controller was used last. What is still in the game files and what has to be drawn:
   [HIDDEN_FEATURES.md](HIDDEN_FEATURES.md)
 - **Splitscreen for four players**: the original has four views, on the Xbox. The displays have to move out of the way of the map, and the menu needs the entry
-- **Other systems**: macOS, more ARM machines, then consoles such as Wii and PSP, which need other renderers and, for the Wii, the other byte order
+- **macOS**
+  - [x] Builds on macOS 26 with an Apple chip, starts and says that the game is missing (GitHub's machine)
+  - [x] What could make the simulation different: 15 of 15 recordings equal with clang and libc++ on Linux, sorting as in the original instead of that of the system
+  - [ ] The 15 recordings on a Mac, then a window, sound and a gamepad. Needs a Mac with the files of the game
+  - [ ] A package. Without a paid signature of Apple, macOS warns when it is opened
+- **Other systems**: more ARM machines, then consoles such as Wii and PSP, which need other renderers and, for the Wii, the other byte order
