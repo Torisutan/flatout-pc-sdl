@@ -465,23 +465,52 @@ void Scene::Unk4bb7f0(const char *reflection)
 		unsigned int width = 128;
 		unsigned int height = 128;
 		device->FitTextureSize(&width, &height, 4, 2);
-#ifdef __PSP__
-		width = 4;
-#endif
 		int flags = TEXTURE_ONE_LEVEL | TEXTURE_TRUE_COLOR | TEXTURE_NOT_COMPRESSED;
 		int skyFormat = device->FindTextureFormat(FORMAT_A8R8G8B8, TEXTURE_CUBE, 0, flags);
 		int lightFormat = device->FindTextureFormat(FORMAT_A8, TEXTURE_CUBE, 0, flags);
 		int waterFormat = device->FindTextureFormat(FORMAT_A8R8G8B8, TEXTURE_CUBE, 0, flags);
+#ifdef __PSP__
+		width = height = 16;		// port: see Mirror in port/psp/Renderer.cpp
+#endif
 		m_unk0 = device->CreateCubeTexture(NULL, width, 1, 0, skyFormat, D3DPOOL_MANAGED);
+#ifdef __PSP__
+		width = 4;
+#endif
 		m_unk4 = device->CreateCubeTexture(NULL, width, 1, 0, lightFormat, D3DPOOL_MANAGED);
 		m_unk8 = device->CreateCubeTexture(NULL, width, 1, 0, waterFormat, D3DPOOL_MANAGED);
 		Vector3 light(-m_lightMatrix(2, 0), -m_lightMatrix(2, 1), -m_lightMatrix(2, 2));
-#ifdef __PSP__	// port: nothing draws them there, and with software doubles it took 20 seconds. The random numbers for the waves, two for each point below the
+#ifdef __PSP__	// port: nothing draws the other two there, and with software doubles it took 20 seconds. The random numbers for the waves, two for each point below the
 		// horizon, are those of the drivers too
 		for (unsigned int point = 0; point < 128 * 128 * 3; point++)
 		{
 			GetRandomFloat();
 			GetRandomFloat();
+		}
+		for (int side = 0; side < 6; side++)
+		{
+			String name = "data/tracks/shared/cubemaps/";
+			name += reflection;
+			name += sides[side];
+			Image *image = new Image(name.c_str());
+			image->MakeTrueColor(FORMAT_A8R8G8B8);
+			image->Resize(height, height, -1);
+			for (int i = 0; i < height * height; i++)
+			{
+				const float u = (i % height + 0.5f) * 2.0f / height - 1.0f, v = 1.0f - (i / height + 0.5f) * 2.0f / height;
+				const Vector3 directions[6] = { Vector3(1.0f, v, -u), Vector3(-1.0f, v, u), Vector3(u, 1.0f, -v), Vector3(u, -1.0f, v), Vector3(u, v, 1.0f), Vector3(-u, v, -1.0f) };
+				Vector3 direction = directions[side];
+				Normalize(direction);
+				float shine = direction.Dot(light);
+				shine = shine < 0.0f ? 0.0f : shine > 1.0f ? 1.0f : shine;
+				shine *= shine;
+				shine *= shine;
+				shine *= shine;
+				image->m_pixels[i * 4 + 3] = (unsigned char)(int)(shine * 255.0f + 0.5f);
+			}
+			RECT rect = { 0, 0, height, height };
+			m_unk0->Load(side, 0, NULL, image->m_pixels, FORMAT_A8R8G8B8, image->m_pitch, &rect);
+			delete image;
+			UpdateLoadingScreen();
 		}
 		return;
 #endif

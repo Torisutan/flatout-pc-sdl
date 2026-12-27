@@ -74,7 +74,7 @@ SurfaceLevels::SurfaceLevels(UINT width, UINT height, UINT count, UINT faces, DW
 		{
 			m_surfaces.push_back(new MemorySurface(w, h, format, usage, pool));
 #ifdef __PSP__
-			m_surfaces.back()->m_isUnused = faces == 6;		// its renderer has no reflections
+			m_surfaces.back()->m_isUnused = faces == 6 && width > 16;		// its renderer only looks at a small sky, see Mirror
 #endif
 			if (!face)
 				m_count = level + 1;

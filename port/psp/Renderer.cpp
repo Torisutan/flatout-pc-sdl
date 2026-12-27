@@ -552,6 +552,8 @@ struct VertexShader : Counted<IDirect3DVertexShader9>
 				if (source.m_file == FILE_CONSTANT)
 					constant = source.m_index;
 				m_usesLight |= source.m_file == FILE_CONSTANT && source.m_index == 19;
+				m_usesCamera |= source.m_file == FILE_CONSTANT && source.m_index == 8;
+				m_usesColor |= source.m_file == FILE_INPUT && source.m_index == INPUT_COLOR;
 			}
 			if (instruction.m_file == FILE_COLOR && instruction.m_index == 0)
 			{
@@ -564,7 +566,7 @@ struct VertexShader : Counted<IDirect3DVertexShader9>
 	}
 	ColorSource m_color = COLOR_WHITE;
 	int m_constant = -1, m_offset = -1;
-	bool m_isSkinned = false, m_usesLight = false;
+	bool m_isSkinned = false, m_usesLight = false, m_usesCamera = false, m_usesColor = false;
 };
 
 struct PixelShader : Counted<IDirect3DPixelShader9>
@@ -864,6 +866,82 @@ Texture *Texture::s_filling;
 std::vector<char> Texture::s_unused;
 
 // Where the values of a vertex are, and the order that the chip wants
+// What a window shows of the sky, for each direction that it can have as the camera sees it. The chip finds the place from the normals. That is only exact in the
+// middle of the picture. The color is already multiplied by the opacity, like the shader of the game does it: at least 0.375, more when seen from the side
+struct Mirror
+{
+	enum { SIZE = 32, SKY = 16 };
+	struct Point { float m_side, m_up, m_back; int m_opacity, m_sky, m_glass; };
+	void Prepare()
+	{
+		for (int i = 0; i < SIZE * SIZE; i++)
+		{
+			float x = (i % SIZE + 0.5f) * 2.0f / SIZE - 1.0f, y = (i / SIZE + 0.5f) * 2.0f / SIZE - 1.0f;
+			const float length = x * x + y * y, scale = length > 1.0f ? 1.0f / sqrtf(length) : 1.0f, z = length < 1.0f ? sqrtf(1.0f - length) : 0.0f;
+			x *= scale;
+			y *= scale;
+			const float rest = 1.0f - z, opacity = 0.375f + 0.625f * rest * rest * rest * rest * rest;
+			const Point point = { 2.0f * z * x, 2.0f * z * y, 2.0f * z * z - 1.0f, (int)(opacity * 256.0f), (int)(opacity * opacity * 256.0f), (int)(opacity * (1.0f - opacity) * 256.0f) };
+			m_points[i] = point;
+		}
+		m_isReady = true;
+	}
+	// The axes of the camera in the world. Light: of the sun and from everywhere. Only every fourth row for a picture: a turn of the camera in the time of four is
+	// less than a pixel here
+	void Draw(MemoryCubeTexture &sky, const float *side, const float *up, const float *back, const float *sun, const float *light)
+	{
+		const bool isWhole = !m_isReady;
+		if (!m_isReady)
+			Prepare();
+		m_row = (m_row + 1) % 4;
+		const unsigned char *faces[6];
+		for (int i = 0; i < 6; i++)
+			faces[i] = (const unsigned char *)sky.m_levels.Get(0, i)->m_memory.data();
+		static const float s_glass[3] = { 0.51f, 0.49f, 0.46f };		// the usual color of data/cars/shared/windows.dds
+		int glass[3], shine[3];
+		for (int i = 0; i < 3; i++)
+		{
+			glass[i] = (int)(min(light[i] + sun[i] * 0.5f, 1.0f) * s_glass[i] * 255.0f);
+			shine[i] = (int)(min(sun[i], 1.0f) * 256.0f);
+		}
+		for (int i = 0; i < SIZE * SIZE; i++)
+		{
+			if (!isWhole && i / SIZE % 4 != m_row)
+			{
+				i += SIZE - 1;
+				continue;
+			}
+			const Point &point = m_points[i];
+			const float x = side[0] * point.m_side + up[0] * point.m_up + back[0] * point.m_back;
+			const float y = side[1] * point.m_side + up[1] * point.m_up + back[1] * point.m_back;
+			const float z = side[2] * point.m_side + up[2] * point.m_up + back[2] * point.m_back;
+			const float farX = fabsf(x), farY = fabsf(y), farZ = fabsf(z);
+			int face;
+			float u, v, length;
+			if (farX >= farY && farX >= farZ)
+				face = x < 0.0f, length = farX, u = x < 0.0f ? z : -z, v = -y;
+			else if (farY >= farZ)
+				face = 2 + (y < 0.0f), length = farY, u = x, v = y < 0.0f ? -z : z;
+			else
+				face = 4 + (z < 0.0f), length = farZ, u = z < 0.0f ? -x : x, v = -y;
+			const float scale = (SKY / 2 - 0.01f) / length;
+			const unsigned char *color = faces[face] + ((int)(v * scale + SKY / 2) * SKY + (int)(u * scale + SKY / 2)) * 4;
+			const int bright = color[3] * point.m_opacity >> 8;
+			const int red = (color[2] * point.m_sky + glass[0] * point.m_glass + bright * shine[0]) >> 8;
+			const int green = (color[1] * point.m_sky + glass[1] * point.m_glass + bright * shine[1]) >> 8;
+			const int blue = (color[0] * point.m_sky + glass[2] * point.m_glass + bright * shine[2]) >> 8;
+			m_pixels[i] = min(red, 255) | min(green, 255) << 8 | min(blue, 255) << 16 | min(point.m_opacity + color[3] / 2, 255) << 24;
+		}
+		sceKernelDcacheWritebackRange(m_pixels, sizeof(m_pixels));
+	}
+	alignas(64) unsigned int m_pixels[SIZE * SIZE];
+	Point m_points[SIZE * SIZE];
+	bool m_isReady = false;
+	int m_row = 0;
+	unsigned int m_picture = 0;		// that it was drawn for
+};
+Mirror s_mirror;
+
 struct Layout
 {
 	int m_position = -1, m_normal = -1, m_color = -1, m_coordinate = -1, m_second = -1, m_size = 0, m_type = 0;
@@ -2261,6 +2339,39 @@ struct GeDevice : NullDevice
 		return D3D_OK;
 	}
 
+	// The next draw shows the sky in the windows of a car
+	void UseMirror(MemoryCubeTexture &sky)
+	{
+		float axes[3][3], world[3][3];		// to the right, up and to the camera, as the car sees them and in the world
+		for (int i = 0; i < 3; i++)
+		{
+			const float *row = m_constants[i == 2 ? 3 : i];
+			const float scale = (i == 2 ? -1.0f : 1.0f) / sqrtf(row[0] * row[0] + row[1] * row[1] + row[2] * row[2]);
+			for (int j = 0; j < 3; j++)
+				axes[i][j] = row[j] * scale;
+			for (int j = 0; j < 3; j++)
+				world[i][j] = m_constants[4 + j][0] * axes[i][0] + m_constants[4 + j][1] * axes[i][1] + m_constants[4 + j][2] * axes[i][2];
+		}
+		if (s_mirror.m_picture != s_targetPicture)
+			s_mirror.Draw(sky, world[0], world[1], world[2], m_pixelConstants[2], m_constants[17]);
+		s_mirror.m_picture = s_targetPicture;
+		sceGuTexMode(GU_PSM_8888, 0, 0, 0);
+		sceGuTexImage(0, Mirror::SIZE, Mirror::SIZE, Mirror::SIZE, s_mirror.m_pixels);
+		sceGuTexFlush();
+		ScePspFMatrix4 matrix = { { axes[0][0] * 0.5f, axes[1][0] * 0.5f, 0, 0 }, { axes[0][1] * 0.5f, axes[1][1] * 0.5f, 0, 0 }, { axes[0][2] * 0.5f, axes[1][2] * 0.5f, 0, 0 }, { 0.5f, 0.5f, 1, 1 } };
+		sceGuSetMatrix(GU_TEXTURE, &matrix);
+		sceGuTexMapMode(GU_TEXTURE_MATRIX, 0, 0);
+		sceGuTexProjMapMode(GU_NORMAL);
+		sceGuTexScale(1.0f, 1.0f);
+		sceGuTexOffset(0.0f, 0.0f);
+		sceGuTexWrap(GU_CLAMP, GU_CLAMP);
+		sceGuTexFunc(GU_TFX_REPLACE, GU_TCC_RGBA);
+		sceGuDisable(GU_FRAGMENT_2X);
+		sceGuDisable(GU_LIGHTING);
+		sceGuDisable(GU_ALPHA_TEST);
+		sceGuEnable(GU_BLEND);
+		sceGuBlendFunc(GU_ADD, GU_FIX, GU_ONE_MINUS_SRC_ALPHA, 0xFFFFFF, 0);
+	}
 	HRESULT Draw(D3DPRIMITIVETYPE type, int firstVertex, UINT firstIndex, UINT count, bool isIndexed)
 	{
 		FinishPicture();
@@ -2389,6 +2500,14 @@ struct GeDevice : NullDevice
 				DrawArray(GU_TRIANGLES, pieces.m_format, pieces.m_numVertices, NULL, pieces.m_vertices);
 		};
 		draw();
+		if (m_vertexShader->m_usesCamera && !m_vertexShader->m_usesColor && layout.m_normal >= 0 && m_second && m_second->GetType() == D3DRTYPE_CUBETEXTURE && ((MemoryCubeTexture *)m_second)->m_levels.Get(0)->m_memory.size() == Mirror::SKY * Mirror::SKY * 4)
+		{
+			UseMirror(*(MemoryCubeTexture *)m_second);
+			draw();
+			sceGuTexMapMode(GU_TEXTURE_COORDS, 0, 0);
+			m_statesChanged = true;
+			s_counts.m_triangles += count;
+		}
 		if (layout.m_second >= 0 && m_vertices->m_isShort && m_second && m_second->GetType() == D3DRTYPE_TEXTURE && ((Texture *)m_second)->Use(needsAlpha, isDisplay))
 		{
 			// Once more, times what the ground is made of

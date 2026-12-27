@@ -262,7 +262,10 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
   - [ ] The sound chip for 32 packed sounds instead of the mixer, and the music, which is off: a song needs 4 MB, it has to be read piece by piece
   - [x] Shadows of the cars and of the flying driver: drawn into the 144 KB that are left of the chip's own memory, the two nearest with 128x128 pixels, ten more with 64x64, up to 80 m away.
         Checked in the emulator: two races against Linux, a derby, a long jump with the memory of a PSP-1000; no measurable time; 15 of 15 recordings equal. How fast the real chip draws them is open
-  - [ ] Spectators, reflections of the cars, how much of the sun is hidden (its glare)
+  - [x] The windows of the cars show the sky, as in the original: a mirror of 32x32 pixels, a quarter of it new for each picture, drawn over the glass. 0.1 to 0.3 ms in the emulator. Against Linux
+        in two races; 15 of 15 recordings equal; from the menu into a race with the memory of a PSP-1000, also with an older `psp.bfs`
+  - [x] Spectators: they are part of the stands and were there already
+  - [ ] Reflections in the paint (4 of 100 parts from the front, about 18 from the side, for twice the triangles of a car), how much of the sun is hidden (its glare)
   - [ ] Other tracks, a whole race and going back to the menu within the memory; replays end after two minutes instead of ten
   - [x] Controls (`port/psp/Controls.cpp`), saved games, HOME and `EBOOT.PBP`. In the emulator a quick race can be played from the menu with nothing but the pad, also with the memory of a PSP-1000. Until then only the recordings had run, which hid three things: a buffer that was packed while the loading screen moved (a crash), and the pictures for reflections that nothing draws there (26 seconds before the menu and 17 at the start of a race)
   - [x] Circle closes the pause menu, triangle deletes a profile, and the menus show the signs of the PSP's buttons, which `--psp-data` cuts out of a picture of the user's own copy

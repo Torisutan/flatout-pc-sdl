@@ -588,6 +588,29 @@ static bool CutButtons(const Bytes &file, Bytes &out)
 	return true;
 }
 
+// The sky that windows show, a side of a cube. The PSP has a mirror of 32x32 pixels for it, so 16x16 are enough
+static bool ShrinkSky(const Bytes &file, Bytes &out)
+{
+	enum { HEADER = 18, SIZE = 16 };
+	if (file.size() < HEADER || file[1] || file[2] != 2 || file[16] != 24)
+		return false;
+	const unsigned char *header = (const unsigned char *)&file[0];
+	const unsigned int width = header[12] | header[13] << 8, height = header[14] | header[15] << 8, start = HEADER + header[0], step = width / SIZE;
+	if (width != height || width % SIZE || !step || file.size() < start + width * height * 3)
+		return false;
+	Append(out, &file[0], HEADER);
+	out[0] = out[13] = out[15] = 0;
+	out[12] = out[14] = SIZE;
+	for (unsigned int i = 0; i < SIZE * SIZE * 3; i++)
+	{
+		unsigned int sum = 0;
+		for (unsigned int j = 0; j < step * step; j++)
+			sum += (unsigned char)file[start + ((i / 3 / SIZE * step + j / step) * width + i / 3 % SIZE * step + j % step) * 3 + i % 3];
+		out.push_back((sum + step * step / 2) / (step * step));
+	}
+	return true;
+}
+
 static unsigned int HashName(const std::string &name)	// 0x4ff670
 {
 	unsigned int hash = name.size();
@@ -691,14 +714,15 @@ bool MakePspData(const char *name)
 		}
 		int car, skin, length = 0;		// one that the menu reads whole
 		const bool isSkin = sscanf(i->c_str(), "data/cars/car_%d/skin%d.dds%n", &car, &skin, &length) == 2 && length == (int)i->size();
-		if (isPicture || isSkin)
+		const bool isSky = !i->compare(0, 28, "data/tracks/shared/cubemaps/") && i->size() > 4 && !i->compare(i->size() - 4, 4, ".tga");
+		if (isPicture || isSkin || isSky)
 		{
 			File file(i->c_str(), STREAM_READ | FILE_UNK8);
 			Bytes data(file.GetSize()), converted;
 			if (!data.empty())
 				file.Read(&data[0], data.size());
 			file.Close();
-			if (isSkin ? ConvertSkin(data, converted) : ConvertPicture(data, converted))
+			if (isSkin ? ConvertSkin(data, converted) : isSky ? ShrinkSky(data, converted) : ConvertPicture(data, converted))
 				files[*i].swap(converted);
 			continue;
 		}
