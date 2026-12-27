@@ -328,7 +328,12 @@ BOOL UnregisterClassA(LPCSTR, HINSTANCE) { return TRUE; }
 HWND CreateWindowExA(DWORD, LPCSTR, LPCSTR title, DWORD, int, int, int width, int height, HWND, HMENU, HINSTANCE, LPVOID)
 {
 	HWND window = new HWND__{ s_class.lpfnWndProc, s_className, width, height, NULL, NULL, false };
-	if (s_picture)
+#ifdef __PSP__
+	bool isShown = false;		// there are no windows, port/psp/Renderer.cpp has the whole screen
+#else
+	bool isShown = s_picture;
+#endif
+	if (isShown)
 	{
 		if (!SDL_Init(SDL_INIT_VIDEO))
 		{

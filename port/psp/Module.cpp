@@ -2,6 +2,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <malloc.h>
 #include <mutex>
 #include <unistd.h>
 #include <pspkernel.h>
@@ -53,8 +54,8 @@ extern "C" void *__wrap__malloc_r(struct _reent *reent, size_t size)
 	void *memory = __real__malloc_r(reent, size);
 	if (!memory && size)
 	{
-		char text[80];
-		sceIoWrite(2, text, snprintf(text, sizeof(text), "no memory for %u bytes\n", (unsigned)size));
+		char text[120];
+		sceIoWrite(2, text, snprintf(text, sizeof(text), "no memory for %u bytes, %d KB in use, from %p\n", (unsigned)size, _mallinfo_r(reent).uordblks / 1024, __builtin_return_address(0)));
 	}
 	return memory;
 }

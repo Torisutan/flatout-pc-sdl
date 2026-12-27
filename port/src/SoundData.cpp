@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <stdlib.h>
 #include <string.h>
 #include "Port.h"
 #include "SoundData.h"
@@ -37,6 +38,124 @@ public:
 	std::vector<short> m_samples;
 };
 
+static const short s_steps[89] = { 7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97, 107, 118,
+	130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494, 544, 598, 658, 724, 796, 876, 963, 1060, 1166, 1282, 1411, 1552, 1707,
+	1878, 2066, 2272, 2499, 2749, 3024, 3327, 3660, 4026, 4428, 4871, 5358, 5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899, 15289,
+	16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767 };
+static const signed char s_changes[8] = { -1, -1, -1, -1, 2, 4, 6, 8 };
+
+// IMA ADPCM in blocks of 36 bytes per side for 64 samples: the first sample and the step, then the sides take turns every 4 bytes
+class AdpcmSource : public SoundSource
+{
+public:
+	enum { BLOCK_SAMPLES = 64, BLOCK_SIZE = 36 };
+
+	void Get(unsigned int position, int &left, int &right) override
+	{
+		unsigned int number = position / BLOCK_SAMPLES;
+		Block &block = m_blocks[number & 1];
+		if (block.m_number != number)
+			Decode(block, number);
+		left = block.m_samples[0][position % BLOCK_SAMPLES];
+		right = block.m_samples[m_channels - 1][position % BLOCK_SAMPLES];
+	}
+	unsigned int GetRun(unsigned int position, const short *&left, const short *&right, int &step) override
+	{
+		int a, b;
+		Get(position, a, b);
+		const Block &block = m_blocks[position / BLOCK_SAMPLES & 1];
+		left = block.m_samples[0] + position % BLOCK_SAMPLES;
+		right = block.m_samples[m_channels - 1] + position % BLOCK_SAMPLES;
+		step = 1;
+		return BLOCK_SAMPLES - position % BLOCK_SAMPLES;
+	}
+
+	const unsigned char *m_data;
+
+protected:
+	static void Advance(int code, int &sample, int &index)
+	{
+		int step = s_steps[index], change = step >> 3;
+		if (code & 4) change += step;
+		if (code & 2) change += step >> 1;
+		if (code & 1) change += step >> 2;
+		sample = std::max(-32768, std::min(32767, code & 8 ? sample - change : sample + change));
+		index = std::max(0, std::min(88, index + s_changes[code & 7]));
+	}
+
+private:
+	struct Block { unsigned int m_number = 0xFFFFFFFF; short m_samples[2][BLOCK_SAMPLES]; };
+
+	void Decode(Block &block, unsigned int number)
+	{
+		const unsigned char *data = m_data + number * BLOCK_SIZE * m_channels;
+		block.m_number = number;
+		for (int side = 0; side < m_channels; side++)
+		{
+			const unsigned char *head = data + side * 4;
+			int sample = (short)Read16(head), index = std::min<int>(head[2], 88);
+			block.m_samples[side][0] = sample;
+			for (int i = 1; i < BLOCK_SAMPLES; i++)
+			{
+				int nibble = i - 1;
+				int code = data[(1 + nibble / 8) * 4 * m_channels + side * 4 + nibble % 8 / 2] >> (nibble & 1) * 4 & 15;
+				Advance(code, sample, index);
+				block.m_samples[side][i] = sample;
+			}
+		}
+	}
+
+	Block m_blocks[2];
+};
+
+#ifdef INTEGER_SOUND
+// A WAV file packed in the same way, to a quarter of its size
+class PackedSource : public AdpcmSource
+{
+public:
+	explicit PackedSource(const WaveSource &wave)
+	{
+		m_channels = wave.m_channels;
+		m_frequency = wave.m_frequency;
+		m_length = wave.m_length;
+		m_loopEnd = wave.m_loopEnd;
+		unsigned int numBlocks = (m_length + BLOCK_SAMPLES - 1) / BLOCK_SAMPLES;
+		m_packed.resize(numBlocks * BLOCK_SIZE * m_channels);
+		int indices[2] = { 0, 0 };
+		for (unsigned int block = 0; block < numBlocks; block++)
+		{
+			for (int side = 0; side < m_channels; side++)
+				Encode(wave, block, side, indices[side]);
+		}
+		m_data = m_packed.data();
+	}
+
+private:
+	void Encode(const WaveSource &wave, unsigned int block, int side, int &index)
+	{
+		unsigned char *data = &m_packed[block * BLOCK_SIZE * m_channels], *head = data + side * 4;
+		unsigned int start = block * BLOCK_SAMPLES;
+		int sample = wave.m_samples[start * m_channels + side];
+		head[0] = sample & 0xFF;
+		head[1] = sample >> 8 & 0xFF;
+		head[2] = index;
+		for (int i = 1; i < BLOCK_SAMPLES; i++)
+		{
+			unsigned int position = std::min(start + i, m_length - 1);
+			int rest = wave.m_samples[position * m_channels + side] - sample, step = s_steps[index], code = rest < 0 ? 8 : 0;
+			rest = abs(rest);
+			if (rest >= step) { code |= 4; rest -= step; }
+			if (rest >= step >> 1) { code |= 2; rest -= step >> 1; }
+			if (rest >= step >> 2) code |= 1;
+			Advance(code, sample, index);
+			int nibble = i - 1;
+			data[(1 + nibble / 8) * 4 * m_channels + side * 4 + nibble % 8 / 2] |= code << (nibble & 1) * 4;
+		}
+	}
+	std::vector<unsigned char> m_packed;
+};
+#endif
+
 SoundSource *ReadWave(const void *memory, unsigned int size)
 {
 	const unsigned char *data = (const unsigned char *)memory;
@@ -72,73 +191,20 @@ SoundSource *ReadWave(const void *memory, unsigned int size)
 	}
 	wave->m_loopEnd = wave->m_length;
 	if (wave->m_length && wave->m_frequency > 0)
+	{
+#ifdef INTEGER_SOUND
+		if (!wave->m_samples.empty())
+		{
+			SoundSource *packed = new PackedSource(*wave);
+			delete wave;
+			return packed;
+		}
+#endif
 		return wave;
+	}
 	delete wave;
 	return NULL;
 }
-
-// IMA ADPCM in blocks of 36 bytes per side for 64 samples: the first sample and the step, then the sides take turns every 4 bytes
-class AdpcmSource : public SoundSource
-{
-public:
-	enum { BLOCK_SAMPLES = 64, BLOCK_SIZE = 36 };
-
-	void Get(unsigned int position, int &left, int &right) override
-	{
-		unsigned int number = position / BLOCK_SAMPLES;
-		Block &block = m_blocks[number & 1];
-		if (block.m_number != number)
-			Decode(block, number);
-		left = block.m_samples[0][position % BLOCK_SAMPLES];
-		right = block.m_samples[m_channels - 1][position % BLOCK_SAMPLES];
-	}
-	unsigned int GetRun(unsigned int position, const short *&left, const short *&right, int &step) override
-	{
-		int a, b;
-		Get(position, a, b);
-		const Block &block = m_blocks[position / BLOCK_SAMPLES & 1];
-		left = block.m_samples[0] + position % BLOCK_SAMPLES;
-		right = block.m_samples[m_channels - 1] + position % BLOCK_SAMPLES;
-		step = 1;
-		return BLOCK_SAMPLES - position % BLOCK_SAMPLES;
-	}
-
-	const unsigned char *m_data;
-
-private:
-	struct Block { unsigned int m_number = 0xFFFFFFFF; short m_samples[2][BLOCK_SAMPLES]; };
-
-	void Decode(Block &block, unsigned int number)
-	{
-		static const short steps[89] = { 7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97, 107, 118,
-			130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494, 544, 598, 658, 724, 796, 876, 963, 1060, 1166, 1282, 1411, 1552, 1707,
-			1878, 2066, 2272, 2499, 2749, 3024, 3327, 3660, 4026, 4428, 4871, 5358, 5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899, 15289,
-			16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767 };
-		static const signed char changes[8] = { -1, -1, -1, -1, 2, 4, 6, 8 };
-		const unsigned char *data = m_data + number * BLOCK_SIZE * m_channels;
-		block.m_number = number;
-		for (int side = 0; side < m_channels; side++)
-		{
-			const unsigned char *head = data + side * 4;
-			int sample = (short)Read16(head), index = std::min<int>(head[2], 88);
-			block.m_samples[side][0] = sample;
-			for (int i = 1; i < BLOCK_SAMPLES; i++)
-			{
-				int nibble = i - 1;
-				int code = data[(1 + nibble / 8) * 4 * m_channels + side * 4 + nibble % 8 / 2] >> (nibble & 1) * 4 & 15;
-				int step = steps[index], change = step >> 3;
-				if (code & 4) change += step;
-				if (code & 2) change += step >> 1;
-				if (code & 1) change += step >> 2;
-				sample = std::max(-32768, std::min(32767, code & 8 ? sample - change : sample + change));
-				index = std::max(0, std::min(88, index + changes[code & 7]));
-				block.m_samples[side][i] = sample;
-			}
-		}
-	}
-
-	Block m_blocks[2];
-};
 
 SoundSource *ReadBank(const void *memory, unsigned int size)
 {

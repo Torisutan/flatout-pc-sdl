@@ -1,8 +1,761 @@
-// The picture on the PSP. Not there yet, the game runs without one.
-#include "../src/Resources.h"
+// The picture on the PSP. Its graphics chip has no shaders, but those of the game only do a few things: a color per vertex or light from above and from
+// the sun, times a texture, sometimes doubled. The chip can do this by itself, so each shader is reduced to which of these it does.
+//
+// The vertices stay where the game puts them and only change their order there: the chip wants the position last.
+#include <pspgu.h>
+#include <pspge.h>
+#include <pspdisplay.h>
+#include <pspkernel.h>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <vector>
+#include "../src/NullDevice.h"
+#include "../src/Pictures.h"
+#include "../src/Port.h"
+#include "../src/ShaderCode.h"
 #include "../src/Window.h"
 
-IDirect3DDevice9 *CreateGlDevice(HWND window, const D3DPRESENT_PARAMETERS &parameters) { return CreateNullDevice(window, parameters); }
+namespace
+{
+enum { WIDTH = 480, HEIGHT = 272, ROW = 512, SCREEN_SIZE = ROW * HEIGHT * 4, LIST_SIZE = 256 << 10, LARGEST_TEXTURE = 128 };
+unsigned int __attribute__((aligned(16))) s_list[LIST_SIZE / 4];
+
+struct Counts { unsigned int m_pictures, m_draws, m_skipped, m_triangles, m_vertices, m_converted, m_flushes; unsigned long long m_waited; } s_counts;
+
+// Hands over what is in the list, and waits until it is drawn
+void Flush()
+{
+	unsigned long long start = GetMachineClock();
+	sceGuFinish();
+	sceGuSync(GU_SYNC_FINISH, GU_SYNC_WHAT_DONE);
+	sceGuStart(GU_DIRECT, s_list);
+	s_counts.m_flushes++;
+	s_counts.m_waited += GetMachineClock() - start;
+}
+
+template <class T> struct Buffer : MemoryBuffer<T>
+{
+	explicit Buffer(UINT size) : MemoryBuffer<T>(size) {}
+	~Buffer() { Flush(); }
+	HRESULT Lock(UINT offset, UINT size, void **data, DWORD flags)
+	{
+		if ((flags & D3DLOCK_DISCARD) && m_used)
+		{
+			Flush();		// the chip may still read the old content
+			m_used = false;
+		}
+		return MemoryBuffer<T>::Lock(offset, size, data, flags);
+	}
+	bool m_used = false;
+};
+struct VertexBuffer : Buffer<IDirect3DVertexBuffer9>
+{
+	VertexBuffer(UINT size, DWORD usage) : Buffer(size), m_isDynamic(usage & D3DUSAGE_DYNAMIC) {}
+	HRESULT Lock(UINT offset, UINT size, void **data, DWORD flags)
+	{
+		if (m_isShort)
+		{
+			static bool s_isTold;
+			if (!s_isTold)
+				fprintf(stderr, "a packed vertex buffer is changed again\n");
+			s_isTold = true;
+			return D3DERR_INVALIDCALL;
+		}
+		return Buffer::Lock(offset, size, data, flags);
+	}
+	bool m_isDynamic, m_isShort = false;
+	float m_scale = 1.0f, m_start[3] = {}, m_coordinateScale = 1.0f, m_secondScale = 1.0f;	// of short vertices
+};
+typedef Buffer<IDirect3DIndexBuffer9> IndexBuffer;
+
+enum ColorSource { COLOR_WHITE, COLOR_VERTEX, COLOR_TINTED, COLOR_CONSTANT, COLOR_LIT };
+
+struct VertexShader : Counted<IDirect3DVertexShader9>
+{
+	explicit VertexShader(const ShaderCode &code)
+	{
+		for (const ShaderInstruction &instruction : code.m_instructions)
+		{
+			bool readsColor = false;
+			int constant = -1;
+			for (int i = 0; i < instruction.m_numSources; i++)
+			{
+				const ShaderSource &source = instruction.m_sources[i];
+				m_isSkinned |= source.m_relative;
+				readsColor |= source.m_file == FILE_INPUT && source.m_index == INPUT_COLOR;
+				if (source.m_file == FILE_CONSTANT)
+					constant = source.m_index;
+				m_usesLight |= source.m_file == FILE_CONSTANT && source.m_index == 19;
+			}
+			if (instruction.m_file == FILE_COLOR && instruction.m_index == 0)
+			{
+				m_color = readsColor ? instruction.m_op == OP_MUL ? COLOR_TINTED : COLOR_VERTEX : m_usesLight ? COLOR_LIT : COLOR_CONSTANT;
+				m_constant = constant;
+			}
+			if (instruction.m_file == FILE_COORDINATE && instruction.m_index == 0 && instruction.m_op == OP_ADD)
+				m_offset = constant;
+		}
+	}
+	ColorSource m_color = COLOR_WHITE;
+	int m_constant = -1, m_offset = -1;
+	bool m_isSkinned = false, m_usesLight = false;
+};
+
+struct PixelShader : Counted<IDirect3DPixelShader9>
+{
+	explicit PixelShader(const ShaderCode &code)
+	{
+		bool usesSun = false;
+		for (const ShaderInstruction &instruction : code.m_instructions)
+		{
+			m_hasTexture |= instruction.m_op == OP_TEX && instruction.m_index == 0;
+			for (int i = 0; i < instruction.m_numSources; i++)
+				usesSun |= instruction.m_sources[i].m_file == FILE_CONSTANT && instruction.m_sources[i].m_index == 2;
+			m_isDoubled |= instruction.m_shift == 1;
+		}
+		m_isDoubled &= !usesSun;	// there the light was halved before
+	}
+	bool m_hasTexture = false, m_isDoubled = false;
+};
+
+unsigned int SwapColor(unsigned int color) { return (color & 0xFF00FF00) | (color >> 16 & 0xFF) | (color & 0xFF) << 16; }
+unsigned int ToColor(const float *c)
+{
+	unsigned int color = 0;
+	for (int i = 0; i < 4; i++)
+		color |= (unsigned int)(max(0.0f, min(1.0f, c[i])) * 255.0f + 0.5f) << i * 8;
+	return color;
+}
+
+// The level of a texture that the chip gets, in its own format
+struct Texture : MemoryTexture
+{
+	Texture(UINT width, UINT height, UINT levels, DWORD usage, D3DFORMAT format, D3DPOOL pool) : MemoryTexture(width, height, levels, usage, format, pool)
+	{
+		m_isTarget = usage & D3DUSAGE_RENDERTARGET;
+		while (m_level + 1 < m_levels.m_count && max(m_levels.Get(m_level)->m_desc.Width, m_levels.Get(m_level)->m_desc.Height) > LARGEST_TEXTURE)
+			m_level++;
+	}
+	~Texture()
+	{
+		if (s_filling == this)
+			s_filling = NULL;
+		if (m_width)
+			Flush();
+	}
+	// The memory that the game fills is larger than what the chip gets, so only one texture at a time has it
+	void StartFilling()
+	{
+		if (s_filling && s_filling != this)
+			s_filling->Convert();
+		s_filling = this;
+		m_isReady = false;
+	}
+	HRESULT GetSurfaceLevel(UINT level, IDirect3DSurface9 **surface)
+	{
+		if (level == m_level && !m_isTarget)
+			StartFilling();
+		return MemoryTexture::GetSurfaceLevel(level, surface);
+	}
+	HRESULT LockRect(UINT level, D3DLOCKED_RECT *locked, const RECT *rect, DWORD flags)
+	{
+		MemorySurface *surface = m_levels.Get(level);
+		if (!surface)
+			return D3DERR_INVALIDCALL;
+		if (level == m_level)
+		{
+			if (!m_isTarget)
+				StartFilling();
+			return surface->LockRect(locked, rect, flags);
+		}
+		// Too large, or too small to be used
+		static std::vector<char> s_unused;
+		s_unused.resize(max(s_unused.size(), (size_t)surface->m_pitch * surface->GetNumRows()));
+		locked->Pitch = surface->m_pitch;
+		locked->pBits = s_unused.data() + (rect ? surface->m_compressed ? rect->top / 4 * surface->m_pitch + rect->left / 4 * surface->m_unitSize : rect->top * surface->m_pitch + rect->left * surface->m_unitSize : 0);
+		return D3D_OK;
+	}
+	bool Use()
+	{
+		if (m_isTarget)
+			return false;
+		if (!m_isReady && !Convert())
+			return false;
+		sceGuTexMode(m_format, 0, 0, 0);
+		sceGuTexImage(0, m_width, m_height, m_width, m_data.data());
+		return true;
+	}
+	bool Convert()
+	{
+		MemorySurface *surface = m_levels.Get(m_level);
+		if (surface->m_memory.empty())
+			return false;
+		if (m_width)
+			Flush();
+		if (s_filling == this)
+			s_filling = NULL;
+		m_width = surface->m_desc.Width;
+		m_height = surface->m_desc.Height;
+		if (surface->m_compressed && max(m_width, m_height) <= LARGEST_TEXTURE && min(m_width, m_height) >= 4)
+		{
+			// The same blocks in another order
+			m_data = surface->m_memory;
+			bool isShort = surface->m_unitSize == 8;
+			m_format = isShort ? GU_PSM_DXT1 : surface->m_desc.Format == D3DFMT_DXT2 || surface->m_desc.Format == D3DFMT_DXT3 ? GU_PSM_DXT3 : GU_PSM_DXT5;
+			for (size_t i = 0; i + surface->m_unitSize <= m_data.size(); i += surface->m_unitSize)
+			{
+				unsigned int block[4], *to = (unsigned int *)&m_data[i];
+				memcpy(block, to, surface->m_unitSize);
+				const unsigned int *color = isShort ? block : block + 2;
+				to[0] = color[1];
+				to[1] = color[0];
+				if (m_format == GU_PSM_DXT3)
+				{
+					to[2] = block[0];
+					to[3] = block[1];
+				}
+				else if (!isShort)
+				{
+					to[2] = block[0] >> 16 | block[1] << 16;
+					to[3] = block[1] >> 16 | block[0] << 16;
+				}
+			}
+		}
+		else
+		{
+			std::vector<unsigned char> pixels;
+			int step = 1;
+			while (max(m_width, m_height) / step > LARGEST_TEXTURE * 2)
+				step *= 2;
+			UINT width = max(m_width / step, 1u), height = max(m_height / step, 1u);
+			m_data.resize(width * height * 2);
+			unsigned short *to = (unsigned short *)m_data.data();
+			int strip = max(step, 4);		// rows that are decoded at a time
+			for (UINT y = 0; y < height; y++)
+			{
+				if (!(y * step % strip))
+					DecodePicture(surface->m_memory.data() + y * step / (surface->m_compressed ? 4 : 1) * surface->m_pitch, surface->m_desc.Format, surface->m_pitch, m_width, min(strip, m_height), NULL, pixels);
+				for (UINT x = 0; x < width; x++)
+				{
+					unsigned int sums[4] = { 0, 0, 0, 0 };
+					for (int j = 0; j < step; j++)
+					{
+						const unsigned char *from = &pixels[((y * step % strip + j) * m_width + x * step) * 4];
+						for (int i = 0; i < step * 4; i++)
+							sums[i & 3] += from[i];
+					}
+					int whole = step * step;
+					*to++ = sums[0] / whole >> 4 | (sums[1] / whole >> 4) << 4 | (sums[2] / whole >> 4) << 8 | (sums[3] / whole >> 4) << 12;
+				}
+			}
+			m_width = width;
+			m_height = height;
+			m_format = GU_PSM_4444;
+		}
+		std::vector<char>().swap(surface->m_memory);
+		sceKernelDcacheWritebackRange(m_data.data(), m_data.size());
+		m_isReady = true;
+		return true;
+	}
+
+	UINT m_level = 0;
+	int m_width = 0, m_height = 0, m_format = 0;
+	bool m_isTarget = false, m_isReady = false;
+	std::vector<char> m_data;
+	static Texture *s_filling;
+};
+Texture *Texture::s_filling;
+
+// Where the values of a vertex are, and the order that the chip wants
+struct Layout
+{
+	int m_position = -1, m_normal = -1, m_color = -1, m_coordinate = -1, m_second = -1, m_size = 0, m_type = 0;
+	bool m_isOnScreen = false;
+};
+Layout ReadLayout(const VertexDeclaration &declaration)
+{
+	Layout layout;
+	for (const D3DVERTEXELEMENT9 &element : declaration.m_elements)
+	{
+		int size = element.Type == D3DDECLTYPE_FLOAT2 ? 8 : element.Type == D3DDECLTYPE_FLOAT3 ? 12 : element.Type == D3DDECLTYPE_FLOAT4 ? 16 : 4;
+		layout.m_size = max(layout.m_size, element.Offset + size);
+		if (element.Usage == D3DDECLUSAGE_POSITION)
+			layout.m_position = element.Offset;
+		else if (element.Usage == D3DDECLUSAGE_NORMAL)
+			layout.m_normal = element.Offset;
+		else if (element.Usage == D3DDECLUSAGE_COLOR)
+			layout.m_color = element.Offset;
+		else if (element.Usage == D3DDECLUSAGE_TEXCOORD && !element.UsageIndex)
+			layout.m_coordinate = element.Offset;
+		else if (element.Usage == D3DDECLUSAGE_TEXCOORD)
+			layout.m_second = element.Offset;
+		else
+			layout.m_isOnScreen = true;
+	}
+	layout.m_type = GU_VERTEX_32BITF | GU_TRANSFORM_3D | (layout.m_normal >= 0 ? GU_NORMAL_32BITF : 0) | (layout.m_color >= 0 ? GU_COLOR_8888 : 0) | (layout.m_coordinate >= 0 ? GU_TEXTURE_32BITF : 0);
+	return layout;
+}
+
+struct Declaration : VertexDeclaration
+{
+	explicit Declaration(const D3DVERTEXELEMENT9 *elements) : VertexDeclaration(elements), m_layout(ReadLayout(*this)) {}
+	Layout m_layout;
+};
+
+int ToBlend(DWORD blend, bool isSource, unsigned int &fixed)
+{
+	fixed = 0;
+	switch (blend)
+	{
+	case D3DBLEND_ONE: fixed = 0xFFFFFF; return GU_FIX;
+	case D3DBLEND_SRCCOLOR: case D3DBLEND_DESTCOLOR: return isSource ? GU_DST_COLOR : GU_SRC_COLOR;
+	case D3DBLEND_INVSRCCOLOR: case D3DBLEND_INVDESTCOLOR: return isSource ? GU_ONE_MINUS_DST_COLOR : GU_ONE_MINUS_SRC_COLOR;
+	case D3DBLEND_SRCALPHA: return GU_SRC_ALPHA;
+	case D3DBLEND_INVSRCALPHA: return GU_ONE_MINUS_SRC_ALPHA;
+	case D3DBLEND_DESTALPHA: return GU_DST_ALPHA;
+	case D3DBLEND_INVDESTALPHA: return GU_ONE_MINUS_DST_ALPHA;
+	default: return GU_FIX;
+	}
+}
+int ToTest(DWORD function)
+{
+	static const int s_tests[9] = { GU_ALWAYS, GU_NEVER, GU_LESS, GU_EQUAL, GU_LEQUAL, GU_GREATER, GU_NOTEQUAL, GU_GEQUAL, GU_ALWAYS };
+	return s_tests[function < 9 ? function : 0];
+}
+void Switch(int state, bool on) { on ? sceGuEnable(state) : sceGuDisable(state); }
+
+struct GeDevice : NullDevice
+{
+	explicit GeDevice(const D3DPRESENT_PARAMETERS &parameters) : NullDevice(parameters)
+	{
+		m_screen = m_target;
+		m_states[D3DRS_ZENABLE] = m_states[D3DRS_ZWRITEENABLE] = 1;
+		m_states[D3DRS_COLORWRITEENABLE] = 15;
+		m_states[D3DRS_ZFUNC] = D3DCMP_LESSEQUAL;
+		m_states[D3DRS_CULLMODE] = D3DCULL_CCW;
+		m_states[D3DRS_SRCBLEND] = D3DBLEND_ONE;
+		m_states[D3DRS_DESTBLEND] = D3DBLEND_ZERO;
+		m_states[D3DRS_ALPHAFUNC] = D3DCMP_ALWAYS;
+		m_viewport = { 0, 0, parameters.BackBufferWidth, parameters.BackBufferHeight, 0.0f, 1.0f };
+		sceGuInit();
+		sceGuStart(GU_DIRECT, s_list);
+		sceGuDrawBuffer(GU_PSM_8888, (void *)0, ROW);
+		sceGuDispBuffer(WIDTH, HEIGHT, (void *)SCREEN_SIZE, ROW);
+		sceGuDepthBuffer((void *)(SCREEN_SIZE * 2), ROW);
+		sceGuOffset(2048 - WIDTH / 2, 2048 - HEIGHT / 2);
+		sceGuDepthRange(0, 65535);
+		sceGuEnable(GU_SCISSOR_TEST);
+		sceGuEnable(GU_CLIP_PLANES);
+		sceGuFrontFace(GU_CW);
+		sceGuShadeModel(GU_SMOOTH);
+		sceGuTexFilter(GU_LINEAR, GU_LINEAR);
+		sceGuTexScale(1.0f, 1.0f);
+		ScePspFMatrix4 identity = { { 1, 0, 0, 0 }, { 0, 1, 0, 0 }, { 0, 0, 1, 0 }, { 0, 0, 0, 1 } };
+		sceGuSetMatrix(GU_MODEL, &identity);
+		sceGuSetMatrix(GU_VIEW, &identity);
+		sceGuSetMatrix(GU_TEXTURE, &identity);
+		Flush();
+		sceGuDisplay(GU_TRUE);
+	}
+	~GeDevice()
+	{
+		sceGuFinish();
+		sceGuSync(GU_SYNC_FINISH, GU_SYNC_WHAT_DONE);
+		sceGuTerm();
+		g_pictureDevice = NULL;
+	}
+
+	HRESULT Present(const RECT *, const RECT *, HWND, const RGNDATA *)
+	{
+		Flush();
+		PictureDrawn();
+		m_drawn = sceGuSwapBuffers();
+		static const bool isWanted = getenv("FLATOUT_STATS") != NULL;
+		Counts &c = s_counts;
+		if (++c.m_pictures == 50)
+		{
+			float part = 1.0f / c.m_pictures;
+			if (isWanted)
+				fprintf(stderr, "a picture: %.0f draws, %.0f left out, %.0f triangles, %.0f vertices put in order, %.1f times waited, %.2f ms\n", c.m_draws * part, c.m_skipped * part,
+					c.m_triangles * part, c.m_converted * part, c.m_flushes * part, c.m_waited * part * 0.001f);
+			c = Counts();
+		}
+		return D3D_OK;
+	}
+	HRESULT GetFrontBufferData(UINT, IDirect3DSurface9 *surface)
+	{
+		D3DSURFACE_DESC desc;
+		D3DLOCKED_RECT locked;
+		surface->GetDesc(&desc);
+		if (desc.Format != D3DFMT_A8R8G8B8 || FAILED(surface->LockRect(&locked, NULL, 0)))
+			return D3DERR_INVALIDCALL;
+		Flush();
+		// Behind 0x40000000 is the same memory without cache
+		const unsigned int *from = (const unsigned int *)((char *)sceGeEdramGetAddr() + (m_drawn ? 0 : SCREEN_SIZE) + 0x40000000);
+		for (UINT y = 0; y < desc.Height; y++)
+		{
+			unsigned int *to = (unsigned int *)((char *)locked.pBits + y * locked.Pitch);
+			for (UINT x = 0; x < desc.Width; x++)
+				to[x] = SwapColor(from[y * HEIGHT / desc.Height * ROW + x * WIDTH / desc.Width]) | 0xFF000000;
+		}
+		return surface->UnlockRect();
+	}
+
+	HRESULT CreateTexture(UINT width, UINT height, UINT levels, DWORD usage, D3DFORMAT format, D3DPOOL pool, IDirect3DTexture9 **texture, HANDLE *)
+	{
+		*texture = new Texture(width, height, levels, usage, format, pool);
+		return D3D_OK;
+	}
+	HRESULT CreateVertexBuffer(UINT size, DWORD usage, DWORD, D3DPOOL, IDirect3DVertexBuffer9 **buffer, HANDLE *) { *buffer = new VertexBuffer(size, usage); return D3D_OK; }
+	HRESULT CreateIndexBuffer(UINT size, DWORD, D3DFORMAT, D3DPOOL, IDirect3DIndexBuffer9 **buffer, HANDLE *) { *buffer = new IndexBuffer(size); return D3D_OK; }
+	HRESULT CreateVertexDeclaration(const D3DVERTEXELEMENT9 *elements, IDirect3DVertexDeclaration9 **declaration) { *declaration = new Declaration(elements); return D3D_OK; }
+	HRESULT CreateVertexShader(const ShaderCode &code, IDirect3DVertexShader9 **shader) { *shader = new VertexShader(code); return D3D_OK; }
+	HRESULT CreatePixelShader(const ShaderCode &code, IDirect3DPixelShader9 **shader) { *shader = new PixelShader(code); return D3D_OK; }
+	HRESULT SetVertexDeclaration(IDirect3DVertexDeclaration9 *declaration) { SetReference(m_declaration, (Declaration *)declaration); return D3D_OK; }
+	HRESULT SetVertexShader(IDirect3DVertexShader9 *shader) { SetReference(m_vertexShader, (VertexShader *)shader); return D3D_OK; }
+	HRESULT SetPixelShader(IDirect3DPixelShader9 *shader) { SetReference(m_pixelShader, (PixelShader *)shader); return D3D_OK; }
+	HRESULT SetStreamSource(UINT, IDirect3DVertexBuffer9 *buffer, UINT offset, UINT stride)
+	{
+		SetReference(m_vertices, (VertexBuffer *)buffer);
+		m_offset = offset;
+		m_stride = stride;
+		return D3D_OK;
+	}
+	HRESULT SetIndices(IDirect3DIndexBuffer9 *buffer) { SetReference(m_indices, (IndexBuffer *)buffer); return D3D_OK; }
+	HRESULT SetRenderTarget(DWORD, IDirect3DSurface9 *surface)
+	{
+		D3DSURFACE_DESC desc;
+		SetReference(m_target, surface);
+		surface->GetDesc(&desc);
+		m_viewport = { 0, 0, desc.Width, desc.Height, 0.0f, 1.0f };
+		return D3D_OK;
+	}
+	HRESULT SetRenderState(D3DRENDERSTATETYPE state, DWORD value)
+	{
+		if (state < NUM_STATES && m_states[state] != value)
+		{
+			m_states[state] = value;
+			m_statesChanged = true;
+		}
+		return D3D_OK;
+	}
+	HRESULT GetRenderState(D3DRENDERSTATETYPE state, DWORD *value) { *value = state < NUM_STATES ? m_states[state] : 0; return D3D_OK; }
+	HRESULT SetSamplerState(DWORD sampler, D3DSAMPLERSTATETYPE type, DWORD value)
+	{
+		if (!sampler && type < NUM_SAMPLER_STATES)
+			m_sampler[type] = value;
+		return D3D_OK;
+	}
+	HRESULT GetSamplerState(DWORD sampler, D3DSAMPLERSTATETYPE type, DWORD *value) { *value = !sampler && type < NUM_SAMPLER_STATES ? m_sampler[type] : 0; return D3D_OK; }
+	HRESULT SetTexture(DWORD stage, IDirect3DBaseTexture9 *texture)
+	{
+		if (stage < 2)
+			SetReference(stage ? m_lightMap : m_texture, texture);
+		return D3D_OK;
+	}
+	HRESULT SetVertexShaderConstantF(UINT first, const float *values, UINT count)
+	{
+		if (first < NUM_CONSTANTS)
+			memcpy(m_constants[first], values, min(count, NUM_CONSTANTS - first) * 16);
+		return D3D_OK;
+	}
+	HRESULT SetPixelShaderConstantF(UINT first, const float *values, UINT count)
+	{
+		if (first < 8)
+			memcpy(m_pixelConstants[first], values, min(count, 8 - first) * 16);
+		return D3D_OK;
+	}
+
+	void UseViewport()
+	{
+		int x = m_viewport.X * WIDTH / m_parameters.BackBufferWidth, width = m_viewport.Width * WIDTH / m_parameters.BackBufferWidth;
+		int y = m_viewport.Y * HEIGHT / m_parameters.BackBufferHeight, height = m_viewport.Height * HEIGHT / m_parameters.BackBufferHeight;
+		sceGuViewport(2048 - WIDTH / 2 + x + width / 2, 2048 - HEIGHT / 2 + y + height / 2, width, height);
+		sceGuScissor(x, y, x + width, y + height);
+	}
+	HRESULT Clear(DWORD, const RECT *, DWORD flags, D3DCOLOR color, float z, DWORD)
+	{
+		if (m_target != m_screen)
+			return D3D_OK;
+		UseViewport();
+		sceGuClearColor(SwapColor(color));
+		sceGuClearDepth((int)(z * 65535.0f));
+		sceGuClear((flags & D3DCLEAR_TARGET ? GU_COLOR_BUFFER_BIT : 0) | (flags & D3DCLEAR_ZBUFFER ? GU_DEPTH_BUFFER_BIT : 0));
+		m_statesChanged = true;
+		return D3D_OK;
+	}
+	void UseStates()
+	{
+		if (!m_statesChanged)
+			return;
+		m_statesChanged = false;
+		Switch(GU_DEPTH_TEST, m_states[D3DRS_ZENABLE]);
+		sceGuDepthFunc(ToTest(m_states[D3DRS_ZFUNC]));
+		sceGuDepthMask(!m_states[D3DRS_ZWRITEENABLE] || !m_states[D3DRS_ZENABLE]);
+		Switch(GU_CULL_FACE, m_states[D3DRS_CULLMODE] != D3DCULL_NONE);
+		sceGuFrontFace(m_states[D3DRS_CULLMODE] == D3DCULL_CW ? GU_CCW : GU_CW);
+		Switch(GU_BLEND, m_states[D3DRS_ALPHABLENDENABLE]);
+		unsigned int sourceFixed, targetFixed;
+		int source = ToBlend(m_states[D3DRS_SRCBLEND], true, sourceFixed), target = ToBlend(m_states[D3DRS_DESTBLEND], false, targetFixed);
+		sceGuBlendFunc(GU_ADD, source, target, sourceFixed, targetFixed);
+		Switch(GU_ALPHA_TEST, m_states[D3DRS_ALPHATESTENABLE]);
+		sceGuAlphaFunc(ToTest(m_states[D3DRS_ALPHAFUNC]), m_states[D3DRS_ALPHAREF] & 0xFF, 0xFF);
+		DWORD written = m_states[D3DRS_COLORWRITEENABLE];
+		sceGuPixelMask((written & 1 ? 0 : 0xFF) | (written & 2 ? 0 : 0xFF00) | (written & 4 ? 0 : 0xFF0000) | (written & 8 ? 0 : 0xFF000000));
+	}
+	// The matrix of the shader has the rows as constants, and a depth from 0 to 1. The chip wants the columns, and -1 to 1
+	void UseMatrix()
+	{
+		const float (&c)[NUM_CONSTANTS][4] = m_constants;
+		ScePspFMatrix4 matrix;
+		float *to = &matrix.x.x;
+		for (int i = 0; i < 4; i++, to += 4)
+		{
+			to[0] = c[0][i];
+			to[1] = c[1][i];
+			to[2] = c[2][i] * 2.0f - c[3][i];
+			to[3] = c[3][i];
+		}
+		// Short positions are from -1 to 1 for the chip
+		if (m_vertices->m_isShort)
+		{
+			float *columns = &matrix.x.x;
+			for (int i = 0; i < 4; i++)
+			{
+				for (int k = 0; k < 3; k++)
+				{
+					columns[12 + i] += columns[k * 4 + i] * m_vertices->m_start[k];
+					columns[k * 4 + i] *= m_vertices->m_scale;
+				}
+			}
+		}
+		sceGuSetMatrix(GU_PROJECTION, &matrix);
+	}
+	// A direction of the world as the object sees it, so that the normals can stay as they are
+	void UseLight(int number, const float *direction, const float *color)
+	{
+		ScePspFVector3 local;
+		for (int i = 0; i < 3; i++)
+			(&local.x)[i] = m_constants[4][i] * direction[0] + m_constants[5][i] * direction[1] + m_constants[6][i] * direction[2];
+		sceGuLight(number, GU_DIRECTIONAL, GU_DIFFUSE, &local);
+		sceGuLightColor(number, GU_DIFFUSE, ToColor(color));
+		sceGuEnable(GU_LIGHT0 + number);
+	}
+	void UseColor(const VertexShader &shader)
+	{
+		static const float s_up[3] = { 0.0f, 1.0f, 0.0f };
+		bool isLit = shader.m_color == COLOR_LIT || shader.m_color == COLOR_TINTED;
+		Switch(GU_LIGHTING, isLit);
+		if (shader.m_color == COLOR_LIT)
+		{
+			sceGuColorMaterial(0);
+			sceGuMaterial(GU_AMBIENT | GU_DIFFUSE, 0xFFFFFFFF);
+			sceGuAmbient(ToColor(m_constants[19]) | 0xFF000000);
+			UseLight(0, s_up, m_constants[18]);
+			UseLight(1, m_constants[20], m_constants[21]);
+		}
+		else if (shader.m_color == COLOR_TINTED)
+		{
+			sceGuDisable(GU_LIGHT0);
+			sceGuDisable(GU_LIGHT1);
+			sceGuColorMaterial(GU_AMBIENT);
+			sceGuAmbient(ToColor(m_constants[shader.m_constant]));
+		}
+		else
+			sceGuColor(shader.m_color == COLOR_CONSTANT && shader.m_constant >= 0 ? ToColor(m_constants[shader.m_constant]) : 0xFFFFFFFF);
+	}
+	// What never changes gets 16 instead of 24 to 40 bytes for each vertex, with whole numbers for coordinates and position. False: it cannot.
+	// The coordinates in the light map go as a normal, from which the chip can make coordinates as well. The real normal is only for the shine of wet ground
+	enum { SHORT_VERTEX = 16 };
+	struct ShortVertex { unsigned short m_u, m_v; unsigned int m_color; short m_position[4]; };
+	struct ShortLitVertex { unsigned short m_u, m_v; short m_second[3], m_position[3]; };
+	bool Pack(VertexBuffer &buffer, const Layout &layout)
+	{
+		UINT count = buffer.m_memory.size() / layout.m_size;
+		if (buffer.m_isDynamic || layout.m_coordinate < 0 || (layout.m_second < 0 && (layout.m_color < 0 || layout.m_normal >= 0)) || buffer.m_changedFrom || !count)
+			return false;
+		const char *vertices = buffer.m_memory.data();
+		float least[5], most[5], farthest = 0.001f;
+		for (UINT i = 0; i < count; i++)
+		{
+			const float *position = (const float *)(vertices + i * layout.m_size + layout.m_position), *coordinates = (const float *)(vertices + i * layout.m_size + layout.m_coordinate);
+			for (int k = 0; k < 5; k++)
+			{
+				float value = k < 3 ? position[k] : coordinates[k - 3];
+				least[k] = i ? min(least[k], value) : value;
+				most[k] = i ? max(most[k], value) : value;
+			}
+			if (layout.m_second >= 0)
+			{
+				const float *second = (const float *)(vertices + i * layout.m_size + layout.m_second);
+				farthest = max(farthest, max(fabsf(second[0]), fabsf(second[1])));
+			}
+		}
+		// A texture repeats, so whole numbers can be taken away
+		float first[2] = { floorf(least[3]), floorf(least[4]) }, range = max(most[3] - first[0], most[4] - first[1]);
+		if (layout.m_second < 0 && !(range <= 64.0f))
+			return false;
+		buffer.m_coordinateScale = max(range, 1.0f) * (32768.0f / 65535.0f);
+		buffer.m_secondScale = farthest;
+		for (int k = 0; k < 3; k++)
+		{
+			buffer.m_start[k] = (least[k] + most[k]) * 0.5f;
+			buffer.m_scale = k ? max(buffer.m_scale, most[k] - least[k]) : max(most[k] - least[k], 0.001f);
+		}
+		buffer.m_scale *= 0.5f * (32768.0f / 32767.0f);
+		char *out = buffer.m_memory.data();
+		for (UINT i = 0; i < count; i++, out += SHORT_VERTEX)
+		{
+			char from[64];
+			memcpy(from, vertices + i * layout.m_size, layout.m_size);
+			const float *coordinates = (const float *)(from + layout.m_coordinate), *position = (const float *)(from + layout.m_position);
+			unsigned short u = (unsigned short)((coordinates[0] - first[0]) / buffer.m_coordinateScale * 32768.0f), v = (unsigned short)((coordinates[1] - first[1]) / buffer.m_coordinateScale * 32768.0f);
+			short place[3];
+			for (int k = 0; k < 3; k++)
+				place[k] = (short)lrintf((position[k] - buffer.m_start[k]) / buffer.m_scale * 32768.0f);
+			if (layout.m_second >= 0)
+			{
+				const float *second = (const float *)(from + layout.m_second);
+				*(ShortLitVertex *)out = { u, v, { (short)lrintf(second[0] / farthest * 32767.0f), (short)lrintf(second[1] / farthest * 32767.0f), 0 }, { place[0], place[1], place[2] } };
+			}
+			else
+				*(ShortVertex *)out = { u, v, SwapColor(*(const unsigned int *)(from + layout.m_color)), { place[0], place[1], place[2], 0 } };
+		}
+		std::vector<char>(buffer.m_memory.begin(), buffer.m_memory.begin() + count * SHORT_VERTEX).swap(buffer.m_memory);
+		buffer.m_isShort = true;
+		buffer.m_changedFrom = ~0u;
+		buffer.m_changedTo = 0;
+		s_counts.m_converted += count;
+		sceKernelDcacheWritebackRange(buffer.m_memory.data(), buffer.m_memory.size());
+		return true;
+	}
+	void PutInOrder(VertexBuffer &buffer, const Layout &layout)
+	{
+		if (!buffer.m_used && Pack(buffer, layout))
+			return;
+		UINT size = layout.m_size, from = buffer.m_changedFrom / size * size, to = min(buffer.m_changedTo, (UINT)buffer.m_memory.size());
+		buffer.m_changedFrom = ~0u;
+		buffer.m_changedTo = 0;
+		for (UINT place = from; place + size <= to; place += size)
+		{
+			unsigned int vertex[16], *out = (unsigned int *)&buffer.m_memory[place];
+			memcpy(vertex, out, size);
+			if (layout.m_coordinate >= 0)
+			{
+				*out++ = vertex[layout.m_coordinate / 4];
+				*out++ = vertex[layout.m_coordinate / 4 + 1];
+			}
+			if (layout.m_color >= 0)
+				*out++ = SwapColor(vertex[layout.m_color / 4]);
+			if (layout.m_normal >= 0)
+			{
+				memcpy(out, vertex + layout.m_normal / 4, 12);
+				out += 3;
+			}
+			memcpy(out, vertex + layout.m_position / 4, 12);
+			s_counts.m_converted++;
+		}
+		sceKernelDcacheWritebackRange(&buffer.m_memory[from], to - from);
+	}
+
+	HRESULT Draw(D3DPRIMITIVETYPE type, int firstVertex, UINT firstIndex, UINT count, bool isIndexed)
+	{
+		s_counts.m_draws++;
+		if (m_target != m_screen || !m_declaration || !m_vertices || !m_vertexShader || !m_pixelShader || m_vertexShader->m_isSkinned || (isIndexed && !m_indices))
+		{
+			s_counts.m_skipped++;
+			return D3D_OK;
+		}
+		const Layout &layout = m_declaration->m_layout;
+		Texture *texture = m_pixelShader->m_hasTexture && m_texture && m_texture->GetType() == D3DRTYPE_TEXTURE ? (Texture *)m_texture : NULL;
+		if (layout.m_isOnScreen || (m_pixelShader->m_hasTexture && (!texture || !texture->Use())))
+		{
+			s_counts.m_skipped++;
+			return D3D_OK;
+		}
+		if (sceGuCheckList() > LIST_SIZE - 4096)
+			Flush();
+		if (m_vertices->m_changedFrom < m_vertices->m_changedTo)
+			PutInOrder(*m_vertices, layout);
+		m_vertices->m_used = true;
+		UseViewport();
+		UseStates();
+		UseMatrix();
+		UseColor(*m_vertexShader);
+		Switch(GU_TEXTURE_2D, texture != NULL);
+		if (texture)
+		{
+			sceGuTexFunc(GU_TFX_MODULATE, GU_TCC_RGBA);
+			Switch(GU_FRAGMENT_2X, m_pixelShader->m_isDoubled);
+			sceGuTexWrap(m_sampler[D3DSAMP_ADDRESSU] == D3DTADDRESS_CLAMP ? GU_CLAMP : GU_REPEAT, m_sampler[D3DSAMP_ADDRESSV] == D3DTADDRESS_CLAMP ? GU_CLAMP : GU_REPEAT);
+			const float *offset = m_vertexShader->m_offset >= 0 ? m_constants[m_vertexShader->m_offset] : NULL;
+			float scale = m_vertices->m_isShort ? m_vertices->m_coordinateScale : 1.0f;
+			sceGuTexScale(scale, scale);
+			sceGuTexOffset(offset ? offset[0] : 0.0f, offset ? offset[1] : 0.0f);
+		}
+		static const int s_types[7] = { 0, GU_POINTS, GU_LINES, GU_LINE_STRIP, GU_TRIANGLES, GU_TRIANGLE_STRIP, GU_TRIANGLE_FAN };
+		static const int s_perPrimitive[7] = { 0, 1, 2, 1, 3, 1, 1 }, s_more[7] = { 0, 0, 0, 1, 0, 2, 2 };
+		UINT numVertices = count * s_perPrimitive[type] + s_more[type];
+		s_counts.m_triangles += count;
+		const void *indices = NULL;
+		if (isIndexed)
+		{
+			indices = &m_indices->m_memory[firstIndex * 2];
+			if (m_indices->m_changedFrom < m_indices->m_changedTo)
+			{
+				sceKernelDcacheWritebackRange(&m_indices->m_memory[m_indices->m_changedFrom], m_indices->m_changedTo - m_indices->m_changedFrom);
+				m_indices->m_changedFrom = ~0u;
+				m_indices->m_changedTo = 0;
+			}
+			m_indices->m_used = true;
+		}
+		int size = m_vertices->m_isShort ? SHORT_VERTEX : layout.m_size;
+		int format = m_vertices->m_isShort ? GU_TEXTURE_16BIT | (layout.m_second >= 0 ? GU_NORMAL_16BIT : GU_COLOR_8888) | GU_VERTEX_16BIT | GU_TRANSFORM_3D : layout.m_type;
+		const char *vertices = m_vertices->m_memory.data() + m_offset / layout.m_size * size + firstVertex * size;
+		format |= isIndexed ? GU_INDEX_16BIT : 0;
+		sceGuDrawArray(s_types[type], format, numVertices, indices, vertices);
+		if (layout.m_second >= 0 && m_vertices->m_isShort && m_lightMap && m_lightMap->GetType() == D3DRTYPE_TEXTURE && ((Texture *)m_lightMap)->Use())
+		{
+			// Once more, times the light
+			float scale = m_vertices->m_secondScale * (32768.0f / 32767.0f);
+			ScePspFMatrix4 matrix = { { scale, 0, 0, 0 }, { 0, scale, 0, 0 }, { 0, 0, 0, 0 }, { 0, 0, 1, 1 } };
+			sceGuSetMatrix(GU_TEXTURE, &matrix);
+			sceGuTexMapMode(GU_TEXTURE_MATRIX, 0, 0);
+			sceGuTexProjMapMode(GU_NORMAL);
+			sceGuTexScale(1.0f, 1.0f);
+			sceGuTexOffset(0.0f, 0.0f);
+			sceGuTexWrap(GU_CLAMP, GU_CLAMP);
+			sceGuEnable(GU_BLEND);
+			sceGuBlendFunc(GU_ADD, GU_DST_COLOR, GU_FIX, 0, 0);
+			sceGuDepthFunc(GU_EQUAL);
+			sceGuDrawArray(s_types[type], format, numVertices, indices, vertices);
+			sceGuTexMapMode(GU_TEXTURE_COORDS, 0, 0);
+			m_statesChanged = true;
+			s_counts.m_triangles += count;
+		}
+		return D3D_OK;
+	}
+	HRESULT DrawPrimitive(D3DPRIMITIVETYPE type, UINT first, UINT count) { return Draw(type, first, 0, count, false); }
+	HRESULT DrawIndexedPrimitive(D3DPRIMITIVETYPE type, INT base, UINT, UINT, UINT first, UINT count) { return Draw(type, base, first, count, true); }
+
+	enum { NUM_STATES = 256, NUM_SAMPLER_STATES = 16, NUM_CONSTANTS = 96 };
+	DWORD m_states[NUM_STATES] = {}, m_sampler[NUM_SAMPLER_STATES] = {};
+	bool m_statesChanged = true;
+	float m_constants[NUM_CONSTANTS][4] = {}, m_pixelConstants[8][4] = {};
+	IDirect3DSurface9 *m_screen;
+	Declaration *m_declaration = NULL;
+	VertexShader *m_vertexShader = NULL;
+	PixelShader *m_pixelShader = NULL;
+	VertexBuffer *m_vertices = NULL;
+	IndexBuffer *m_indices = NULL;
+	IDirect3DBaseTexture9 *m_texture = NULL, *m_lightMap = NULL;
+	UINT m_offset = 0, m_stride = 0;
+	void *m_drawn = NULL;		// where the next picture goes, the one before is shown
+};
+}
+
+IDirect3DDevice9 *CreateGlDevice(HWND, const D3DPRESENT_PARAMETERS &parameters) { return new GeDevice(parameters); }
 IDirect3DDevice9 *CreateGpuDevice(const D3DPRESENT_PARAMETERS &parameters) { return CreateNullDevice(NULL, parameters); }
 bool OpenGpuWindow(SDL_Window *) { return false; }
 bool SetGpuVsync(bool) { return false; }
