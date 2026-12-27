@@ -3,6 +3,7 @@
 #include "materials.h"	// port
 #include "File.h"
 #include "Image.h"
+#include "pspvertices.h"	// port
 #include "RenderDevice.h"
 #include "textures.h"	// port
 
@@ -356,6 +357,13 @@ bool DeviceTexture::Load(int face, int level, const RECT *rect, const void *pixe
 	return result;
 }
 
+#ifdef __PSP__	// port
+static void ReadFile(void *file, void *to, int size)
+{
+	((File *)file)->Read(to, size);
+}
+#endif
+
 // FUNCTION: FLATOUT 0x00509fe0
 // name: inferred - all faces and levels from a DDS file, behind its header. The levels that are larger than the texture are left out.
 // Without compression the second half takes "& 3" where the first has "& ~3", so the exe gets a wrong pitch there
@@ -471,6 +479,16 @@ bool DeviceTexture::LoadLevels(const DDSURFACEDESC2 &desc, File *file)
 				{
 					result = E_FAIL;
 					D3DLOCKED_RECT locked;
+#ifdef __PSP__	// port
+					if (m_unk8 == TEXTURE_2D && PortReadPicture((IDirect3DTexture9 *)m_texture, level, ReadFile, file))
+					{
+						if (width > 1)
+							width >>= 1;
+						if (height > 1)
+							height >>= 1;
+						continue;
+					}
+#endif
 					switch (m_unk8)
 					{
 					case TEXTURE_2D:

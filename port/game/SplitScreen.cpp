@@ -2,6 +2,7 @@
 // Everything else (menu with the cars, views, displays, results) is the original's.
 #include <string.h>
 #include <strings.h>
+#include "File.h"
 #include "SplitScreen.h"
 #include "Controller.h"
 #include "ForceFeedback.h"
@@ -189,8 +190,29 @@ void ExtendScript(LuaState &state, const char *fileName)
 		if (*c == '/' || *c == '\\')
 			name = c + 1;
 	}
+#ifdef __PSP__
+	// The signs of the buttons. Every copy of the game has those of the consoles in a picture that the version for the PC does not use, --psp-data cuts them out
+	if (strcasecmp(name, "mainmenu.bed") == 0 && FileExists("data/menu/psp_buttons.dds", 0))
+	{
+		state.RunString(
+			"if menucommon and SubImage then\n"
+			"	local size = { 64, 32 }\n"
+			"	menucommon.okbutton = SubImage(\"psp_cross\", \"psp_buttons.tga\", { 2, 0, 18, 18 }, size)\n"
+			"	menucommon.backbutton = SubImage(\"psp_circle\", \"psp_buttons.tga\", { 20, 0, 18, 18 }, size)\n"
+			"	menucommon.helpbutton = SubImage(\"psp_triangle\", \"psp_buttons.tga\", { 38, 0, 18, 18 }, size)\n"
+			"	menucommon.del = menucommon.helpbutton\n"
+			"end\n");
+	}
+#endif
 	if (strcasecmp(name, "multiplayer.bed") != 0)
 		return;
+#ifdef __PSP__
+	// One device has the controls for one player and no connection to others yet, only taking turns is left
+	state.RunString(
+		"for i = table.getn(menu_multiplayer.items), 1, -1 do\n"
+		"	if menu_multiplayer.items[i][1] == MULTIPLAYER_NETWORK then table.remove(menu_multiplayer.items, i) end\n"
+		"end\n");
+#else
 	// As the script does it for the consoles, unless a changed file has the entry already
 	state.RunString(
 		"if menu_multiplayer and MULTIPLAYER_SPLIT then\n"
@@ -220,4 +242,5 @@ void ExtendScript(LuaState &state, const char *fileName)
 		"		end })\n"
 		"	end\n"
 		"end\n");
+#endif
 }

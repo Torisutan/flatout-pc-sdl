@@ -712,10 +712,28 @@ struct Texture : MemoryTexture
 		sceGuTexImage(0, width, m_height >> isSmall, width, piece.m_size ? piece.m_memory : m_data.data());
 		return true;
 	}
-	bool Convert()
+	// The same blocks, only in another order
+	bool IsKept(const MemorySurface &surface) const
+	{
+		const UINT width = surface.m_desc.Width, height = surface.m_desc.Height;
+		return surface.m_compressed && max(width, height) <= (m_level ? LARGEST_MAP : LARGEST_TEXTURE) && min(width, height) >= 4;
+	}
+	bool ReadPicture(UINT level, ReadBytes read, void *file)
+	{
+		const MemorySurface *surface = m_levels.Get(level);
+		if (level != m_level || m_isTarget || !surface->m_compressed || IsKept(*surface) || max(surface->m_desc.Width, surface->m_desc.Height) <= LARGEST_PICTURE)
+			return false;
+		if (s_filling && s_filling != this)
+			s_filling->Convert();
+		m_isReady = false;
+		std::vector<char>().swap(s_unused);
+		return Convert(read, file);
+	}
+	// read: where the picture comes from, when it is not in the memory of the level
+	bool Convert(ReadBytes read = NULL, void *file = NULL)
 	{
 		MemorySurface *surface = m_levels.Get(m_level);
-		if (surface->m_memory.empty())
+		if (surface->m_memory.empty() && !read)
 			return false;
 		if (m_width)
 			Flush();
@@ -725,15 +743,15 @@ struct Texture : MemoryTexture
 		m_width = surface->m_desc.Width;
 		m_height = surface->m_desc.Height;
 		std::vector<char> small;
-		if (surface->m_compressed && max(m_width, m_height) <= (m_level ? LARGEST_MAP : LARGEST_TEXTURE) && min(m_width, m_height) >= 4)
+		if (IsKept(*surface))
 		{
-			// The same blocks in another order
 			m_data = surface->m_memory;
 			m_format = surface->m_unitSize == 8 ? GU_PSM_DXT1 : surface->m_desc.Format == D3DFMT_DXT2 || surface->m_desc.Format == D3DFMT_DXT3 ? GU_PSM_DXT3 : GU_PSM_DXT5;
 		}
 		else
 		{
 			std::vector<unsigned char> pixels;
+			std::vector<char> blocks;		// those that are decoded at a time
 			int step = 1;
 			while (max(m_width, m_height) / step > LARGEST_PICTURE)
 				step *= 2;
@@ -760,6 +778,12 @@ struct Texture : MemoryTexture
 					const UINT place = min(y * 256 * m_height / height, (m_height - 1) * 256);
 					down = place % 256;
 					DecodePicture(surface->m_memory.data() + place / 256 * surface->m_pitch, surface->m_desc.Format, surface->m_pitch, m_width, min(2u, m_height - place / 256), NULL, pixels);
+				}
+				else if (read && !(y * step % strip))
+				{
+					blocks.resize(strip / 4 * surface->m_pitch);
+					read(file, blocks.data(), blocks.size());
+					DecodePicture(blocks.data(), surface->m_desc.Format, surface->m_pitch, m_width, strip, NULL, pixels);
 				}
 				else if (!(y * step % strip))
 					DecodePicture(surface->m_memory.data() + y * step / (surface->m_compressed ? 4 : 1) * surface->m_pitch, surface->m_desc.Format, surface->m_pitch, m_width, min(strip, m_height), NULL, pixels);
@@ -2282,6 +2306,12 @@ void GetKeptCoordinates(IDirect3DVertexBuffer9 *source, const void *vertex, floa
 	const VertexBuffer &buffer = *(const VertexBuffer *)source;
 	for (int i = 0; i < 2; i++)
 		coordinates[i] = buffer.m_coordinateStart[i] + ((const unsigned short *)vertex)[i] / 32768.0f * buffer.m_coordinateScale;
+}
+
+bool PortReadPicture(IDirect3DTexture9 *texture, unsigned int level, ReadBytes read, void *file)
+{
+	// Without a picture the textures are those of the device that draws nothing
+	return s_thread >= 0 && ((Texture *)texture)->ReadPicture(level, read, file);
 }
 
 IDirect3DDevice9 *CreateGlDevice(HWND, const D3DPRESENT_PARAMETERS &parameters)

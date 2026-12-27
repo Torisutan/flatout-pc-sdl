@@ -184,7 +184,7 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
   - [x] No more hitches of 60 to 140 ms when a race starts on the Pi: SDL takes memory in blocks of 16 or 64 MB, which cost 20 to 90 ms there. Discarded buffers are used again, and textures go to the
         card while the race is loaded. In three races no picture took more than 21 ms of work after the first second, and 60 pictures a second were shown at 640x480. The first picture
         of a race takes 140 ms, 20 to 40 ms more than before. The first race after an installation also compiles the shaders, with pictures of up to 38 ms
-- **Button symbols that follow the input**: Xbox or PlayStation symbols as soon as a button of such a gamepad is pressed, Enter and Esc again with the keyboard.
+- **Button symbols that follow the input**: Xbox or PlayStation symbols as soon as a button of such a gamepad is pressed, Enter and Esc again with the keyboard. Every copy of the game has these symbols in `data/menu/menucommon.dds`.
   SDL knows the kind of gamepad, and the game knows which controller was used last. What is still in the game files and what has to be drawn:
   [HIDDEN_FEATURES.md](HIDDEN_FEATURES.md)
 - **Splitscreen for four players**
@@ -262,7 +262,9 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
   - [ ] Drivers and spectators, reflections of the cars, shadows, pictures that the game draws for itself
   - [ ] Other tracks, a whole race and going back to the menu within the memory; replays end after two minutes instead of ten
   - [x] Controls (`port/psp/Controls.cpp`), saved games, HOME and `EBOOT.PBP`. In the emulator a quick race can be played from the menu with nothing but the pad, also with the memory of a PSP-1000. Until then only the recordings had run, which hid three things: a buffer that was packed while the loading screen moved (a crash), and the pictures for reflections that nothing draws there (26 seconds before the menu and 17 at the start of a race)
-  - [ ] Circle closes the pause menu, the signs of the buttons instead of ENTER and ESC, open files after sleep mode
+  - [x] Circle closes the pause menu, triangle deletes a profile, and the menus show the signs of the PSP's buttons, which `--psp-data` cuts out of a picture of the user's own copy
+  - [x] A second race after the first one with the memory of a PSP-1000: large pictures are read a few rows at a time
+  - [ ] Open files after sleep mode, network play
   - [ ] Loading takes 21 seconds to the menu and 14 to a race in the emulator, without the memory stick
   - [ ] A test on a real PSP
 - **Other systems**: more ARM machines, then consoles such as the Wii, which needs another renderer and the other byte order

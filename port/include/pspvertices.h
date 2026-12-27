@@ -46,4 +46,10 @@ void *KeepVertices(IDirect3DVertexBuffer9 *buffer, DWORD format, UINT offset, co
 void KeptVerticesChanged(const void *vertices, UINT size);
 void GetKeptCoordinates(IDirect3DVertexBuffer9 *buffer, const void *vertex, float *coordinates);
 
+// A level of a compressed picture that the chip gets smaller, straight out of the file and a few rows at a time: as a whole it takes up to 512 KB in one
+// piece, which there may not be after the first race. False: nothing is read, the game has to fill the level. In port/psp/Renderer.cpp
+struct IDirect3DTexture9;
+typedef void (*ReadBytes)(void *file, void *to, int size);
+bool PortReadPicture(IDirect3DTexture9 *texture, unsigned int level, ReadBytes read, void *file);
+
 #endif

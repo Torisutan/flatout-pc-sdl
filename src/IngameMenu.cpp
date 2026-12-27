@@ -609,6 +609,10 @@ int IngameMenu::UpdatePause()
 		m_selectedItem = 0;
 	if (g_controllerManager->IsMenuActionPressed(MENUACTION_OK) || g_controllerManager->IsMenuActionPressed(MENUACTION_START))
 		state = m_itemStates[m_selectedItem];
+#ifdef __PSP__	// port: circle goes back everywhere
+	if (g_controllerManager->IsMenuActionPressed(MENUACTION_BACK))
+		state = INGAMEMENU_NONE;
+#endif
 	if (state == INGAMEMENU_PAUSE)
 		DrawItems(m_selectedItem, 0.0f, 0.0f, 8.0f);
 	return state;

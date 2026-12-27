@@ -40,6 +40,10 @@ extern const wchar_t *g_missingPhrase;	// 0x0068bbdc
 // name: string - "GetPhrase" 0x4420a0 is this function for scripts
 inline const wchar_t *GetPhrase(unsigned int index)
 {
+#ifdef __PSP__	// port: the text that names the button START instead of ENTER, all languages have it
+	if (index == 0x332)
+		index = 0x330;
+#endif
 	if (g_phrases && index < g_phrases->m_count)
 		return g_phrases->m_phrases[index].m_text;
 	return g_missingPhrase;

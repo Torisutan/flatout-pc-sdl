@@ -563,6 +563,30 @@ static bool ConvertSkin(const Bytes &file, Bytes &out)
 	return true;
 }
 
+// The signs of the PlayStation's buttons. The picture with them is far too wide for the chip, and nothing else of it is drawn
+static bool CutButtons(const Bytes &file, Bytes &out)
+{
+	enum { HEADER = 128, X = 48, Y = 192, WIDTH = 64, HEIGHT = 32, BLOCK = 16 };
+	unsigned int header[HEADER / 4];
+	if (file.size() < HEADER)
+		return false;
+	memcpy(header, &file[0], HEADER);
+	const unsigned int height = header[3], width = header[4], row = width / 4 * BLOCK;
+	const bool isPacked = header[21] == 0x33545844 || header[21] == 0x35545844;	// DXT3, DXT5
+	if (header[0] != 0x20534444 || !isPacked || width != 1024 || height != 256 || file.size() < HEADER + row * (height / 4))
+		return false;
+	header[2] &= ~0x20000;		// no smaller pictures
+	header[3] = HEIGHT;
+	header[4] = WIDTH;
+	header[5] = WIDTH / 4 * BLOCK * (HEIGHT / 4);
+	header[7] = 0;
+	header[27] &= ~0x400008;
+	Append(out, header, HEADER);
+	for (int y = Y / 4; y < (Y + HEIGHT) / 4; y++)
+		Append(out, &file[HEADER + y * row + X / 4 * BLOCK], WIDTH / 4 * BLOCK);
+	return true;
+}
+
 static unsigned int HashName(const std::string &name)	// 0x4ff670
 {
 	unsigned int hash = name.size();
@@ -676,6 +700,16 @@ bool MakePspData(const char *name)
 		}
 		printf("%s: %u to %u vertices to draw (%u not touched), buffers %u to %u KB, %u weathers\n", i->c_str(), totals.m_before, totals.m_after, totals.m_kept, totals.m_bytesBefore >> 10, totals.m_bytesAfter >> 10, (unsigned int)weathers.size());
 		files[*i].swap(converted);
+	}
+	if (names.count("data/menu/menucommon.dds"))
+	{
+		File file("data/menu/menucommon.dds", STREAM_READ | FILE_UNK8);
+		Bytes data(file.GetSize()), converted;
+		if (!data.empty())
+			file.Read(&data[0], data.size());
+		file.Close();
+		if (CutButtons(data, converted))
+			files["data/menu/psp_buttons.dds"].swap(converted);
 	}
 	bool written = WriteArchive(name, files);
 	printf(written ? "%s: %u files\n" : "cannot write %s\n", name, (unsigned int)files.size());

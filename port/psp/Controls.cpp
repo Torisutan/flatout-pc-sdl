@@ -2,7 +2,7 @@
 //
 // Driving: cross accelerates, square brakes, R is the handbrake, circle the nitro, L looks back, triangle changes the view, SELECT puts the car
 // back on the track, START pauses, up and down change gears. The cross pad steers like the stick.
-// Menus: cross and START choose, circle goes back, stick and cross pad are the arrow keys.
+// Menus: cross and START choose, circle goes back, triangle deletes, stick and cross pad are the arrow keys.
 #include <algorithm>
 #include <string.h>
 #include <dinput.h>
@@ -197,7 +197,7 @@ void ReadPad()
 	else
 	{
 		pad.m_down[HANDBRAKE] = buttons & (PSP_CTRL_CROSS | PSP_CTRL_START);
-		pad.m_down[PAUSE] = buttons & PSP_CTRL_CIRCLE;		// Escape on a keyboard
+		pad.m_down[PAUSE] = pad.m_down[NITRO] = buttons & PSP_CTRL_CIRCLE;		// some menus look for the one, some for the other
 	}
 	pad.m_down[START] = buttons & (PSP_CTRL_CROSS | PSP_CTRL_START);		// a race waits for it, the game counts that as driving
 	pad.m_down[LOOK_BACK] = buttons & PSP_CTRL_LTRIGGER;
@@ -205,12 +205,12 @@ void ReadPad()
 	pad.m_down[RESET] = buttons & PSP_CTRL_SELECT;
 	s_pad = pad;
 
-	static const int s_keys[] = { VK_LEFT, VK_RIGHT, VK_UP, VK_DOWN };
+	static const int s_keys[] = { VK_LEFT, VK_RIGHT, VK_UP, VK_DOWN, VK_DELETE };
 	unsigned int keys = 0;
 	if (!isDriving)
 		keys = (buttons & PSP_CTRL_LEFT || x < -RANGE / 2 ? 1 : 0) | (buttons & PSP_CTRL_RIGHT || x > RANGE / 2 ? 2 : 0) | (buttons & PSP_CTRL_UP || y < -RANGE / 2 ? 4 : 0)
-			| (buttons & PSP_CTRL_DOWN || y > RANGE / 2 ? 8 : 0);
-	for (int i = 0; i < 4; i++)
+			| (buttons & PSP_CTRL_DOWN || y > RANGE / 2 ? 8 : 0) | (buttons & PSP_CTRL_TRIANGLE ? 16 : 0);
+	for (int i = 0; i < 5; i++)
 	{
 		if ((keys ^ s_keysDown) >> i & 1)
 			SendKey(s_keys[i], keys >> i & 1);
