@@ -25,7 +25,7 @@ namespace
 enum { WIDTH = 480, HEIGHT = 272, ROW = 512, SCREEN_SIZE = ROW * HEIGHT * 4, LIST_SIZE = 256 << 10, LARGEST_TEXTURE = 64, LARGEST_MAP = 512, LARGEST_PICTURE = 256 };
 unsigned int __attribute__((aligned(16))) s_list[LIST_SIZE / 4];
 
-struct Counts { unsigned int m_pictures, m_draws, m_skipped, m_triangles, m_vertices, m_converted, m_flushes, m_clipped; unsigned long long m_waited; unsigned int m_loads, m_loaded; } s_counts;
+struct Counts { unsigned int m_pictures, m_draws, m_skipped, m_triangles, m_vertices, m_converted, m_flushes, m_clipped; unsigned long long m_waited; unsigned int m_loads, m_loaded, m_mostInPicture; } s_counts;
 
 // Vertices and indices that only exist until the list is drawn
 enum { SPARE_SIZE = 192 << 10 };
@@ -45,13 +45,13 @@ void Flush()
 }
 
 // The vertices and indices of a track take 10 MB, but a picture needs less than one of it. So they are in a file, and only the pieces that were drawn last
-// are in memory. The chip reads them until the picture is finished
+// are in memory. The chip reads them until the picture is finished. Textures are there as well
 class PageFile
 {
 public:
 	struct Piece
 	{
-		UINT m_offset, m_size;
+		UINT m_offset = 0, m_size = 0;
 		char *m_memory = NULL;
 		unsigned int m_picture = 0;		// the last one that it was in
 		Piece *m_before = NULL, *m_next = NULL;		// drawn before and after it, when it is in memory
@@ -59,27 +59,58 @@ public:
 	enum { NOWHERE = 0xFFFFFFFF, SMALLEST = 64 << 10, BUDGET = 1 << 20 };
 
 	// Returns the place in the file, NOWHERE when it has to stay in memory
-	UINT Write(const std::vector<char> &data)
+	UINT Write(const std::vector<char> &data, UINT smallest = SMALLEST)
 	{
-		if (data.size() < SMALLEST || m_isBroken)
+		if (data.size() < smallest || m_isBroken)
 			return NOWHERE;
+		// The first gap that is large enough, or the end
+		const UINT size = (data.size() + 63) & ~63;
+		std::map<UINT, UINT>::iterator gap = m_gaps.begin();
+		while (gap != m_gaps.end() && gap->second < size)
+			++gap;
+		const UINT place = gap != m_gaps.end() ? gap->first : m_end;
 		if (m_file < 0)
 			m_file = sceIoOpen("track.tmp", PSP_O_RDWR | PSP_O_CREAT | PSP_O_TRUNC, 0666);
-		if (m_file < 0 || sceIoLseek32(m_file, m_end, PSP_SEEK_SET) != (int)m_end || sceIoWrite(m_file, data.data(), data.size()) != (int)data.size())
+		if (m_file < 0 || sceIoLseek32(m_file, place, PSP_SEEK_SET) != (int)place || sceIoWrite(m_file, data.data(), data.size()) != (int)data.size())
 		{
 			fprintf(stderr, "track.tmp cannot be written, the track stays in memory\n");
 			m_isBroken = true;
 			return NOWHERE;
 		}
-		UINT place = m_end;
-		m_end = (m_end + data.size() + 63) & ~63;
-		m_numBuffers++;
+		if (gap == m_gaps.end())
+			m_end += size;
+		else
+		{
+			if (gap->second > size)
+				m_gaps[place + size] = gap->second - size;
+			m_gaps.erase(place);
+		}
 		return place;
 	}
-	void BufferGone()
+	void Remove(UINT place, UINT size)
 	{
-		if (!--m_numBuffers)
-			m_end = 0;
+		size = (size + 63) & ~63;
+		std::map<UINT, UINT>::iterator next = m_gaps.lower_bound(place);
+		if (next != m_gaps.end() && next->first == place + size)
+		{
+			size += next->second;
+			next = m_gaps.erase(next);
+		}
+		if (next != m_gaps.begin())
+		{
+			std::map<UINT, UINT>::iterator before = next;
+			--before;
+			if (before->first + before->second == place)
+			{
+				place = before->first;
+				size += before->second;
+				m_gaps.erase(before);
+			}
+		}
+		if (place + size == m_end)
+			m_end = place;
+		else
+			m_gaps[place] = size;
 	}
 	// True: it was read from the file again
 	bool Use(Piece &piece)
@@ -87,7 +118,7 @@ public:
 		bool isNew = !piece.m_memory;
 		if (isNew)
 		{
-			while (m_used + piece.m_size > BUDGET && m_oldest && m_oldest->m_picture != m_picture)
+			while (m_used + piece.m_size > m_budget && m_oldest && m_oldest->m_picture != m_picture)
 				Drop(*m_oldest);
 			while (!(piece.m_memory = (char *)memalign(64, (piece.m_size + 63) & ~63)) && m_oldest && m_oldest->m_picture != m_picture)
 				Drop(*m_oldest);
@@ -119,6 +150,7 @@ public:
 			(m_newest ? m_newest->m_next : m_oldest) = &piece;
 			m_newest = &piece;
 			piece.m_picture = m_picture;
+			m_inPicture += piece.m_size;
 		}
 		return isNew;
 	}
@@ -131,7 +163,14 @@ public:
 		piece.m_memory = NULL;
 		m_used -= piece.m_size;
 	}
-	void PictureDone() { m_picture++; }
+	// There is room for a quarter more than a picture needs, or everything would be read again for each one. It gets smaller slowly
+	void PictureDone()
+	{
+		m_budget = max(max((UINT)BUDGET, m_inPicture / 4 * 5), m_budget - 4096);
+		m_picture++;
+		s_counts.m_mostInPicture = max(s_counts.m_mostInPicture, m_inPicture);
+		m_inPicture = 0;
+	}
 
 private:
 	void Unlink(Piece &piece)
@@ -141,7 +180,8 @@ private:
 	}
 	SceUID m_file = -1;
 	bool m_isBroken = false;
-	UINT m_end = 0, m_used = 0, m_numBuffers = 0;
+	UINT m_end = 0, m_used = 0, m_inPicture = 0, m_budget = BUDGET;
+	std::map<UINT, UINT> m_gaps;	// in the file, by their start
 	unsigned int m_picture = 1;
 	Piece *m_oldest = NULL, *m_newest = NULL;
 } s_pages;
@@ -153,7 +193,7 @@ template <class T> struct Buffer : MemoryBuffer<T>
 	{
 		Flush();
 		if (m_place != PageFile::NOWHERE)
-			s_pages.BufferGone();
+			s_pages.Remove(m_place, m_placeSize);
 	}
 	HRESULT Lock(UINT offset, UINT size, void **data, DWORD flags)
 	{
@@ -172,12 +212,13 @@ template <class T> struct Buffer : MemoryBuffer<T>
 		m_place = s_pages.Write(this->m_memory);
 		if (m_place == PageFile::NOWHERE)
 			return;
+		m_placeSize = this->m_memory.size();
 		std::vector<char>().swap(this->m_memory);
 		this->m_changedFrom = ~0u;
 		this->m_changedTo = 0;
 	}
 	bool m_used = false;
-	UINT m_place = PageFile::NOWHERE;
+	UINT m_place = PageFile::NOWHERE, m_placeSize = 0;
 };
 struct IndexBuffer : Buffer<IDirect3DIndexBuffer9>
 {
@@ -378,6 +419,15 @@ struct Texture : MemoryTexture
 			s_filling = NULL;
 		if (m_width)
 			Flush();
+		TakeAway();
+	}
+	void TakeAway()
+	{
+		if (!m_piece.m_size)
+			return;
+		s_pages.Drop(m_piece);
+		s_pages.Remove(m_piece.m_offset, m_piece.m_size);
+		m_piece.m_size = 0;
 	}
 	// The memory that the game fills is larger than what the chip gets, so only one texture at a time has it
 	void StartFilling()
@@ -417,8 +467,14 @@ struct Texture : MemoryTexture
 			return false;
 		if (!m_isReady && !Convert())
 			return false;
+		if (m_piece.m_size)
+		{
+			s_pages.Use(m_piece);
+			if (!m_piece.m_memory)
+				return false;
+		}
 		sceGuTexMode(m_format, 0, 0, 0);
-		sceGuTexImage(0, m_width, m_height, m_width, m_data.data());
+		sceGuTexImage(0, m_width, m_height, m_width, m_piece.m_size ? m_piece.m_memory : m_data.data());
 		return true;
 	}
 	bool Convert()
@@ -428,6 +484,7 @@ struct Texture : MemoryTexture
 			return false;
 		if (m_width)
 			Flush();
+		TakeAway();
 		if (s_filling == this)
 			s_filling = NULL;
 		m_width = surface->m_desc.Width;
@@ -485,6 +542,13 @@ struct Texture : MemoryTexture
 		std::vector<char>().swap(surface->m_memory);
 		sceKernelDcacheWritebackRange(m_data.data(), m_data.size());
 		m_isReady = true;
+		UINT place = s_pages.Write(m_data, SMALLEST_IN_FILE);
+		if (place != PageFile::NOWHERE)
+		{
+			m_piece.m_offset = place;
+			m_piece.m_size = m_data.size();
+			std::vector<char>().swap(m_data);
+		}
 		return true;
 	}
 
@@ -518,6 +582,8 @@ struct Texture : MemoryTexture
 	int m_width = 0, m_height = 0, m_format = 0;
 	bool m_isTarget = false, m_isReady = false;
 	std::vector<char> m_data;
+	enum { SMALLEST_IN_FILE = 8 << 10 };
+	PageFile::Piece m_piece;		// when it is in the file, with a size
 	static Texture *s_filling;
 	static std::vector<char> s_unused;		// for the levels that nobody needs
 };
@@ -769,8 +835,8 @@ struct GeDevice : NullDevice
 		{
 			float part = 1.0f / c.m_pictures;
 			if (isWanted)
-				fprintf(stderr, "a picture: %.0f draws, %.0f left out, %.0f triangles, %.0f vertices put in order, %.0f triangles cut, %.1f times waited, %.2f ms, %.1f pieces of the track loaded, %.0f KB\n", c.m_draws * part, c.m_skipped * part,
-					c.m_triangles * part, c.m_converted * part, c.m_clipped * part, c.m_flushes * part, c.m_waited * part * 0.001f, c.m_loads * part, c.m_loaded * part / 1024.0f);
+				fprintf(stderr, "a picture: %.0f draws, %.0f left out, %.0f triangles, %.0f vertices put in order, %.0f triangles cut, %.1f times waited, %.2f ms, %.1f pieces loaded, %.0f KB, at most %u KB of them in a picture\n", c.m_draws * part, c.m_skipped * part,
+					c.m_triangles * part, c.m_converted * part, c.m_clipped * part, c.m_flushes * part, c.m_waited * part * 0.001f, c.m_loads * part, c.m_loaded * part / 1024.0f, c.m_mostInPicture / 1024);
 			c = Counts();
 		}
 		return D3D_OK;
