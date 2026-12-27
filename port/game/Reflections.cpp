@@ -224,6 +224,12 @@ void PortDrawReflections(SceneRenderer *renderer, CameraView **views, Car **cars
 	g_renderDevice->SetState(3, 8);
 }
 
+IDirect3DBaseTexture9 *PortGetSurroundings(int view)
+{
+	const Texture *texture = view < MAX_VIEWS && s_reflections[view].m_complete ? s_reflections[view].m_texture : NULL;
+	return texture && s_scene == g_scene && GetPortOption(OPTION_REFLECTIONS) > 0.0f ? ((const DeviceTexture *)texture)->m_texture : NULL;
+}
+
 void PortFreeReflections(Scene *scene)
 {
 	if (scene != s_scene)

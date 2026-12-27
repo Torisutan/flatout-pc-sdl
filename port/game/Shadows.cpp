@@ -19,6 +19,7 @@
 #include "TrackObject.h"
 #include "VectorTools.h"
 #include "options.h"
+#include "reflections.h"
 #include "shadows.h"
 
 namespace
@@ -287,7 +288,10 @@ void PortSetShadows(ShadowReceiver receiver, int view)
 	if (!PortHasDynamicShadows())
 		return;
 	if (receiver && s_drawn)
+	{
 		g_direct3DDevice->SetShadowValues(s_values[view]);
+		g_direct3DDevice->SetSurroundings(PortGetSurroundings(view));
+	}
 	g_direct3DDevice->SetRenderState(D3DRS_PORT_SHADOWS, s_drawn ? receiver : SHADOWS_NONE);
 }
 

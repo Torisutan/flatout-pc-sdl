@@ -1,4 +1,5 @@
 #include "GlShader.h"
+#include "materials.h"
 #include "shadows.h"
 
 static std::string GetName(bool pixel, ShaderFile file, int index, bool relative = false)
@@ -212,9 +213,52 @@ int GetReliefTexture(const ShaderCode &code, unsigned int cubes, bool alphaTest,
 	return -1;
 }
 
+SurfaceShine GetShine(const ShaderCode &code, unsigned int cubes, bool alphaTest, int receiver, int material)
+{
+	bool reads[NUM_SAMPLERS] = {};
+	for (const ShaderInstruction &instruction : code.m_instructions)
+	{
+		if (instruction.m_op == OP_TEX)
+			reads[instruction.m_index] = true;
+	}
+	if (!material || alphaTest)
+		return SHINE_NONE;
+	if (receiver == SHADOWS_LIT && cubes & 2 && reads[0] && reads[1])
+	{
+		if (reads[2] && reads[3])
+			return SHINE_PAINT;
+		return !reads[2] && g_materials[material - 1].m_reflectance > 0.0f ? SHINE_ROUND : SHINE_NONE;
+	}
+	return g_materials[material - 1].m_reflectance > 0.0f && GetReliefTexture(code, cubes, alphaTest, receiver) >= 0 ? SHINE_FLAT : SHINE_NONE;
+}
+
+// The shine of the sun on a surface (GGX, with the shorter term for shadows between the bumps by Karis), then what it mirrors. rough is the normal, sunlit how much of the sun gets there
+static std::string GetMaterialShine(int material, bool mirror)
+{
+	const MaterialValues &values = g_materials[material - 1];
+	std::string text =
+		"	vec3 between = normalize(toSun + view);\n"
+		"	float a2 = ROUGH * ROUGH * ROUGH * ROUGH, straight = max(dot(rough, between), 0.0), low = max(dot(view, between), 0.0);\n"
+		"	float spread = straight * straight * (a2 - 1.0) + 1.0;\n"
+		"	float shine = a2 / (spread * spread * max(low * low, 0.1) * (ROUGH * 4.0 + 2.0)) * (BASE + EDGE * pow(1.0 - low, 5.0));\n"
+		"	r0.xyz += light.xyz * (min(shine, MOST) * max(dot(rough, toSun), 0.0) * sunlit);\n";
+	if (mirror && values.m_mirror > 0.0f)
+		text +=
+			"	float edge = pow(1.0 - clamp(dot(rough, view), 0.0, 1.0), 5.0);\n"
+			"	r0.xyz = mix(r0.xyz, textureLod(surroundings, reflect(-view, rough), ROUGH * BLUR).xyz, (BASE + EDGE * edge) * MIRROR);\n";
+	const std::pair<std::string, float> names[] = { { "ROUGH", values.m_roughness }, { "BASE", values.m_reflectance }, { "EDGE", GetEdgeReflectance(values) }, { "MIRROR", values.m_mirror }, { "MOST", MAX_SHINE }, { "BLUR", MIRROR_BLUR } };
+	for (const auto &name : names)
+	{
+		std::string number = std::to_string(name.second);
+		for (size_t at = 0; (at = text.find(name.first, at)) != std::string::npos; at += number.size())
+			text.replace(at, name.first.size(), number);
+	}
+	return text;
+}
+
 // S is the texture and T its coordinate. The places are seen from the camera, as those in the world are too coarse for differences between two pixels.
 // bump: how much more or less of the sun a place gets than the flat surface, dent: the same for the sky
-static std::string GetRelief(int texture)
+static std::string GetRelief(int texture, bool relief)
 {
 	std::string text =
 		"	float away = 1.0 / gl_FragCoord.w;\n"
@@ -241,7 +285,7 @@ static std::string GetRelief(int texture)
 	const std::pair<std::string, std::string> names[] =
 	{
 		{ "S,", "s" + std::to_string(texture) + "," }, { "T.xy", "t" + std::to_string(texture) + ".xy" },
-		{ "BUMPS", std::to_string(RELIEF_BUMPS) }, { "SHIFT", std::to_string(RELIEF_SHIFT) }, { "END", std::to_string(RELIEF_END) }
+		{ "BUMPS", std::to_string(relief ? RELIEF_BUMPS : 0.0f) }, { "SHIFT", std::to_string(relief ? RELIEF_SHIFT : 0.0f) }, { "END", std::to_string(RELIEF_END) }
 	};
 	for (const auto &name : names)
 	{
@@ -251,7 +295,7 @@ static std::string GetRelief(int texture)
 	return text;
 }
 
-std::string WritePixelShader(const ShaderCode &code, unsigned int cubes, bool alphaTest, int receiver, bool relief)
+std::string WritePixelShader(const ShaderCode &code, unsigned int cubes, bool alphaTest, int receiver, bool relief, int material, bool mirror)
 {
 	std::string text = "in vec4 d0;\nin vec4 d1;\nin vec4 c0t;\nin vec4 c1t;\nin vec4 c2t;\nin vec4 c3t;\nout vec4 color;\nuniform vec4 pc[8];\nuniform int alphaFunction;\nuniform float alphaReference;\n";
 	for (int i = 0; i < NUM_SAMPLERS; i++)
@@ -263,11 +307,22 @@ std::string WritePixelShader(const ShaderCode &code, unsigned int cubes, bool al
 		text += s_shadowFunctions;
 	if (receiver == SHADOWS_EDGES)
 		text += "layout(std140) uniform Occlusion\n{\n	vec4 volume;\n	vec4 area;\n	vec4 look;\n	vec4 scale;\n};\nuniform sampler2D depths;\n";
-	int surface = relief ? GetReliefTexture(code, cubes, alphaTest, receiver) : -1;
+	SurfaceShine shine = GetShine(code, cubes, alphaTest, receiver, material);
+	mirror = mirror && (shine == SHINE_FLAT || shine == SHINE_ROUND);
+	if (mirror)
+		text += "uniform samplerCube surroundings;\n";
+	// Dull paint shows a blurred picture and a wide shine of the sun, polished one the opposite. Half of the angle to what is mirrored is that of the normal
+	if (shine == SHINE_PAINT)
+		text += "vec4 GetPaint(float polished, vec3 at)\n{\n	vec4 seen = texture(s1, at, (1.0 - polished) * " + std::to_string(PAINT_BLUR) + ");\n"
+			"	float rough = mix(0.5, 0.15, polished), a2 = rough * rough * rough * rough;\n"
+			"	float straight = 0.5 - 0.5 * dot(normalize(at), normalize(vec3(toLight[0][0].z, toLight[0][1].z, toLight[0][2].z)));\n"
+			"	float spread = straight * (a2 - 1.0) + 1.0;\n"
+			"	return vec4(seen.xyz, seen.w * 0.7 + min(" + std::to_string(PAINT_COAT) + " * a2 / (spread * spread * (rough * 2.0 + 1.0)), " + std::to_string(MAX_SHINE) + "));\n}\n";
+	int surface = relief || shine == SHINE_FLAT ? GetReliefTexture(code, cubes, alphaTest, receiver) : -1;
 	if (surface >= 0)
 		text += "float GetHeight(vec2 at, float level)\n{\n	return dot(textureLod(s" + std::to_string(surface) + ", at, level).xyz, vec3(0.299, 0.587, 0.114));\n}\n";
 	text += "void main()\n{\n	vec4 v0 = d0, v1 = d1, t0 = c0t, t1 = c1t, t2 = c2t, t3 = c3t;\n	vec4 r0 = vec4(0.0), r1 = vec4(0.0), pairA, pairB;\n";
-	text += surface >= 0 ? GetRelief(surface) : "	float bump = 1.0, dent = 1.0;\n";
+	text += surface >= 0 ? GetRelief(surface, relief) : "	float bump = 1.0, dent = 1.0;\n";
 	std::string body = WriteBody(code, cubes);
 	if (receiver == SHADOWS_LIT)
 	{
@@ -276,6 +331,13 @@ std::string WritePixelShader(const ShaderCode &code, unsigned int cubes, bool al
 		text += "	vec4 sun = vec4(light.xyz * (0.2 + 0.8 * mix(min(still, moving), painted, far)), pc[2].w);\n";
 		for (size_t at; (at = body.find("pc[2]")) != std::string::npos; )
 			body.replace(at, 5, "sun");
+	}
+	if (shine == SHINE_PAINT)
+	{
+		const std::string plain = "texture(s1, t1.xyz)";
+		size_t at = body.find(plain);
+		if (at != std::string::npos)
+			body.replace(at, plain.size(), "GetPaint(clamp(t0.w, 0.0, 1.0), t1.xyz)");
 	}
 	text += body;
 	// The alpha test compares the 8 bits that the picture gets
@@ -294,6 +356,10 @@ std::string WritePixelShader(const ShaderCode &code, unsigned int cubes, bool al
 		text += "	vec3 strength = texture(sunMap, c0t.xy).xyz;\n	r0.xyz *= (GetSky(place) * dent + strength * bump * mix(min(still, moving), t0.w, far)) / (1.0 + strength * t0.w);\n";
 	else if (receiver == SHADOWS_PAINTED)
 		text += "	still *= 1.0 - far;\n	r0.xyz *= (GetSky(place) * dent + sunlight.xyz * bump * min(still, moving)) / (1.0 + sunlight.xyz * still);\n";
+	if (shine == SHINE_ROUND)
+		text += "	vec3 rough = normalize(c1t.xyz), view = normalize(camera[3].xyz - place), toSun = -normalize(vec3(toLight[0][0].z, toLight[0][1].z, toLight[0][2].z));\n";
+	if (shine == SHINE_FLAT || shine == SHINE_ROUND)
+		text += "	float sunlit = mix(min(still, moving), painted, far);\n" + GetMaterialShine(material, mirror);
 	// A picture of 8 bits a colour does the same by itself, one of 16 does not (glow.h)
 	return text + "	color = vec4(clamp(r0.xyz, 0.0, 16.0), clamp(r0.w, 0.0, 1.0));\n}\n";
 }

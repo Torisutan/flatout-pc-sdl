@@ -451,7 +451,7 @@ struct GpuVertexShader : Counted<IDirect3DVertexShader9>
 	int m_numConstants;
 	SDL_GPUShader *m_shader;
 };
-static bool s_relief;		// OPTION_RELIEF, when the window opened
+static bool s_relief, s_materials;		// options when the window opened
 struct GpuPixelShader : Counted<IDirect3DPixelShader9>
 {
 	explicit GpuPixelShader(const ShaderCode &code) : m_code(code) {}
@@ -461,13 +461,13 @@ struct GpuPixelShader : Counted<IDirect3DPixelShader9>
 			FreeShader(entry.second.m_shader);
 	}
 	struct Variant { SDL_GPUShader *m_shader; int m_numSamplers; };
-	const Variant &Get(unsigned int cubes, int function = D3DCMP_ALWAYS, int reference = 0, int receiver = 0)
+	const Variant &Get(unsigned int cubes, int function = D3DCMP_ALWAYS, int reference = 0, int receiver = 0, int material = 0, bool mirror = false)
 	{
-		unsigned int key = cubes | (unsigned int)receiver << 4 | (unsigned int)function << 8 | (unsigned int)reference << 16;
+		unsigned int key = cubes | (unsigned int)receiver << 4 | (unsigned int)function << 8 | (unsigned int)reference << 16 | (unsigned int)material << 24 | (mirror ? 1u << 31 : 0);
 		auto found = m_variants.find(key);
 		if (found != m_variants.end())
 			return found->second;
-		SpirvShader code = WriteSpirvPixelShader(m_code, cubes, function, reference, receiver, s_relief);
+		SpirvShader code = WriteSpirvPixelShader(m_code, cubes, function, reference, receiver, s_relief, material, mirror);
 		Variant variant = { MakeShader(code, true), code.m_numSamplers };
 		return m_variants[key] = variant;
 	}
@@ -675,6 +675,8 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 		if (m_glowSampler)
 			SDL_ReleaseGPUSampler(s_gpu, m_glowSampler);
 		FreeOld();
+		if (m_cubeSampler)
+			SDL_ReleaseGPUSampler(s_gpu, m_cubeSampler);
 		if (m_mapSampler)
 		{
 			SDL_ReleaseGPUSampler(s_gpu, m_mapSampler);
@@ -700,6 +702,7 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 		UINT width = m_parameters.BackBufferWidth, height = m_parameters.BackBufferHeight;
 		m_scale = max(width, height) * GetScreenScale() <= 16384 ? GetScreenScale() : 1;		// every card with Vulkan of today has that size
 		s_relief = GetPortOption(OPTION_RELIEF) > 0.0f;
+		s_materials = GetPortOption(OPTION_MATERIALS) > 0.0f;
 		m_wide = GetPortOption(OPTION_GLOW) > 0.0f && SDL_GPUTextureSupportsFormat(s_gpu, GetColorFormat(true), SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER);
 		SDL_GPUSampleCount samples = GetSamples((D3DMULTISAMPLE_TYPE)LimitSamples(m_parameters.MultiSampleType, width * m_scale, height * m_scale));
 		m_screen = new GpuSurface(width, height, m_parameters.BackBufferFormat, D3DUSAGE_RENDERTARGET, samples, m_scale, m_wide);
@@ -1455,6 +1458,25 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 		return D3D_OK;
 	}
 
+	void SetSurroundings(IDirect3DBaseTexture9 *texture)
+	{
+		m_surroundings = texture ? GetGpuTexture(texture) : NULL;
+		m_pipelineChanged = true;
+		if (!texture)
+			return;
+		m_surroundings->Use();
+		if (!m_cubeSampler)
+		{
+			SDL_GPUSamplerCreateInfo info = {};
+			info.address_mode_u = info.address_mode_v = info.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+			info.min_filter = info.mag_filter = SDL_GPU_FILTER_LINEAR;
+			info.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_LINEAR;
+			info.max_lod = 1000.0f;
+			m_cubeSampler = SDL_CreateGPUSampler(s_gpu, &info);
+		}
+		if (!m_cubeSampler || !m_surroundings->m_texture)
+			m_surroundings = NULL;
+	}
 	void MakeSmallerLevels(IDirect3DBaseTexture9 *texture)
 	{
 		EndPass();
@@ -1766,7 +1788,14 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 			return false;
 
 		GpuVertexShader *vertexShader = m_onScreen ? m_screenShader : m_vertexShader;
-		if (m_pipelineChanged || m_key.m_type != (DWORD)type || m_cubes != cubes)
+		const DWORD shadows = m_states[D3DRS_PORT_SHADOWS];
+		int material = 0;
+		if (s_materials && !m_inShadowMap && shadows && shadows < SHADOWS_EDGES)
+		{
+			const IDirect3DBaseTexture9 *surface = m_textures[GetMaterialTexture((int)shadows)];
+			material = 1 + (surface ? surface->m_material : 0);
+		}
+		if (m_pipelineChanged || m_key.m_type != (DWORD)type || m_cubes != cubes || m_material != material)
 		{
 			int function = m_states[D3DRS_ALPHATESTENABLE] ? min(m_states[D3DRS_ALPHAFUNC], (DWORD)D3DCMP_ALWAYS) : (int)D3DCMP_ALWAYS;
 			int reference = m_states[D3DRS_ALPHAREF] & 255, receiver = m_shadowMaps && m_sunMap ? (int)m_states[D3DRS_PORT_SHADOWS] : (int)SHADOWS_NONE;
@@ -1780,8 +1809,9 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 				function = holes && !receiver ? D3DCMP_GREATEREQUAL : D3DCMP_ALWAYS;
 				reference = 128;
 			}
-			const GpuPixelShader::Variant &pixel = m_pixelShader->Get(cubes, function, function == D3DCMP_ALWAYS ? 0 : reference, receiver);
+			const GpuPixelShader::Variant &pixel = m_pixelShader->Get(cubes, function, function == D3DCMP_ALWAYS ? 0 : reference, receiver, material, m_surroundings != NULL);
 			m_cubes = cubes;
+			m_material = material;
 			m_numSamplers = pixel.m_numSamplers;
 			m_key.m_vertex = (size_t)vertexShader->m_shader;
 			m_key.m_pixel = (size_t)pixel.m_shader;
@@ -1839,6 +1869,11 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 			m_boundTextures[SHADOW_SAMPLER] = m_shadowVersion;
 			m_boundTextures[SHADOW_SAMPLER + 1] = m_sunVersion;
 		}
+		if (m_numSamplers > SURROUNDINGS_SAMPLER && m_boundTextures[SURROUNDINGS_SAMPLER] != m_surroundings->m_version)
+		{
+			m_list.Add(Command::TEXTURE, m_surroundings->m_texture, SURROUNDINGS_SAMPLER, 0, 0, m_cubeSampler);
+			m_boundTextures[SURROUNDINGS_SAMPLER] = m_surroundings->m_version;
+		}
 		for (int i = 0; i < min(m_numSamplers, (int)NUM_SAMPLERS); i++)
 		{
 			SDL_GPUSampler *&sampler = m_usedSamplers[i];
@@ -1888,7 +1923,7 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 	std::map<std::vector<DWORD>, SDL_GPUSampler *> m_samplers;
 
 	SDL_GPUTexture *m_shadowMaps = NULL, *m_sunMap = NULL;
-	SDL_GPUSampler *m_mapSampler = NULL, *m_sunSampler = NULL;
+	SDL_GPUSampler *m_mapSampler = NULL, *m_sunSampler = NULL, *m_cubeSampler = NULL;
 	unsigned int m_shadowVersion = 0, m_sunVersion = 0, m_drawnMaps = 0, m_mapSize = 0, m_numMaps = 0;
 	bool m_inShadowMap = false, m_noMaps = false;
 	SDL_GPUTexture *m_depthMap = NULL, *m_hiddenMap = NULL;
@@ -1908,7 +1943,9 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 	bool m_pipelineChanged = true, m_viewportChanged = true, m_vertexPushed = false, m_pixelPushed = false;
 	bool m_onScreen = false;
 	int m_numPushed = 0, m_numSamplers = 0;
-	unsigned int m_cubes = 0, m_boundVertices = 0, m_boundIndices = 0, m_boundTextures[NUM_RECEIVER_SAMPLERS] = {};
+	unsigned int m_cubes = 0, m_boundVertices = 0, m_boundIndices = 0, m_boundTextures[SURROUNDINGS_SAMPLER + 1] = {};
+	int m_material = 0;
+	GpuTexture *m_surroundings = NULL;
 	SDL_GPUSampler *m_usedSamplers[NUM_SAMPLERS] = {}, *m_boundSamplers[NUM_SAMPLERS] = {};		// for the states of the game, and what is bound
 };
 }

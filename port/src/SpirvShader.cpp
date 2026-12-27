@@ -1,4 +1,5 @@
 #include "SpirvShader.h"
+#include "materials.h"
 #include <map>
 #include <string.h>
 
@@ -19,7 +20,7 @@ enum Op
 	OpFOrdNotEqual = 182, OpFOrdLessThan = 184, OpFOrdGreaterThan = 186, OpFOrdLessThanEqual = 188, OpFOrdGreaterThanEqual = 190, OpSelectionMerge = 247, OpLabel = 248,
 	OpBranchConditional = 250, OpKill = 252, OpReturn = 253
 };
-enum Extended { FAbs = 4, Floor = 8, Fract = 10, Log2 = 30, Sqrt = 31, InverseSqrt = 32, FMin = 37, FMax = 40, FClamp = 43, Cross = 68, Normalize = 69 };		// of GLSL.std.450
+enum Extended { FAbs = 4, Floor = 8, Fract = 10, Pow = 26, Log2 = 30, Sqrt = 31, InverseSqrt = 32, FMin = 37, FMax = 40, FClamp = 43, FMix = 46, Cross = 68, Normalize = 69, Reflect = 71 };		// of GLSL.std.450
 enum Storage { UniformConstant = 0, Input = 1, Uniform = 2, Output = 3 };
 enum Decoration { Block = 2, ArrayStride = 6, BuiltIn = 11, Location = 30, Binding = 33, DescriptorSet = 34, Offset = 35 };
 
@@ -167,7 +168,7 @@ struct Writer
 			value = Math(OpFSub, m_one, value);
 		return source.m_negative ? Value(OpFNegate, m_vector[4], { value }) : value;
 	}
-	Id Sample(int index)
+	Id Sample(int index, Id blur = 0)
 	{
 		Id &sampler = m_samplers[index];
 		bool cube = (m_cubes & 1 << index) != 0;
@@ -189,6 +190,8 @@ struct Writer
 		Id picture = Load(m_samplerTypes[index], sampler);
 		if (cube)
 			place = StayOnSide(picture, place);
+		if (blur)
+			return Value(OpImageSampleImplicitLod, m_vector[4], { picture, place, 1, blur });
 		return Value(OpImageSampleImplicitLod, m_vector[4], { picture, place });
 	}
 	// Vulkan always mixes the pixels at the edges of a cube with those of the next side, Direct3D 9 never. So nothing is read closer to an edge than half a pixel
@@ -241,7 +244,7 @@ struct Writer
 			value = Repeat(Call(InverseSqrt, m_float, { value }));
 			break;
 		case OP_LRP: value = Math(OpFAdd, Math(OpFMul, s[0], Math(OpFSub, s[1], s[2])), s[2]); break;
-		case OP_TEX: value = Sample(instruction.m_index); break;
+		case OP_TEX: value = m_isPaint && instruction.m_index == 1 ? SamplePaint() : Sample(instruction.m_index); break;
 		}
 		if (instruction.m_shift)
 			value = Math(OpFMul, value, Splat(instruction.m_shift == 1 ? 2.0f : instruction.m_shift == 2 ? 4.0f : 0.5f));
@@ -471,7 +474,8 @@ struct Writer
 		Id painted = Single(OpFDiv, Part(constant, 1), Call(FMax, m_float, { Part(light, 1), Float(0.001f) }));
 		painted = Call(FClamp, m_float, { Single(OpFDiv, Single(OpFSub, painted, Float(0.2f)), Float(0.8f)), Float(0), Float(1) });
 		ReadShadows(SHADOWS_LIT, painted, still, moving, far);
-		Id share = Single(OpFAdd, Float(0.2f), Single(OpFMul, Float(0.8f), Mix(Smaller(still, moving), painted, far)));
+		m_sunlit = Mix(Smaller(still, moving), painted, far);
+		Id share = Single(OpFAdd, Float(0.2f), Single(OpFMul, Float(0.8f), m_sunlit));
 		m_sun = KeepAlpha(Math(OpFMul, light, Repeat(share)), constant);
 	}
 	Id Vector(Op op, Id a, Id b) { return Value(op, m_vector[3], { a, b }); }
@@ -486,8 +490,59 @@ struct Writer
 	// 1 / size without a division by 0
 	Id Invert(Id size) { return Value(OpFDiv, m_float, { GetSign(size), Call(FMax, m_float, { Call(FAbs, m_float, { size }), Float(1e-12f) }) }); }
 	Id GetSign(Id value) { return Value(OpSelect, m_float, { Value(OpFOrdLessThan, m_bool, { value, Float(0) }), Float(-1), Float(1) }); }
+	Id GetSunDirection()
+	{
+		Id rays = Value(OpCompositeConstruct, m_vector[3], { Part(Shadow(TO_LIGHT), 2), Part(Shadow(TO_LIGHT + 1), 2), Part(Shadow(TO_LIGHT + 2), 2) });
+		return Value(OpFNegate, m_vector[3], { Call(Normalize, m_vector[3], { rays }) });
+	}
+	Id Between(Id value) { return Call(FClamp, m_float, { value, Float(0), Float(1) }); }
+	// GetPaint in GlShader.cpp
+	Id SamplePaint()
+	{
+		Id polished = Between(Part(Register(FILE_TEXTURE, 0), 3)), at = First3(Register(FILE_TEXTURE, 1));
+		Id seen = Sample(1, Single(OpFMul, Single(OpFSub, Float(1), polished), Float(PAINT_BLUR)));
+		Id rough = Call(FMix, m_float, { Float(0.5f), Float(0.15f), polished }), a2 = Single(OpFMul, rough, rough);
+		a2 = Single(OpFMul, a2, a2);
+		Id straight = Single(OpFAdd, Float(0.5f), Single(OpFMul, Float(0.5f), Dot3(Call(Normalize, m_vector[3], { at }), GetSunDirection())));
+		Id spread = Single(OpFAdd, Single(OpFMul, straight, Single(OpFSub, a2, Float(1))), Float(1));
+		Id down = Single(OpFMul, Single(OpFMul, spread, spread), Single(OpFAdd, Single(OpFMul, rough, Float(2)), Float(1)));
+		Id coat = Smaller(Single(OpFDiv, Single(OpFMul, Float(PAINT_COAT), a2), down), Float(MAX_SHINE));
+		return KeepAlpha(seen, Repeat(Single(OpFAdd, Single(OpFMul, Part(seen, 3), Float(0.7f)), coat)));
+	}
+	// GetMaterialShine in GlShader.cpp
+	void Shine(const MaterialValues &values, bool mirror, Id coordinate)
+	{
+		if (!m_rough)		// SHINE_ROUND
+		{
+			m_rough = Call(Normalize, m_vector[3], { First3(coordinate) });
+			Id place = Value(OpCompositeConstruct, m_vector[3], { m_place[0], m_place[1], m_place[2] });
+			m_view = Call(Normalize, m_vector[3], { Vector(OpFSub, First3(Shadow(CAMERA + 3)), place) });
+		}
+		const float a2 = values.m_roughness * values.m_roughness * values.m_roughness * values.m_roughness, base = values.m_reflectance;
+		Id toSun = GetSunDirection(), between = Call(Normalize, m_vector[3], { Vector(OpFAdd, toSun, m_view) });
+		Id straight = Call(FMax, m_float, { Dot3(m_rough, between), Float(0) }), low = Call(FMax, m_float, { Dot3(m_view, between), Float(0) });
+		Id spread = Single(OpFAdd, Single(OpFMul, Single(OpFMul, straight, straight), Float(a2 - 1)), Float(1));
+		Id down = Single(OpFMul, Single(OpFMul, spread, spread), Single(OpFMul, Call(FMax, m_float, { Single(OpFMul, low, low), Float(0.1f) }), Float(values.m_roughness * 4 + 2)));
+		Id fresnel = Single(OpFAdd, Float(base), Single(OpFMul, Float(GetEdgeReflectance(values)), Call(Pow, m_float, { Between(Single(OpFSub, Float(1), low)), Float(5) })));
+		Id shine = Smaller(Single(OpFMul, Single(OpFDiv, Float(a2), down), fresnel), Float(MAX_SHINE));
+		shine = Single(OpFMul, Single(OpFMul, shine, Call(FMax, m_float, { Dot3(m_rough, toSun), Float(0) })), m_sunlit);
+		Id &color = Register(FILE_TEMP, 0), old = color, lit = Math(OpFAdd, old, Math(OpFMul, Shadow(LIGHT), Repeat(shine)));
+		if (mirror && values.m_mirror > 0)
+		{
+			Id type = Type(OpTypeSampledImage, { Type(OpTypeImage, { m_float, 3, 0, 0, 0, 1, 0 }) }), surroundings = Variable(type, UniformConstant);
+			Add(m_decorations, OpDecorate, { surroundings, DescriptorSet, 2 });
+			Add(m_decorations, OpDecorate, { surroundings, Binding, (Id)SURROUNDINGS_SAMPLER });
+			m_result.m_numSamplers = SURROUNDINGS_SAMPLER + 1;
+			Id edge = Call(Pow, m_float, { Single(OpFSub, Float(1), Between(Dot3(m_rough, m_view))), Float(5) });
+			Id at = Call(Reflect, m_vector[3], { Value(OpFNegate, m_vector[3], { m_view }), m_rough });
+			Id seen = Value(OpImageSampleExplicitLod, m_vector[4], { Load(type, surroundings), at, 2, Float(values.m_roughness * MIRROR_BLUR) });
+			Id share = Single(OpFMul, Single(OpFAdd, Float(base), Single(OpFMul, Float(GetEdgeReflectance(values)), edge)), Float(values.m_mirror));
+			lit = Math(OpFAdd, lit, Math(OpFMul, Math(OpFSub, seen, lit), Repeat(share)));
+		}
+		color = KeepAlpha(lit, old);
+	}
 	// GetRelief in GlShader.cpp
-	void AddRelief(int texture)
+	void AddRelief(int texture, bool relief)
 	{
 		Id place = GetScreenPlace(), volume = Shadow(VOLUME), viewport = Shadow(VIEWPORT), away = Single(OpFDiv, Float(1), Part(place, 3)), sides[2];
 		for (int i = 0; i < 2; i++)
@@ -522,7 +577,7 @@ struct Writer
 			steps[i] = Single(OpFMul, next[i], size);
 		}
 		Id level = Call(Log2, m_float, { Call(FMax, m_float, { steps[0], steps[1] }) });
-		Id shift = Single(OpFDiv, Single(OpFMul, share, Float(RELIEF_SHIFT)), Single(OpFAdd, slant, Float(0.4f)));
+		Id shift = Single(OpFDiv, Single(OpFMul, share, Float(relief ? RELIEF_SHIFT : 0.0f)), Single(OpFAdd, slant, Float(0.4f)));
 		shift = Single(OpFMul, shift, Single(OpFSub, GetHeight(texture, Part(start, 0), Part(start, 1), level), Float(0.5f)));
 		Id along = Scale(Vector(OpFSub, view, Scale(flat, slant)), shift);
 		for (int i = 0; i < 2; i++)
@@ -537,9 +592,10 @@ struct Writer
 			Id part = Scale(grows[i], Single(OpFDiv, Single(OpFSub, up, low), next[i]));
 			slope = slope ? Vector(OpFAdd, slope, part) : part;
 		}
-		Id rough = Call(Normalize, m_vector[3], { Vector(OpFSub, flat, Scale(slope, Single(OpFMul, share, Float(RELIEF_BUMPS * 0.5f)))) });
-		Id toSun = Value(OpCompositeConstruct, m_vector[3], { Part(Shadow(TO_LIGHT), 2), Part(Shadow(TO_LIGHT + 1), 2), Part(Shadow(TO_LIGHT + 2), 2) });
-		toSun = Value(OpFNegate, m_vector[3], { Call(Normalize, m_vector[3], { toSun }) });
+		Id rough = Call(Normalize, m_vector[3], { Vector(OpFSub, flat, Scale(slope, Single(OpFMul, share, Float(relief ? RELIEF_BUMPS * 0.5f : 0.0f)))) });
+		Id toSun = GetSunDirection();
+		m_rough = rough;
+		m_view = view;
 		Id facing = Dot3(flat, toSun), more = Single(OpFDiv, Single(OpFSub, Dot3(rough, toSun), facing), Call(FMax, m_float, { facing, Float(0.3f) }));
 		m_bump = Call(FClamp, m_float, { Single(OpFAdd, Float(1), more), Float(0), Float(2) });
 		m_dent = Single(OpFAdd, Float(0.5f), Single(OpFMul, Float(0.5f), Dot3(rough, flat)));
@@ -563,12 +619,14 @@ struct Writer
 		ReadShadows(SHADOWS_GROUND, painted, still, moving, far);
 		Id at = Value(OpVectorShuffle, m_vector[2], { coordinate, coordinate, 0, 1 });
 		Id strength = Value(OpImageSampleExplicitLod, m_vector[4], { Load(m_strengthsType, m_strengths), at, 2, Float(0) });
-		Relight(strength, Mix(Smaller(still, moving), painted, far), painted);
+		m_sunlit = Mix(Smaller(still, moving), painted, far);
+		Relight(strength, m_sunlit, painted);
 	}
 	void ShadePainted()
 	{
 		Id still, moving, far;
 		ReadShadows(SHADOWS_PAINTED, Float(1), still, moving, far);
+		m_sunlit = Mix(Smaller(still, moving), Float(1), far);
 		still = Single(OpFMul, still, Single(OpFSub, Float(1), far));
 		Relight(Shadow(SUN), Smaller(still, moving), still);
 	}
@@ -632,7 +690,8 @@ struct Writer
 	Id m_numIds = 1;
 	Words m_decorations, m_globals, m_body, m_interface;
 	Id m_extended, m_void, m_bool, m_int, m_float, m_vector[5], m_vectorBool, m_main, m_zero, m_one, m_block, m_blockVector, m_port, m_address = 0;
-	Id m_shadowBlock = 0, m_maps = 0, m_mapsType = 0, m_strengths = 0, m_strengthsType = 0, m_screenPlace = 0, m_place[3] = {}, m_sun = 0, m_bump = 0, m_dent = 0;
+	Id m_shadowBlock = 0, m_maps = 0, m_mapsType = 0, m_strengths = 0, m_strengthsType = 0, m_screenPlace = 0, m_place[3] = {}, m_sun = 0, m_bump = 0, m_dent = 0, m_rough = 0, m_view = 0, m_sunlit = 0;
+	bool m_isPaint = false;
 	Id m_samplers[NUM_SAMPLERS] = {}, m_samplerTypes[NUM_SAMPLERS] = {};
 	std::map<Words, Id> m_types;
 	std::map<std::pair<Id, Id>, Id> m_constants;
@@ -667,7 +726,7 @@ SpirvShader WriteSpirvScreenVertexShader()
 	return w.Finish();
 }
 
-SpirvShader WriteSpirvPixelShader(const ShaderCode &code, unsigned int cubes, int function, int reference, int receiver, bool relief)
+SpirvShader WriteSpirvPixelShader(const ShaderCode &code, unsigned int cubes, int function, int reference, int receiver, bool relief, int material, bool mirror)
 {
 	Writer writer(true, NUM_PIXEL_CONSTANTS, cubes);
 	for (int i = 0; i < 6; i++)
@@ -677,9 +736,12 @@ SpirvShader WriteSpirvPixelShader(const ShaderCode &code, unsigned int cubes, in
 		writer.StartShadows();
 	if (receiver == SHADOWS_LIT)
 		writer.LightSun();
-	int surface = relief ? GetReliefTexture(code, cubes, function != 8, receiver) : -1;
+	SurfaceShine shine = GetShine(code, cubes, function != 8, receiver, material);
+	writer.m_isPaint = shine == SHINE_PAINT;
+	Id normal = writer.Register(FILE_TEXTURE, 1);
+	int surface = relief || shine == SHINE_FLAT ? GetReliefTexture(code, cubes, function != 8, receiver) : -1;
 	if (surface >= 0)
-		writer.AddRelief(surface);
+		writer.AddRelief(surface, relief);
 	writer.WriteBody(code);
 	if (receiver == SHADOWS_SOFT)
 		writer.LeaveHoles();
@@ -689,6 +751,8 @@ SpirvShader WriteSpirvPixelShader(const ShaderCode &code, unsigned int cubes, in
 		writer.ShadeGround(coordinate);
 	else if (receiver == SHADOWS_PAINTED)
 		writer.ShadePainted();
+	if (shine == SHINE_FLAT || shine == SHINE_ROUND)
+		writer.Shine(g_materials[material - 1], mirror, normal);
 	writer.WritePixel(function, reference);
 	return writer.Finish();
 }

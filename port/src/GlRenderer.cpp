@@ -601,6 +601,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		m_scale = (GLint)max(width, height) * GetScreenScale() <= largest ? GetScreenScale() : 1;
 		m_wide = GetPortOption(OPTION_GLOW) > 0.0f;
 		m_relief = GetPortOption(OPTION_RELIEF) > 0.0f;
+		m_materials = GetPortOption(OPTION_MATERIALS) > 0.0f;
 		int samples = LimitSamples(GetSamples(m_parameters.MultiSampleType), width * m_scale, height * m_scale);
 		m_screen = new GlSurface(width, height, m_parameters.BackBufferFormat, D3DUSAGE_RENDERTARGET, samples, m_scale, m_wide);
 		GlSurface *depth = new GlSurface(width, height, m_parameters.AutoDepthStencilFormat, D3DUSAGE_DEPTHSTENCIL, samples, m_scale);
@@ -837,6 +838,19 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		return D3D_OK;
 	}
 
+	void SetSurroundings(IDirect3DBaseTexture9 *texture)
+	{
+		FlushDraws();
+		m_statesChanged = true;
+		m_surroundings = texture != NULL;
+		if (!texture)
+			return;
+		SelectUnit(0);
+		GetGlTexture(texture)->Use();
+		gl.ActiveTexture(GL_TEXTURE0 + SURROUNDINGS_UNIT);
+		gl.BindTexture(GL_TEXTURE_CUBE_MAP, GetGlTexture(texture)->m_texture);
+		gl.ActiveTexture(GL_TEXTURE0 + s_unit);
+	}
 	void MakeSmallerLevels(IDirect3DBaseTexture9 *texture)
 	{
 		FlushDraws();
@@ -1449,14 +1463,15 @@ struct GlDevice : Counted<IDirect3DDevice9>
 			gl.SamplerParameteri(sampler, GL_TEXTURE_MAX_ANISOTROPY_EXT, states[D3DSAMP_MINFILTER] == D3DTEXF_ANISOTROPIC ? min((int)states[D3DSAMP_MAXANISOTROPY], s_maxAnisotropy) : 1);
 	}
 
-	enum { ALPHA_TEST = 1 << NUM_SAMPLERS, RECEIVER = ALPHA_TEST << 1 };
+	enum { ALPHA_TEST = 1 << NUM_SAMPLERS, RECEIVER = ALPHA_TEST << 1, MATERIAL = RECEIVER << 3, MIRROR = MATERIAL << 4, SURROUNDINGS_UNIT = GLOW_UNIT + 1 };
+	static int GetReceiver(unsigned int cubes) { return cubes / RECEIVER & 7; }
 	Program &FindProgram(bool onScreen, unsigned int cubes)
 	{
 		ProgramKey key = { onScreen ? NULL : m_vertexShader, m_pixelShader, cubes };
 		Program &program = m_programs[key];
 		if (program.m_program)
 			return program;
-		std::string vertexText = onScreen ? WriteScreenVertexShader() : m_vertexShader->m_text, pixelText = WritePixelShader(m_pixelShader->m_code, cubes, (cubes & ALPHA_TEST) != 0, cubes / RECEIVER, m_relief);
+		std::string vertexText = onScreen ? WriteScreenVertexShader() : m_vertexShader->m_text, pixelText = WritePixelShader(m_pixelShader->m_code, cubes, (cubes & ALPHA_TEST) != 0, GetReceiver(cubes), m_relief, cubes / MATERIAL & 15, (cubes & MIRROR) != 0);
 		if (s_collector.m_on)
 		{
 			vertexText = UseCollectedConstants(vertexText, false);
@@ -1494,13 +1509,14 @@ struct GlDevice : Counted<IDirect3DDevice9>
 			char name[3] = { 's', (char)('0' + i), 0 };
 			gl.Uniform1i(gl.GetUniformLocation(made, name), i);
 		}
-		if (cubes / RECEIVER == SHADOWS_EDGES)
+		if (GetReceiver(cubes) == SHADOWS_EDGES)
 		{
 			gl.Uniform1i(gl.GetUniformLocation(made, "depths"), DEPTH_UNIT);
 			gl.UniformBlockBinding(made, gl.GetUniformBlockIndex(made, "Occlusion"), OCCLUSION_BLOCK);
 		}
-		else if (cubes >= RECEIVER && cubes / RECEIVER != SHADOWS_SOFT)
+		else if (GetReceiver(cubes) && GetReceiver(cubes) != SHADOWS_SOFT)
 		{
+			gl.Uniform1i(gl.GetUniformLocation(made, "surroundings"), SURROUNDINGS_UNIT);
 			gl.Uniform1i(gl.GetUniformLocation(made, "shadowMaps"), SHADOW_UNIT);
 			gl.Uniform1i(gl.GetUniformLocation(made, "sunMap"), SUN_UNIT);
 			gl.UniformBlockBinding(made, gl.GetUniformBlockIndex(made, "Shadows"), SHADOW_BLOCK);
@@ -1579,7 +1595,14 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		if (GetAlphaFunction() != D3DCMP_ALWAYS)
 			cubes |= ALPHA_TEST;
 		if (!m_inShadowMap && (m_states[D3DRS_PORT_SHADOWS] == SHADOWS_EDGES ? m_occlusionBuffer : m_shadowBuffer))
+		{
 			cubes |= m_states[D3DRS_PORT_SHADOWS] * RECEIVER;
+			if (m_materials && m_states[D3DRS_PORT_SHADOWS] < SHADOWS_EDGES && m_states[D3DRS_PORT_SHADOWS])
+			{
+				const IDirect3DBaseTexture9 *surface = m_textures[GetMaterialTexture(m_states[D3DRS_PORT_SHADOWS])];
+				cubes |= (1 + (surface ? surface->m_material : 0)) * MATERIAL | (m_surroundings ? MIRROR : 0);
+			}
+		}
 		else if (m_inShadowMap && m_states[D3DRS_PORT_SHADOWS] == SHADOWS_SOFT)
 			cubes = (cubes & ~ALPHA_TEST) | SHADOWS_SOFT * RECEIVER;
 
@@ -1658,7 +1681,8 @@ struct GlDevice : Counted<IDirect3DDevice9>
 	UINT m_depthWidth = 0, m_depthHeight = 0;
 	bool m_inDepthMap = false;
 	bool m_wide = false;		// the screen has 16 bits a colour
-	bool m_relief = false;		// OPTION_RELIEF
+	bool m_relief = false, m_materials = false;		// options
+	bool m_surroundings = false;
 	GLuint m_glowBuffer = 0, m_glowMaps[1 + NUM_GLOW_LEVELS] = {}, m_glowFrames[1 + NUM_GLOW_LEVELS] = {}, m_glowPrograms[4] = {};
 	int m_glowWidth = 0, m_glowHeight = 0;
 	DWORD m_depthCull = 0;

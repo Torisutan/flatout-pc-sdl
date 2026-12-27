@@ -135,8 +135,14 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
         changes; 15 of 15 recordings equal, the simulation the same with it on and off; all 1913 variants of the shaders with `spirv-val`; ASan and UBSan clean; Windows build 15 of 15 under Wine.
         Speed on a PC that others used too, at 2560x1440 with supersampling: 101 and 100 pictures a second without, 99 and 86 with (one race each, the last one with a stop of 84 ms)
     - [ ] Better maps from a folder of the player, for those who paint some
-  - [ ] Physically based materials (PBR), at the wish of the owner: roughness and metal for paint, chrome, glass, rubber, asphalt, snow. Needs the reflections and the wider range of light in this list
-        first, and a table that says what each texture of the game is made of. The light in the light maps and vertices stays as it was painted
+  - [x] Physically based materials ("Materials", on by default but on small ARM boards). The names of the textures tell what a surface is made of (`port/src/Materials.cpp`): tarmac, wet road, ice, snow,
+        metal, plastic; everything else stays as it was. The shine of the sun is calculated from roughness and reflectance (GGX), with the bumps of the rough surfaces and in the shadows of the sun.
+        Wet road, ice and metal mirror the cube of the reflections, which is right around the car of the player and only roughly further away. In the paint, the alpha of the texture says how polished
+        it is: dull paint has a blurred picture and a wide shine. The light in the light maps and vertices stays as it was painted. Windows, leaves and fences are as before.
+        Checked: forest, racing, winter, derby, stunt and splitscreen on ice; OpenGL and Vulkan the same but for single pixels, also with antialiasing and supersampling, and without reflections and
+        bumps; with it off no pixel changes; 15 of 15 recordings equal, the simulation the same with it on and off; all variants of the shaders with `spirv-val` (18153, 1666 of them different);
+        ASan and UBSan clean; Windows build 15 of 15 under Wine
+    - [ ] Wet road and metal looked at closely: none of the pictures so far shows them well
   - [x] Bright light that glows, with more range than 8 bits a colour ("Bright light", on by default but on small ARM boards). The picture has 16 bits a colour and keeps what is brighter than white;
         before the instruments are drawn that goes through five smaller pictures and back over it, each view of a splitscreen for itself (`port/src/glow.glsl`). How bright something is counts as the eye
         sees it, otherwise a blue sky glows as well. Checked: forest, racing, winter, derby, stunt and splitscreen; OpenGL and Vulkan the same but for single pixels, with and without

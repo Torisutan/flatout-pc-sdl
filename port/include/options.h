@@ -18,6 +18,7 @@ enum
 	OPTION_EDGES,		// 1: smoke and dust get thinner where they touch something (occlusion.h)
 	OPTION_GLOW,		// 1: light brighter than white glows (glow.h), read when the window opens
 	OPTION_RELIEF,		// 1: ground and walls are as rough as their textures look (GetReliefTexture in GlShader.h), read when the window opens, needs OPTION_DYNAMIC
+	OPTION_MATERIALS,	// 1: the sun shines on surfaces as on what they are made of (materials.h), read when the window opens, needs OPTION_DYNAMIC
 	NUM_PORT_OPTIONS
 };
 float GetPortOption(int option);

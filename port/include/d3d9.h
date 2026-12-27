@@ -334,6 +334,8 @@ struct IDirect3DBaseTexture9 : IDirect3DResource9
 {
 	virtual D3DRESOURCETYPE GetType() = 0;
 	virtual DWORD GetLevelCount() = 0;
+	IDirect3DBaseTexture9() : m_material(0) {}
+	int m_material;		// not of Direct3D: a SurfaceMaterial
 };
 struct IDirect3DTexture9 : IDirect3DBaseTexture9
 {
@@ -411,6 +413,7 @@ struct IDirect3DDevice9 : IUnknown
 	virtual void DrawOcclusion(const OcclusionValues &) {}
 	virtual void DrawGlow(const GlowValues &) {}				// see glow.h, for the viewport
 	virtual void SetDepthValues(const OcclusionValues &) {}		// for SHADOWS_EDGES
+	virtual void SetSurroundings(IDirect3DBaseTexture9 *) {}	// a cube with smaller levels that materials mirror, NULL for none
 	virtual void MakeSmallerLevels(IDirect3DBaseTexture9 *) {}		// from the largest one, after something was drawn into it
 	virtual HRESULT GetSamplerState(DWORD sampler, D3DSAMPLERSTATETYPE type, DWORD *value) = 0;
 	virtual HRESULT SetVertexShaderConstantF(UINT start, const float *data, UINT count) = 0;

@@ -1,5 +1,6 @@
 // File name: inferred, see DeviceTexture.h.
 #include "DeviceTexture.h"
+#include "materials.h"	// port
 #include "File.h"
 #include "Image.h"
 #include "RenderDevice.h"
@@ -151,6 +152,7 @@ HRESULT DeviceTexture::Create(int format, unsigned int width, unsigned int heigh
 	if (SUCCEEDED(result))
 	{
 		m_numLevels = m_texture->GetLevelCount();
+		m_texture->m_material = FindMaterial(m_name.c_str());	// port
 		int size = 0;
 		int pixelSize;
 		switch (m_format)

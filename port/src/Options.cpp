@@ -27,6 +27,7 @@ const PortOption g_portOptions[NUM_PORT_OPTIONS] =
 	{ "edges", "Smoke and dust", 0, 1, { { 0, "Original" }, { 1, "Soft edges" } } },
 	{ "glow", "Bright light", 0, 1, { { 0, "Original" }, { 1, "Glowing" } } },
 	{ "relief", "Rough surfaces", 0, 1, { { 0, "Original" }, { 1, "With depth" } } },
+	{ "materials", "Materials", 0, 1, { { 0, "Original" }, { 1, "Realistic" } } },
 };
 // English, French, German, Italian, Spanish, Czech, Polish and Hungarian. The font of the dialog has the letters of western Europe, others are without their accents
 static const char *const s_texts[][8] =
@@ -61,6 +62,8 @@ static const char *const s_texts[][8] =
 	{ "Glowing", "Éclatante", "Leuchtend", "Brillante", "Resplandeciente", "Zárivé", "Swiecace", "Ragyogó" },
 	{ "Rough surfaces", "Surfaces rugueuses", "Raue Flächen", "Superfici ruvide", "Superficies rugosas", "Hrubé povrchy", "Szorstkie podloza", "Durva felületek" },
 	{ "With depth", "En relief", "Mit Tiefe", "In rilievo", "Con relieve", "S hloubkou", "Z glebia", "Domború" },
+	{ "Materials", "Matériaux", "Materialien", "Materiali", "Materiales", "Materiály", "Materialy", "Anyagok" },
+	{ "Realistic", "Réalistes", "Realistisch", "Realistici", "Realistas", "Realistické", "Realistyczne", "Valósághu" },
 	{ "No limit", "Sans limite", "Unbegrenzt", "Senza limite", "Sin límite", "Bez omezení", "Bez limitu", "Korlátlan" },
 };
 const char *TranslateOption(const char *text, int language)

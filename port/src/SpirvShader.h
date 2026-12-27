@@ -22,13 +22,14 @@ SpirvShader WriteSpirvScreenVertexShader();
 // some cards leave out hidden pixels early only without a test, and read constants from memory for every pixel
 // receiver: a ShadowReceiver. All but SHADOWS_NONE and SHADOWS_SOFT read GpuShadowValues from a second block, all maps in one picture from texture SHADOW_SAMPLER and
 // the strength of the sun from the one after it
-enum { SHADOW_SAMPLER = NUM_SAMPLERS, NUM_RECEIVER_SAMPLERS = NUM_SAMPLERS + 2 };
+// With mirror and a material that does, the surroundings follow as a cube
+enum { SHADOW_SAMPLER = NUM_SAMPLERS, NUM_RECEIVER_SAMPLERS = NUM_SAMPLERS + 2, SURROUNDINGS_SAMPLER = NUM_RECEIVER_SAMPLERS };
 struct GpuShadowValues
 {
 	ShadowValues m_values;
 	float m_tiles[NUM_SHADOW_MAPS][4];		// where each map is in the picture: left, top, width and height, all as parts of it
 	float m_point[4];						// 1 / width and 1 / height of the picture
 };
-SpirvShader WriteSpirvPixelShader(const ShaderCode &code, unsigned int cubes, int function, int reference, int receiver = 0, bool relief = false);
+SpirvShader WriteSpirvPixelShader(const ShaderCode &code, unsigned int cubes, int function, int reference, int receiver = 0, bool relief = false, int material = 0, bool mirror = false);
 
 #endif
