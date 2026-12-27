@@ -713,9 +713,14 @@ void SceneRenderer::DrawPlants(CameraView *view, RenderDevice *device, float nea
 	device->ResetWorldMatrix();
 	device->BeginMaterial(&s_plants->m_material);
 	device->BeginPass(0);
+#ifdef __PSP__
+	SpriteVertex *vertices;		// port: written where they stay, and only those that reach into the picture
+	m_nodes->m_frustum.LoadPlanes();
+#else
 	char memory[64 + 4 * sizeof(SpriteVertex)];
 	SpriteVertex *corners = (SpriteVertex *)(((uintptr_t)memory + 63) & ~(uintptr_t)63);
 	SpriteVertex *vertices;
+#endif
 	int numFree = 0;
 	int capacity = 0;
 	for (i = 0; i < numSectors; i++)
@@ -733,6 +738,9 @@ void SceneRenderer::DrawPlants(CameraView *view, RenderDevice *device, float nea
 				s_plantCall.m_unk20 = 0;
 				vertexBuffer->Unlock();
 				device->Draw(&s_plantCall, 0);
+#ifdef __PSP__
+				m_nodes->m_frustum.LoadPlanes();	// port: the drawing uses the vector unit too
+#endif
 			}
 #ifdef __PSP__
 			capacity = numPlants > 1024 ? numPlants : 1024;		// port: little memory
@@ -757,6 +765,16 @@ void SceneRenderer::DrawPlants(CameraView *view, RenderDevice *device, float nea
 					alpha = 255;
 				int kind = (plant->m_bits & 12) >> 2;
 				int size = plant->m_size;
+#ifdef __PSP__
+				unsigned int crossed;		// port
+				float distance;
+				if (!Frustum::TestLoadedSphere(position, s_plantWidths[kind][size] * 1.2f + s_plantHeights[kind][size], ALL_PLANES, crossed, distance))
+				{
+					plant++;
+					continue;
+				}
+				SpriteVertex *corners = vertices;
+#endif
 				unsigned char angle = plant->m_angle;
 				int sway = plant->m_bits >> 4;
 				float width = s_circle[angle].x * s_plantWidths[kind][size];
@@ -783,7 +801,9 @@ void SceneRenderer::DrawPlants(CameraView *view, RenderDevice *device, float nea
 				corners[2].m_v = s_plantCorners[row];
 				corners[3].m_u = s_plantCorners[column + 1];
 				corners[3].m_v = s_plantCorners[row];
+#ifndef __PSP__
 				memcpy(vertices, corners, 4 * sizeof(SpriteVertex));
+#endif
 				vertices += 4;
 				numFree--;
 			}

@@ -434,6 +434,8 @@ struct VertexBuffer : Buffer<IDirect3DVertexBuffer9>
 	{
 		if (s_filling == this)
 			s_filling = NULL;
+		if (m_isKept)
+			s_kept.erase(std::remove(s_kept.begin(), s_kept.end(), this), s_kept.end());
 	}
 	HRESULT Lock(UINT offset, UINT size, void **data, DWORD flags)
 	{
@@ -471,7 +473,15 @@ struct VertexBuffer : Buffer<IDirect3DVertexBuffer9>
 	enum { GROUP_SIZE = 16 };
 	struct Group { float m_middle[3], m_radius; };
 	std::vector<Group> m_groups;
+	// After a dent
+	void ForgetGroups()
+	{
+		m_groups.clear();
+		for (Box &box : m_boxes)
+			box.m_firstGroup = ~0u;
+	}
 	static VertexBuffer *s_filling;
+	static std::vector<VertexBuffer *> s_kept;		// the parts of cars that get dents
 	bool m_isDynamic, m_isShort = false;
 	bool m_isKept = false, m_canBeKept = false;		// see KeepVertices
 	DWORD m_format;
@@ -1088,6 +1098,7 @@ void PutInOrder(VertexBuffer &buffer, const Layout &layout)
 	sceKernelDcacheWritebackRange(&buffer.m_memory[start], to - start);
 }
 VertexBuffer *VertexBuffer::s_filling;
+std::vector<VertexBuffer *> VertexBuffer::s_kept;
 void VertexBuffer::Pack()
 {
 	s_filling = NULL;
@@ -1850,18 +1861,30 @@ struct GeDevice : NullDevice
 		UINT known[NUM_KNOWN];
 		unsigned int knownPlanes[NUM_KNOWN];
 		memset(known, 0xFF, sizeof(known));
-		// Not for parts that get dents, their vertices move
-		const bool hasGroups = !m_vertices->m_isKept && count > GROUP_SIZE / 2 && (type == D3DPT_TRIANGLESTRIP || type == D3DPT_TRIANGLELIST);
+		const bool hasGroups = count > GROUP_SIZE / 2 && (type == D3DPT_TRIANGLESTRIP || type == D3DPT_TRIANGLELIST);
 		if (hasGroups && box.m_firstGroup == ~0u)
 			FindGroups(box, type, vertices, size, place, indices, count);
+		unsigned int groupPlanes[GROUP_SIZE + 2];
 		if (hasGroups)
 			LoadGroupPlanes();
 		for (UINT i = 0; i < count; i++)
 		{
 			if (hasGroups && i % GROUP_SIZE == 0)
 			{
-				const Place where = FindGroupPlace(m_vertices->m_groups[box.m_firstGroup + i / GROUP_SIZE]);
+				Place where = FindGroupPlace(m_vertices->m_groups[box.m_firstGroup + i / GROUP_SIZE]);
 				const UINT number = min(count - i, (UINT)GROUP_SIZE);
+				if (where == PLACE_EDGE && type == D3DPT_TRIANGLESTRIP)
+				{
+					// The sphere reaches further than the corners. When they are all close enough, or all behind the same plane, the triangles need no look
+					unsigned int crossed = 0, outside = ~0u;
+					for (UINT k = 0; k < number + 2; k++)
+					{
+						groupPlanes[k] = FindPlanes(vertices + (indices ? indices[i + k] : i + k) * size + place, isShort);
+						crossed |= groupPlanes[k];
+						outside &= groupPlanes[k];
+					}
+					where = outside ? PLACE_OUTSIDE : crossed ? PLACE_EDGE : PLACE_INSIDE;
+				}
 				const bool follows = pieces.m_numRuns && pieces.m_runs[pieces.m_numRuns - 1].m_start + pieces.m_runs[pieces.m_numRuns - 1].m_count == i;
 				if (where == PLACE_INSIDE && (follows || pieces.m_numRuns < Pieces::MAX_RUNS))
 				{
@@ -1877,6 +1900,8 @@ struct GeDevice : NullDevice
 					i += number - 1;
 					continue;
 				}
+				if (where == PLACE_INSIDE)		// no room for another run
+					memset(groupPlanes, 0, sizeof(groupPlanes));
 			}
 			UINT numbers[3] = { i * 3, i * 3 + 1, i * 3 + 2 };
 			if (type == D3DPT_TRIANGLESTRIP)
@@ -1892,7 +1917,17 @@ struct GeDevice : NullDevice
 				numbers[2] = i + 2;
 			}
 			unsigned int crossed = 0, outside = ~0u;
-			for (int k = 0; k < 3; k++)
+			if (hasGroups && type == D3DPT_TRIANGLESTRIP)
+			{
+				const unsigned int *behind = groupPlanes + i % GROUP_SIZE;
+				crossed = behind[0] | behind[1] | behind[2];
+				outside = behind[0] & behind[1] & behind[2];
+				if (outside)
+					continue;
+				for (int k = 0; k < 3 && indices; k++)
+					numbers[k] = indices[numbers[k]];
+			}
+			else for (int k = 0; k < 3; k++)
 			{
 				if (indices)
 					numbers[k] = indices[numbers[k]];
@@ -2221,11 +2256,21 @@ void *KeepVertices(IDirect3DVertexBuffer9 *source, DWORD format, UINT offset, co
 	FinishPicture();
 	for (UINT i = 0; i < count; i++)
 		PackVertex(buffer, layout, (const char *)vertices + i * layout.m_size, kept + i * shortSize);
+	if (!buffer.m_isKept)
+		VertexBuffer::s_kept.push_back(&buffer);
 	buffer.m_isKept = true;
 	KeptVerticesChanged(kept, count * shortSize);
 	return kept;
 }
-void KeptVerticesChanged(const void *vertices, UINT size) { sceKernelDcacheWritebackRange(vertices, size); }
+void KeptVerticesChanged(const void *vertices, UINT size)
+{
+	sceKernelDcacheWritebackRange(vertices, size);
+	for (VertexBuffer *buffer : VertexBuffer::s_kept)
+	{
+		if (vertices >= buffer->m_memory.data() && vertices < buffer->m_memory.data() + buffer->m_memory.size())
+			buffer->ForgetGroups();
+	}
+}
 void GetKeptCoordinates(IDirect3DVertexBuffer9 *source, const void *vertex, float *coordinates)
 {
 	const VertexBuffer &buffer = *(const VertexBuffer *)source;
