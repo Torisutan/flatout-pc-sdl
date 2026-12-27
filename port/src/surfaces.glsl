@@ -352,16 +352,12 @@ vec3 GetThingLight(vec3 sky, vec3 sun, float sunlit)
 	vec3 shade = ToLight(sky + sun * 0.2);
 	return ToNumbers(shade + (ToLight(sky + sun) - shade) * (sunlit * SUN_BOOST));
 }
-// Vulkan always mixes the pixels at the edges of a cube with those of the next side, Direct3D 9 never. So nothing is read closer to an edge than half a pixel
+// Vulkan always mixes the pixels at the edges of a cube with those of the next side, OpenGL here too (GL_TEXTURE_CUBE_MAP_SEAMLESS), Direct3D 9 never. So nothing is read closer to an edge than half a pixel
 vec3 StayOnSide(samplerCube picture, vec3 at)
 {
-#ifdef VULKAN
 	vec3 sizes = abs(at);
 	float largest = max(max(sizes.x, sizes.y), sizes.z), limit = largest * (1.0 - 1.0 / float(textureSize(picture, 0).x));
 	return mix(clamp(at, -limit, limit), at, greaterThanEqual(sizes, vec3(largest)));
-#else
-	return at;
-#endif
 }
 #endif
 

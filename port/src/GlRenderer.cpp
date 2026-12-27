@@ -617,6 +617,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		GLint version[2] = { 0, 0 };
 		gl.GetIntegerv(GL_MAJOR_VERSION, &version[0]);
 		gl.GetIntegerv(GL_MINOR_VERSION, &version[1]);
+		m_canCrossSides = HasGlExtension("GL_ARB_seamless_cube_map");
 		if (GetPortOption(OPTION_RENDERER) != 3.3f && version[0] * 10 + version[1] >= 46)
 			s_collector.Open();
 		s_timer.Open();
@@ -1736,6 +1737,12 @@ struct GlDevice : Counted<IDirect3DDevice9>
 			gl.UseProgram(program.m_program);
 			s_counts.m_programs++;
 			m_program = &program;
+			// The sides of a cube are mixed at their edges only where the surroundings are read: Direct3D 9 does not do that, and it would change the original
+			if (m_crossesSides != (m_canCrossSides && (cubes & MIRROR)))
+			{
+				m_crossesSides = !m_crossesSides;
+				m_crossesSides ? gl.Enable(GL_TEXTURE_CUBE_MAP_SEAMLESS) : gl.Disable(GL_TEXTURE_CUBE_MAP_SEAMLESS);
+			}
 		}
 		if (s_collector.m_on)
 			return true;
@@ -1802,6 +1809,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 	bool m_wide = false;		// the screen has 16 bits a colour
 	bool m_relief = false, m_materials = false;		// options
 	bool m_surroundings = false;
+	bool m_canCrossSides = false, m_crossesSides = false;
 	GLuint m_glowBuffer = 0, m_glowMaps[1 + NUM_GLOW_LEVELS] = {}, m_glowFrames[1 + NUM_GLOW_LEVELS] = {}, m_glowPrograms[4] = {};
 	int m_glowWidth = 0, m_glowHeight = 0;
 	DWORD m_depthCull = 0;
