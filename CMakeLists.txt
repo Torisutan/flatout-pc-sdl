@@ -26,7 +26,7 @@ if(PSP)
 	add_compile_definitions(_GNU_SOURCE)
 	set(LUA_OPTIONS USE_POPEN=0)
 	# What is never called takes memory there too
-	add_compile_options(-ffunction-sections -fdata-sections)
+	add_compile_options(-ffunction-sections -fdata-sections -fno-asynchronous-unwind-tables -fno-unwind-tables $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions>)
 endif()
 
 file(GLOB LUA third_party/lua-5.0.2/src/*.c)

@@ -144,7 +144,7 @@ private:
 class SoundPages
 {
 public:
-	enum { SIZE = 32 * 2 * 36, COUNT = 256 };	// whole blocks, for one and for two sides
+	enum { SIZE = 32 * 2 * 36, COUNT = 256, LEAST = 128 };	// whole blocks, for one and for two sides
 	// NULL: it cannot be read. The number is where the source remembers the page
 	const unsigned char *Get(short &number, unsigned int place, unsigned int size)
 	{
@@ -177,6 +177,30 @@ public:
 		m_pages[number].m_time = ++m_time;
 		return m_pages[number].m_memory;
 	}
+	// Gives the memory of a page back that was not heard for a while. The sound may still read the last ones. False: there is none, or the sound is
+	// looking for one now
+	bool FreeOldest()
+	{
+		std::unique_lock<std::mutex> lock(m_mutex, std::try_to_lock);
+		if (!lock.owns_lock())
+			return false;
+		int oldest = -1, count = 0;
+		for (int i = 0; i < COUNT; i++)
+			if (m_pages[i].m_memory)
+			{
+				count++;
+				if (oldest < 0 || m_pages[i].m_time < m_pages[oldest].m_time)
+					oldest = i;
+			}
+		if (count <= LEAST || m_time - m_pages[oldest].m_time < LEAST)
+			return false;
+		Page &page = m_pages[oldest];
+		if (page.m_owner)
+			*page.m_owner = -1;
+		free(page.m_memory);
+		page = Page();
+		return true;
+	}
 	void Forget(short &number)
 	{
 		std::lock_guard<std::mutex> lock(m_mutex);
@@ -194,6 +218,7 @@ private:
 	std::mutex m_mutex;
 };
 static SoundPages s_soundPages;
+bool FreeOldSound() { return s_soundPages.FreeOldest(); }
 #endif
 
 // A WAV file packed in the same way, to a quarter of its size

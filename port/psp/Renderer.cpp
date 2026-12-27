@@ -58,8 +58,11 @@ public:
 		char *m_memory = NULL;
 		unsigned int m_picture = 0;		// the last one that it was in
 		Piece *m_before = NULL, *m_next = NULL;		// drawn before and after it, when it is in memory
+		Piece *m_chain = NULL;		// see Get
+		UINT m_user = 0;
+		bool m_isListed = false;
 	};
-	enum { NOWHERE = TempFile::NOWHERE, SMALLEST = 64 << 10, ROOM = 896 << 10, LARGEST_GAP = 160 << 10 };
+	enum { NOWHERE = TempFile::NOWHERE, SMALLEST = 64 << 10, ROOM = 1088 << 10, LARGEST_GAP = 160 << 10 };
 
 	// Returns the place in the file, NOWHERE when it has to stay in memory
 	UINT Write(const std::vector<char> &data, UINT smallest = SMALLEST)
@@ -112,6 +115,54 @@ public:
 		Unlink(piece);
 		Free(piece);
 		m_used -= piece.m_size;
+		if (!piece.m_isListed)
+			return;
+		Piece **place = &GetList(piece.m_offset);
+		while (*place != &piece)
+			place = &(*place)->m_chain;
+		*place = piece.m_chain;
+		delete &piece;
+	}
+	// A part of a buffer in the file. There are thousands of them on a track, so only those in memory are known. A user has indices in an order of its own.
+	// NULL: it cannot be read
+	char *Get(UINT offset, UINT size, UINT user, bool *isNew = NULL)
+	{
+		Piece *piece = GetList(offset);
+		while (piece && (piece->m_offset != offset || piece->m_size != size || piece->m_user != user))
+			piece = piece->m_chain;
+		if (isNew)
+			*isNew = !piece;
+		if (piece)
+		{
+			Use(*piece);
+			return piece->m_memory;
+		}
+		piece = new Piece;
+		piece->m_offset = offset;
+		piece->m_size = size;
+		piece->m_user = user;
+		Use(*piece);
+		if (!piece->m_memory)
+		{
+			delete piece;
+			return NULL;
+		}
+		piece->m_isListed = true;
+		piece->m_chain = GetList(offset);		// not before Use, which can drop others of the list
+		GetList(offset) = piece;
+		return piece->m_memory;
+	}
+	// For a buffer that goes away
+	void DropParts(UINT offset, UINT size)
+	{
+		for (Piece *&list : m_lists)
+			for (Piece *piece = list; piece; )
+			{
+				Piece *next = piece->m_chain;
+				if (piece->m_offset >= offset && piece->m_offset < offset + size)
+					Drop(*piece);
+				piece = next;
+			}
 	}
 	// Gives memory back to the heap. False: all that is left there is in the picture that is drawn now
 	bool DropOldest()
@@ -140,6 +191,8 @@ public:
 	bool m_isFull = false;
 
 private:
+	enum { NUM_LISTS = 256 };
+	Piece *&GetList(UINT offset) { return m_lists[(offset ^ offset >> 8 ^ offset >> 16) % NUM_LISTS]; }
 	static UINT GetRoom(const Piece &piece) { return (piece.m_size + 63) & ~63; }
 	static bool IsInRoom(const Piece &piece) { return piece.m_memory >= s_room && piece.m_memory < s_room + ROOM; }
 	// Pieces come and go all the time. In the heap that leaves gaps that are too small after some minutes, so most of them are in a place of their own
@@ -214,6 +267,7 @@ private:
 	UINT m_used = 0, m_inPicture = 0, m_budget = ROOM;
 	unsigned int m_picture = 1;
 	Piece *m_oldest = NULL, *m_newest = NULL;
+	Piece *m_lists[NUM_LISTS] = {};
 } s_pages;
 char PageFile::s_room[ROOM];
 
@@ -225,8 +279,10 @@ template <class T> struct Buffer : MemoryBuffer<T>
 	~Buffer()
 	{
 		Flush();
-		if (m_place != PageFile::NOWHERE)
-			GetTrackFile().Remove(m_place, m_placeSize);
+		if (m_place == PageFile::NOWHERE)
+			return;
+		s_pages.DropParts(m_place, m_placeSize);
+		GetTrackFile().Remove(m_place, m_placeSize);
 	}
 	HRESULT Lock(UINT offset, UINT size, void **data, DWORD flags)
 	{
@@ -325,11 +381,6 @@ struct VertexBuffer : Buffer<IDirect3DVertexBuffer9>
 	{
 		if (s_filling == this)
 			s_filling = NULL;
-		Flush();
-		for (std::pair<const unsigned long long, Box> &box : m_boxes)
-			s_pages.Drop(box.second.m_indices);
-		for (std::pair<const unsigned long long, PageFile::Piece> &piece : m_pieces)
-			s_pages.Drop(piece.second);
 	}
 	HRESULT Lock(UINT offset, UINT size, void **data, DWORD flags)
 	{
@@ -356,12 +407,12 @@ struct VertexBuffer : Buffer<IDirect3DVertexBuffer9>
 	// Around the vertices of a draw, in the numbers that are in the buffer
 	struct Box
 	{
+		unsigned long long m_key;
 		float m_least[3], m_most[3];
-		UINT m_numLarge, m_first = 0;	// m_first: the lowest number of a vertex
-		PageFile::Piece m_indices, *m_vertices = NULL;		// of buffers in the file
+		UINT m_numLarge, m_first, m_number;		// the lowest number of a vertex, and how many of them there are up to the highest
+		bool operator<(unsigned long long key) const { return m_key < key; }
 	};
-	std::map<unsigned long long, Box> m_boxes;
-	std::map<unsigned long long, PageFile::Piece> m_pieces;		// by the first vertex and their number
+	std::vector<Box> m_boxes;		// in the order of their keys. Thousands on a track, so they must be small
 	static VertexBuffer *s_filling;
 	bool m_isDynamic, m_isShort = false;
 	bool m_isKept = false, m_canBeKept = false;		// see KeepVertices
@@ -552,9 +603,22 @@ struct Texture : MemoryTexture
 			return false;
 		if (!m_isReady && !Convert())
 			return false;
-		const bool isSmall = s_pages.m_isFull && !isDisplay && m_smallPiece.m_size, isPlain = !isSmall && !needsAlpha && m_plainPiece.m_size;
-		PageFile::Piece &piece = isSmall ? m_smallPiece : isPlain ? m_plainPiece : m_piece;
-		if (piece.m_size)
+		bool isSmall = s_pages.m_isFull && !isDisplay && m_smallPiece.m_size, isPlain = !isSmall && !needsAlpha && m_plainPiece.m_size;
+		PageFile::Piece *large = isPlain ? &m_plainPiece : &m_piece;
+		if (!isSmall && large->m_size)
+		{
+			s_pages.Use(*large);
+			if (!large->m_memory)
+			{
+				// There is no gap of that size. A smaller one is better than nothing
+				if (!m_smallPiece.m_size)
+					return false;
+				isSmall = true;
+				isPlain = false;
+			}
+		}
+		PageFile::Piece &piece = isSmall ? m_smallPiece : *large;
+		if (isSmall)
 		{
 			s_pages.Use(piece);
 			if (!piece.m_memory)
@@ -1374,66 +1438,53 @@ struct GeDevice : NullDevice
 		return numLarge;
 	}
 	// Where the vertices and indices of a draw are. Those in the file are read when they are not in memory. False: that failed
-	bool FindMemory(Box &box, D3DPRIMITIVETYPE type, const Layout &layout, int size, UINT count, const char *&vertices, unsigned short *&indices, bool isIndexed, bool isKnown)
+	bool FindIndices(UINT firstIndex, int firstVertex, UINT count, unsigned short *&indices, bool &isNew)
+	{
+		if (m_indices->m_place == PageFile::NOWHERE)
+			return true;
+		indices = (unsigned short *)s_pages.Get(m_indices->m_place + firstIndex * 2, count * 2, firstVertex, &isNew);
+		return indices != NULL;
+	}
+	bool FindVertices(const Box &box, const Layout &layout, int size, int firstVertex, const char *&vertices)
+	{
+		if (m_vertices->m_place == PageFile::NOWHERE)
+			return true;
+		const char *memory = s_pages.Get(m_vertices->m_place + (m_offset / layout.m_size + firstVertex + box.m_first) * size, box.m_number * size, 0);
+		vertices = memory - box.m_first * size;
+		return memory != NULL;
+	}
+	bool FindMemory(const Box &box, D3DPRIMITIVETYPE type, const Layout &layout, int size, UINT count, const char *&vertices, unsigned short *&indices, bool isIndexed, int firstVertex, UINT firstIndex)
 	{
 		bool isNew = false;
-		if (isIndexed && m_indices->m_place != PageFile::NOWHERE)
-		{
-			isNew = s_pages.Use(box.m_indices);
-			if (!(indices = (unsigned short *)box.m_indices.m_memory))
-				return false;
-		}
-		if (m_vertices->m_place != PageFile::NOWHERE)
-		{
-			s_pages.Use(*box.m_vertices);
-			if (!box.m_vertices->m_memory)
-				return false;
-			vertices = box.m_vertices->m_memory - box.m_first * size;
-		}
-		if (isNew && isKnown && type == D3DPT_TRIANGLELIST && box.m_numLarge && box.m_numLarge < count)
+		if ((isIndexed && !FindIndices(firstIndex, firstVertex, count, indices, isNew)) || !FindVertices(box, layout, size, firstVertex, vertices))
+			return false;
+		if (isNew && type == D3DPT_TRIANGLELIST && box.m_numLarge && box.m_numLarge < count)
 			PutLargeFirst(layout, vertices, size, indices, count);		// as they were before
 		return true;
 	}
 	// The box of the vertices is only looked for once. NULL: they cannot be read
-	Box *FindBox(D3DPRIMITIVETYPE type, const Layout &layout, const char *vertices, int size, unsigned short *indices, bool isIndexed, UINT count, int firstVertex, UINT firstIndex)
+	const Box *FindBox(D3DPRIMITIVETYPE type, const Layout &layout, const char *vertices, int size, unsigned short *indices, bool isIndexed, UINT count, int firstVertex, UINT firstIndex)
 	{
 		unsigned long long key = (unsigned long long)(isIndexed ? firstIndex + 1 : 0) << 40 ^ (unsigned long long)(unsigned int)firstVertex << 20 ^ count;
-		std::map<unsigned long long, Box>::iterator found = m_vertices->m_boxes.find(key);
-		if (found != m_vertices->m_boxes.end())
-			return &found->second;
-		Box &box = m_vertices->m_boxes[key];
-		if (isIndexed && m_indices->m_place != PageFile::NOWHERE)
-		{
-			box.m_indices.m_offset = m_indices->m_place + firstIndex * 2;
-			box.m_indices.m_size = count * 2;
-			s_pages.Use(box.m_indices);
-			if (!(indices = (unsigned short *)box.m_indices.m_memory))
-			{
-				m_vertices->m_boxes.erase(key);
-				return NULL;
-			}
-		}
-		if (m_vertices->m_place != PageFile::NOWHERE)
-		{
-			UINT last = indices ? 0 : count - 1;
-			box.m_first = indices ? 65535 : 0;
-			for (UINT i = 0; indices && i < count; i++)
-			{
-				box.m_first = min(box.m_first, (UINT)indices[i]);
-				last = max(last, (UINT)indices[i]);
-			}
-			UINT first = m_offset / layout.m_size + firstVertex + box.m_first, number = last - box.m_first + 1;
-			PageFile::Piece &piece = m_vertices->m_pieces[(unsigned long long)first << 32 | number];
-			piece.m_offset = m_vertices->m_place + first * size;
-			piece.m_size = number * size;
-			box.m_vertices = &piece;
-		}
-		if (!FindMemory(box, type, layout, size, count, vertices, indices, isIndexed, false))
-		{
-			s_pages.Drop(box.m_indices);
-			m_vertices->m_boxes.erase(key);
+		std::vector<Box> &boxes = m_vertices->m_boxes;
+		size_t number = std::lower_bound(boxes.begin(), boxes.end(), key) - boxes.begin();
+		if (number < boxes.size() && boxes[number].m_key == key)
+			return &boxes[number];
+		Box box;
+		box.m_key = key;
+		bool isNew;
+		if (isIndexed && !FindIndices(firstIndex, firstVertex, count, indices, isNew))
 			return NULL;
+		UINT last = indices ? 0 : count - 1;
+		box.m_first = indices ? 65535 : 0;
+		for (UINT i = 0; indices && i < count; i++)
+		{
+			box.m_first = min(box.m_first, (UINT)indices[i]);
+			last = max(last, (UINT)indices[i]);
 		}
+		box.m_number = last - box.m_first + 1;
+		if (!FindVertices(box, layout, size, firstVertex, vertices))
+			return NULL;
 		for (UINT i = 0; i < count; i++)
 		{
 			Corner corner = ReadCorner(vertices + (indices ? indices[i] : i) * size, layout);
@@ -1456,7 +1507,9 @@ struct GeDevice : NullDevice
 		}
 		else
 			box.m_numLarge = PutLargeFirst(layout, vertices, size, indices, count);
-		return &box;
+		if (boxes.size() == boxes.capacity())
+			boxes.reserve(boxes.size() + 16 + boxes.size() / 8);
+		return &*boxes.insert(boxes.begin() + number, box);
 	}
 	Place FindPlace(const Box &box) const
 	{
@@ -1674,7 +1727,7 @@ struct GeDevice : NullDevice
 		if (isInFile || (type >= D3DPT_TRIANGLELIST && !m_vertices->m_isDynamic && (m_matrix.x.w || m_matrix.y.w || m_matrix.z.w)))
 		{
 			unsigned short *list = (unsigned short *)indices;
-			Box *box = FindBox(type, layout, vertices, size, list, isIndexed, numVertices, firstVertex, firstIndex);
+			const Box *box = FindBox(type, layout, vertices, size, list, isIndexed, numVertices, firstVertex, firstIndex);
 			if (!box)
 			{
 				s_counts.m_skipped++;
@@ -1685,7 +1738,7 @@ struct GeDevice : NullDevice
 				place = FindPlace(*box);
 			if (place == PLACE_OUTSIDE)
 				return D3D_OK;
-			if (isInFile && !FindMemory(*box, type, layout, size, numVertices, vertices, list, isIndexed, true))
+			if (isInFile && !FindMemory(*box, type, layout, size, numVertices, vertices, list, isIndexed, firstVertex, firstIndex))
 			{
 				s_counts.m_skipped++;
 				return D3D_OK;
@@ -1757,7 +1810,8 @@ struct GeDevice : NullDevice
 }
 
 // When there is no memory left, what was drawn before can be read from the file again
-bool FreeOldPiece() { return s_thread >= 0 && sceKernelGetThreadId() == s_thread && s_pages.DropOldest(); }
+bool FreeOldSound();	// see SoundData.cpp
+bool FreeOldPiece() { return s_thread >= 0 && sceKernelGetThreadId() == s_thread && (s_pages.DropOldest() || FreeOldSound()); }
 
 // The vertices of a part that gets dents, see port/include/pspvertices.h
 void *KeepVertices(IDirect3DVertexBuffer9 *source, DWORD format, UINT offset, const void *vertices, UINT size)

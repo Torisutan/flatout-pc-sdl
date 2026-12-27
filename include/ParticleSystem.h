@@ -62,6 +62,14 @@ public:
 	{
 		m_count--;
 		memcpy(particle, &m_particles[m_count], sizeof(T));
+#ifdef __PSP__	// port: the loops that remove the last one do not look at the place again
+		if (m_count == 0)
+		{
+			free(m_particles);
+			m_particles = NULL;
+			m_numPlaces = 0;
+		}
+#endif
 	}
 
 	// name: inferred - place for a new particle, the last one is used again when all are taken. Expanded in 0x46e820 and 0x479f50

@@ -1,5 +1,7 @@
 // Start of the program: reads the command line and calls the WinMain of the game.
+#ifndef __PSP__
 #include <filesystem>
+#endif
 #include <string>
 #include <windows.h>
 #include "Port.h"
@@ -22,8 +24,10 @@ int main(int count, char **arguments)
 			folder = arguments[++i];
 		else if (!strcmp(arguments[i], "--user") && i + 1 < count)
 			userFolder = arguments[++i];
+#ifndef __PSP__
 		else if (!strcmp(arguments[i], "--psp-data") && i + 1 < count)
 			g_pspDataName = std::filesystem::absolute(arguments[++i]).string();		// the folder changes later
+#endif
 		else if (!strcmp(arguments[i], "--help") || !strcmp(arguments[i], "--version"))
 		{
 			printf("FlatOut SDL " PORT_VERSION "\n\n"

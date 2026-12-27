@@ -112,10 +112,11 @@ void StartReplay()
 		s_out = fopen(name, "wb");
 	if (const char *name = getenv("FO_WHEELS"))
 		s_wheels = fopen(name, "wb");
-	std::istringstream lines(ReadAll("FO_INPUT"));
-	std::string line;
-	while (std::getline(lines, line))
+	const std::string lines = ReadAll("FO_INPUT");
+	for (size_t start = 0, end; start < lines.size(); start = end + 1)
 	{
+		end = std::min(lines.find('\n', start), lines.size());
+		const std::string line = lines.substr(start, end - start);
 		Input input = { 0, { 0, 0 } };
 		if (sscanf(line.c_str(), "%u", &input.m_frame) != 1)
 			continue;
@@ -313,7 +314,7 @@ static void DriveRaces()
 // Presses the keys of FO_KEYS: pairs of seconds and a code of Windows, such as "6 0D 8.5 0D"
 static void PressKeys()
 {
-	static std::istringstream keys(getenv("FO_KEYS") ? getenv("FO_KEYS") : "");
+	static const char *keys = getenv("FO_KEYS") ? getenv("FO_KEYS") : "";
 	static const unsigned int start = GetClock();
 	static double next = -1.0;
 	static int key, held;
@@ -324,8 +325,14 @@ static void PressKeys()
 		held = 0;
 		next = -1.0;
 	}
-	if (next < 0.0 && !(keys >> std::dec >> next >> std::hex >> key))
-		next = 1e9;
+	if (next < 0.0)
+	{
+		int length = 0;
+		if (sscanf(keys, "%lf %x%n", &next, (unsigned int *)&key, &length) == 2)
+			keys += length;
+		else
+			next = 1e9;
+	}
 	if (!held && now >= next)
 	{
 		held = key;
@@ -385,8 +392,8 @@ static void SavePictures()
 	if (!read)
 	{
 		read = true;
-		std::istringstream numbers(getenv("FO_SHOTS") ? getenv("FO_SHOTS") : "");
-		for (int frame; numbers >> frame;)
+		const char *numbers = getenv("FO_SHOTS") ? getenv("FO_SHOTS") : "";
+		for (int frame, length; sscanf(numbers, "%d%n", &frame, &length) == 1; numbers += length)
 			frames.push_back(frame);
 	}
 	int now = s_step ? (int)(s_frame - s_firstFrame) : -(int)s_frame;

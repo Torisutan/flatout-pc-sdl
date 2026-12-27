@@ -465,7 +465,11 @@ int KeyboardController::Init(int index)
 	{
 		s_hook = SetWindowsHookEx(WH_KEYBOARD, KeyboardHook, NULL, GetCurrentThreadId());
 		if (!s_hook)
+#ifdef __PSP__	// port: without exceptions, their tables take 250 KB
+			abort();
+#else
 			throw std::runtime_error("KeyboardController::Unable to hook keyboard");
+#endif
 	}
 	s_layout = GetKeyboardLayout(0);
 	memset(s_unk6BEE38, 0, sizeof(s_unk6BEE38));

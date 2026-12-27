@@ -4,7 +4,12 @@
 #define STRINGSTREAM_H
 
 #include "GameString.h"
+#ifdef __PSP__
+#include <stdio.h>
+#include <stdlib.h>
+#else
 #include <sstream>
+#endif
 
 // The parts of the VC 7.1 stream library that these helpers bring into the game code, 0x48bb30..0x4a0180. Library source, not ours
 // INSTANCE: FLATOUT 0x0048bb30 ??5?$basic_istream@DU?$char_traits@D@std@@@std@@QAEAAV01@AA_K@Z
@@ -239,12 +244,40 @@
 // INSTANCE: FLATOUT 0x006c60dc ?id@?$num_put@GV?$ostreambuf_iterator@GU?$char_traits@G@std@@@std@@@std@@2V0locale@2@A
 
 // name: inferred - numbers as text through a stream, inlined in 0x496b60, 0x49d6c0 and 0x49c3d0
+#ifdef __PSP__	// port: the streams take 600 KB of the memory
+inline String ToString(int value)
+{
+	char text[16];
+	sprintf(text, "%d", value);
+	return text;
+}
+inline String ToString(unsigned int value)
+{
+	char text[16];
+	sprintf(text, "%u", value);
+	return text;
+}
+inline String ToString(unsigned long value) { return ToString((unsigned int)value); }
+inline String ToString(long long value)
+{
+	char text[24];
+	sprintf(text, "%lld", value);
+	return text;
+}
+inline String ToString(unsigned long long value)
+{
+	char text[24];
+	sprintf(text, "%llu", value);
+	return text;
+}
+#else
 template <class T> inline String ToString(const T &value)
 {
 	std::basic_ostringstream<char, std::char_traits<char>, HeapAllocator<char> > stream;
 	stream << value;
 	return stream.str();
 }
+#endif
 
 template <class T> inline WideString ToWideString(const T &value)
 {
@@ -258,10 +291,14 @@ template <class T> inline WideString ToWideString(const T &value)
 template <class T>
 __forceinline T FromString(const String &text)
 {
+#ifdef __PSP__	// port: only for whole numbers
+	return (T)strtoull(text.c_str(), NULL, 10);
+#else
 	T value;
 	std::basic_istringstream<char, std::char_traits<char>, HeapAllocator<char> > stream(text);
 	stream >> value;
 	return value;
+#endif
 }
 
 #endif
