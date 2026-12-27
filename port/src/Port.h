@@ -37,7 +37,7 @@ void SendKey(int virtualKey, bool down, bool repeated = false);
 #ifdef __PSP__
 // port/psp/Controls.cpp
 void ReadPad();
-void StartExitThread();		// for the HOME button
+void StartSystemThread();	// for the HOME button and sleep mode, port/psp/Sleep.cpp
 #endif
 
 void UseDevice(unsigned gamepad);		// the one that was used last, 0: the keyboard

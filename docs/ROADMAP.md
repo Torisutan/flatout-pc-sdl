@@ -264,7 +264,8 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
   - [x] Controls (`port/psp/Controls.cpp`), saved games, HOME and `EBOOT.PBP`. In the emulator a quick race can be played from the menu with nothing but the pad, also with the memory of a PSP-1000. Until then only the recordings had run, which hid three things: a buffer that was packed while the loading screen moved (a crash), and the pictures for reflections that nothing draws there (26 seconds before the menu and 17 at the start of a race)
   - [x] Circle closes the pause menu, triangle deletes a profile, and the menus show the signs of the PSP's buttons, which `--psp-data` cuts out of a picture of the user's own copy
   - [x] A second race after the first one with the memory of a PSP-1000: large pictures are read a few rows at a time
-  - [ ] Open files after sleep mode, network play
+  - [x] Sleep mode: open files are opened again, the clock of the game stands still and a race is paused. Tried in the emulator, also in the middle of loading, by making the files unreadable; not on a real PSP yet
+  - [ ] Network play
   - [x] Loading takes 8 instead of 21 seconds to the menu and 4 instead of 14 to a race in the emulator, which does not count the memory stick: `--psp-data` stores the pictures with the size and the
     format that the chip gets, the sounds packed, and what else a race reads without compression. `psp.bfs` has 562 instead of 295 MB for that. The light of the tracks is as fine as in the recordings
     now, the game's default quality had made it coarse

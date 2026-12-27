@@ -11,6 +11,8 @@ public:
 	unsigned int Write(const void *data, unsigned int size);	// the place in the file, NOWHERE: it has to stay in memory
 	bool Read(unsigned int place, void *data, unsigned int size);
 	void Remove(unsigned int place, unsigned int size);
+	void Close();		// for the sleep mode. All others wait until it is allowed again
+	void Allow();
 
 private:
 	TempFileState *m_state;

@@ -9,6 +9,9 @@
 #include "Port.h"
 #include "Resources.h"
 #include "Window.h"
+#ifdef __PSP__
+#include "../psp/sleep.h"
+#endif
 
 static bool s_fullScreen = true;
 #ifndef __PSP__
@@ -201,16 +204,23 @@ void SendKey(int virtualKey, bool down, bool repeated)
 		s_keyboardHook(HC_ACTION, virtualKey, down ? (repeated ? 0x40000001 : 1) : (LPARAM)0xC0000001);
 }
 
+#ifdef __PSP__
+// Its steady_clock is the time of day, which goes on in sleep mode
+static std::chrono::microseconds GetSteadyTime() { return std::chrono::microseconds(GetAwakeTime()); }
+#else
+static std::chrono::steady_clock::duration GetSteadyTime() { return std::chrono::steady_clock::now().time_since_epoch(); }
+#endif
+
 unsigned long long GetPreciseClock()
 {
 	// From zero in a replay too: the timer of the application is made, and reads the clock, before the replay starts
-	static const auto start = std::chrono::steady_clock::now();
-	return IsReplay() ? (GetClock() - REPLAY_START) * 1000ull : std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count();
+	static const auto start = GetSteadyTime();
+	return IsReplay() ? (GetClock() - REPLAY_START) * 1000ull : std::chrono::duration_cast<std::chrono::microseconds>(GetSteadyTime() - start).count();
 }
 
 unsigned long long GetMachineClock()
 {
-	return std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+	return std::chrono::duration_cast<std::chrono::microseconds>(GetSteadyTime()).count();
 }
 
 void SetFullScreen(int fullScreen) { s_fullScreen = fullScreen != 0; }

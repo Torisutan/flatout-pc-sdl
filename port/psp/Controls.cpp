@@ -8,6 +8,7 @@
 #include <dinput.h>
 #include <pspctrl.h>
 #include <pspkernel.h>
+#include "sleep.h"
 #include "../src/Port.h"
 #include "SplitScreen.h"
 
@@ -142,15 +143,6 @@ public:
 	}
 	HRESULT CreateDevice(REFGUID, IDirectInputDevice8 **device, IUnknown *) override { *device = &s_device; return DI_OK; }
 };
-
-// HOME asks whether to leave, then the system calls this on a thread that has to be waiting for it
-int OnExit(int, int, void *) { sceKernelExitGame(); return 0; }
-int WaitForExit(SceSize, void *)
-{
-	sceKernelRegisterExitCallback(sceKernelCreateCallback("exit", OnExit, NULL));
-	sceKernelSleepThreadCB();
-	return 0;
-}
 }
 
 // Once a picture, before the game looks at its devices
@@ -199,6 +191,10 @@ void ReadPad()
 		pad.m_down[HANDBRAKE] = buttons & (PSP_CTRL_CROSS | PSP_CTRL_START);
 		pad.m_down[PAUSE] = pad.m_down[NITRO] = buttons & PSP_CTRL_CIRCLE;		// some menus look for the one, some for the other
 	}
+	static unsigned int s_numSleeps;
+	if (s_numSleeps != GetNumSleeps() && isDriving)
+		pad.m_down[PAUSE] = true;		// nobody is ready when the PSP wakes up
+	s_numSleeps = GetNumSleeps();
 	pad.m_down[START] = buttons & (PSP_CTRL_CROSS | PSP_CTRL_START);		// a race waits for it, the game counts that as driving
 	pad.m_down[LOOK_BACK] = buttons & PSP_CTRL_LTRIGGER;
 	pad.m_down[VIEW] = buttons & PSP_CTRL_TRIANGLE;
@@ -216,13 +212,6 @@ void ReadPad()
 			SendKey(s_keys[i], keys >> i & 1);
 	}
 	s_keysDown = keys;
-}
-
-void StartExitThread()
-{
-	SceUID thread = sceKernelCreateThread("exit", WaitForExit, 0x11, 4096, 0, NULL);
-	if (thread >= 0)
-		sceKernelStartThread(thread, 0, NULL);
 }
 
 extern "C"

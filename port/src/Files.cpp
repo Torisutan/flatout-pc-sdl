@@ -7,6 +7,10 @@
 #include <vector>
 #include "Port.h"
 #include "Handles.h"
+#ifdef __PSP__
+#include <mutex>
+#include "../psp/sleep.h"
+#endif
 
 static bool Exists(const std::string &path)
 {
@@ -64,7 +68,45 @@ std::string FindPath(const char *name)
 }
 
 // The game goes on with a file it could not open, as Windows only reports an error for it. -1 does the same here
-static int GetFile(HANDLE handle) { return handle && handle != INVALID_HANDLE_VALUE ? static_cast<FileHandle *>((Handle *)handle)->m_file : -1; }
+static int GetFile(HANDLE handle)
+{
+	if (!handle || handle == INVALID_HANDLE_VALUE)
+		return -1;
+	FileHandle *file = static_cast<FileHandle *>((Handle *)handle);
+#ifdef __PSP__
+	static std::mutex s_mutex;
+	std::lock_guard<std::mutex> lock(s_mutex);
+	if (file->m_numSleeps != GetNumSleeps())
+	{
+		file->m_numSleeps = GetNumSleeps();
+		close(file->m_file);
+		file->m_file = open(file->m_path.c_str(), file->m_flags, 0666);
+		for (int i = 0; file->m_file < 0 && i < 100; i++)		// the memory stick takes a while
+		{
+			usleep(100000);
+			file->m_file = open(file->m_path.c_str(), file->m_flags, 0666);
+		}
+		lseek(file->m_file, file->m_position, SEEK_SET);
+	}
+#endif
+	return file->m_file;
+}
+// Where the next reading or writing starts
+#ifdef __PSP__
+static void KeepPosition(HANDLE handle, off_t position)
+{
+	if (handle && handle != INVALID_HANDLE_VALUE)
+		static_cast<FileHandle *>((Handle *)handle)->m_position = position;
+}
+static void MovePosition(HANDLE handle, off_t distance)
+{
+	if (handle && handle != INVALID_HANDLE_VALUE)
+		static_cast<FileHandle *>((Handle *)handle)->m_position += distance;
+}
+#else
+static void KeepPosition(HANDLE, off_t) {}
+static void MovePosition(HANDLE, off_t) {}
+#endif
 
 extern "C"
 {
@@ -95,13 +137,22 @@ HANDLE CreateFileA(LPCSTR name, DWORD access, DWORD, SECURITY_ATTRIBUTES *, DWOR
 		SetLastError(errno);
 		return INVALID_HANDLE_VALUE;
 	}
-	return new FileHandle(file);
+	FileHandle *handle = new FileHandle(file);
+#ifdef __PSP__
+	handle->m_path = path;
+	handle->m_flags = (flags & ~(O_CREAT | O_TRUNC | O_EXCL)) | O_CLOEXEC;
+	handle->m_numSleeps = GetNumSleeps();
+#endif
+	return handle;
 }
 
 // Reads with an OVERLAPPED are finished when the function returns, which the game allows for
 BOOL ReadFile(HANDLE handle, LPVOID buffer, DWORD size, LPDWORD done, LPOVERLAPPED overlapped)
 {
 	int file = GetFile(handle);
+#ifdef __PSP__
+	unsigned int numSleeps = GetNumSleeps();
+#endif
 	DWORD total = 0;
 	if (done)
 		*done = 0;
@@ -111,6 +162,16 @@ BOOL ReadFile(HANDLE handle, LPVOID buffer, DWORD size, LPDWORD done, LPOVERLAPP
 			: read(file, (char *)buffer + total, size - total);
 		if (result < 0 && errno == EINTR)
 			continue;
+#ifdef __PSP__
+		if (result < 0 && WaitForSleep(numSleeps))
+		{
+			numSleeps = GetNumSleeps();
+			file = GetFile(handle);
+			if (!overlapped)
+				lseek(file, static_cast<FileHandle *>((Handle *)handle)->m_position + total, SEEK_SET);
+			continue;
+		}
+#endif
 		if (result < 0)
 		{
 			SetLastError(errno);
@@ -124,6 +185,8 @@ BOOL ReadFile(HANDLE handle, LPVOID buffer, DWORD size, LPDWORD done, LPOVERLAPP
 		*done = total;
 	if (overlapped)
 		overlapped->InternalHigh = total;
+	else
+		MovePosition(handle, total);
 	return TRUE;
 }
 
@@ -149,12 +212,15 @@ BOOL WriteFile(HANDLE handle, LPCVOID buffer, DWORD size, LPDWORD done, LPOVERLA
 	}
 	if (done)
 		*done = total;
+	MovePosition(handle, total);
 	return TRUE;
 }
 
 DWORD SetFilePointer(HANDLE handle, LONG distance, LONG *, DWORD method)
 {
 	off_t result = lseek(GetFile(handle), distance, method == FILE_BEGIN ? SEEK_SET : method == FILE_END ? SEEK_END : SEEK_CUR);
+	if (result >= 0)
+		KeepPosition(handle, result);
 	return result < 0 ? INVALID_SET_FILE_POINTER : (DWORD)result;
 }
 

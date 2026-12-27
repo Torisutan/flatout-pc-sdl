@@ -15,7 +15,7 @@ int main(int count, char **arguments)
 {
 	UseConsole();
 #ifdef __PSP__
-	StartExitThread();
+	StartSystemThread();
 #endif
 	std::string commandLine;
 	const char *folder = getenv("FLATOUT_DATA"), *userFolder = getenv("FLATOUT_USER");
