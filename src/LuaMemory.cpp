@@ -1,11 +1,19 @@
 // File name: inferred, see LuaMemory.h.
 #include "LuaMemory.h"
 
-#ifdef __PSP__
-Heap g_luaHeap(0x80000, 0x20000);	// port: little memory, it grows
+#ifdef __PSP__	// port: no heap of their own for the scripts, a third of it would stay empty
+#include <stdlib.h>
+void *AllocLuaMemory(unsigned int size) { return malloc(size); }
+void *ReallocLuaMemory(void *memory, unsigned int, unsigned int newSize)
+{
+	if (newSize)
+		return realloc(memory, newSize);
+	free(memory);
+	return NULL;
+}
+void FreeLuaMemory(void *memory, unsigned int) { free(memory); }
 #else
 Heap g_luaHeap(0x300000, 0);
-#endif
 
 // FUNCTION: FLATOUT 0x004d6fa0
 // name: inferred - luaM_realloc 0x4d7060 calls it for a new block
@@ -27,3 +35,4 @@ void FreeLuaMemory(void *memory, unsigned int size)
 {
 	g_luaHeap.Free(memory, size);
 }
+#endif

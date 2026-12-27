@@ -47,7 +47,12 @@ template <class T> class ParticlePool
 public:
 	ParticlePool(int capacity)
 	{
+#ifdef __PSP__	// port: eight cars have room for 1400 particles each, and most of them never need it. It is taken by Add
+		m_particles = NULL;
+		m_numPlaces = 0;
+#else
 		m_particles = (T *)malloc(capacity * sizeof(T) + 128);	// the reason for the 128 bytes behind the last one is not known
+#endif
 		m_capacity = capacity;
 		m_count = 0;
 	}
@@ -60,12 +65,42 @@ public:
 	}
 
 	// name: inferred - place for a new particle, the last one is used again when all are taken. Expanded in 0x46e820 and 0x479f50
+#ifdef __PSP__	// port
+	T *Add()
+	{
+		int number = m_count < m_capacity - 1 ? m_count++ : m_capacity - 1;
+		if (number >= m_numPlaces)
+		{
+			int count = m_numPlaces ? m_numPlaces * 2 : 16;
+			count = number == m_capacity - 1 || count > m_capacity ? m_capacity : count;
+			T *particles = (T *)realloc(m_particles, count * sizeof(T));
+			if (!particles)		// no memory: the last one is used again
+			{
+				if (!m_numPlaces)
+				{
+					static T s_nowhere;
+					m_count = 0;
+					return &s_nowhere;
+				}
+				m_count = m_numPlaces;
+				return &m_particles[m_numPlaces - 1];
+			}
+			m_particles = particles;
+			m_numPlaces = count;
+		}
+		return &m_particles[number];
+	}
+#else
 	T *Add() { return m_count < (unsigned int)m_capacity - 1 ? &m_particles[m_count++] : &m_particles[m_capacity - 1]; }
+#endif
 	// The caller copies the particle there as one block, as in Remove. The compiler makes the copy once for each branch in 0x46e820, 0x470030 and 0x4705c0
 
 	T *m_particles;		// +0x00
 	int m_count;		// +0x04
 	int m_capacity;		// +0x08
+#ifdef __PSP__
+	int m_numPlaces;	// port: that there is memory for
+#endif
 };
 
 // VTABLE: FLATOUT 0x0066282c
