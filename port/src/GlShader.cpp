@@ -170,7 +170,7 @@ static const char *s_shadowFunctions =
 	"		vec2 middle = vec2(0.5 + 0.5 * p.x, 0.5 - 0.5 * p.y) + 0.5 * texel;\n"
 	"		float sum = 0.0;\n"
 	"		for (float y = -1.5; y < 2.0; y += 1.0)\n			for (float x = -1.5; x < 2.0; x += 1.0)\n"
-	"				sum += texture(shadowMaps, vec4(middle + vec2(x, y) * texel, float(i), p.z));\n"
+	"				sum += texture(shadowMaps, vec4(middle + vec2(x, y) * texel, float(i) + sunlight.w, p.z));\n"
 	"		return sum / 16.0;\n	}\n	return outside;\n}\n";
 static const char *s_shadowStart =
 	"	float depth = 1.0 / gl_FragCoord.w;\n"

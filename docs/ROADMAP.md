@@ -85,7 +85,7 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
           near the camera. Trees and fences with their holes
     - [x] The ground: takes the painted shadow out and the new one in, also where the sun gets to that was in the shade. How strong the sun is comes from the light map, for 64x64 places of it, because
           one value for a track made the shadows in a derby nearly black. Checked: 15 of 15 recordings equal; the simulation of a race, a derby and a stunt with pictures the same with it on and off;
-          OpenGL 3.3 and 4.6 give the same picture. Menu, splitscreen and Vulkan keep the shadows of the original for now
+          OpenGL 3.3 and 4.6 give the same picture. The menu keeps the shadows of the original
     - [x] The floor of the forest got more sun than in the painted shadows: the branches of near trees were missing in the maps, and trees between near and far. Now as dark as painted (seen at two
           places in the forest, new and painted sun beside each other as colours)
     - [ ] (written, not looked at closely) Buildings and everything with colours in its vertices: these have their shade in them already, without a part of its own for the sun. Only things that move may darken them
@@ -102,7 +102,9 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
     - [x] The maps of the track are drawn again only when the camera has come a fifth of their size further, and moving things only into maps of their own. Halves the draws in a derby
     - [x] Nets and panes let a part of the light through, like smoke; what the camera cannot see throws shadows too. Shade on the wall of a derby as painted. 15 of 15 recordings equal, the simulation of
           a derby and a race the same with it on and off
-    - [ ] The option, splitscreen, Vulkan, and how fast it is
+    - [x] Splitscreen: maps for each player, with half the width and height. Pictures of a race for two seen, its simulation the same with shadows on and off, one player unchanged to the pixel
+    - [x] How fast it is on a fast PC: 1.8 instead of 1.1 ms of work for a picture at 1280x720 (two races each, in turn, which differ much: 452 and 621 instead of 683 and 991 pictures a second)
+    - [ ] Vulkan, the speed on the Raspberry Pi, and then whether it is on by default
   - [ ] Darker corners and contacts with the ground (ambient occlusion)
   - [ ] Reflections of the surroundings on the cars, instead of a fixed picture
   - [ ] Surfaces with depth (normal maps and parallax), at the wish of the owner. The game has no such maps: either made from its textures when they are loaded, or in a folder of the player with better

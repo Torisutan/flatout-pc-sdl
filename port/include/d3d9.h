@@ -398,7 +398,7 @@ struct IDirect3DDevice9 : IUnknown
 	// Not of Direct3D, see shadows.h. Everything between both goes into the depth of a map, without colours and with holes where textures have them
 	virtual bool HasShadowMaps() const { return false; }
 	virtual bool HasShadowMap(UINT) const { return false; }						// drawn before, and still there
-	virtual HRESULT BeginShadowMap(UINT, UINT) { return D3DERR_INVALIDCALL; }	// map, width and height
+	virtual HRESULT BeginShadowMap(UINT, UINT, UINT) { return D3DERR_INVALIDCALL; }	// map, width and height, number of maps. All are gone when one of the last two changes
 	virtual void EndShadowMaps() {}
 	virtual void SetShadowValues(const ShadowValues &) {}
 	virtual void SetSunMap(const float *) {}

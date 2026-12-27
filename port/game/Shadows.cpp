@@ -24,7 +24,8 @@
 namespace
 {
 
-const UINT MAP_SIZE = 2048;
+const int MAX_VIEWS = 4;
+UINT s_mapSize = 2048;		// half of that for more than one player
 const float HALF_SIZES[NUM_SHADOW_MAPS] = { 14.0f, 50.0f, 180.0f, 10.0f, 45.0f };		// meters
 const float ABOVE = 400.0f, BELOW = 300.0f;		// what throws shadows, from the camera along the light
 const float SHADOW_END = 260.0f, SHADOW_FADE = 60.0f;
@@ -39,7 +40,7 @@ void SetLightView(CameraView &light, const Matrix &sun, const CameraView *view, 
 	light.m_matrix.SetPosition(eye);		// the distances for the detail are those from the camera
 	light.m_worldMatrix = light.m_matrix;
 	const Vector3 &right = *(const Vector3 *)sun.m[0], &up = *(const Vector3 *)sun.m[1];
-	float point = halfSize * 2.0f / MAP_SIZE;
+	float point = halfSize * 2.0f / s_mapSize;
 	float x = floorf(center.Dot(right) / point) * point - eye.Dot(right), y = floorf(center.Dot(up) / point) * point - eye.Dot(up);
 	light.m_volume.m_left = x - halfSize;
 	light.m_volume.m_right = x + halfSize;
@@ -83,7 +84,7 @@ void DrawStill(DrawLists *lists, const TrackObjects *objects)
 	lists->DrawLeaves(13, objects->m_leafMaterials[0]);
 }
 
-ShadowValues s_values;
+ShadowValues s_values[MAX_VIEWS];
 bool s_drawn;
 
 enum
@@ -100,16 +101,16 @@ struct StillMap
 	Vector3 m_center, m_sun;
 	float m_drawDistance;
 };
-StillMap s_stillMaps[NUM_STATIC_MAPS];
+StillMap s_stillMaps[MAX_VIEWS][NUM_STATIC_MAPS];
 
-bool IsStillGood(int map, const Matrix &sun, const CameraView *view)
+bool IsStillGood(int index, int map, const Matrix &sun, const CameraView *view)
 {
-	StillMap &still = s_stillMaps[map];
+	StillMap &still = s_stillMaps[index][map];
 	const Vector3 &direction = *(const Vector3 *)sun.m[2];
 	Vector3 center = *(const Vector3 *)view->m_worldMatrix.m[3] + *(const Vector3 *)view->m_worldMatrix.m[2] * (HALF_SIZES[map] * 0.75f);
 	const char *track = g_scene->m_path.c_str();
 	float limit = HALF_SIZES[map] * 0.2f;
-	if (g_direct3DDevice->HasShadowMap(map) && still.m_track == track && still.m_drawDistance == g_drawDistance
+	if (g_direct3DDevice->HasShadowMap(index * NUM_SHADOW_MAPS + map) && still.m_track == track && still.m_drawDistance == g_drawDistance
 		&& (still.m_center - center).LengthSquared() < limit * limit && (still.m_sun - direction).LengthSquared() < 1.0e-8f)
 		return true;
 	still.m_track = track;
@@ -218,7 +219,10 @@ void MeasureSun(IDirect3DTexture9 *texture)
 		}
 	}
 	for (i = 0; i < 3; i++)
-		s_values.m_sun[i] = middle[i];
+	{
+		for (int view = 0; view < MAX_VIEWS; view++)
+			s_values[view].m_sun[i] = middle[i];
+	}
 	g_direct3DDevice->SetSunMap(result[0]);
 }
 
@@ -235,7 +239,7 @@ void FindSun(const DrawList &ground)
 		last = g_scene->m_path.c_str();
 		MeasureSun((IDirect3DTexture9 *)map->m_texture);
 		if (getenv("FLATOUT_STATS"))
-			fprintf(stderr, "sun %.2f %.2f %.2f\n", s_values.m_sun[0], s_values.m_sun[1], s_values.m_sun[2]);
+			fprintf(stderr, "sun %.2f %.2f %.2f\n", s_values[0].m_sun[0], s_values[0].m_sun[1], s_values[0].m_sun[2]);
 		return;
 	}
 }
@@ -250,39 +254,32 @@ bool PortHasDynamicShadows()
 	return g_direct3DDevice->HasShadowMaps() && GetPortOption(OPTION_DYNAMIC) > 0.0f;
 }
 
-void PortSetShadows(ShadowReceiver receiver)
+void PortSetShadows(ShadowReceiver receiver, int view)
 {
 	if (!PortHasDynamicShadows())
 		return;
 	if (receiver && s_drawn)
-		g_direct3DDevice->SetShadowValues(s_values);
+		g_direct3DDevice->SetShadowValues(s_values[view]);
 	g_direct3DDevice->SetRenderState(D3DRS_PORT_SHADOWS, s_drawn ? receiver : SHADOWS_NONE);
 }
 
-void PortDrawShadowMaps(SceneRenderer *renderer, const CameraView *view)
+namespace
 {
-	s_drawn = false;
-	if (!PortHasDynamicShadows() || renderer->m_numViewports > 1)		// the maps are around one camera
-		return;
+
+bool DrawMaps(SceneRenderer *renderer, const CameraView *view, int index, int numViews)
+{
 	RenderDevice *device = g_renderDevice;
 	Scene *scene = g_scene;
 	const Matrix &sun = renderer->m_light.m_matrix;
+	ShadowValues &values = s_values[index];
 	static CameraView light;
-	int i;
-	for (i = 0; g_race && i < g_race->GetNumPlayers(); i++)
-	{
-		if (g_race->GetPlayer(i)->m_car)
-			g_race->GetPlayer(i)->m_car->SetViewMode(1);		// also when the camera is in it
-	}
-	g_drawsShadowMap = true;
-	g_shadowMapDepth = ABOVE;
 	for (int map = 0; map < NUM_SHADOW_MAPS; map++)
 	{
-		if (map < NUM_STATIC_MAPS && IsStillGood(map, sun, view))
+		if (map < NUM_STATIC_MAPS && IsStillGood(index, map, sun, view))
 			continue;
 		SetLightView(light, sun, view, HALF_SIZES[map]);
-		if (FAILED(g_direct3DDevice->BeginShadowMap(map, MAP_SIZE)))
-			break;
+		if (FAILED(g_direct3DDevice->BeginShadowMap(index * NUM_SHADOW_MAPS + map, s_mapSize, numViews * NUM_SHADOW_MAPS)))
+			return false;
 		device->ResetWorldMatrix();
 		device->SetCameraMatrix(light.m_worldMatrix);
 		device->SetProjection(light.m_volume);
@@ -298,7 +295,7 @@ void PortDrawShadowMaps(SceneRenderer *renderer, const CameraView *view)
 			if (still == (map < NUM_STATIC_MAPS) || (type == OBJECT && map == NUM_STATIC_MAPS - 1))
 				visible->m_node->Draw(&light, visible->m_planes, lists->m_lists);
 		}
-		if (!map)
+		if (!map && !index)
 			FindSun(lists->m_lists[3]);
 		if (map < NUM_STATIC_MAPS)
 			DrawStill(lists, scene->m_objects);
@@ -318,18 +315,40 @@ void PortDrawShadowMaps(SceneRenderer *renderer, const CameraView *view)
 		inverse.SetLastColumn();
 		light.m_volume.GetProjection(projection);
 		product.SetFullProduct(inverse, projection);
-		product.m[3][2] -= (0.03f + HALF_SIZES[map] * 2.0f / MAP_SIZE) / (ABOVE + BELOW);		// a little nearer to the light, against spots on lit faces
-		memcpy(s_values.m_toLight[map], product.m, sizeof(product.m));
+		product.m[3][2] -= (0.03f + HALF_SIZES[map] * 2.0f / s_mapSize) / (ABOVE + BELOW);		// a little nearer to the light, against spots on lit faces
+		memcpy(values.m_toLight[map], product.m, sizeof(product.m));
 	}
+	memcpy(values.m_camera, view->m_worldMatrix.m, sizeof(values.m_camera));
+	values.m_volume[0] = view->m_volume.m_right / view->m_volume.m_near;
+	values.m_volume[1] = view->m_volume.m_top / view->m_volume.m_near;
+	memcpy(values.m_light, &g_unk6C49A0, sizeof(values.m_light));
+	values.m_viewport[2] = SHADOW_END - SHADOW_FADE;
+	values.m_viewport[3] = 1.0f / SHADOW_FADE;
+	values.m_sun[3] = (float)(index * NUM_SHADOW_MAPS);
+	return true;
+}
+
+}
+
+void PortDrawShadowMaps(SceneRenderer *renderer, CameraView **views, int numViews)
+{
+	s_drawn = false;
+	if (!PortHasDynamicShadows() || numViews > MAX_VIEWS)
+		return;
+	s_mapSize = numViews > 1 ? 1024 : 2048;
+	int i;
+	for (i = 0; g_race && i < g_race->GetNumPlayers(); i++)
+	{
+		if (g_race->GetPlayer(i)->m_car)
+			g_race->GetPlayer(i)->m_car->SetViewMode(1);		// also when the camera is in it
+	}
+	g_drawsShadowMap = true;
+	g_shadowMapDepth = ABOVE;
+	s_drawn = true;
+	for (i = 0; i < numViews; i++)
+		s_drawn = s_drawn && DrawMaps(renderer, views[i], i, numViews);
 	g_drawsShadowMap = false;
 	g_shadowMapDepth = 0.0f;
 	g_direct3DDevice->EndShadowMaps();
 	renderer->m_drawLists->Clear();
-	memcpy(s_values.m_camera, view->m_worldMatrix.m, sizeof(s_values.m_camera));
-	s_values.m_volume[0] = view->m_volume.m_right / view->m_volume.m_near;
-	s_values.m_volume[1] = view->m_volume.m_top / view->m_volume.m_near;
-	memcpy(s_values.m_light, &g_unk6C49A0, sizeof(s_values.m_light));
-	s_values.m_viewport[2] = SHADOW_END - SHADOW_FADE;
-	s_values.m_viewport[3] = 1.0f / SHADOW_FADE;
-	s_drawn = true;
 }

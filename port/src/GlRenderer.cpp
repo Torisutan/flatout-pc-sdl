@@ -937,7 +937,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 	}
 	bool HasShadowMaps() const { return true; }
 	bool HasShadowMap(UINT map) const { return (m_drawnMaps & 1u << map) != 0; }
-	HRESULT BeginShadowMap(UINT map, UINT size)
+	HRESULT BeginShadowMap(UINT map, UINT size, UINT count)
 	{
 		FlushDraws();
 		if (!m_shadowFrame)
@@ -945,9 +945,15 @@ struct GlDevice : Counted<IDirect3DDevice9>
 			gl.GenFramebuffers(1, &m_shadowFrame);
 			gl.GenTextures(1, &m_shadowMaps);
 			gl.GenBuffers(1, &m_shadowBuffer);
+		}
+		if (m_mapSize != size || m_numMaps != count)
+		{
+			m_mapSize = size;
+			m_numMaps = count;
+			m_drawnMaps = 0;
 			gl.ActiveTexture(GL_TEXTURE0 + SHADOW_UNIT);
 			gl.BindTexture(GL_TEXTURE_2D_ARRAY, m_shadowMaps);
-			gl.TexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_DEPTH_COMPONENT32F, size, size, NUM_SHADOW_MAPS, 0, GL_DEPTH_COMPONENT, GL_FLOAT, NULL);
+			gl.TexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_DEPTH_COMPONENT32F, size, size, count, 0, GL_DEPTH_COMPONENT, GL_FLOAT, NULL);
 			gl.TexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
 			gl.TexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 			gl.TexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
@@ -1341,7 +1347,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 	Program *m_program = NULL;
 	GLuint m_shadowFrame = 0, m_shadowMaps = 0, m_shadowBuffer = 0, m_sunMap = 0;
 	bool m_inShadowMap = false;
-	unsigned int m_drawnMaps = 0;
+	unsigned int m_drawnMaps = 0, m_mapSize = 0, m_numMaps = 0;
 	D3DVIEWPORT9 m_viewportBefore = {};
 };
 }

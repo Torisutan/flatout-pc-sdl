@@ -26,7 +26,7 @@ struct ShadowValues
 	float m_toLight[NUM_SHADOW_MAPS][4][4];		// from the world into a map
 	float m_volume[4];							// half of the width and the height that the view sees at a distance of 1, then the viewport in pixels: 1 / width and 1 / height
 	float m_viewport[4];						// its corner in pixels, then the distance from which the shadows go over into the painted ones, and 1 / the length of that
-	float m_sun[4];								// how much brighter it is in the sun than in the shade, where there is no map of that: 0 the same, 1 twice as bright
+	float m_sun[4];								// the last one is the first map of this view. The others: how much brighter it is in the sun than in the shade, where there is no map of that: 0 the same, 1 twice as bright
 	float m_light[4];							// the pixel constant 2 for something wholly in the sun
 };
 
@@ -35,7 +35,7 @@ class SceneRenderer;
 bool PortHasDynamicShadows();
 extern float g_shadowMapDepth;		// how far the near plane of a map is behind the camera, otherwise 0: small things are left out by their distance from that plane
 extern bool g_drawsShadowMap;		// trees are then either near or far: half transparent, as between both, they would throw no shadow at all
-void PortDrawShadowMaps(SceneRenderer *renderer, const CameraView *view);	// between SaveRenderTarget and RestoreRenderTarget
-void PortSetShadows(ShadowReceiver receiver);								// for what is drawn next
+void PortDrawShadowMaps(SceneRenderer *renderer, CameraView **views, int numViews);	// between SaveRenderTarget and RestoreRenderTarget
+void PortSetShadows(ShadowReceiver receiver, int view = 0);					// for what is drawn next
 
 #endif

@@ -190,9 +190,9 @@ void SceneRenderer::DrawRace(CameraView **views, int drawArrows, const float *fo
 	device->SaveRenderTarget();
 	device->SetState(2, 0);
 	device->SetState(3, 8);
-	for (CarShadow **shadow = GetFirstShadow(numViewports == 1); shadow != g_carShadows.End(); shadow++)
+	for (CarShadow **shadow = GetFirstShadow(true); shadow != g_carShadows.End(); shadow++)
 		(*shadow)->DrawTexture();
-	PortDrawShadowMaps(this, views[0]);	// port
+	PortDrawShadowMaps(this, views, numViewports);	// port
 	if (g_scene->m_flares)
 		g_scene->m_flares->Unk4c7500(views[0], m_drawLists, &m_visible);
 	device->RestoreRenderTarget();
@@ -250,7 +250,7 @@ void SceneRenderer::DrawRace(CameraView **views, int drawArrows, const float *fo
 	{
 		CameraView *view = views[i];
 		SetViewport(i, view);
-		for (CarShadow **shadow = GetFirstShadow(numViewports == 1); shadow != g_carShadows.End(); shadow++)
+		for (CarShadow **shadow = GetFirstShadow(true); shadow != g_carShadows.End(); shadow++)
 			(*shadow)->Draw(view, 63, m_drawLists[i].m_lists);
 	}
 	device->SetState(2, 1);
@@ -258,42 +258,42 @@ void SceneRenderer::DrawRace(CameraView **views, int drawArrows, const float *fo
 	for (i = 0; i < numViewports; i++)
 	{
 		SetViewport(i, views[i]);
-		PortSetShadows(SHADOWS_GROUND);	// port
+		PortSetShadows(SHADOWS_GROUND, i);	// port
 		m_drawLists[i].DrawLayer(3);
 		PortSetShadows(SHADOWS_NONE);	// port
 	}
 	for (i = 0; i < numViewports; i++)
 	{
 		SetViewport(i, views[i]);
-		PortSetShadows(SHADOWS_PAINTED);	// port
+		PortSetShadows(SHADOWS_PAINTED, i);	// port
 		m_drawLists[i].DrawLayer(0);
 		PortSetShadows(SHADOWS_NONE);	// port
 	}
 	for (i = 0; i < numViewports; i++)
 	{
 		SetViewport(i, views[i]);
-		PortSetShadows(SHADOWS_PAINTED);	// port
+		PortSetShadows(SHADOWS_PAINTED, i);	// port
 		m_drawLists[i].DrawWithMaterial(10, scene->m_objects->m_trunkMaterials[0]);
 		PortSetShadows(SHADOWS_NONE);	// port
 	}
 	for (i = 0; i < numViewports; i++)
 	{
 		SetViewport(i, views[i]);
-		PortSetShadows(SHADOWS_LIT);	// port
+		PortSetShadows(SHADOWS_LIT, i);	// port
 		m_drawLists[i].DrawLayer(2);
 		PortSetShadows(SHADOWS_NONE);	// port
 	}
 	for (i = 0; i < numViewports; i++)
 	{
 		SetViewport(i, views[i]);
-		PortSetShadows(SHADOWS_LIT);	// port
+		PortSetShadows(SHADOWS_LIT, i);	// port
 		m_drawLists[i].DrawLayer(1);
 		PortSetShadows(SHADOWS_NONE);	// port
 	}
 	for (i = 0; i < numViewports; i++)
 	{
 		SetViewport(i, views[i]);
-		PortSetShadows(SHADOWS_LIT);	// port
+		PortSetShadows(SHADOWS_LIT, i);	// port
 		m_drawLists[i].DrawSkins(SKIN_LAYER);
 		PortSetShadows(SHADOWS_NONE);	// port
 	}
@@ -376,7 +376,7 @@ void SceneRenderer::DrawRace(CameraView **views, int drawArrows, const float *fo
 	{
 		CameraView *view = views[i];
 		SetViewport(i, view);
-		PortSetShadows(SHADOWS_LIT);	// port
+		PortSetShadows(SHADOWS_LIT, i);	// port
 		m_drawLists[i].DrawFarToNear(7);
 		PortSetShadows(SHADOWS_NONE);	// port
 	}
