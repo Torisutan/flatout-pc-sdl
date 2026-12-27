@@ -128,8 +128,13 @@ void ActiveNodes::FindVisibleSectors()
 		int m_numSectors;
 		unsigned int m_planes;
 	};
+#ifdef __PSP__
+	static Entry stack[1024];		// port: the sizes of the original, the view is not longer here
+	static Leaf leaves[2048];
+#else
 	static Entry stack[8192];		// port: 1024 and 2048 on the stack in the original, for a longer view
 	static Leaf leaves[16384];
+#endif
 	Leaf *leaf = leaves;
 	Entry *top = stack;
 	Leaf *end = leaves;
@@ -313,8 +318,13 @@ void ActiveNodes::FindVisibleNodes(float distanceScale)
 		const NodePlace *m_places;
 		unsigned int m_planes;
 	};
+#ifdef __PSP__
+	static VisibleLeaf leaves[1024];	// port: see above
+	static VisibleBox boxes[1024];
+#else
 	static VisibleLeaf leaves[16384];	// port: 512 and 1024 on the stack in the original
 	static VisibleBox boxes[16384];
+#endif
 
 	m_list.UpdateBoxes();
 	const VisibleLeaf *leaf = leaves;

@@ -12,6 +12,23 @@
 struct NoRenderer { bool (*m_create)(void *renderer, void *window, unsigned int properties); const char *m_name; };
 extern "C" { NoRenderer PSP_RenderDriver = { [](void *, void *, unsigned int) { return false; }, "none" }; }
 
+// The same for its renderer without a graphics chip and for all that copies between pictures, 0.6 MB. Without them SDL says that it cannot copy
+struct NoBlit { unsigned int m_from, m_to; int m_flags; unsigned int m_processor; void *m_function; };
+extern "C"
+{
+	NoRenderer SW_RenderDriver = { [](void *, void *, unsigned int) { return false; }, "none" };
+	bool SW_CreateRendererForSurface(void *, void *, unsigned int) { return false; }
+	NoBlit SDL_GeneratedBlitFuncTable[] = { { 0, 0, 0, 0, 0 } };
+	void *SDL_CalculateBlit0(void *) { return 0; }
+	void *SDL_CalculateBlit1(void *) { return 0; }
+	void *SDL_CalculateBlitN(void *) { return 0; }
+	void *SDL_CalculateBlitA(void *) { return 0; }
+	void SDL_Blit_Slow(void *) {}
+	void SDL_Blit_Slow_Float(void *) {}
+	bool SDL_RLESurface(void *) { return false; }
+	void SDL_UnRLESurface(void *) {}
+}
+
 PSP_MODULE_INFO("FlatOut", 0, 0, 2);
 PSP_MAIN_THREAD_ATTR(PSP_THREAD_ATTR_USER | PSP_THREAD_ATTR_VFPU);
 PSP_MAIN_THREAD_STACK_SIZE_KB(512);

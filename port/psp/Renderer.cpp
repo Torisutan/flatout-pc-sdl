@@ -297,6 +297,67 @@ unsigned int ToColor(const float *c)
 	return color;
 }
 
+// 16 pixels as a block of DXT5: the darkest and the brightest color and alpha, and for each pixel what is closest between them
+void PackBlock(const unsigned char *pixels, int width, unsigned char *block)
+{
+	int least[4] = { 255, 255, 255, 255 }, most[4] = { 0, 0, 0, 0 };
+	for (int i = 0; i < 16; i++)
+	{
+		const unsigned char *pixel = pixels + (i / 4 * width + i % 4) * 4;
+		for (int k = 0; k < 4; k++)
+			if (k == 3 || pixel[3])		// the color of what cannot be seen does not matter
+			{
+				least[k] = min(least[k], (int)pixel[k]);
+				most[k] = max(most[k], (int)pixel[k]);
+			}
+	}
+	if (most[3] == 0)
+		least[0] = least[1] = least[2] = 0;
+	// Whether red and blue get brighter where green does. If not, their ends change places
+	int middle[3], turns[3] = { 0, 0, 0 };
+	for (int k = 0; k < 3; k++)
+		middle[k] = (least[k] + most[k]) / 2;
+	for (int i = 0; i < 16; i++)
+	{
+		const unsigned char *pixel = pixels + (i / 4 * width + i % 4) * 4;
+		if (pixel[3])
+			for (int k = 0; k < 3; k += 2)
+				turns[k] += (pixel[k] - middle[k]) * (pixel[1] - middle[1]);
+	}
+	for (int k = 0; k < 3; k += 2)
+		if (turns[k] < 0)
+			std::swap(least[k], most[k]);
+	unsigned int first = (most[0] * 31 + 127) / 255 << 11 | (most[1] * 63 + 127) / 255 << 5 | (most[2] * 31 + 127) / 255;
+	unsigned int second = (least[0] * 31 + 127) / 255 << 11 | (least[1] * 63 + 127) / 255 << 5 | (least[2] * 31 + 127) / 255;
+	if (first < second)
+	{
+		std::swap(first, second);
+		for (int k = 0; k < 3; k++)
+			std::swap(least[k], most[k]);
+	}
+	int length = 0, range = most[3] - least[3];
+	for (int k = 0; k < 3; k++)
+		length += (most[k] - least[k]) * (most[k] - least[k]);
+	unsigned int colors = 0;
+	unsigned long long alphas = 0;
+	for (int i = 0; i < 16; i++)
+	{
+		const unsigned char *pixel = pixels + (i / 4 * width + i % 4) * 4;
+		int along = 0;
+		for (int k = 0; k < 3; k++)
+			along += (pixel[k] - least[k]) * (most[k] - least[k]);
+		int step = first == second || !length ? 3 : max(0, min(3, (along * 6 + length) / (length * 2)));		// 0: least, 3: most
+		colors |= (unsigned int)(step == 3 ? 0 : step == 0 ? 1 : step == 2 ? 2 : 3) << i * 2;
+		step = range ? ((pixel[3] - least[3]) * 14 + range) / (range * 2) : 7;
+		alphas |= (unsigned long long)(step == 7 ? 0 : step == 0 ? 1 : 8 - step) << i * 3;
+	}
+	alphas = alphas << 16 | least[3] << 8 | most[3];
+	memcpy(block, &alphas, 8);
+	first |= second << 16;
+	memcpy(block + 8, &first, 4);
+	memcpy(block + 12, &colors, 4);
+}
+
 // The level of a texture that the chip gets, in its own format
 struct Texture : MemoryTexture
 {
@@ -372,26 +433,7 @@ struct Texture : MemoryTexture
 		{
 			// The same blocks in another order
 			m_data = surface->m_memory;
-			bool isShort = surface->m_unitSize == 8;
-			m_format = isShort ? GU_PSM_DXT1 : surface->m_desc.Format == D3DFMT_DXT2 || surface->m_desc.Format == D3DFMT_DXT3 ? GU_PSM_DXT3 : GU_PSM_DXT5;
-			for (size_t i = 0; i + surface->m_unitSize <= m_data.size(); i += surface->m_unitSize)
-			{
-				unsigned int block[4], *to = (unsigned int *)&m_data[i];
-				memcpy(block, to, surface->m_unitSize);
-				const unsigned int *color = isShort ? block : block + 2;
-				to[0] = color[1];
-				to[1] = color[0];
-				if (m_format == GU_PSM_DXT3)
-				{
-					to[2] = block[0];
-					to[3] = block[1];
-				}
-				else if (!isShort)
-				{
-					to[2] = block[0] >> 16 | block[1] << 16;
-					to[3] = block[1] >> 16 | block[0] << 16;
-				}
-			}
+			OrderBlocks(surface->m_unitSize == 8 ? GU_PSM_DXT1 : surface->m_desc.Format == D3DFMT_DXT2 || surface->m_desc.Format == D3DFMT_DXT3 ? GU_PSM_DXT3 : GU_PSM_DXT5);
 		}
 		else
 		{
@@ -400,7 +442,10 @@ struct Texture : MemoryTexture
 			while (max(m_width, m_height) / step > LARGEST_PICTURE)
 				step *= 2;
 			UINT width = max(m_width / step, 1u), height = max(m_height / step, 1u);
-			m_data.resize(width * height * 2);
+			// Packed again a picture takes half as much
+			bool isPacked = !(width % 4) && !(height % 4);		// a block has 4 x 4 pixels
+			std::vector<unsigned char> rows(isPacked ? width * 16 : 0);
+			m_data.resize(width * height * (isPacked ? 1 : 2));
 			unsigned short *to = (unsigned short *)m_data.data();
 			int strip = max(step, 4);		// rows that are decoded at a time
 			for (UINT y = 0; y < height; y++)
@@ -417,17 +462,53 @@ struct Texture : MemoryTexture
 							sums[i & 3] += from[i];
 					}
 					int whole = step * step;
-					*to++ = sums[0] / whole >> 4 | (sums[1] / whole >> 4) << 4 | (sums[2] / whole >> 4) << 8 | (sums[3] / whole >> 4) << 12;
+					if (isPacked)
+						for (int k = 0; k < 4; k++)
+							rows[(y % 4 * width + x) * 4 + k] = sums[k] / whole;
+					else
+						*to++ = sums[0] / whole >> 4 | (sums[1] / whole >> 4) << 4 | (sums[2] / whole >> 4) << 8 | (sums[3] / whole >> 4) << 12;
 				}
+				if (isPacked && y % 4 == 3)
+					for (UINT x = 0; x < width; x += 4)
+						PackBlock(&rows[x * 4], width, (unsigned char *)&m_data[(y / 4 * width + x) * 4]);
 			}
 			m_width = width;
 			m_height = height;
-			m_format = GU_PSM_4444;
+			if (isPacked)
+				OrderBlocks(GU_PSM_DXT5);
+			else
+				m_format = GU_PSM_4444;
 		}
 		std::vector<char>().swap(surface->m_memory);
 		sceKernelDcacheWritebackRange(m_data.data(), m_data.size());
 		m_isReady = true;
 		return true;
+	}
+
+	// The chip wants the parts of a block in another order
+	void OrderBlocks(int format)
+	{
+		m_format = format;
+		const bool isShort = format == GU_PSM_DXT1;
+		const size_t size = isShort ? 8 : 16;
+		for (size_t i = 0; i + size <= m_data.size(); i += size)
+		{
+			unsigned int block[4], *to = (unsigned int *)&m_data[i];
+			memcpy(block, to, size);
+			const unsigned int *color = isShort ? block : block + 2;
+			to[0] = color[1];
+			to[1] = color[0];
+			if (format == GU_PSM_DXT3)
+			{
+				to[2] = block[0];
+				to[3] = block[1];
+			}
+			else if (!isShort)
+			{
+				to[2] = block[0] >> 16 | block[1] << 16;
+				to[3] = block[1] >> 16 | block[0] << 16;
+			}
+		}
 	}
 
 	UINT m_level = 0;
