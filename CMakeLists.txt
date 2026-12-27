@@ -97,7 +97,7 @@ if(WIN32)
 	add_executable(flatout WIN32 ${PORT} $<TARGET_OBJECTS:game> $<TARGET_OBJECTS:system> port/windows/flatout.rc)
 	target_link_libraries(flatout PRIVATE ws2_32 iphlpapi advapi32)
 elseif(PSP)
-	list(FILTER PORT EXCLUDE REGEX "/(Udp|GlRenderer|GpuRenderer|GlShader|SpirvShader)\\.cpp$")
+	list(FILTER PORT EXCLUDE REGEX "/(Udp|Joysticks|GlRenderer|GpuRenderer|GlShader|SpirvShader)\\.cpp$")
 	file(GLOB PSP_PORT port/psp/*.cpp)
 	add_executable(flatout ${PORT} ${PSP_PORT} $<TARGET_OBJECTS:game>)
 else()
@@ -151,4 +151,13 @@ if(PSP)
 		file(WRITE ${CMAKE_BINARY_DIR}/psp.ld "${LINKER_SCRIPT}")
 		target_link_options(flatout PRIVATE -Wl,--gc-sections -Wl,-T,${CMAKE_BINARY_DIR}/psp.ld)
 	endif()
+	# EBOOT.PBP for the memory stick, out of a copy as the program itself keeps its names. MEMSIZE: models after the first one have twice the memory
+	add_custom_command(TARGET flatout POST_BUILD
+		COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:flatout> eboot.elf
+		COMMAND $ENV{PSPDEV}/bin/psp-fixup-imports eboot.elf
+		COMMAND $ENV{PSPDEV}/bin/psp-strip eboot.elf
+		COMMAND $ENV{PSPDEV}/bin/mksfoex -d MEMSIZE=1 FlatOut PARAM.SFO
+		COMMAND $ENV{PSPDEV}/bin/pack-pbp EBOOT.PBP PARAM.SFO NULL NULL NULL NULL NULL eboot.elf NULL > pbp.txt
+		COMMAND ${CMAKE_COMMAND} -E rm eboot.elf
+		WORKING_DIRECTORY ${CMAKE_BINARY_DIR} VERBATIM)
 endif()

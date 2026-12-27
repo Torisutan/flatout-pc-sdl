@@ -248,7 +248,11 @@ void Convert(const th_ycbcr_buffer &picture, const Screen &screen)
 
 extern "C"
 {
+#ifdef __PSP__
+int CanPlayVideos() { return 0; }		// it is too slow for them
+#else
 int CanPlayVideos() { return HasPicture() && !IsReplay() && !getenv("FLATOUT_NO_VIDEO"); }
+#endif
 void InitColorConversion(int) {}
 int InitVideoDecoder(int, int) { return 0; }
 int RegisterVp3Decoder() { return 0; }

@@ -11,6 +11,9 @@ Controller *GetPlayerController(int player);
 void ResetPlayerControllers();
 // Whether the cross of a gamepad works as the arrow keys. Not while players share the screen, where each cross drives the car of its own player
 bool IsCrossForKeys();
+#ifdef __PSP__
+bool IsDriving();		// and no menu is open
+#endif
 // Called after a script was run. Adds the entry of splitscreen to the menu "Multiplayer"
 void ExtendScript(LuaState &state, const char *fileName);
 

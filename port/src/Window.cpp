@@ -11,7 +11,9 @@
 #include "Window.h"
 
 static bool s_fullScreen = true;
+#ifndef __PSP__
 static bool s_hasFocus = true, s_minimized;
+#endif
 static WNDCLASSA s_class;
 static std::string s_className;
 static std::deque<MSG> s_messages;
@@ -113,6 +115,7 @@ static int GetVirtualKey(const SDL_KeyboardEvent &event)
 	return 0;
 }
 
+#ifndef __PSP__
 static void Post(UINT message, WPARAM wParam, LPARAM lParam)
 {
 	MSG entry = {};
@@ -184,6 +187,7 @@ static void FetchEvents()
 	}
 	InputRead();
 }
+#endif
 
 void SendKey(int virtualKey, bool down, bool repeated)
 {
@@ -390,8 +394,13 @@ LRESULT DefWindowProcA(HWND, UINT, WPARAM, LPARAM) { return 0; }
 LRESULT SendMessageA(HWND window, UINT message, WPARAM wParam, LPARAM lParam) { return window ? window->m_procedure(window, message, wParam, lParam) : 0; }
 BOOL PeekMessageA(MSG *message, HWND, UINT, UINT, UINT flags)
 {
+#ifdef __PSP__
+	if (s_messages.empty())
+		ReadPad();
+#else
 	if (s_messages.empty() && s_window)
 		FetchEvents();
+#endif
 	if (s_messages.empty())
 	{
 		ReplayFrame();

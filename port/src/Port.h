@@ -34,6 +34,11 @@ void ReplayFrame();
 void StartReplay();
 // The keyboard hook of the game with a key of Windows
 void SendKey(int virtualKey, bool down, bool repeated = false);
+#ifdef __PSP__
+// port/psp/Controls.cpp
+void ReadPad();
+void StartExitThread();		// for the HOME button
+#endif
 
 void HandleGamepadButton(int button, bool down);
 void HandleHat(unsigned joystick, int position);

@@ -169,6 +169,13 @@ int ControllerManager::Init()
 	{
 		g_selectedController.m_index = 0;
 		g_selectedController.m_guid = keyboard->m_guid;
+#ifdef __PSP__	// port: nobody has to choose the only device
+		if (m_numControllers > 1)
+		{
+			g_selectedController.m_index = 1;
+			g_selectedController.m_guid = m_controllers[1]->m_guid;
+		}
+#endif
 		strcpy(g_selectedController.m_guidText, GuidToString((const unsigned char *)&g_selectedController.m_guid));
 	}
 	m_initialized = 1;

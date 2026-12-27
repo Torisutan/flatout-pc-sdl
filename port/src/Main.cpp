@@ -14,6 +14,9 @@ const char *GetPspDataName() { return g_pspDataName.empty() ? NULL : g_pspDataNa
 int main(int count, char **arguments)
 {
 	UseConsole();
+#ifdef __PSP__
+	StartExitThread();
+#endif
 	std::string commandLine;
 	const char *folder = getenv("FLATOUT_DATA"), *userFolder = getenv("FLATOUT_USER");
 	if (!userFolder)

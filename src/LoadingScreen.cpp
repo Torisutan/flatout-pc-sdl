@@ -106,6 +106,9 @@ void LoadingScreen::Draw(int time, float progress)
 	device->SetState(3, 8);
 	device->Unk84(0);
 	device->Unk40();
+#ifdef __PSP__	// port: beside the picture is still the one before
+	device->Clear(0, 1.0f, D3DCLEAR_TARGET);
+#endif
 	m_image->Draw(1.0f);
 	device->Flush(3);
 	float width = (float)device->m_width;

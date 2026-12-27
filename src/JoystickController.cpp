@@ -686,6 +686,9 @@ void JoystickController::ResetActionMap()
 	{
 		m_actionMap[CONTROLLER_BUTTON_START] = m_actionMap[CONTROLLER_BUTTON_A];
 		m_actionMap[CONTROLLER_BUTTON_START].m_action = CONTROLLER_BUTTON_START;
+#ifdef __PSP__
+		m_actionMap[CONTROLLER_BUTTON_START].m_code = 8;		// has its own, port/psp/Controls.cpp
+#endif
 	}
 	for (int action = 0; action < MAX_ACTIONS; action++)
 		UpdateBindingName(action);

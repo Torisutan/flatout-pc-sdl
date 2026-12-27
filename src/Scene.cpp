@@ -465,6 +465,9 @@ void Scene::Unk4bb7f0(const char *reflection)
 		unsigned int width = 128;
 		unsigned int height = 128;
 		device->FitTextureSize(&width, &height, 4, 2);
+#ifdef __PSP__
+		width = 4;
+#endif
 		int flags = TEXTURE_ONE_LEVEL | TEXTURE_TRUE_COLOR | TEXTURE_NOT_COMPRESSED;
 		int skyFormat = device->FindTextureFormat(FORMAT_A8R8G8B8, TEXTURE_CUBE, 0, flags);
 		int lightFormat = device->FindTextureFormat(FORMAT_A8, TEXTURE_CUBE, 0, flags);
@@ -473,6 +476,15 @@ void Scene::Unk4bb7f0(const char *reflection)
 		m_unk4 = device->CreateCubeTexture(NULL, width, 1, 0, lightFormat, D3DPOOL_MANAGED);
 		m_unk8 = device->CreateCubeTexture(NULL, width, 1, 0, waterFormat, D3DPOOL_MANAGED);
 		Vector3 light(-m_lightMatrix(2, 0), -m_lightMatrix(2, 1), -m_lightMatrix(2, 2));
+#ifdef __PSP__	// port: nothing draws them there, and with software doubles it took 20 seconds. The random numbers for the waves, two for each point below the
+		// horizon, are those of the drivers too
+		for (unsigned int point = 0; point < 128 * 128 * 3; point++)
+		{
+			GetRandomFloat();
+			GetRandomFloat();
+		}
+		return;
+#endif
 		// 0 to 6 in steps of 1
 		for (int i = 0; i < 6; i++)
 		{

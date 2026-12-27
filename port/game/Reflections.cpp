@@ -165,6 +165,9 @@ void DrawSide(SceneRenderer *renderer, const CameraView *view, Reflection &refle
 
 void PortDrawReflections(SceneRenderer *renderer, CameraView **views, Car **cars, int numViews)
 {
+#ifdef __PSP__
+	return;		// nothing draws them there
+#endif
 	if (GetPortOption(OPTION_REFLECTIONS) <= 0.0f || !((GameApplication *)g_application)->m_unk38 || !g_race || numViews > MAX_VIEWS)
 		return;
 	if (s_scene != g_scene)

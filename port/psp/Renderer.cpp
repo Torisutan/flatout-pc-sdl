@@ -447,10 +447,14 @@ struct VertexBuffer : Buffer<IDirect3DVertexBuffer9>
 			s_isTold = true;
 			return D3DERR_INVALIDCALL;
 		}
-		// When the next one is filled, the one before is complete
-		if (s_filling && s_filling != this)
-			s_filling->Pack();
-		s_filling = m_isDynamic ? NULL : this;
+		// When the next one is filled, the one before is complete. But the loading screen also draws while the game reads a file into this one
+		if (!s_filling || !s_filling->m_isLocked)
+		{
+			if (s_filling && s_filling != this)
+				s_filling->Pack();
+			s_filling = m_isDynamic ? NULL : this;
+		}
+		m_isLocked = true;
 		if (m_isDynamic && offset + size > m_memory.size() && !m_memory.empty())
 		{
 			Flush();		// the chip may still read the old place
@@ -458,6 +462,7 @@ struct VertexBuffer : Buffer<IDirect3DVertexBuffer9>
 		}
 		return Buffer::Lock(offset, size, data, flags);
 	}
+	HRESULT Unlock() { m_isLocked = false; return D3D_OK; }
 	void Pack();
 	// Around the vertices of a draw, in the numbers that are in the buffer
 	struct Box
@@ -481,6 +486,7 @@ struct VertexBuffer : Buffer<IDirect3DVertexBuffer9>
 			box.m_firstGroup = ~0u;
 	}
 	static VertexBuffer *s_filling;
+	bool m_isLocked = false;
 	static std::vector<VertexBuffer *> s_kept;		// the parts of cars that get dents
 	bool m_isDynamic, m_isShort = false;
 	bool m_isKept = false, m_canBeKept = false;		// see KeepVertices

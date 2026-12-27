@@ -165,6 +165,10 @@ void ResetPlayerControllers()
 	}
 }
 
+#ifdef __PSP__
+bool IsDriving() { return g_controllerManager && g_controllerManager->m_unk14; }		// see below
+#endif
+
 bool IsCrossForKeys()
 {
 	if (!g_controllerManager || !g_controllerManager->m_unk14)		// set while somebody drives and no menu is open

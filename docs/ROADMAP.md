@@ -261,5 +261,8 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
   - [ ] The sound chip for 32 packed sounds instead of the mixer, and the music, which is off: a song needs 4 MB, it has to be read piece by piece
   - [ ] Drivers and spectators, reflections of the cars, shadows, pictures that the game draws for itself
   - [ ] Other tracks, a whole race and going back to the menu within the memory; replays end after two minutes instead of ten
-  - [ ] Controls, saved games, `EBOOT.PBP`, a test on a real PSP
+  - [x] Controls (`port/psp/Controls.cpp`), saved games, HOME and `EBOOT.PBP`. In the emulator a quick race can be played from the menu with nothing but the pad, also with the memory of a PSP-1000. Until then only the recordings had run, which hid three things: a buffer that was packed while the loading screen moved (a crash), and the pictures for reflections that nothing draws there (26 seconds before the menu and 17 at the start of a race)
+  - [ ] Circle closes the pause menu, the signs of the buttons instead of ENTER and ESC, open files after sleep mode
+  - [ ] Loading takes 21 seconds to the menu and 14 to a race in the emulator, without the memory stick
+  - [ ] A test on a real PSP
 - **Other systems**: more ARM machines, then consoles such as the Wii, which needs another renderer and the other byte order
