@@ -25,11 +25,11 @@ bool PortHasStartButton();
 void PortLoadSigns(LuaState &state);
 // Joysticks.cpp: what is on a button of the gamepad that was used last. SIGN_NONE: that was the keyboard, or the button has none of these signs
 GamepadSign GetGamepadSign(int button);
+#endif
 
 // The same on the pages of a race such as the rules and the results, where the menu is gone. NULL: Enter
 void PortLoadRaceSigns();
 void PortFreeRaceSigns();
 Material *PortGetRaceSign(Vector4 &source);
-#endif
 
 #endif

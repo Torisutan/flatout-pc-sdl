@@ -269,5 +269,7 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
     format that the chip gets, the sounds packed, and what else a race reads without compression. `psp.bfs` has 562 instead of 295 MB for that. The light of the tracks is as fine as in the recordings
     now, the game's default quality had made it coarse
   - [x] The picture of the loading screen is no longer slanted
+  - [x] Several minutes of driving by pad and a derby up to its replay with the memory of a PSP-1000. A game that was not a recording had all extras of the PC, crashed after a minute and a half and showed
+    the clock with a coarse picture. The PSP has the options of the original now, also without smooth motion (`smooth = 1` in `port.cfg` brings it back for 1.4 MB)
   - [ ] A test on a real PSP
 - **Other systems**: more ARM machines, then consoles such as the Wii, which needs another renderer and the other byte order

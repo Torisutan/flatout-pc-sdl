@@ -1,5 +1,4 @@
 // The signs of the buttons in the menus, see signs.h.
-#ifndef __PSP__
 #include <stdio.h>
 #include <string.h>
 #include "signs.h"
@@ -10,6 +9,7 @@
 #include "Texture.h"
 #include "Window.h"
 
+#ifndef __PSP__
 static const struct { const char *m_name; int m_x, m_y; } s_signs[NUM_SIGNS] =
 {
 	{ "port_a", 105, 193 }, { "port_b", 124, 193 }, { "port_x", 143, 193 }, { "port_y", 162, 193 },
@@ -62,14 +62,27 @@ const Resource *PortGetSign(const Resource &resource, WindowArea &area)
 	return other;
 }
 
+bool PortHasStartButton() { return GetActionSign(CONTROLLER_BUTTON_A) != SIGN_NONE; }
+
+bool PortIsDeletePressed()
+{
+	return GetActionSign(CONTROLLER_BUTTON_Y) != SIGN_NONE && GetGamepad()->IsActionPressed(CONTROLLER_BUTTON_Y);
+}
+#endif
+
 static Material *s_raceSigns;
 
 void PortLoadRaceSigns()
 {
-	if (!FileExists("data/menu/menucommon.dds", 0) && !FileExists("data/menu/menucommon.tga", 0))
+#ifdef __PSP__
+	const char *const name = "data/menu/psp_buttons.tga", *const packed = "data/menu/psp_buttons.dds";
+#else
+	const char *const name = "data/menu/menucommon.tga", *const packed = "data/menu/menucommon.dds";
+#endif
+	if (!FileExists(packed, 0) && !FileExists(name, 0))
 		return;
 	s_raceSigns = new Material("racesigns");
-	s_raceSigns->m_texture = g_textureManager->Load("data/menu/menucommon.tga", 1, 4);
+	s_raceSigns->m_texture = g_textureManager->Load(name, 1, 4);
 	s_raceSigns->m_unk14 = 1;
 	s_raceSigns->m_flags = 0x42;
 	s_raceSigns->m_unk18 = 1;
@@ -83,6 +96,12 @@ void PortFreeRaceSigns()
 
 Material *PortGetRaceSign(Vector4 &source)
 {
+#ifdef __PSP__
+	source.x = 2 / 64.0f;		// the cross
+	source.y = 0.0f;
+	source.z = 20 / 64.0f;
+	source.w = 18 / 32.0f;
+#else
 	GamepadSign sign = GetActionSign(CONTROLLER_BUTTON_A);
 	if (sign == SIGN_NONE)
 		return NULL;
@@ -90,13 +109,6 @@ Material *PortGetRaceSign(Vector4 &source)
 	source.y = s_signs[sign].m_y / 256.0f;
 	source.z = (s_signs[sign].m_x + 18) / 1024.0f;
 	source.w = (s_signs[sign].m_y + 18) / 256.0f;
+#endif
 	return s_raceSigns;
 }
-
-bool PortHasStartButton() { return GetActionSign(CONTROLLER_BUTTON_A) != SIGN_NONE; }
-
-bool PortIsDeletePressed()
-{
-	return GetActionSign(CONTROLLER_BUTTON_Y) != SIGN_NONE && GetGamepad()->IsActionPressed(CONTROLLER_BUTTON_Y);
-}
-#endif
