@@ -4,6 +4,7 @@
 #include <string.h>
 #include "signs.h"
 #include "Controller.h"
+#include "ForceFeedback.h"
 #include "Material.h"
 #include "File.h"
 #include "ScriptHost.h"
@@ -62,6 +63,16 @@ const Resource *PortGetSign(const Resource &resource, WindowArea &area)
 	return other;
 }
 
+const char *PortGetBindingName(const Controller &controller, int action)
+{
+	const ActionBinding &binding = controller.m_actionMap[action];
+	if (binding.m_type != BINDING_AXIS && binding.m_type != BINDING_BUTTON)
+		return NULL;
+	const JoystickController &joystick = static_cast<const JoystickController &>(controller);	// a keyboard has only keys
+	return GetGamepadInputName(joystick.m_forceFeedback->m_joysticks.m_devices[joystick.m_joystick], binding.m_type == BINDING_AXIS, binding.m_code,
+		binding.m_position < binding.m_restPosition);
+}
+
 static Material *s_raceSigns;
 
 void PortLoadRaceSigns()
@@ -93,7 +104,8 @@ Material *PortGetRaceSign(Vector4 &source)
 	return s_raceSigns;
 }
 
-bool PortHasStartButton() { return GetActionSign(CONTROLLER_BUTTON_A) != SIGN_NONE; }
+// "START" is right for both, so also as long as nobody knows what the player will use
+bool PortHasStartButton() { return IsGamepadWaiting() || GetActionSign(CONTROLLER_BUTTON_A) != SIGN_NONE; }
 
 bool PortIsDeletePressed()
 {

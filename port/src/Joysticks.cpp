@@ -511,7 +511,51 @@ private:
 }
 
 static SDL_JoystickID s_lastDevice;
-void UseDevice(unsigned gamepad) { s_lastDevice = gamepad; }
+static bool s_wasUsed;
+void UseDevice(unsigned gamepad)
+{
+	s_lastDevice = gamepad;
+	s_wasUsed = true;
+}
+bool IsGamepadWaiting() { return !s_wasUsed && SDL_HasGamepad(); }
+
+const char *GetGamepadInputName(IDirectInputDevice8 *device, bool isAxis, int number, bool isNegative)
+{
+	SDL_Gamepad *gamepad = device ? static_cast<Device *>(device)->m_gamepad : NULL;
+	if (!gamepad || number < 0 || number >= (isAxis ? (int)NUM_AXES : (int)SDL_arraysize(s_buttons)))
+		return NULL;
+	const SDL_GamepadType type = SDL_GetGamepadType(gamepad);
+	const bool isSony = type == SDL_GAMEPAD_TYPE_PS3 || type == SDL_GAMEPAD_TYPE_PS4 || type == SDL_GAMEPAD_TYPE_PS5;
+	if (isAxis)
+	{
+		// In the order of GetDeviceState, upwards is negative
+		static const char *const s_names[NUM_AXES][2] = { { "LS RIGHT", "LS LEFT" }, { "LS DOWN", "LS UP" }, { "LT", "L2" },
+			{ "RS RIGHT", "RS LEFT" }, { "RS DOWN", "RS UP" }, { "RT", "R2" } };
+		return s_names[number][number == 2 || number == 5 ? isSony : isNegative];
+	}
+	switch (SDL_GetGamepadButtonLabel(gamepad, s_buttons[number]))
+	{
+	case SDL_GAMEPAD_BUTTON_LABEL_A: return "A";
+	case SDL_GAMEPAD_BUTTON_LABEL_B: return "B";
+	case SDL_GAMEPAD_BUTTON_LABEL_X: return "X";
+	case SDL_GAMEPAD_BUTTON_LABEL_Y: return "Y";
+	case SDL_GAMEPAD_BUTTON_LABEL_CROSS: return "CROSS";
+	case SDL_GAMEPAD_BUTTON_LABEL_CIRCLE: return "CIRCLE";
+	case SDL_GAMEPAD_BUTTON_LABEL_SQUARE: return "SQUARE";
+	case SDL_GAMEPAD_BUTTON_LABEL_TRIANGLE: return "TRIANGLE";
+	default: break;
+	}
+	switch (s_buttons[number])
+	{
+	case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: return isSony ? "L1" : "LB";
+	case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: return isSony ? "R1" : "RB";
+	case SDL_GAMEPAD_BUTTON_LEFT_STICK: return isSony ? "L3" : "LS";
+	case SDL_GAMEPAD_BUTTON_RIGHT_STICK: return isSony ? "R3" : "RS";
+	case SDL_GAMEPAD_BUTTON_BACK: return type == SDL_GAMEPAD_TYPE_PS3 ? "SELECT" : type == SDL_GAMEPAD_TYPE_PS5 ? "CREATE" : isSony ? "SHARE" : "BACK";
+	case SDL_GAMEPAD_BUTTON_START: return isSony && type != SDL_GAMEPAD_TYPE_PS3 ? "OPTIONS" : "START";
+	default: return NULL;
+	}
+}
 
 GamepadSign GetGamepadSign(int button)
 {

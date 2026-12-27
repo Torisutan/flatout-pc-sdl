@@ -282,6 +282,19 @@ void Menu::DrawItems()
 		Color color;
 		color.m_value = ((unsigned int)(Rounded)(item->m_alpha * 255.0f) << 24) | (window->m_color.m_value & 0xFFFFFF);
 		window->SetColor(color);
+		// port: the text for the start depends on the device that was used last
+		if (g_phrases && g_phrases->m_count > 0x332 && (item->m_text == g_phrases->m_phrases[0x332].m_text || item->m_text == g_phrases->m_phrases[0x330].m_text)
+			&& item->m_text != GetPhrase(0x332))
+		{
+			item->m_text = GetPhrase(0x332);
+			Font *font = g_windowManager->FindResourceByName("Title14")->m_renderer;
+			float height, scaleX = font->m_scaleX, scaleY = font->m_scaleY;
+			font->m_scaleX = font->m_scaleY = 1.0f;
+			item->m_size.x = height = 0.0f;
+			font->GetTextSize(item->m_text, &item->m_size.x, &height, 0);
+			font->m_scaleX = scaleX;
+			font->m_scaleY = scaleY;
+		}
 		window->SetSize(item->m_size);
 		window->SetTitle(item->m_text);
 	}
