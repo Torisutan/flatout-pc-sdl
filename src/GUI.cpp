@@ -1228,7 +1228,8 @@ int GetButtonName(lua_State *L)
 	int controller = LuaValue(L, 1).ToInt();
 	int action = LuaValue(L, 2).ToInt();
 	wchar_t name[256];
-	swprintf(name, L"%S", g_controllerManager->m_controllers[controller]->m_bindingNames[action]);
+	const char *text = PortGetBindingName(*g_controllerManager->m_controllers[controller], action);	// port
+	swprintf(name, L"%S", text ? text : g_controllerManager->m_controllers[controller]->m_bindingNames[action]);
 	lua_pushlstring(L, (const char *)name, (wcslen(name) + 1) * sizeof(wchar_t));
 	return 1;
 }

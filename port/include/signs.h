@@ -4,6 +4,8 @@
 #define PORT_SIGNS_H
 
 class LuaState;
+class Controller;
+struct IDirectInputDevice8;
 class Resource;
 class Material;
 struct Vector4;
@@ -25,7 +27,14 @@ bool PortHasStartButton();
 void PortLoadSigns(LuaState &state);
 // Joysticks.cpp: what is on a button of the gamepad that was used last. SIGN_NONE: that was the keyboard, or the button has none of these signs
 GamepadSign GetGamepadSign(int button);
+// There is a gamepad, and neither that nor the keyboard was used yet
+bool IsGamepadWaiting();
 #endif
+
+// The options: what is written on a button of a gamepad or which stick it is, not its number. NULL: as in the original
+const char *PortGetBindingName(const Controller &controller, int action);
+// Joysticks.cpp or port/psp/Controls.cpp, for the function above
+const char *GetGamepadInputName(IDirectInputDevice8 *device, bool isAxis, int number, bool isNegative);
 
 // The same on the pages of a race such as the rules and the results, where the menu is gone. NULL: Enter
 void PortLoadRaceSigns();

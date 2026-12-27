@@ -11,6 +11,7 @@
 #include "sleep.h"
 #include "../src/Port.h"
 #include "SplitScreen.h"
+#include "signs.h"
 
 namespace
 {
@@ -212,6 +213,15 @@ void ReadPad()
 			SendKey(s_keys[i], keys >> i & 1);
 	}
 	s_keysDown = keys;
+}
+
+// As ReadPad has them in a race
+const char *GetGamepadInputName(IDirectInputDevice8 *, bool isAxis, int number, bool isNegative)
+{
+	static const char *const s_names[NUM_BUTTONS] = { "R", "CIRCLE", "L", "TRIANGLE", "DOWN", "UP", "SELECT", "START", "CROSS" };
+	if (isAxis)
+		return number == 0 ? isNegative ? "LEFT" : "RIGHT" : number == 2 ? "SQUARE" : number == 5 ? "CROSS" : NULL;
+	return number >= 0 && number < NUM_BUTTONS ? s_names[number] : NULL;
 }
 
 extern "C"
