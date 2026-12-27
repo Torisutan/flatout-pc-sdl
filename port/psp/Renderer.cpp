@@ -7,6 +7,7 @@
 #include <pspge.h>
 #include <pspdisplay.h>
 #include <pspkernel.h>
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -27,7 +28,7 @@ namespace
 enum { WIDTH = 480, HEIGHT = 272, ROW = 512, SCREEN_SIZE = ROW * HEIGHT * 4, LIST_SIZE = 256 << 10, LARGEST_TEXTURE = 64, LARGEST_MAP = 512, LARGEST_PICTURE = 256 };
 unsigned int __attribute__((aligned(16))) s_list[LIST_SIZE / 4];
 
-struct Counts { unsigned int m_pictures, m_draws, m_skipped, m_triangles, m_vertices, m_converted, m_flushes, m_clipped; unsigned long long m_waited; unsigned int m_loads, m_loaded, m_mostInPicture; } s_counts;
+struct Counts { unsigned int m_pictures, m_draws, m_skipped, m_triangles, m_vertices, m_converted, m_flushes, m_clipped; unsigned long long m_waited; unsigned int m_loads, m_loaded, m_mostInPicture, m_pushed; } s_counts;
 
 // Vertices and indices that only exist until the list is drawn
 enum { SPARE_SIZE = 192 << 10 };
@@ -58,7 +59,7 @@ public:
 		unsigned int m_picture = 0;		// the last one that it was in
 		Piece *m_before = NULL, *m_next = NULL;		// drawn before and after it, when it is in memory
 	};
-	enum { NOWHERE = TempFile::NOWHERE, SMALLEST = 64 << 10, BUDGET = 768 << 10 };
+	enum { NOWHERE = TempFile::NOWHERE, SMALLEST = 64 << 10, ROOM = 896 << 10, LARGEST_GAP = 160 << 10 };
 
 	// Returns the place in the file, NOWHERE when it has to stay in memory
 	UINT Write(const std::vector<char> &data, UINT smallest = SMALLEST)
@@ -75,14 +76,15 @@ public:
 		{
 			while (m_used + piece.m_size > m_budget && m_oldest && m_oldest->m_picture != m_picture)
 				Drop(*m_oldest);
-			while (!(piece.m_memory = (char *)memalign(64, (piece.m_size + 63) & ~63)) && m_oldest && m_oldest->m_picture != m_picture)
+			while (!FindRoom(piece) && m_oldest && m_oldest->m_picture != m_picture)
 				Drop(*m_oldest);
+			if (!piece.m_memory)
+				piece.m_memory = (char *)memalign(64, GetRoom(piece));
 			if (!piece.m_memory)
 				return false;
 			if (!GetTrackFile().Read(piece.m_offset, piece.m_memory, piece.m_size))
 			{
-				free(piece.m_memory);
-				piece.m_memory = NULL;
+				Free(piece);
 				return false;
 			}
 			sceKernelDcacheWritebackRange(piece.m_memory, piece.m_size);
@@ -108,37 +110,112 @@ public:
 		if (!piece.m_memory)
 			return;
 		Unlink(piece);
-		free(piece.m_memory);
-		piece.m_memory = NULL;
+		Free(piece);
 		m_used -= piece.m_size;
 	}
-	// False: all that is left is in the picture that is drawn now
+	// Gives memory back to the heap. False: all that is left there is in the picture that is drawn now
 	bool DropOldest()
 	{
-		if (!m_oldest || m_oldest->m_picture == m_picture)
-			return false;
-		Drop(*m_oldest);
-		return true;
+		for (Piece *piece = m_oldest; piece && piece->m_picture != m_picture; piece = piece->m_next)
+			if (!IsInRoom(*piece))
+			{
+				Drop(*piece);
+				return true;
+			}
+		return false;
 	}
-	// There is room for a quarter more than a picture needs, or everything would be read again for each one. It gets smaller slowly
+	// There is room for a quarter more than a picture needs, or everything would be read again for each one. It gets smaller slowly.
+	// The chip must be done with the picture
 	void PictureDone()
 	{
-		m_budget = max(max((UINT)BUDGET, m_inPicture / 4 * 5), m_budget - 4096);
+		// A picture that needs too much gets smaller textures instead of gaps
+		m_isFull = m_inPicture > (m_isFull ? ROOM - (320 << 10) : ROOM - (32 << 10));
+		m_budget = max(max((UINT)ROOM, m_inPicture / 4 * 5), m_budget - 4096);
+		PushTogether();
 		m_picture++;
 		s_counts.m_mostInPicture = max(s_counts.m_mostInPicture, m_inPicture);
 		m_inPicture = 0;
 	}
 
+	bool m_isFull = false;
+
 private:
+	static UINT GetRoom(const Piece &piece) { return (piece.m_size + 63) & ~63; }
+	static bool IsInRoom(const Piece &piece) { return piece.m_memory >= s_room && piece.m_memory < s_room + ROOM; }
+	// Pieces come and go all the time. In the heap that leaves gaps that are too small after some minutes, so most of them are in a place of their own
+	bool FindRoom(Piece &piece)
+	{
+		char *start = s_room;
+		for (size_t i = 0; ; i++)
+		{
+			char *end = i < m_inRoom.size() ? m_inRoom[i]->m_memory : s_room + ROOM;
+			if (end - start >= (int)GetRoom(piece))
+			{
+				piece.m_memory = start;
+				m_inRoom.insert(m_inRoom.begin() + i, &piece);
+				return true;
+			}
+			if (i == m_inRoom.size())
+				return false;
+			start = end + GetRoom(*m_inRoom[i]);
+		}
+	}
+	void Free(Piece &piece)
+	{
+		if (IsInRoom(piece))
+			m_inRoom.erase(std::find(m_inRoom.begin(), m_inRoom.end(), &piece));
+		else
+			free(piece.m_memory);
+		piece.m_memory = NULL;
+	}
+	// Makes one large gap out of small ones, when none is left between the pieces of the last picture
+	void PushTogether()
+	{
+		UINT largest = 0, used = 0;
+		char *start = s_room;
+		for (const Piece *piece : m_inRoom)
+		{
+			if (piece->m_picture != m_picture)
+				continue;
+			largest = max(largest, (UINT)(piece->m_memory - start));
+			start = piece->m_memory + GetRoom(*piece);
+			used += GetRoom(*piece);
+		}
+		largest = max(largest, (UINT)(s_room + ROOM - start));
+		if (largest >= LARGEST_GAP || ROOM - used < largest + (32 << 10))
+			return;
+		start = s_room;
+		for (size_t i = 0; i < m_inRoom.size(); )
+		{
+			Piece &piece = *m_inRoom[i];
+			if (piece.m_picture != m_picture)
+			{
+				Drop(piece);
+				continue;
+			}
+			if (piece.m_memory != start)
+			{
+				memmove(start, piece.m_memory, piece.m_size);
+				sceKernelDcacheWritebackRange(start, piece.m_size);
+				piece.m_memory = start;
+			}
+			start += GetRoom(piece);
+			i++;
+		}
+		s_counts.m_pushed++;
+	}
 	void Unlink(Piece &piece)
 	{
 		(piece.m_before ? piece.m_before->m_next : m_oldest) = piece.m_next;
 		(piece.m_next ? piece.m_next->m_before : m_newest) = piece.m_before;
 	}
-	UINT m_used = 0, m_inPicture = 0, m_budget = BUDGET;
+	static char s_room[ROOM] __attribute__((aligned(64)));
+	std::vector<Piece *> m_inRoom;		// by their place
+	UINT m_used = 0, m_inPicture = 0, m_budget = ROOM;
 	unsigned int m_picture = 1;
 	Piece *m_oldest = NULL, *m_newest = NULL;
 } s_pages;
+char PageFile::s_room[ROOM];
 
 SceUID s_thread = -1;		// the one that draws
 
@@ -433,11 +510,9 @@ struct Texture : MemoryTexture
 	}
 	void TakeAway()
 	{
-		if (!m_piece.m_size)
-			return;
-		s_pages.Drop(m_piece);
-		GetTrackFile().Remove(m_piece.m_offset, m_piece.m_size);
-		m_piece.m_size = 0;
+		TakePiece(m_piece);
+		TakePiece(m_plainPiece);
+		TakePiece(m_smallPiece);
 	}
 	// The memory that the game fills is larger than what the chip gets, so only one texture at a time has it
 	void StartFilling()
@@ -471,20 +546,23 @@ struct Texture : MemoryTexture
 		locked->pBits = s_unused.data() + (rect ? (surface->m_compressed ? rect->left / 4 : rect->left) * surface->m_unitSize : 0);
 		return D3D_OK;
 	}
-	bool Use()
+	bool Use(bool needsAlpha, bool isDisplay)
 	{
 		if (m_isTarget)
 			return false;
 		if (!m_isReady && !Convert())
 			return false;
-		if (m_piece.m_size)
+		const bool isSmall = s_pages.m_isFull && !isDisplay && m_smallPiece.m_size, isPlain = !isSmall && !needsAlpha && m_plainPiece.m_size;
+		PageFile::Piece &piece = isSmall ? m_smallPiece : isPlain ? m_plainPiece : m_piece;
+		if (piece.m_size)
 		{
-			s_pages.Use(m_piece);
-			if (!m_piece.m_memory)
+			s_pages.Use(piece);
+			if (!piece.m_memory)
 				return false;
 		}
-		sceGuTexMode(m_format, 0, 0, 0);
-		sceGuTexImage(0, m_width, m_height, m_width, m_piece.m_size ? m_piece.m_memory : m_data.data());
+		sceGuTexMode(isPlain ? GU_PSM_DXT1 : m_format, 0, 0, 0);
+		const int width = m_width >> isSmall;
+		sceGuTexImage(0, width, m_height >> isSmall, width, piece.m_size ? piece.m_memory : m_data.data());
 		return true;
 	}
 	bool Convert()
@@ -499,11 +577,12 @@ struct Texture : MemoryTexture
 			s_filling = NULL;
 		m_width = surface->m_desc.Width;
 		m_height = surface->m_desc.Height;
+		std::vector<char> small;
 		if (surface->m_compressed && max(m_width, m_height) <= (m_level ? LARGEST_MAP : LARGEST_TEXTURE) && min(m_width, m_height) >= 4)
 		{
 			// The same blocks in another order
 			m_data = surface->m_memory;
-			OrderBlocks(surface->m_unitSize == 8 ? GU_PSM_DXT1 : surface->m_desc.Format == D3DFMT_DXT2 || surface->m_desc.Format == D3DFMT_DXT3 ? GU_PSM_DXT3 : GU_PSM_DXT5);
+			m_format = surface->m_unitSize == 8 ? GU_PSM_DXT1 : surface->m_desc.Format == D3DFMT_DXT2 || surface->m_desc.Format == D3DFMT_DXT3 ? GU_PSM_DXT3 : GU_PSM_DXT5;
 		}
 		else
 		{
@@ -515,9 +594,13 @@ struct Texture : MemoryTexture
 			// Packed again a picture takes half as much
 			bool isPacked = !(width % 4) && !(height % 4);		// a block has 4 x 4 pixels
 			std::vector<unsigned char> rows(isPacked ? width * 16 : 0);
+			const bool hasSmall = isPacked && width * height >= SMALLEST_HALVED && !(width % 8) && !(height % 8);
+			std::vector<unsigned char> smallRows(hasSmall ? width * 8 : 0);
+			small.resize(hasSmall ? width * height / 4 : 0);
 			m_data.resize(width * height * (isPacked ? 1 : 2));
 			unsigned short *to = (unsigned short *)m_data.data();
 			int strip = max(step, 4);		// rows that are decoded at a time
+			bool isOpaque = true;
 			for (UINT y = 0; y < height; y++)
 			{
 				if (!(y * step % strip))
@@ -532,11 +615,25 @@ struct Texture : MemoryTexture
 							sums[i & 3] += from[i];
 					}
 					int whole = step * step;
+					isOpaque = isOpaque && sums[3] == 255u * whole;
 					if (isPacked)
 						for (int k = 0; k < 4; k++)
 							rows[(y % 4 * width + x) * 4 + k] = sums[k] / whole;
 					else
 						*to++ = sums[0] / whole >> 4 | (sums[1] / whole >> 4) << 4 | (sums[2] / whole >> 4) << 8 | (sums[3] / whole >> 4) << 12;
+				}
+				if (hasSmall && y % 2)
+				{
+					const unsigned char *last = &rows[y % 4 * width * 4], *before = last - width * 4;
+					unsigned char *to = &smallRows[y / 2 % 4 * (width / 2) * 4];
+					for (UINT i = 0; i < width * 2; i++)
+					{
+						UINT from = i / 4 * 8 + i % 4;
+						to[i] = (before[from] + before[from + 4] + last[from] + last[from + 4]) / 4;
+					}
+					if (y % 8 == 7)
+						for (UINT x = 0; x < width / 2; x += 4)
+							PackBlock(&smallRows[x * 4], width / 2, (unsigned char *)&small[(y / 8 * (width / 2) + x) * 4]);
 				}
 				if (isPacked && y % 4 == 3)
 					for (UINT x = 0; x < width; x += 4)
@@ -544,34 +641,83 @@ struct Texture : MemoryTexture
 			}
 			m_width = width;
 			m_height = height;
-			if (isPacked)
-				OrderBlocks(GU_PSM_DXT5);
-			else
-				m_format = GU_PSM_4444;
+			m_format = !isPacked ? GU_PSM_4444 : isOpaque ? GU_PSM_DXT1 : GU_PSM_DXT5;
+			if (isPacked && isOpaque)
+			{
+				m_data = LeaveOutAlpha(m_data);
+				small = LeaveOutAlpha(small);
+			}
 		}
 		std::vector<char>().swap(surface->m_memory);
+		bool isInFile = m_data.size() >= SMALLEST_IN_FILE && m_data.size() < LARGEST_IN_FILE;
+		std::vector<char> plain;
+		if (isInFile && (m_format == GU_PSM_DXT3 || m_format == GU_PSM_DXT5))
+			plain = LeaveOutAlpha(m_data);
+		if (m_format != GU_PSM_4444)
+		{
+			OrderBlocks(m_data, m_format);
+			OrderBlocks(small, m_format);
+		}
+		OrderBlocks(plain, GU_PSM_DXT1);
 		sceKernelDcacheWritebackRange(m_data.data(), m_data.size());
 		m_isReady = true;
 		// The map of the track is in every picture, and later there may be no room for it in one piece
-		UINT place = m_data.size() >= LARGEST_IN_FILE ? (UINT)PageFile::NOWHERE : s_pages.Write(m_data, SMALLEST_IN_FILE);
+		UINT place = !isInFile ? (UINT)PageFile::NOWHERE : s_pages.Write(m_data, SMALLEST_IN_FILE);
 		if (place != PageFile::NOWHERE)
 		{
 			m_piece.m_offset = place;
 			m_piece.m_size = m_data.size();
 			std::vector<char>().swap(m_data);
+			PutPiece(plain, m_plainPiece);
+			PutPiece(small, m_smallPiece);
 		}
 		return true;
 	}
 
-	// The chip wants the parts of a block in another order
-	void OrderBlocks(int format)
+	static void PutPiece(const std::vector<char> &data, PageFile::Piece &piece)
 	{
-		m_format = format;
+		UINT place = data.empty() ? (UINT)PageFile::NOWHERE : s_pages.Write(data, 0);
+		if (place == PageFile::NOWHERE)
+			return;
+		piece.m_offset = place;
+		piece.m_size = data.size();
+	}
+	static void TakePiece(PageFile::Piece &piece)
+	{
+		if (!piece.m_size)
+			return;
+		s_pages.Drop(piece);
+		GetTrackFile().Remove(piece.m_offset, piece.m_size);
+		piece.m_size = 0;
+	}
+	// Without the alpha a block is one of DXT1, which takes half as much. There the order of the two colors tells whether the last one is clear
+	static std::vector<char> LeaveOutAlpha(const std::vector<char> &data)
+	{
+		std::vector<char> plain(data.size() / 2);
+		for (size_t i = 0; i + 16 <= data.size(); i += 16)
+		{
+			unsigned int block[2];
+			memcpy(block, &data[i + 8], 8);
+			unsigned int first = block[0] & 0xFFFF, second = block[0] >> 16;
+			if (first < second)
+			{
+				block[0] = second | first << 16;
+				block[1] ^= 0x55555555;
+			}
+			else if (first == second)
+				block[1] = 0;
+			memcpy(&plain[i / 2], block, 8);
+		}
+		return plain;
+	}
+	// The chip wants the parts of a block in another order
+	static void OrderBlocks(std::vector<char> &data, int format)
+	{
 		const bool isShort = format == GU_PSM_DXT1;
 		const size_t size = isShort ? 8 : 16;
-		for (size_t i = 0; i + size <= m_data.size(); i += size)
+		for (size_t i = 0; i + size <= data.size(); i += size)
 		{
-			unsigned int block[4], *to = (unsigned int *)&m_data[i];
+			unsigned int block[4], *to = (unsigned int *)&data[i];
 			memcpy(block, to, size);
 			const unsigned int *color = isShort ? block : block + 2;
 			to[0] = color[1];
@@ -593,8 +739,10 @@ struct Texture : MemoryTexture
 	int m_width = 0, m_height = 0, m_format = 0;
 	bool m_isTarget = false, m_isReady = false;
 	std::vector<char> m_data;
-	enum { SMALLEST_IN_FILE = 2 << 10, LARGEST_IN_FILE = 128 << 10 };
+	enum { SMALLEST_HALVED = 32 << 10, SMALLEST_IN_FILE = 2 << 10, LARGEST_IN_FILE = 128 << 10 };
 	PageFile::Piece m_piece;		// when it is in the file, with a size
+	PageFile::Piece m_smallPiece;	// with half the width and height, for pictures that need too much memory
+	PageFile::Piece m_plainPiece;	// the same without alpha, for what is drawn without it: the paint of cars, for example
 	static Texture *s_filling;
 	static std::vector<char> s_unused;		// a row for the levels that nobody needs
 };
@@ -882,8 +1030,8 @@ struct GeDevice : NullDevice
 		{
 			float part = 1.0f / c.m_pictures;
 			if (isWanted)
-				fprintf(stderr, "a picture: %.0f draws, %.0f left out, %.0f triangles, %.0f vertices put in order, %.0f triangles cut, %.1f times waited, %.2f ms, %.1f pieces loaded, %.0f KB, at most %u KB of them in a picture\n", c.m_draws * part, c.m_skipped * part,
-					c.m_triangles * part, c.m_converted * part, c.m_clipped * part, c.m_flushes * part, c.m_waited * part * 0.001f, c.m_loads * part, c.m_loaded * part / 1024.0f, c.m_mostInPicture / 1024);
+				fprintf(stderr, "a picture: %.0f draws, %.0f left out, %.0f triangles, %.0f vertices put in order, %.0f triangles cut, %.1f times waited, %.2f ms, %.1f pieces loaded, %.0f KB, at most %u KB of them in a picture, %u times pushed together\n", c.m_draws * part, c.m_skipped * part,
+					c.m_triangles * part, c.m_converted * part, c.m_clipped * part, c.m_flushes * part, c.m_waited * part * 0.001f, c.m_loads * part, c.m_loaded * part / 1024.0f, c.m_mostInPicture / 1024, c.m_pushed);
 			c = Counts();
 		}
 		return D3D_OK;
@@ -1147,16 +1295,58 @@ struct GeDevice : NullDevice
 		}
 		return corner;
 	}
-	void ReadPosition(const char *vertex, const Layout &layout, float *position) const
+	// The planes as vectors in the registers of the vector unit: the four at the sides in M000, the one in front in C100. Nothing else uses these registers
+	void LoadPlanes() const
 	{
-		if (!m_vertices->m_isShort)
+		const float *m = &m_matrix.x.x;
+		float __attribute__((aligned(16))) planes[5][4];
+		for (int i = 0; i < 4; i++)
 		{
-			memcpy(position, vertex + (layout.m_coordinate >= 0 ? 8 : 0) + (layout.m_color >= 0 ? 4 : 0) + (layout.m_normal >= 0 ? 12 : 0), 12);
-			return;
+			float x = m[i * 4], y = m[i * 4 + 1], w = m[i * 4 + 3] * LIMIT;
+			planes[0][i] = w - x;
+			planes[1][i] = w + x;
+			planes[2][i] = w - y;
+			planes[3][i] = w + y;
+			planes[4][i] = m[i * 4 + 2] + m[i * 4 + 3];
 		}
-		const short *from = (const short *)(vertex + GetShortPosition(layout));
-		for (int i = 0; i < 3; i++)
-			position[i] = from[i] * (1.0f / 32768.0f);
+		__asm__ volatile (
+			"lv.q	C000, 0(%0)\n"
+			"lv.q	C010, 16(%0)\n"
+			"lv.q	C020, 32(%0)\n"
+			"lv.q	C030, 48(%0)\n"
+			"lv.q	C100, 64(%0)\n"
+			"vone.s	S113\n"
+			: : "r"(planes), "m"(planes));
+	}
+	// The planes that a point is behind, as bits of GetPlaneBit
+	static unsigned int GetPlaneBit(int plane) { return plane ? 0x80u << (plane - 1) * 8 : 0x40000000u; }
+	static unsigned int FindPlanes(const char *position, bool isShort)
+	{
+		unsigned int sides, front;
+		if (isShort)
+		{
+			const unsigned short *from = (const unsigned short *)position;
+			__asm__ volatile (
+				"mtv	%0, S120\n"
+				"mtv	%1, S121\n"
+				"vs2i.p	C130, C120\n"
+				"vi2f.t	C110, C130, 31\n"
+				: : "r"(from[0] | from[1] << 16), "r"((unsigned int)from[2]));
+		}
+		else
+			__asm__ volatile (
+				"lv.s	S110, 0(%0)\n"
+				"lv.s	S111, 4(%0)\n"
+				"lv.s	S112, 8(%0)\n"
+				: : "r"(position), "m"(*(const float (*)[3])position));
+		__asm__ volatile (
+			"vtfm4.q	C130, M000, C110\n"
+			"vdot.q	S120, C100, C110\n"
+			"vi2c.q	S121, C130\n"		// the highest eight bits of each, with the signs
+			"mfv	%1, S120\n"
+			"mfv	%0, S121\n"
+			: "=r"(sides), "=r"(front));
+		return (sides & 0x80808080u) | (front >> 31) << 30;
 	}
 	enum Place { PLACE_INSIDE, PLACE_EDGE, PLACE_OUTSIDE };
 	typedef VertexBuffer::Box Box;
@@ -1319,6 +1509,9 @@ struct GeDevice : NullDevice
 		pieces.m_numIndices = pieces.m_numVertices = 0;
 		pieces.m_format = GU_VERTEX_32BITF | GU_TRANSFORM_3D | (layout.m_coordinate >= 0 ? GU_TEXTURE_32BITF : 0) | (layout.m_color >= 0 ? GU_COLOR_8888 : 0) | (layout.m_normal >= 0 || layout.m_second >= 0 ? GU_NORMAL_32BITF : 0);
 		char *out = pieces.m_vertices, *end = s_spare + SPARE_SIZE - 3 * (3 + NUM_PLANES) * 48;
+		const bool isShort = m_vertices->m_isShort;
+		const int place = isShort ? GetShortPosition(layout) : (layout.m_coordinate >= 0 ? 8 : 0) + (layout.m_color >= 0 ? 4 : 0) + (layout.m_normal >= 0 ? 12 : 0);
+		LoadPlanes();
 		for (UINT i = 0; i < count; i++)
 		{
 			UINT numbers[3] = { i * 3, i * 3 + 1, i * 3 + 2 };
@@ -1335,16 +1528,12 @@ struct GeDevice : NullDevice
 				numbers[2] = i + 2;
 			}
 			Corner corners[2][3 + NUM_PLANES];
-			int crossed = 0, outside = 31;
+			unsigned int crossed = 0, outside = ~0u;
 			for (int k = 0; k < 3; k++)
 			{
 				if (indices)
 					numbers[k] = indices[numbers[k]];
-				ReadPosition(vertices + numbers[k] * size, layout, corners[0][k].m_position);
-				Transform(corners[0][k]);
-				int behind = 0;
-				for (int plane = 0; plane < NUM_PLANES; plane++)
-					behind |= (GetDistance(corners[0][k], plane) < 0.0f) << plane;
+				unsigned int behind = FindPlanes(vertices + numbers[k] * size + place, isShort);
 				crossed |= behind;
 				outside &= behind;
 			}
@@ -1364,7 +1553,7 @@ struct GeDevice : NullDevice
 			int now = 0, num = 3;
 			for (int plane = 0; plane < NUM_PLANES && num; plane++)
 			{
-				if (!(crossed >> plane & 1))
+				if (!(crossed & GetPlaneBit(plane)))
 					continue;
 				int left = 0;
 				for (int k = 0; k < num; k++)
@@ -1423,7 +1612,9 @@ struct GeDevice : NullDevice
 		}
 		const Layout &layout = m_declaration->m_layout;
 		Texture *texture = m_pixelShader->m_hasTexture && m_texture && m_texture->GetType() == D3DRTYPE_TEXTURE ? (Texture *)m_texture : NULL;
-		if (layout.m_isOnScreen || (m_pixelShader->m_hasTexture && (!texture || !texture->Use())))
+		const bool needsAlpha = m_states[D3DRS_ALPHABLENDENABLE] || m_states[D3DRS_ALPHATESTENABLE];
+		const bool isDisplay = !m_constants[3][0] && !m_constants[3][1] && !m_constants[3][2];		// text and gauges, they have to stay sharp
+		if (layout.m_isOnScreen || (m_pixelShader->m_hasTexture && (!texture || !texture->Use(needsAlpha, isDisplay))))
 		{
 			s_counts.m_skipped++;
 			return D3D_OK;
@@ -1524,7 +1715,7 @@ struct GeDevice : NullDevice
 				sceGuDrawArray(GU_TRIANGLES, pieces.m_format, pieces.m_numVertices, NULL, pieces.m_vertices);
 		};
 		draw();
-		if (layout.m_second >= 0 && m_vertices->m_isShort && m_second && m_second->GetType() == D3DRTYPE_TEXTURE && ((Texture *)m_second)->Use())
+		if (layout.m_second >= 0 && m_vertices->m_isShort && m_second && m_second->GetType() == D3DRTYPE_TEXTURE && ((Texture *)m_second)->Use(needsAlpha, isDisplay))
 		{
 			// Once more, times what the ground is made of
 			float scale = m_vertices->m_secondScale * (32768.0f / 32767.0f);
