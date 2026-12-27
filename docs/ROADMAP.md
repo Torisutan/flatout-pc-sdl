@@ -19,7 +19,11 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
 - **Launchers**
   - [x] `recomplauncher.json` in every package, valid by the schema of RecompLauncher, and everything the game writes goes to `RECOMPLAUNCHER_DATA` when it is set
   - [x] An AppImage for PCs and ARM, which also runs unpacked. Tried the way the launcher does it, from another folder and without `APPIMAGE`, up to the film at the start
-  - [ ] Tried with RecompLauncher itself. It comes with the next release, listing the project there needs an account of the owner
+  - [x] The settings of the picture, the size, window and antialiasing are on the page of the game in RecompLauncher. A start from there needs no window with settings, takes the full screen in Big Picture mode,
+        writes a log for bug reports and says with its exit code when the game is not complete
+  - [x] Tried with RecompLauncher 0.95.0-beta.2 on Linux, without its server and on a virtual screen: its developer check has no error, the AppImage is unpacked, a folder of version 1.0 is turned away,
+        saved games of the original are taken over, changed settings arrive, Play goes straight into the game and Close Game ends it. Not tried: the launcher on Windows and macOS
+  - [ ] Listed there. Needs the account of the owner
 - **Widescreen**
   - [x] Sizes such as 1920 x 1080 and 3440 x 1440 in the settings, the first start takes the shape of the desktop. The view gets wider and is not stretched, for one player and with
         splitscreen, in the menus and the garage. Times, position, map and gauges are at the edges. Films, loading pictures and the background of "Select race" stay 4 to 3.

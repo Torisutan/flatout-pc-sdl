@@ -232,6 +232,10 @@ const std::vector<ScreenSize> &GetScreenSizes()
 		ScreenSize smaller = { desktop.m_width * 1440 / max(desktop.m_height, 1) & ~1, 1440 };
 		if (desktop.m_height > 1440 && smaller.m_width >= 640 && !(smaller.m_width == 2560 || smaller.m_width == 3440 || smaller.m_width == 1920))
 			sizes.push_back(smaller);
+		ScreenSize wanted;
+		if (PortGetWantedSize(&wanted.m_width, &wanted.m_height)
+			&& std::none_of(sizes.begin(), sizes.end(), [&](const ScreenSize &size) { return size.m_width == wanted.m_width && size.m_height == wanted.m_height; }))
+			sizes.push_back(wanted);
 	}
 	return sizes;
 }
@@ -332,7 +336,7 @@ HWND CreateWindowExA(DWORD, LPCSTR, LPCSTR title, DWORD, int, int, int width, in
 		SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
 		SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 0);
 		SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
-		if (s_fullScreen && !getenv("FLATOUT_WINDOW") && !IsReplay())
+		if (WantsFullScreen(s_fullScreen))
 			flags |= SDL_WINDOW_FULLSCREEN;
 		if (GetPortOption(OPTION_RENDERER) == 1.0f)
 		{

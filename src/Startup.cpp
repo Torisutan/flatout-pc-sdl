@@ -22,6 +22,7 @@
 #include "Setup.h"
 #include "VectorMath.h"
 #include "VideoPlayer.h"
+#include "options.h"	// port
 
 HINSTANCE g_instance;
 int g_setupOnly;
@@ -110,7 +111,7 @@ int RunProgram()
 	g_unk6BD924 = 0;
 	g_unk6BD928 = 0;
 	g_unk6BD92D = false;
-	if (((GameApplication *)g_application)->Start(g_instance, 0, g_setupOnly) == 1 && !g_setupOnly && InitGame())
+	if (((GameApplication *)g_application)->Start(g_instance, PortShowsSettings(), g_setupOnly) == 1 && !g_setupOnly && InitGame())
 	{
 		if (g_resetSettings)
 			g_settings.Reset();

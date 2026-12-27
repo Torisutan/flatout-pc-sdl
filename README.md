@@ -3,6 +3,8 @@
 An SDL3 port of *FlatOut*, the PC game from 2004, based on my decompilation,
 [flatout-pc-decomp](https://github.com/Torisutan/flatout-pc-decomp).
 
+<a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+
 The whole game runs on 64-bit Linux, on PCs and ARM, and on 64-bit Windows: career, races, derbies, stunts, network games, with keyboard, gamepads and wheels. Splitscreen, which the original
 never finished, works too. The physics are bit-identical to the original in all 15 recorded races, derbies and stunts.
 

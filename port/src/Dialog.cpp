@@ -1,6 +1,7 @@
 // The dialog with the settings of display and sound. The game fills and handles it as a dialog of Windows, here are the parts of Windows for it:
 // items that keep their content, shown as a list that keys, the mouse and a gamepad can use.
 #include <algorithm>
+#include <cmath>
 #include <string>
 #include <vector>
 #include <SDL3/SDL.h>
@@ -63,7 +64,8 @@ struct Dialog : HWND__
 	std::vector<Item *> m_items;
 	DLGPROC m_handler = NULL;
 	INT_PTR m_result = 0;
-	bool m_open = true;
+	bool m_open = true, m_mouseMoved = false;
+	float m_mouseX = -1, m_mouseY = 0;
 	int m_row = 0;
 	const std::vector<Row> *m_rows = &s_settings;
 
@@ -358,6 +360,18 @@ void Handle(Dialog &dialog, const SDL_Event &event)
 	{
 		bool pressed = event.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
 		float x = pressed ? event.button.x : event.motion.x, y = pressed ? event.button.y : event.motion.y;
+		// The window may open under the mouse, which must not take the row from Enter
+		if (!pressed && !dialog.m_mouseMoved)
+		{
+			if (dialog.m_mouseX < 0)
+			{
+				dialog.m_mouseX = x;
+				dialog.m_mouseY = y;
+			}
+			dialog.m_mouseMoved = fabsf(x - dialog.m_mouseX) + fabsf(y - dialog.m_mouseY) > 3;
+			if (!dialog.m_mouseMoved)
+				break;
+		}
 		for (int i = 0; i < (int)dialog.m_rows->size(); i++)
 		{
 			if (y < (*dialog.m_rows)[i].m_y || y >= (*dialog.m_rows)[i].m_y + ROW_HEIGHT || !dialog.IsUsable(i))
@@ -380,7 +394,7 @@ extern "C"
 INT_PTR DialogBoxParamA(HINSTANCE, LPCSTR name, HWND, DLGPROC procedure, LPARAM parameter)
 {
 	// Without a picture it counts as confirmed with the settings that it would show
-	if (name != MAKEINTRESOURCEA(101) || !HasPicture() || IsReplay())
+	if (name != MAKEINTRESOURCEA(101) || !HasPicture() || IsReplay() || PortHidesSettings())
 		return IDOK;
 	if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD))
 		return IDOK;

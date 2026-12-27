@@ -21,13 +21,15 @@ Source, news and bug reports: https://github.com/Torisutan/flatout-pc-sdl
 Saved games, options and pictures are in `~/.local/share/flatout-sdl`, on Windows in `%APPDATA%\flatout-sdl`, on macOS in `~/Library/Application Support/flatout-sdl`. Saved games that are in the folder of the game are copied there at the first start, the
 folder of the game itself is never changed. Both programs read each other's saved games.
 
-With [RecompLauncher](https://recomplauncher.com) choose the folder of the game in its setup. Saved games are then in the folder `recompdata` that it makes.
+With [RecompLauncher](https://recomplauncher.com) choose the folder of the game in its setup. The first start needs no choices then: the size is that of the desktop, the language that of the system, and
+the settings of the picture are on the page of the game in the launcher. "Settings Window" there shows the window with language and sound. Saved games, options, pictures, your own textures (`Textures`) and
+the messages of the last two starts (`logs`) are in the folder `recompdata` that it makes.
 
 ## Keys
 
 | | |
 |---|---|
-| Alt+Enter | full screen or window. `FLATOUT_WINDOW=1` starts in a window |
+| Alt+Enter | full screen or window. `--window` and `--fullscreen` choose it for one start |
 | F12 | saves a picture, in a race |
 | Arrows, space, Ctrl | drive, handbrake, nitro. The rest and gamepads can be set in the options |
 
@@ -72,6 +74,7 @@ On a slow machine, half the distance and no shadows help most: a Raspberry Pi 4 
 
 None of this changes the driving, which is calculated in the same steps as in the original. The choices are in `Savegame/port.cfg`. For one start they can also be given in the environment, such as
 `FLATOUT_DISTANCE=2`, `FLATOUT_SHADOWS=512`, `FLATOUT_SMOOTH=0`, `FLATOUT_LIMIT=60`, `FLATOUT_VSYNC=0`, `FLATOUT_SCALE=2`, `FLATOUT_PIECES=600`, `FLATOUT_DYNAMIC=1`, `FLATOUT_REFLECTIONS=1`, `FLATOUT_OCCLUSION=1`, `FLATOUT_EDGES=1`, `FLATOUT_GLOW=1`, `FLATOUT_RELIEF=1`, `FLATOUT_MATERIALS=1` and `FLATOUT_RENDERER=3.3` (1 is Vulkan).
+`--size 1920x1080` (or `--size desktop`) and `--antialiasing 4` do the same for the size and the edges, `--settings` shows the window with the settings before the game.
 
 ## Widescreen
 

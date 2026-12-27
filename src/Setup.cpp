@@ -616,6 +616,20 @@ int GameApplication::Start(HINSTANCE instance, int showDialog, int dialogOnly)
 	RenderDeviceList *devices = g_renderDevices;
 	if (useDefaults)
 		SetDefaultConfig(devices->m_next->m_item);
+	// port: the size and antialiasing of the command line. They are only kept when the dialog shows them
+	DeviceConfig kept = g_deviceConfig;
+	int width, height;
+	if (PortGetWantedSize(&width, &height))
+	{
+		g_deviceConfig.m_width = width;
+		g_deviceConfig.m_height = height;
+	}
+	Array<DisplayMode *> &wanted = devices->m_next->m_item->m_modes;
+	for (unsigned int i = 0; i < wanted.GetCount(); i++)
+	{
+		if (wanted[i]->m_width == g_deviceConfig.m_width && wanted[i]->m_height == g_deviceConfig.m_height && wanted[i]->m_colorDepth == g_deviceConfig.m_colorDepth)
+			g_deviceConfig.m_multisample = PortGetWantedSamples(g_deviceConfig.m_multisample, wanted[i]->m_multisampleTypes);
+	}
 	for (ListNode<RenderDevice *> *node = devices->m_next; node != devices; node = node->m_next)
 	{
 		DisplayDevice device;
@@ -660,7 +674,14 @@ int GameApplication::Start(HINSTANCE instance, int showDialog, int dialogOnly)
 			return 2;
 		{
 			File file("Savegame/device.cfg", FILE_NOT_IN_ARCHIVE | FILE_UNK8 | STREAM_WRITE);
-			file.Write(&g_deviceConfig, sizeof(g_deviceConfig));
+			DeviceConfig config = g_deviceConfig;
+			if (PortHidesSettings())
+			{
+				config.m_width = kept.m_width;
+				config.m_height = kept.m_height;
+				config.m_multisample = kept.m_multisample;
+			}
+			file.Write(&config, sizeof(config));
 			file.Close();
 		}
 		if (dialogOnly)

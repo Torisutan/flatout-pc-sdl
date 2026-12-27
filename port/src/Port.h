@@ -37,6 +37,13 @@ void SendKey(int virtualKey, bool down, bool repeated = false);
 void HandleGamepadButton(int button, bool down);
 void HandleHat(unsigned joystick, int position);
 
+// Launch.cpp: what the command line chooses, and starts by a launcher
+const int EXIT_NO_GAME = 20;		// recomplauncher.json has a message for it
+bool IsFromLauncher();
+int TakeArgument(const char *argument, const char *next);	// how many of the two it has used
+bool WantsFullScreen(bool chosen);
+void OpenLog(const char *folder);	// with a launcher, messages go to logs/flatout-sdl.log there
+
 // False: the game runs without window and sound card, as the comparison with the recordings does
 struct ScreenSize { int m_width, m_height; };
 const std::vector<ScreenSize> &GetScreenSizes();	// what the game can draw

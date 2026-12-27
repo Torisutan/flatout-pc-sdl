@@ -207,7 +207,7 @@ static void OnFolder(void *data, const char *const *files, int)
 static std::string AskForFolder(const std::string &text)
 {
 	fprintf(stderr, "%s\n", text.c_str());
-	if (!HasPicture() || IsReplay() || !SDL_InitSubSystem(SDL_INIT_VIDEO))
+	if (!HasPicture() || IsReplay() || IsFromLauncher() || !SDL_InitSubSystem(SDL_INIT_VIDEO))
 		return "";
 	const SDL_MessageBoxButtonData buttons[] =
 	{
@@ -284,13 +284,22 @@ static bool ChooseGameFolder(const char *given)
 static void CopySavedGames(const std::string &from)
 {
 	std::string to = s_userFolder + "Savegame";
-	if (mkdir(to.c_str(), 0777))
-		return;
 	int count = 0;
+	if (mkdir(to.c_str(), 0777))
+	{
+		// A launcher may have made it for the options, which are no saved game
+		char **own = SDL_GlobDirectory(to.c_str(), NULL, 0, &count);
+		bool hasMore = !own;
+		for (int i = 0; own && i < count; i++)
+			hasMore |= strcasecmp(own[i], "port.cfg") != 0;
+		SDL_free(own);
+		if (hasMore)
+			return;
+	}
 	char **names = SDL_GlobDirectory(from.c_str(), NULL, 0, &count);
 	for (int i = 0; names && i < count; i++)
 	{
-		if (strcasecmp(names[i], "device.cfg") && IsFile(from + "/" + names[i]) && !SDL_CopyFile((from + "/" + names[i]).c_str(), (to + "/" + names[i]).c_str()))
+		if (strcasecmp(names[i], "device.cfg") && strcasecmp(names[i], "port.cfg") && IsFile(from + "/" + names[i]) && !SDL_CopyFile((from + "/" + names[i]).c_str(), (to + "/" + names[i]).c_str()))
 			fprintf(stderr, "cannot copy %s: %s\n", names[i], SDL_GetError());
 	}
 	if (count)

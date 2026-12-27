@@ -32,7 +32,7 @@ for size in 16 32 128 256 512; do
 	rsvg-convert -w $((size * 2)) -h $((size * 2)) "$SOURCE/port/linux/flatout-sdl.svg" -o flatout-sdl.iconset/icon_${size}x$size@2x.png
 done
 iconutil -c icns -o "$APP/Contents/Resources/flatout-sdl.icns" flatout-sdl.iconset
-cp "$SOURCE/LICENSE" "$SOURCE/THIRD_PARTY.md" "$NAME/"
+cp "$SOURCE/LICENSE" "$SOURCE/THIRD_PARTY.md" "$SOURCE/recomplauncher.json" "$NAME/"
 cp "$SOURCE/docs/PLAYERS.md" "$NAME/README.md"
 cp "SDL3-$SDL_VERSION/LICENSE.txt" "$NAME/licenses/SDL3.txt"
 cp "$SOURCE/third_party/lua-5.0.2/COPYRIGHT" "$NAME/licenses/Lua.txt"

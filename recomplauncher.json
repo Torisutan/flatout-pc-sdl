@@ -6,23 +6,227 @@
   "inputs": [
     {
       "id": "game",
-      "label": "The folder of FlatOut (PC, 2004) with the patch 1.1",
+      "label": "Your folder of FlatOut (PC, 2004) with the patch 1.1",
       "help": "The game on Steam is version 1.0. Copy patch1.bfs, patch.ini and flatout.exe of the patch 1.1 into its folder first.",
-      "formats": [{ "type": "folder" }],
-      "check": { "file": "patch1.bfs" }
+      "role": "game",
+      "formats": [{"type": "folder"}],
+      "check": {"file": "patch1.bfs"}
     }
   ],
-  "start": {
-    "program": ["flatout-sdl-linux-x64.AppImage", "flatout-sdl.exe", "flatout-sdl"],
-    "args": ["--data", "{input:game}"],
-    "opens": "game"
-  },
+  "start": {"program": ["flatout-sdl.exe", "flatout-sdl-linux-x64.AppImage", "FlatOut SDL.app", "flatout-sdl"], "args": ["--data", "{input:game}"], "opens": "game"},
+  "config": [{"id": "main", "format": "ini", "file": [{"path": "{data}/Savegame/port.cfg"}]}],
+  "settings": [
+    {
+      "id": "size",
+      "label": "Resolution",
+      "group": "Display",
+      "help": "The first start takes that of the desktop. A shape of 4:3 is the original, wider ones show more at the sides.",
+      "in": "args",
+      "choices": [
+        {"label": "As in the game's settings", "args": []},
+        {"label": "Match desktop", "args": ["--size", "desktop"]},
+        {"label": "640 x 480", "args": ["--size", "640x480"]},
+        {"label": "1280 x 720", "args": ["--size", "1280x720"]},
+        {"label": "1280 x 800", "args": ["--size", "1280x800"]},
+        {"label": "1440 x 1080", "args": ["--size", "1440x1080"]},
+        {"label": "1920 x 1080", "args": ["--size", "1920x1080"]},
+        {"label": "1920 x 1200", "args": ["--size", "1920x1200"]},
+        {"label": "2560 x 1440", "args": ["--size", "2560x1440"]},
+        {"label": "3440 x 1440", "args": ["--size", "3440x1440"]},
+        {"label": "3840 x 2160", "args": ["--size", "3840x2160"]}
+      ]
+    },
+    {
+      "id": "window",
+      "label": "Window",
+      "group": "Display",
+      "help": "Alt+Enter changes it in the game. Big Picture mode always starts full screen, unless a window is chosen here.",
+      "in": "args",
+      "choices": [{"label": "As in the game's settings", "args": []}, {"label": "Full screen", "args": ["--fullscreen"]}, {"label": "Window", "args": ["--window"]}]
+    },
+    {
+      "id": "antialiasing",
+      "label": "Anti-Aliasing",
+      "group": "Display",
+      "help": "Smooths jagged edges. The first start takes the best that the graphics card has.",
+      "in": "args",
+      "choices": [
+        {"label": "As in the game's settings", "args": []},
+        {"label": "Off", "args": ["--antialiasing", "0"]},
+        {"label": "2x", "args": ["--antialiasing", "2"]},
+        {"label": "4x", "args": ["--antialiasing", "4"]},
+        {"label": "8x", "args": ["--antialiasing", "8"]}
+      ]
+    },
+    {
+      "id": "vsync",
+      "label": "V-Sync",
+      "group": "Display",
+      "help": "Prevents tearing.",
+      "choices": [{"label": "Off", "set": {"vsync": "0"}}, {"label": "On", "set": {"vsync": "1"}}],
+      "defaults": {"vsync": "1"}
+    },
+    {
+      "id": "limit",
+      "label": "Frame Rate Limit",
+      "group": "Display",
+      "help": "The driving is the same with every frame rate.",
+      "choices": [
+        {"label": "As the screen", "set": {"limit": "0"}},
+        {"label": "30", "set": {"limit": "30"}},
+        {"label": "40", "set": {"limit": "40"}},
+        {"label": "50", "set": {"limit": "50"}},
+        {"label": "60", "set": {"limit": "60"}},
+        {"label": "75", "set": {"limit": "75"}},
+        {"label": "90", "set": {"limit": "90"}},
+        {"label": "120", "set": {"limit": "120"}},
+        {"label": "144", "set": {"limit": "144"}},
+        {"label": "165", "set": {"limit": "165"}},
+        {"label": "240", "set": {"limit": "240"}},
+        {"label": "No limit", "set": {"limit": "-1"}}
+      ],
+      "defaults": {"limit": "0"}
+    },
+    {
+      "id": "smooth",
+      "label": "Smooth Motion",
+      "group": "Display",
+      "help": "Off draws only after each step of the game, as the original does.",
+      "choices": [{"label": "Off (original)", "set": {"smooth": "0"}}, {"label": "On", "set": {"smooth": "1"}}],
+      "defaults": {"smooth": "1"}
+    },
+    {
+      "id": "renderer",
+      "label": "Renderer",
+      "group": "Display",
+      "help": "OpenGL 3.3 helps when the driver shows wrong pictures. Vulkan is new and little tested.",
+      "choices": [{"label": "Automatic", "set": {"renderer": "0"}}, {"label": "OpenGL 3.3", "set": {"renderer": "3.3"}}, {"label": "Vulkan", "set": {"renderer": "1"}}],
+      "defaults": {"renderer": "0"}
+    },
+    {
+      "id": "distance",
+      "label": "Draw Distance",
+      "group": "Quality",
+      "help": "From how far away trees, plants and small things are drawn.",
+      "choices": [
+        {"label": "Half", "set": {"distance": "0.5"}},
+        {"label": "Original", "set": {"distance": "1"}},
+        {"label": "1.5x", "set": {"distance": "1.5"}},
+        {"label": "2x", "set": {"distance": "2"}},
+        {"label": "3x", "set": {"distance": "3"}},
+        {"label": "4x", "set": {"distance": "4"}}
+      ],
+      "defaults": {"distance": "4"}
+    },
+    {
+      "id": "scale",
+      "label": "Supersampling",
+      "group": "Quality",
+      "help": "Draws at twice the width and height. For fast graphics cards only.",
+      "choices": [{"label": "Off", "set": {"scale": "1"}}, {"label": "2x2", "set": {"scale": "2"}}],
+      "defaults": {"scale": "1"}
+    },
+    {
+      "id": "dynamic",
+      "label": "Dynamic Shadows",
+      "group": "Quality",
+      "help": "Everything throws a shadow on everything. Costs the most of all effects.",
+      "choices": [{"label": "Off (original)", "set": {"dynamic": "0"}}, {"label": "On", "set": {"dynamic": "1"}}],
+      "defaults": {"dynamic": "1"}
+    },
+    {
+      "id": "shadows",
+      "label": "Car Shadows",
+      "group": "Quality",
+      "choices": [
+        {"label": "Off", "set": {"shadows": "0"}},
+        {"label": "Original", "set": {"shadows": "256"}},
+        {"label": "Sharp", "set": {"shadows": "512"}},
+        {"label": "Very sharp", "set": {"shadows": "1024"}}
+      ],
+      "defaults": {"shadows": "1024"}
+    },
+    {
+      "id": "pieces",
+      "label": "Flying Pieces",
+      "group": "Effects",
+      "help": "Splinters, sparks, glass and dirt that bounce off the track, cars and objects.",
+      "choices": [{"label": "Off (original)", "set": {"pieces": "0"}}, {"label": "Some", "set": {"pieces": "600"}}, {"label": "Many", "set": {"pieces": "2400"}}],
+      "defaults": {"pieces": "2400"}
+    },
+    {
+      "id": "reflections",
+      "label": "Reflections",
+      "group": "Effects",
+      "help": "Cars mirror what is really around them.",
+      "choices": [{"label": "Original", "set": {"reflections": "0"}}, {"label": "Surroundings", "set": {"reflections": "1"}}],
+      "defaults": {"reflections": "1"}
+    },
+    {
+      "id": "occlusion",
+      "label": "Darker Corners",
+      "group": "Effects",
+      "help": "Less light in corners and where things stand on the ground.",
+      "choices": [{"label": "Off (original)", "set": {"occlusion": "0"}}, {"label": "On", "set": {"occlusion": "1"}}],
+      "defaults": {"occlusion": "1"}
+    },
+    {
+      "id": "edges",
+      "label": "Soft Smoke and Dust",
+      "group": "Effects",
+      "help": "No hard edges where smoke touches the ground.",
+      "choices": [{"label": "Off (original)", "set": {"edges": "0"}}, {"label": "On", "set": {"edges": "1"}}],
+      "defaults": {"edges": "1"}
+    },
+    {
+      "id": "glow",
+      "label": "Glowing Light",
+      "group": "Effects",
+      "help": "The sun, sparks and light on chrome shine beyond their edges.",
+      "choices": [{"label": "Off (original)", "set": {"glow": "0"}}, {"label": "On", "set": {"glow": "1"}}],
+      "defaults": {"glow": "1"}
+    },
+    {
+      "id": "relief",
+      "label": "Surfaces with Depth",
+      "group": "Effects",
+      "help": "Bumps in gravel, asphalt, ice and walls. Needs dynamic shadows.",
+      "when": {"dynamic": "1"},
+      "choices": [{"label": "Off (original)", "set": {"relief": "0"}}, {"label": "On", "set": {"relief": "1"}}],
+      "defaults": {"relief": "1"}
+    },
+    {
+      "id": "materials",
+      "label": "Realistic Materials",
+      "group": "Effects",
+      "help": "Ice, wet road and metal mirror the surroundings. Needs dynamic shadows.",
+      "when": {"dynamic": "1"},
+      "choices": [{"label": "Off (original)", "set": {"materials": "0"}}, {"label": "On", "set": {"materials": "1"}}],
+      "defaults": {"materials": "1"}
+    },
+    {
+      "id": "setup",
+      "label": "Settings Window",
+      "group": "Game",
+      "help": "Language and sound are chosen there. It comes before the game at every start while this is on.",
+      "in": "args",
+      "choices": [{"label": "Off", "args": []}, {"label": "Show before the game", "args": ["--settings"]}]
+    }
+  ],
   "saves": ["{data}/Savegame"],
-  "folders": {
-    "pictures": [{ "path": "{data}/Screenshots" }]
+  "folders": {"logs": [{"path": "{data}/logs"}], "pictures": [{"path": "{data}/Screenshots"}], "mods": [{"path": "{data}/Textures"}]},
+  "actions": [
+    {"id": "mods", "label": "Open Mods Folder", "open": "mods", "help": "DDS textures here take the place of those of the game, see the README."},
+    {"id": "pictures", "label": "Open Pictures", "open": "pictures", "help": "F12 saves one in a race."}
+  ],
+  "exit_codes": {
+    "20": "The folder of the game is not complete. It needs the game with the patch 1.1: patch1.bfs, patch.ini and flatout.exe of version 1.1. The log says what is missing."
   },
+  "looks": {"graphics": "opengl"},
   "system": {
-    "windows": { "version": "10", "graphics": { "opengl": "3.3" } },
-    "linux": { "glibc": "2.34", "graphics": { "opengl": "3.1" } }
+    "windows": {"version": "10", "graphics": {"opengl": "3.3"}},
+    "linux": {"glibc": "2.34", "graphics": {"opengl": "3.1"}},
+    "macos": {"version": "11", "graphics": {"opengl": "3.3"}},
+    "minimum": {"os": "Windows 10 (64-bit), or 64-bit Linux from 2022 or newer such as Ubuntu 22.04"}
   }
 }
