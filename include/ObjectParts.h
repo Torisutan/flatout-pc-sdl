@@ -7,6 +7,9 @@
 #include "Memory.h"
 #include "Model.h"
 #include "VectorMath.h"
+#ifdef __PSP__
+#include "pspvertices.h"	// port
+#endif
 
 class File;
 class ObjectNode;
@@ -46,9 +49,17 @@ struct Contact
 // name: inferred - vertex of a model that 0x42ffa0 and 0x430140 write; the colour is there when the format has the flag 0x40 (D3DFVF_DIFFUSE)
 struct PartVertex
 {
+#ifdef __PSP__	// port: the end of a vertex in the order of its chip, see pspvertices.h
+	static PartVertex *GetFirst(const DrawCall *shape) { return (PartVertex *)(shape->m_memory + shape->m_vertexSize - sizeof(PartVertex)); }
+	unsigned int m_color;	// only there when the format has it
+	Vector3 m_normal;
+	Vector3 m_position;
+#else
+	static PartVertex *GetFirst(const DrawCall *shape) { return (PartVertex *)shape->m_memory; }
 	Vector3 m_position;		// +0x00
 	Vector3 m_normal;		// +0x0C
 	unsigned int m_color;	// +0x18
+#endif
 };
 
 // name: inferred - what the file of the car holds for each vertex, read in 0x42fc10
@@ -112,10 +123,11 @@ struct PartPoint
 class ObjectPart
 {
 public:
-	ObjectPart() : m_damaged(0), m_numPoints(0), m_points(NULL), m_shape(NULL), m_unk24(0.5f), m_numDistant(0) {}
+	ObjectPart() : m_damaged(0), m_numPoints(0), m_points(NULL), m_shape(NULL), m_unk24(0.5f), m_numDistant(0), m_isInBuffer(false) {}
 	~ObjectPart()
 	{
-		free(m_shape->m_memory);
+		if (!m_isInBuffer)	// port
+			free(m_shape->m_memory);
 		free(m_points);
 	}
 	void Read(File &file, DrawCall *shape);	// 0x0042fc10
@@ -138,6 +150,13 @@ public:
 	// port: the vertices go to the graphics chip again before they are drawn
 	void SetChanged()
 	{
+#ifdef __PSP__
+		if (m_isInBuffer)
+		{
+			KeptVerticesChanged(m_shape->m_memory, m_shape->m_numVertices * m_shape->m_vertexSize);
+			return;
+		}
+#endif
 		m_shape->m_unk8 |= 0x4000;
 		for (int i = 0; i < m_numDistant; i++)
 			m_distant[i]->m_unk8 |= 0x4000;
@@ -154,6 +173,7 @@ public:
 	float m_strengthScale;	// +0x20
 	float m_unk24;			// +0x24
 	int m_numDistant;		// port
+	bool m_isInBuffer;		// port: the vertices are those of the vertex buffer
 	DrawCall *m_distant[2];	// port
 };
 

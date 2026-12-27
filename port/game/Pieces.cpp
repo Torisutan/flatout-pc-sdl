@@ -499,6 +499,10 @@ DWORD GetPaint(const Car *car, const Vector3 &place)
 		return 0;
 	const DrawCall &shape = *nearest->m_shape;
 	int offset = shape.m_format & D3DFVF_DIFFUSE ? 28 : 24;
+#ifdef __PSP__
+	if (nearest->m_isInBuffer)
+		offset = 0;		// pspvertices.h
+#endif
 	if ((int)shape.m_vertexSize < offset + 8)
 		return 0;
 	const float *coordinate = (const float *)(shape.m_memory + (point - nearest->m_points) * shape.m_vertexSize + offset);

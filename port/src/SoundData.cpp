@@ -119,6 +119,7 @@ public:
 		m_frequency = wave.m_frequency;
 		m_length = wave.m_length;
 		m_loopEnd = wave.m_loopEnd;
+		m_shift = wave.m_shift;
 		unsigned int numBlocks = (m_length + BLOCK_SAMPLES - 1) / BLOCK_SAMPLES;
 		m_packed.resize(numBlocks * BLOCK_SIZE * m_channels);
 		int indices[2] = { 0, 0 };
@@ -195,6 +196,24 @@ SoundSource *ReadWave(const void *memory, unsigned int size)
 #ifdef INTEGER_SOUND
 		if (!wave->m_samples.empty())
 		{
+			// Half as many samples take half of the memory. What is too high for them is taken away
+			if (wave->m_frequency > 32000 && wave->m_length >= 2)
+			{
+				static const int FILTER[4] = { 16, 9, 0, -1 };
+				const int channels = wave->m_channels, last = wave->m_length - 1, length = wave->m_length / 2;
+				std::vector<short> half(length * channels);
+				for (int i = 0; i < length * channels; i++)
+				{
+					const short *samples = &wave->m_samples[i % channels];
+					int at = i / channels * 2, sum = FILTER[0] * samples[at * channels];
+					for (int k = 1; k < 4; k++)
+						sum += FILTER[k] * (samples[std::max(at - k, 0) * channels] + samples[std::min(at + k, last) * channels]);
+					half[i] = std::max(-32768, std::min(32767, sum >> 5));
+				}
+				wave->m_samples.swap(half);
+				wave->m_length = wave->m_loopEnd = length;
+				wave->m_shift = 1;
+			}
 			SoundSource *packed = new PackedSource(*wave);
 			delete wave;
 			return packed;

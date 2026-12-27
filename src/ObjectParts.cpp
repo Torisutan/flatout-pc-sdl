@@ -4,6 +4,9 @@
 #include "FloatToInt.h"
 #include "DynamicObject.h"	// port
 #include "ObjectParts.h"
+#ifdef __PSP__
+#include "DeviceBuffers.h"	// port
+#endif
 
 Array<Contact> g_contacts(64);
 
@@ -167,6 +170,18 @@ void ObjectPart::Read(File &file, DrawCall *shape)
 	file.Read(&size, sizeof(size));
 	shape->m_memory = (char *)malloc((size >> 2) * 4);
 	file.Read(shape->m_memory, size);
+#ifdef __PSP__	// port: no second copy, the chip reads the vertices where the game changes them
+	if (shape->m_vertexBuffer && size == shape->m_numVertices * shape->m_vertexSize)
+	{
+		void *kept = KeepVertices(shape->m_vertexBuffer->m_buffer, shape->m_format, (shape->m_unk20 + shape->m_firstVertex) * shape->m_vertexSize, shape->m_memory, size);
+		if (kept)
+		{
+			free(shape->m_memory);
+			shape->m_memory = (char *)kept;
+			m_isInBuffer = true;
+		}
+	}
+#endif
 	PartPoint *point = points;
 	for (int i = 0; i < m_numPoints; i++, point++)
 	{
@@ -225,7 +240,7 @@ void ObjectPart::Reset()
 	m_damaged = 0;
 	PartPoint *point = m_points;
 	SetChanged();
-	PartVertex *vertex = (PartVertex *)m_shape->m_memory;
+	PartVertex *vertex = PartVertex::GetFirst(m_shape);	// port
 	unsigned int stride = m_shape->m_vertexSize / sizeof(float);
 	if (m_shape->m_format & 0x40)
 	{
@@ -256,6 +271,7 @@ void ObjectPart::Reset()
 			vertex = (PartVertex *)((float *)vertex + stride);
 		}
 	}
+	SetChanged();	// port: once more, now that they are written
 }
 
 // name: inferred - how far a contact reaches, 0x430140 computes it once for each one
@@ -288,7 +304,7 @@ int ObjectPart::Damage(const Array<Contact> &contacts)
 	}
 	PartPoint *point = m_points;
 	int hasColor = m_shape->m_format & 0x40;
-	PartVertex *vertex = (PartVertex *)m_shape->m_memory;
+	PartVertex *vertex = PartVertex::GetFirst(m_shape);	// port
 	unsigned int stride = m_shape->m_vertexSize / sizeof(float);
 	int changed = 0;
 	for (int i = 0; i < m_numPoints; i++, point++)

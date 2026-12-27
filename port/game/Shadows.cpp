@@ -188,8 +188,10 @@ struct SunSums
 void MeasureSun(IDirect3DTexture9 *texture)
 {
 	const int DISTANCE = 6, CELLS = SUN_MAP_SIZE, ENOUGH = 100, MANY = 10000;		// pixels, cells in a row, places for a mean that counts
-	static float result[CELLS * CELLS][4];
-	static SunSums sums;
+	std::vector<float> memory(CELLS * CELLS * 4);
+	float (*result)[4] = (float (*)[4])&memory[0];
+	std::vector<SunSums> many(1);
+	SunSums &sums = many[0];
 	memset(&sums, 0, sizeof(sums));
 	D3DSURFACE_DESC desc;
 	D3DLOCKED_RECT locked;

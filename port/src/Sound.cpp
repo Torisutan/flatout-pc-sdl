@@ -118,7 +118,7 @@ template <class Function> static signed char ForChannel(int handle, Function fun
 static double UpdateChannel(Channel &channel)
 {
 	int volume = channel.m_volume, pan = channel.m_pan;
-	double speed = (double)channel.m_frequency / s_mixRate;
+	double speed = (double)channel.m_frequency / (s_mixRate << channel.m_source->m_shift);
 	if (!channel.m_absolute)
 		volume = volume * s_masterVolume / 255;
 	if (!(channel.m_sample->m_mode & FSOUND_2D))
@@ -492,7 +492,7 @@ void FSOUND_Sample_Free(FSOUND_SAMPLE *sample)
 	delete sample->m_source;
 	delete sample;
 }
-unsigned int FSOUND_Sample_GetLength(FSOUND_SAMPLE *sample) { return sample->m_source->m_length; }
+unsigned int FSOUND_Sample_GetLength(FSOUND_SAMPLE *sample) { return sample->m_source->m_length << sample->m_source->m_shift; }
 signed char FSOUND_Sample_GetDefaults(FSOUND_SAMPLE *sample, int *frequency, int *volume, int *pan, int *priority)
 {
 	if (frequency) *frequency = sample->m_frequency;
@@ -528,7 +528,7 @@ signed char FSOUND_IsPlaying(int channel) { LOCK(); Advance(); return FindChanne
 signed char FSOUND_SetFrequency(int channel, int frequency) { return ForChannel(channel, [=](Channel &c) { c.m_frequency = std::max(frequency, 100); }); }
 signed char FSOUND_SetCurrentPosition(int channel, unsigned int position)
 {
-	return ForChannel(channel, [=](Channel &c) { c.m_time = (unsigned long long)position << 32; });
+	return ForChannel(channel, [=](Channel &c) { c.m_time = (unsigned long long)position << 32 >> c.m_source->m_shift; });
 }
 signed char FSOUND_SetVolume(int channel, int volume)
 {

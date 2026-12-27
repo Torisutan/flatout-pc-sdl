@@ -8,6 +8,10 @@
 #include <pspkernel.h>
 #include <psppower.h>
 
+// Nothing is drawn with the renderers of SDL. One for the PSP would bring 1 MB of its own and this name keeps it out of the program
+struct NoRenderer { bool (*m_create)(void *renderer, void *window, unsigned int properties); const char *m_name; };
+extern "C" { NoRenderer PSP_RenderDriver = { [](void *, void *, unsigned int) { return false; }, "none" }; }
+
 PSP_MODULE_INFO("FlatOut", 0, 0, 2);
 PSP_MAIN_THREAD_ATTR(PSP_THREAD_ATTR_USER | PSP_THREAD_ATTR_VFPU);
 PSP_MAIN_THREAD_STACK_SIZE_KB(512);

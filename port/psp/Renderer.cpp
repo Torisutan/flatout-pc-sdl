@@ -697,7 +697,7 @@ struct GeDevice : NullDevice
 		else
 			sceGuColor(shader.m_color == COLOR_CONSTANT && shader.m_constant >= 0 ? ToColor(m_constants[shader.m_constant]) : 0xFFFFFFFF);
 	}
-	void PutInOrder(VertexBuffer &buffer, const Layout &layout)
+	static void PutInOrder(VertexBuffer &buffer, const Layout &layout)
 	{
 		if (!buffer.m_used && PackVertices(buffer, layout))
 			return;
@@ -1129,6 +1129,23 @@ struct GeDevice : NullDevice
 	void *m_drawn = NULL;		// where the next picture goes, the one before is shown
 };
 }
+
+// The vertices of a part that gets dents, see port/include/pspvertices.h
+void *KeepVertices(IDirect3DVertexBuffer9 *source, DWORD format, UINT offset, const void *vertices, UINT size)
+{
+	VertexBuffer &buffer = *(VertexBuffer *)source;
+	const Layout layout = ReadFormat(format);
+	if (!HasPicture() || buffer.m_isShort || buffer.m_isDynamic || layout.m_second >= 0 || layout.m_coordinate < 0 || layout.m_normal < 0 || offset % layout.m_size || offset + size > buffer.m_memory.size())
+		return NULL;
+	if (buffer.m_changedFrom < buffer.m_changedTo)
+		GeDevice::PutInOrder(buffer, layout);
+	memcpy(&buffer.m_memory[offset], vertices, size);
+	buffer.m_changedFrom = offset;
+	buffer.m_changedTo = offset + size;
+	GeDevice::PutInOrder(buffer, layout);
+	return &buffer.m_memory[offset];
+}
+void KeptVerticesChanged(const void *vertices, UINT size) { sceKernelDcacheWritebackRange(vertices, size); }
 
 IDirect3DDevice9 *CreateGlDevice(HWND, const D3DPRESENT_PARAMETERS &parameters) { return new GeDevice(parameters); }
 IDirect3DDevice9 *CreateGpuDevice(const D3DPRESENT_PARAMETERS &parameters) { return CreateNullDevice(NULL, parameters); }

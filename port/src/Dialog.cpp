@@ -396,6 +396,9 @@ INT_PTR DialogBoxParamA(HINSTANCE, LPCSTR name, HWND, DLGPROC procedure, LPARAM 
 	// Without a picture it counts as confirmed with the settings that it would show
 	if (name != MAKEINTRESOURCEA(101) || !HasPicture() || IsReplay() || PortHidesSettings())
 		return IDOK;
+#ifdef __PSP__
+	return IDOK;	// has no window for it
+#endif
 	if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD))
 		return IDOK;
 	SDL_Window *window = NULL;
