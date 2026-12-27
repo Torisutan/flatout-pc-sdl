@@ -33,6 +33,9 @@ FullScreenImage::FullScreenImage(const char *fileName, int unk)
 	int flags = 6;
 	if (unk)
 		flags |= 0x20;
+#ifdef __PSP__	// port: its width does not fit the chip when it is compressed
+	flags = 0xE;
+#endif
 	float scaleX = (float)screenWidth / image->m_width;
 	float scaleY = (float)screenHeight / image->m_height;
 	int numTiles = 0;

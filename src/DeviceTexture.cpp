@@ -3,7 +3,7 @@
 #include "materials.h"	// port
 #include "File.h"
 #include "Image.h"
-#include "pspvertices.h"	// port
+#include "psppicture.h"	// port
 #include "RenderDevice.h"
 #include "textures.h"	// port
 
@@ -361,6 +361,35 @@ bool DeviceTexture::Load(int face, int level, const RECT *rect, const void *pixe
 static void ReadFile(void *file, void *to, int size)
 {
 	((File *)file)->Read(to, size);
+}
+
+// What --psp-data has made of the picture. False: there is none, or not for this kind of texture
+static bool LoadReady(DeviceTexture *texture, const char *name, int flags)
+{
+	char fileName[MAX_PATH];
+	strcpy(fileName, name);
+	strcpy(fileName + strlen(name) - 3, "psp");
+	if (!PortTakesPictures() || !FileExists(fileName, 0))
+		return false;
+	File file;
+	file.Open(fileName, STREAM_READ | FILE_UNK8);
+	DWORD magic;
+	DDSURFACEDESC2 desc;
+	ReadyPicture ready[2];
+	file.Read(&magic, sizeof(magic));
+	file.Read(&desc, sizeof(desc));
+	file.Read(ready, sizeof(ready));
+	const bool oneLevel = (flags & TEXTURE_ONE_LEVEL) || desc.dwMipMapCount <= 1;
+	const ReadyPicture &picture = ready[oneLevel];
+	unsigned int width = desc.dwWidth, height = desc.dwHeight;
+	g_renderDevice->FitTextureSize(&width, &height, oneLevel ? 0 : 2, flags);
+	const int fileFormat = FindFileFormat(desc.ddpfPixelFormat), format = g_renderDevice->FindTextureFormat(fileFormat, TEXTURE_2D, 0, flags);
+	if (!picture.m_size || format != fileFormat || FAILED(texture->Create(format, width, height, oneLevel ? 1 : 0, 0, D3DPOOL_MANAGED)))
+		return false;
+	file.Skip(picture.m_offset - READY_START);
+	PortTakePicture((IDirect3DTexture9 *)texture->m_texture, picture, ReadFile, &file);
+	texture->m_flags = TEXTURE_LOADED | TEXTURE_FILLED;
+	return true;
 }
 #endif
 
@@ -909,6 +938,11 @@ Texture *RenderDevice::ReloadTexture(Texture *texture, const char *name, int fla
 	fileName[length - 3] = 'd';
 	fileName[length - 2] = 'd';
 	fileName[length - 1] = 's';
+#ifdef __PSP__	// port
+	if (LoadReady(deviceTexture, name, flags))
+		result = deviceTexture;
+	else
+#endif
 	if (FileExists(fileName, 0))
 	{
 		File file;

@@ -265,6 +265,9 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
   - [x] Circle closes the pause menu, triangle deletes a profile, and the menus show the signs of the PSP's buttons, which `--psp-data` cuts out of a picture of the user's own copy
   - [x] A second race after the first one with the memory of a PSP-1000: large pictures are read a few rows at a time
   - [ ] Open files after sleep mode, network play
-  - [ ] Loading takes 21 seconds to the menu and 14 to a race in the emulator, without the memory stick
+  - [x] Loading takes 8 instead of 21 seconds to the menu and 4 instead of 14 to a race in the emulator, which does not count the memory stick: `--psp-data` stores the pictures with the size and the
+    format that the chip gets, the sounds packed, and what else a race reads without compression. `psp.bfs` has 562 instead of 295 MB for that. The light of the tracks is as fine as in the recordings
+    now, the game's default quality had made it coarse
+  - [x] The picture of the loading screen is no longer slanted
   - [ ] A test on a real PSP
 - **Other systems**: more ARM machines, then consoles such as the Wii, which needs another renderer and the other byte order

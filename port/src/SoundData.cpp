@@ -3,6 +3,7 @@
 #include <string.h>
 #include "Port.h"
 #include "SoundData.h"
+#include "psppicture.h"
 #define STB_VORBIS_HEADER_ONLY
 #include "stb_vorbis.c"
 #ifdef __PSP__
@@ -41,7 +42,6 @@ public:
 	}
 
 	std::vector<short> m_samples;
-#ifdef INTEGER_SOUND
 	// They are read from the file in memory instead, as there is not much of it
 	int GetRaw(unsigned int i) const { return m_bits == 16 ? (short)(m_raw[i * 2] | m_raw[i * 2 + 1] << 8) : (m_raw[i] - 128) * 256; }
 	int GetSample(unsigned int i) const
@@ -59,7 +59,6 @@ public:
 	}
 	const unsigned char *m_raw = NULL;
 	int m_bits = 0, m_last = 0;
-#endif
 };
 
 static const short s_steps[89] = { 7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97, 107, 118,
@@ -164,7 +163,6 @@ private:
 	Block m_blocks[2];
 };
 
-#ifdef INTEGER_SOUND
 #ifdef __PSP__
 // All sounds of a race take 1.8 MB, but few are heard at a time. So they are in a file, and only the parts that were heard last are in memory
 class SoundPages
@@ -270,6 +268,16 @@ bool FreeOldSound() { return s_soundPages.FreeOldest(); }
 class PackedSource : public AdpcmSource
 {
 public:
+	// One that --psp-data has packed
+	PackedSource(const ReadySound &ready, const unsigned char *data)
+	{
+		m_channels = ready.m_channels;
+		m_frequency = ready.m_frequency;
+		m_length = m_loopEnd = ready.m_length;
+		m_shift = ready.m_shift;
+		m_packed.assign(data, data + ready.m_size);
+		Keep();
+	}
 	explicit PackedSource(const WaveSource &wave)
 	{
 		m_channels = wave.m_channels;
@@ -285,6 +293,11 @@ public:
 			for (int side = 0; side < m_channels; side++)
 				Encode(wave, block, side, indices[side]);
 		}
+		Keep();
+	}
+	const std::vector<unsigned char> &GetPacked() const { return m_packed; }
+	void Keep()
+	{
 		m_data = m_packed.data();
 #ifdef __PSP__
 		m_size = m_packed.size();
@@ -343,9 +356,9 @@ private:
 	}
 	std::vector<unsigned char> m_packed;
 };
-#endif
 
-SoundSource *ReadWave(const void *memory, unsigned int size)
+// isRaw: the samples stay in the memory of the file
+static WaveSource *OpenWave(const void *memory, unsigned int size, bool isRaw)
 {
 	const unsigned char *data = (const unsigned char *)memory;
 	if (size < 12 || memcmp(data, "RIFF", 4) || memcmp(data + 8, "WAVE", 4))
@@ -371,14 +384,15 @@ SoundSource *ReadWave(const void *memory, unsigned int size)
 			if (!HasPicture())
 				break;		// a comparison with a recording has no sound, and little memory
 #endif
-#ifdef INTEGER_SOUND
-			wave->m_raw = chunk + 8;
-			wave->m_bits = bits;
-#else
+			if (isRaw)
+			{
+				wave->m_raw = chunk + 8;
+				wave->m_bits = bits;
+				break;
+			}
 			wave->m_samples.resize(count);
 			for (unsigned int i = 0; i < count; i++)
 				wave->m_samples[i] = bits == 16 ? (short)Read16(chunk + 8 + i * 2) : (chunk[8 + i] - 128) * 256;
-#endif
 			break;
 		}
 		position += 8 + length + (length & 1);
@@ -386,25 +400,67 @@ SoundSource *ReadWave(const void *memory, unsigned int size)
 	wave->m_loopEnd = wave->m_length;
 	if (wave->m_length && wave->m_frequency > 0)
 	{
-#ifdef INTEGER_SOUND
-		if (wave->m_raw)
+		if (wave->m_raw && wave->m_frequency > 32000 && wave->m_length >= 2)
 		{
-			if (wave->m_frequency > 32000 && wave->m_length >= 2)
-			{
-				wave->m_last = wave->m_length - 1;
-				wave->m_length = wave->m_loopEnd = wave->m_length / 2;
-				wave->m_shift = 1;
-			}
-			SoundSource *packed = new PackedSource(*wave);
-			delete wave;
-			return packed;
+			wave->m_last = wave->m_length - 1;
+			wave->m_length = wave->m_loopEnd = wave->m_length / 2;
+			wave->m_shift = 1;
 		}
-#endif
 		return wave;
 	}
 	delete wave;
 	return NULL;
 }
+
+SoundSource *ReadWave(const void *memory, unsigned int size)
+{
+#ifdef INTEGER_SOUND
+	ReadySound ready;
+	if (size >= sizeof(ready))
+	{
+		memcpy(&ready, memory, sizeof(ready));
+		if (ready.m_magic == READY_SOUND && ready.m_size <= size - sizeof(ready))
+		{
+			if (HasPicture())
+				return new PackedSource(ready, (const unsigned char *)memory + sizeof(ready));
+			WaveSource *silent = new WaveSource;		// as below
+			silent->m_channels = ready.m_channels;
+			silent->m_frequency = ready.m_frequency;
+			silent->m_length = silent->m_loopEnd = ready.m_fileLength;
+			return silent;
+		}
+	}
+	WaveSource *wave = OpenWave(memory, size, true);
+	if (!wave || !wave->m_raw)
+		return wave;
+	SoundSource *packed = new PackedSource(*wave);
+	delete wave;
+	return packed;
+#else
+	return OpenWave(memory, size, false);
+#endif
+}
+
+#ifndef __PSP__
+unsigned int PortPackSound(const char *file, unsigned int size, char *to, unsigned int room)
+{
+	WaveSource *wave = OpenWave(file, size, true);
+	if (!wave || !wave->m_raw)
+	{
+		delete wave;
+		return 0;
+	}
+	PackedSource packed(*wave);
+	const std::vector<unsigned char> &data = packed.GetPacked();
+	ReadySound ready = { READY_SOUND, (unsigned int)data.size(), (unsigned int)(wave->m_shift ? wave->m_last + 1 : wave->m_length), wave->m_length, wave->m_frequency, wave->m_channels, wave->m_shift };
+	delete wave;
+	if (sizeof(ready) + data.size() > room)
+		return 0;
+	memcpy(to, &ready, sizeof(ready));
+	memcpy(to + sizeof(ready), data.data(), data.size());
+	return sizeof(ready) + data.size();
+}
+#endif
 
 SoundSource *ReadBank(const void *memory, unsigned int size)
 {

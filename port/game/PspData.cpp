@@ -10,6 +10,7 @@
 #include "File.h"
 #include "Model.h"
 #include "pspdata.h"
+#include "psppicture.h"
 
 typedef std::vector<char> Bytes;
 
@@ -662,6 +663,30 @@ bool MakePspData(const char *name)
 		const std::string ending = "/geometry/track_geom.w32";
 		bool isCar = !i->compare(0, 10, "data/cars/") && i->size() > 4 && !i->compare(i->size() - 4, 4, ".bgm");
 		const bool isPicture = !i->compare(0, 10, "data/menu/") && i->size() > 4 && !i->compare(i->size() - 4, 4, ".tga");
+		if (i->size() > 4 && !i->compare(i->size() - 4, 4, ".dds"))
+		{
+			File file(i->c_str(), STREAM_READ | FILE_UNK8);
+			Bytes data(file.GetSize()), packed(512 << 10);
+			if (!data.empty())
+				file.Read(&data[0], data.size());
+			file.Close();
+			const unsigned int size = data.empty() ? 0 : PortPackPicture(&data[0], data.size(), i->compare(0, 12, "data/tracks/") || !i->compare(0, 17, "data/tracks/menu/"), &packed[0], packed.size());
+			packed.resize(std::min<size_t>(size, packed.size()));
+			if (!packed.empty())
+				files[i->substr(0, i->size() - 3) + "psp"].swap(packed);
+		}
+		if (i->size() > 4 && !i->compare(i->size() - 4, 4, ".wav"))
+		{
+			File file(i->c_str(), STREAM_READ | FILE_UNK8);
+			Bytes data(file.GetSize()), packed(data.size() + 100);
+			if (!data.empty())
+				file.Read(&data[0], data.size());
+			file.Close();
+			packed.resize(data.empty() ? 0 : PortPackSound(&data[0], data.size(), &packed[0], packed.size()));
+			if (!packed.empty())
+				files[*i].swap(packed);
+			continue;
+		}
 		int car, skin, length = 0;		// one that the menu reads whole
 		const bool isSkin = sscanf(i->c_str(), "data/cars/car_%d/skin%d.dds%n", &car, &skin, &length) == 2 && length == (int)i->size();
 		if (isPicture || isSkin)
@@ -676,7 +701,19 @@ bool MakePspData(const char *name)
 			continue;
 		}
 		if (!isCar && (i->size() < ending.size() || i->compare(i->size() - ending.size(), ending.size(), ending)))
+		{
+			// The rest of what a race reads, only unpacked: that takes the PSP longer than to read more
+			const std::string kind = i->size() > 4 ? i->substr(i->size() - 4) : "";
+			if ((!i->compare(0, 12, "data/tracks/") || !i->compare(0, 10, "data/cars/")) && (kind == ".gen" || kind == ".raw" || kind == ".w32" || kind == ".dat"))
+			{
+				File file(i->c_str(), STREAM_READ | FILE_UNK8);
+				Bytes &data = files[*i];
+				data.resize(file.GetSize());
+				if (!data.empty())
+					file.Read(&data[0], data.size());
+			}
 			continue;
+		}
 		File file(i->c_str(), STREAM_READ | FILE_UNK8);
 		Bytes data(file.GetSize()), converted;
 		if (!data.empty())
