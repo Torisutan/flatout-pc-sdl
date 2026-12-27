@@ -255,13 +255,14 @@ static void MixChannel(Channel &channel, int *buffer, int count)
 			unsigned int most = (std::min(run - 1, 32767u) << 16) - part;
 			size = std::min(size, (int)((most + step - 1) / step));
 			unsigned int at = part;
+			const int shift = stride - 1;		// one or two sides lie next to each other
 			if (isSilent)
 				;
 			else if (left == right)
 			{
 				for (int i = 0; i < size; i++, at += step)
 				{
-					const short *a = left + (at >> 16) * stride;
+					const short *a = left + ((at >> 16) << shift);
 					int sample = a[0] + ((a[stride] - a[0]) * (int)((at & 0xFFFF) >> 1) >> 15);
 					buffer[i * 2] += sample * level[0] >> 8;
 					buffer[i * 2 + 1] += sample * level[1] >> 8;
@@ -271,7 +272,7 @@ static void MixChannel(Channel &channel, int *buffer, int count)
 			{
 				for (int i = 0; i < size; i++, at += step)
 				{
-					int place = (at >> 16) * stride, fraction = (at & 0xFFFF) >> 1;
+					int place = (at >> 16) << shift, fraction = (at & 0xFFFF) >> 1;
 					const short *a = left + place, *b = right + place;
 					buffer[i * 2] += (a[0] + ((a[stride] - a[0]) * fraction >> 15)) * level[0] >> 8;
 					buffer[i * 2 + 1] += (b[0] + ((b[stride] - b[0]) * fraction >> 15)) * level[1] >> 8;

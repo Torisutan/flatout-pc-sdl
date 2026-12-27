@@ -239,6 +239,7 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
     with 512 x 384 pixels and the skins of the cars without the level that the PSP cannot draw (295 instead of 191 MB on the memory stick)
   - [x] Pictures that fill the screen, such as the backgrounds of the menu, are no longer slanted: the chip only knows textures with powers of two
   - [x] The replay with the memory of a PSP-1000 in the emulator: a whole race and a minute of its replay, all 29924 steps equal to Linux
+  - [x] The simpler models of the cars are for 5 and 10 m now, with about 6400 and 2900 triangles instead of 12100. 13 percent fewer triangles in a picture
   - [x] Sounds are unpacked with a table, and what is known about a corner of a triangle is kept for the next ones: a tenth less time for the processor in the emulator
   - [ ] The second processor (Media Engine) for the sound mixer first, then perhaps for the preparation of a picture, with https://github.com/mcidclan/psp-media-engine-custom-core (MIT, its author has to be
         named). It has its own cache and can't call the system. Without it, everything has to go on working on the main one

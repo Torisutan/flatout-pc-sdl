@@ -67,14 +67,14 @@ bool SimplifyMesh(const char *vertices, int numVertices, int vertexSize, unsigne
 	}
 	for (size_t i = 0; i < apart.size(); i++)
 		positions[apart[i] * 3 + 1] += 0.0005f;
-	// An edge where the texture jumps stays, one where only the light does may go
+	// An edge where the texture jumps stays close up, one where only the light does may go
 	std::vector<unsigned char> flags(numVertices);
 	std::map<std::array<float, 3>, int> firsts;
 	for (int pass = 0; pass < 2; pass++)
 		for (int i = 0; i < numVertices; i++)
 		{
 			int first = firsts.insert({ { positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2] }, i }).first->second;
-			for (int k = 3; k < numOthers; k++)
+			for (int k = 3; k < numOthers && !prunes; k++)
 				if (fabsf(attributes[i * numAttributes + k] - attributes[first * numAttributes + k]) > 0.02f)
 					flags[first] = meshopt_SimplifyVertex_Protect;
 			flags[i] = flags[first];

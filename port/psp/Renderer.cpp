@@ -1343,8 +1343,8 @@ struct GeDevice : NullDevice
 		float *out = result.m_coordinates;
 		for (size_t i = 0; i < sizeof(Corner) / 4; i++)
 			out[i] = i == 2 ? 0.0f : from[i] + (to[i] - from[i]) * part;
-		result.m_color = 0;
-		for (int i = 0; i < 32; i += 8)
+		result.m_color = a.m_color == b.m_color ? a.m_color : 0;
+		for (int i = 0; i < 32 && a.m_color != b.m_color; i += 8)
 			result.m_color |= (unsigned int)((a.m_color >> i & 0xFF) + ((int)(b.m_color >> i & 0xFF) - (int)(a.m_color >> i & 0xFF)) * part + 0.5f) << i;
 		return result;
 	}
@@ -1613,7 +1613,6 @@ struct GeDevice : NullDevice
 				numbers[1] = i + 1;
 				numbers[2] = i + 2;
 			}
-			Corner corners[2][3 + NUM_PLANES];
 			unsigned int crossed = 0, outside = ~0u;
 			for (int k = 0; k < 3; k++)
 			{
@@ -1637,25 +1636,36 @@ struct GeDevice : NullDevice
 					pieces.m_indices[pieces.m_numIndices++] = numbers[k];
 				continue;
 			}
+			// Each plane adds two corners at most. The lists tell which ones are left, in their order
+			Corner corners[3 + NUM_PLANES * 2];
+			const Corner *lists[2][3 + NUM_PLANES];
+			int now = 0, num = 3, numCorners = 3;
 			for (int k = 0; k < 3; k++)
 			{
-				corners[0][k] = ReadCorner(vertices + numbers[k] * size, layout);
-				Transform(corners[0][k]);
+				corners[k] = ReadCorner(vertices + numbers[k] * size, layout);
+				Transform(corners[k]);
+				lists[0][k] = &corners[k];
 			}
-			int now = 0, num = 3;
 			for (int plane = 0; plane < NUM_PLANES && num; plane++)
 			{
 				if (!(crossed & GetPlaneBit(plane)))
 					continue;
 				int left = 0;
+				const float first = GetDistance(*lists[now][0], plane);
+				float da = first;
 				for (int k = 0; k < num; k++)
 				{
-					const Corner &a = corners[now][k], &b = corners[now][(k + 1) % num];
-					float da = GetDistance(a, plane), db = GetDistance(b, plane);
-					if (da >= 0.0f)
-						corners[!now][left++] = a;
-					if ((da >= 0.0f) != (db >= 0.0f))
-						corners[!now][left++] = Mix(a, b, da / (da - db));
+					const bool isLast = k + 1 == num;
+					const Corner &a = *lists[now][k], &b = *lists[now][isLast ? 0 : k + 1];
+					const float db = isLast ? first : GetDistance(b, plane);
+					if (da >= 0.0f && left < 3 + NUM_PLANES)
+						lists[!now][left++] = &a;
+					if ((da >= 0.0f) != (db >= 0.0f) && numCorners < 3 + NUM_PLANES * 2 && left < 3 + NUM_PLANES)
+					{
+						corners[numCorners] = Mix(a, b, da / (da - db));
+						lists[!now][left++] = &corners[numCorners++];
+					}
+					da = db;
 				}
 				now = !now;
 				num = left;
@@ -1664,7 +1674,7 @@ struct GeDevice : NullDevice
 				return false;
 			for (int k = 2; k < num; k++)
 			{
-				const Corner *triangle[3] = { &corners[now][0], &corners[now][k - 1], &corners[now][k] };
+				const Corner *triangle[3] = { lists[now][0], lists[now][k - 1], lists[now][k] };
 				for (const Corner *corner : triangle)
 				{
 					if (layout.m_coordinate >= 0)
