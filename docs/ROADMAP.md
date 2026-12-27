@@ -66,7 +66,8 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
         keeps those of the original. A race at 2560x1440 with a Radeon RX 9060 XT: 144 pictures a second on a screen of 144 Hz, 3.2 instead of 1.6 ms of work for a picture (one race each)
   - [ ] Larger models. Their shapes are also used for collisions, so only those that are just seen could be replaced. Waits for somebody who has such models
 - **New graphics**, which the original does not have. Each one a choice of its own, none may touch the simulation, first in OpenGL and then in Vulkan
-  - [ ] Smooth edges of leaves, fences and grass (alpha to coverage), which the antialiasing leaves out now
+  - [x] Not built: smooth edges of leaves, fences and grass by the samples of the antialiasing. The game draws them twice, the solid part with a hard edge and the soft one over it, so they are smooth
+        already. Tried with 8 samples: 0.4 to 1.6 % of the pixels change, and are 2 to 6 % closer to a picture of twice the size (four pictures of two tracks)
   - [ ] Drawing larger than the screen and scaling down, for cards with time to spare
   - [ ] Shadows of trees, buildings and things on the track that move with the light of the level. In the original only cars have such, the others are painted into the track
   - [ ] Darker corners and contacts with the ground (ambient occlusion)
