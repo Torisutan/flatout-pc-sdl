@@ -492,6 +492,66 @@ static bool ConvertModel(const Bytes &file, const std::vector<Bytes> &weathers, 
 	return true;
 }
 
+// Pictures that fill the screen have up to 1024 x 768 pixels, and reading one takes 5 MB in two pieces. False: it stays as it is
+static bool ConvertPicture(const Bytes &file, Bytes &out)
+{
+	const int mostWidth = 512, mostHeight = 384, headerSize = 18;		// the screen has 480 x 272
+	if (file.size() < (size_t)headerSize)
+		return false;
+	const unsigned char *header = (const unsigned char *)&file[0];
+	const int width = header[12] | header[13] << 8, height = header[14] | header[15] << 8, size = header[16] / 8, start = headerSize + header[0];
+	if (header[1] || header[2] != 2 || (size != 3 && size != 4) || width <= mostWidth || height <= mostHeight || file.size() < start + (size_t)width * height * size)
+		return false;
+	const unsigned char *pixels = header + start;
+	out.assign(file.begin(), file.begin() + headerSize);
+	out[0] = 0;
+	out[12] = (char)mostWidth;
+	out[13] = (char)(mostWidth >> 8);
+	out[14] = (char)mostHeight;
+	out[15] = (char)(mostHeight >> 8);
+	for (int y = 0; y < mostHeight; y++)
+		for (int x = 0; x < mostWidth; x++)
+		{
+			// The mean of what a new pixel covers, in parts of a pixel
+			const int left = x * width, right = left + width, top = y * height, bottom = top + height;
+			unsigned long long sums[4] = {}, whole = 0;
+			for (int i = top / mostHeight; i * mostHeight < bottom; i++)
+				for (int k = left / mostWidth; k * mostWidth < right; k++)
+				{
+					int across = std::min(right, (k + 1) * mostWidth) - std::max(left, k * mostWidth), down = std::min(bottom, (i + 1) * mostHeight) - std::max(top, i * mostHeight);
+					unsigned int part = across * down;
+					for (int c = 0; c < size; c++)
+						sums[c] += pixels[(i * width + k) * size + c] * part;
+					whole += part;
+				}
+			for (int c = 0; c < size; c++)
+				out.push_back((char)((sums[c] + whole / 2) / whole));
+		}
+	return true;
+}
+
+// The skins of the cars have 1024 x 1024 pixels, the PSP draws 512 x 512 at most: without the largest level. False: it stays as it is
+static bool ConvertSkin(const Bytes &file, Bytes &out)
+{
+	const size_t headerSize = 128;
+	unsigned int header[headerSize / 4];
+	if (file.size() < headerSize)
+		return false;
+	memcpy(header, &file[0], headerSize);
+	const unsigned int height = header[3], width = header[4], levels = header[7], format = header[21];
+	const unsigned int blockSize = format == 0x31545844 ? 8 : format == 0x33545844 || format == 0x35545844 ? 16 : 0;		// DXT1, DXT3, DXT5
+	const size_t largest = (size_t)(width / 4) * (height / 4) * blockSize;
+	if (header[0] != 0x20534444 || !blockSize || width != 1024 || height != 1024 || levels < 2 || file.size() <= headerSize + largest)
+		return false;
+	header[3] = height / 2;
+	header[4] = width / 2;
+	header[5] = largest / 4;
+	header[7] = levels - 1;
+	Append(out, header, headerSize);
+	out.insert(out.end(), file.begin() + headerSize + largest, file.end());
+	return true;
+}
+
 static unsigned int HashName(const std::string &name)	// 0x4ff670
 {
 	unsigned int hash = name.size();
@@ -566,6 +626,20 @@ bool MakePspData(const char *name)
 	{
 		const std::string ending = "/geometry/track_geom.w32";
 		bool isCar = !i->compare(0, 10, "data/cars/") && i->size() > 4 && !i->compare(i->size() - 4, 4, ".bgm");
+		const bool isPicture = !i->compare(0, 10, "data/menu/") && i->size() > 4 && !i->compare(i->size() - 4, 4, ".tga");
+		int car, skin, length = 0;		// one that the menu reads whole
+		const bool isSkin = sscanf(i->c_str(), "data/cars/car_%d/skin%d.dds%n", &car, &skin, &length) == 2 && length == (int)i->size();
+		if (isPicture || isSkin)
+		{
+			File file(i->c_str(), STREAM_READ | FILE_UNK8);
+			Bytes data(file.GetSize()), converted;
+			if (!data.empty())
+				file.Read(&data[0], data.size());
+			file.Close();
+			if (isSkin ? ConvertSkin(data, converted) : ConvertPicture(data, converted))
+				files[*i].swap(converted);
+			continue;
+		}
 		if (!isCar && (i->size() < ending.size() || i->compare(i->size() - ending.size(), ending.size(), ending)))
 			continue;
 		File file(i->c_str(), STREAM_READ | FILE_UNK8);

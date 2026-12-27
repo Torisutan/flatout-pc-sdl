@@ -44,6 +44,16 @@ struct LoadBuffer
 		m_capacity = capacity;
 		m_data = malloc(capacity);
 	}
+#ifdef __PSP__	// port: starts with room for the files of PspData.cpp and grows for others
+	void MakeRoom(int size)
+	{
+		size = (size + 2047) & ~2047;		// whole sectors are read, see BfsManager::AddRequest
+		if (size <= m_capacity)
+			return;
+		free(m_data);
+		Allocate(size);
+	}
+#endif
 
 	int m_number;			// +0x00, of the car or of the skin
 	int m_state;			// +0x04
@@ -157,8 +167,13 @@ public:
 	// name: inferred - memory for the files, expanded in 0x465320
 	void Init()
 	{
+#ifdef __PSP__	// port: little memory
+		m_carBuffer.Allocate(0x52000);
+		m_skinBuffer.Allocate(0x56000);
+#else
 		m_carBuffer.Allocate(0x80000);
 		m_skinBuffer.Allocate(0x200000);
+#endif
 		for (int i = 0; i < MAX_MENU_MODELS; i++)
 			m_models[i].m_unk4 = 1;
 	}

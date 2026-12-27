@@ -234,7 +234,11 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
   - [x] The same for the tracks without a recording: 600 steps on all but track 21, which stops on Linux too, and 1700 on the four that need most. The tree of the visible sectors and the whole recording for the replay are in a file
   - [x] What is drawn from the file has a place of its own, so that the memory does not fall into small pieces in a long race. Pictures that need too much of it get smaller textures. The large triangles are found with the vector unit: 6 to 12 ms less for a picture in the emulator
   - [x] Long races: the list of all pieces of the track that were ever drawn is small, particles and old parts of sounds give their memory back, and the program is 0.7 MB smaller without streams and exceptions. Tracks 12 and 37 are past 10000 steps with 0.7 MB to spare
-  - [ ] Whole races up to the results, several in a row and the replay with the memory of a PSP-1000
+  - [x] Whole races up to the results, and up to five events in a row, with the memory of a PSP-1000 in the emulator. The second one used to crash: a few MB in many small blocks lay all over the
+    memory and left no room in one piece. Blocks of up to 256 bytes now are in a place of their own (`port/psp/SmallBlocks.cpp`), and the menu takes 7.0 instead of 9.5 MB, as `psp.bfs` has its pictures
+    with 512 x 384 pixels and the skins of the cars without the level that the PSP cannot draw (295 instead of 191 MB on the memory stick)
+  - [x] Pictures that fill the screen, such as the backgrounds of the menu, are no longer slanted: the chip only knows textures with powers of two
+  - [ ] The replay with the memory of a PSP-1000
   - [ ] The second processor (Media Engine) for the sound mixer first, then perhaps for the preparation of a picture, with https://github.com/mcidclan/psp-media-engine-custom-core (MIT, its author has to be
         named). It has its own cache and can't call the system. Without it, everything has to go on working on the main one
   - [ ] Fewer triangles: with a quarter of the draw distance (the standard there now) a picture of a race has about 110000 in 520 draws instead of 210000 in 1560, still too many by about five times

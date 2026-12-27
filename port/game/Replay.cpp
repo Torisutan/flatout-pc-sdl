@@ -16,6 +16,7 @@
 // FO_SCRIPT, FO_INPUT, FO_TRACE, FO_WHEELS, FO_STEPS and FO_FRAMETIME have the same meaning as for tools/trace/trace.cpp.
 #ifdef __PSP__
 #include <malloc.h>
+unsigned int GetSmallBlocksInUse();		// see SmallBlocks.cpp
 #endif
 #include <unistd.h>
 #include "Application.h"
@@ -148,7 +149,7 @@ static long GetMemoryInUse()
 #ifdef _WIN32
 	return 0;
 #elif defined(__PSP__)
-	return mallinfo().uordblks;
+	return mallinfo().uordblks + GetSmallBlocksInUse();
 #else
 	long pages = 0, resident = 0;
 	if (FILE *file = fopen("/proc/self/statm", "r"))

@@ -94,6 +94,9 @@ void MenuCar::StartLoadingCar(int car)
 	m_carBuffer.m_size = m_file.GetSize();
 	m_carBuffer.m_state = LOAD_STARTED;
 	m_carBuffer.m_number = car;
+#ifdef __PSP__	// port
+	m_carBuffer.MakeRoom(m_carBuffer.m_size);
+#endif
 	m_file.ReadAll(m_carBuffer.m_data);
 }
 
@@ -107,6 +110,9 @@ void MenuCar::StartLoadingSkin(int car, int skin)
 	m_skinBuffer.m_size = m_file.GetSize();
 	m_skinBuffer.m_state = LOAD_STARTED;
 	m_skinBuffer.m_number = skin;
+#ifdef __PSP__	// port
+	m_skinBuffer.MakeRoom(m_skinBuffer.m_size);
+#endif
 	m_file.ReadAll(m_skinBuffer.m_data);
 }
 

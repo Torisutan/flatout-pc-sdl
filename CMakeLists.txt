@@ -141,7 +141,7 @@ endif()
 if(PSP)
 	# After everything else, or the calls of the system go to the wrong places
 	target_link_libraries(flatout PRIVATE GL pspgu pspvram pspvfpu pspge pspdisplay pspctrl pspaudio psphprm psppower)
-	target_link_options(flatout PRIVATE -Wl,--wrap=_malloc_r)
+	target_link_options(flatout PRIVATE -Wl,--wrap=_malloc_r,--wrap=_free_r,--wrap=_realloc_r,--wrap=_calloc_r,--wrap=_memalign_r)
 	# Without what is never called. The linker does not know that the tables with the calls of the system are needed
 	execute_process(COMMAND ${CMAKE_LINKER} --verbose OUTPUT_VARIABLE LINKER_SCRIPT)
 	string(REGEX REPLACE "^.*======+\n(.*)\n======+.*$" "\\1" LINKER_SCRIPT "${LINKER_SCRIPT}")

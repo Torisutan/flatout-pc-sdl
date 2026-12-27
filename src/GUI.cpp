@@ -60,7 +60,11 @@ void Background::Init()
 {
 	for (int i = 0; i < NUM_BACKGROUND_IMAGES; i++)
 		m_images[i].m_image = new FullScreenImage;
+#ifdef __PSP__	// port: Load makes it as large as the file
+	m_buffer = NULL;
+#else
 	m_buffer = malloc(BACKGROUND_BUFFER_SIZE);
+#endif
 }
 
 // FUNCTION: FLATOUT 0x0045fdf0
@@ -109,6 +113,10 @@ void Background::Load(const char *name)
 	m_state = BACKGROUND_LOADING;
 	m_fileName = name;
 	m_file.Open(m_fileName.c_str(), 9);
+#ifdef __PSP__	// port
+	free(m_buffer);
+	m_buffer = malloc((m_file.GetSize() + 2047) & ~2047);		// whole sectors are read, see BfsManager::AddRequest
+#endif
 	m_file.ReadAll(m_buffer);
 	m_unk24 = 1;
 	m_fileState = BACKGROUND_LOADING;
@@ -142,6 +150,10 @@ FullScreenImage *Background::TakeImage()
 		m_current = image;
 		m_images[image].m_name = m_fileName;
 		m_images[m_current].m_image->Load(m_buffer);
+#ifdef __PSP__	// port
+		free(m_buffer);
+		m_buffer = NULL;
+#endif
 	}
 	m_fileState = BACKGROUND_NONE;
 	m_state = BACKGROUND_NONE;

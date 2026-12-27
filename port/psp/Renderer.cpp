@@ -540,6 +540,15 @@ void PackBlock(const unsigned char *pixels, int width, unsigned char *block)
 	memcpy(block + 12, &colors, 4);
 }
 
+bool IsPowerOfTwo(UINT number) { return !(number & (number - 1)); }
+UINT GetNearPowerOfTwo(UINT number)		// up to the largest that the chip can draw
+{
+	UINT power = 1;
+	while (power < 512 && power * 3 / 2 <= number)
+		power *= 2;
+	return power;
+}
+
 // The level of a texture that the chip gets, in its own format
 struct Texture : MemoryTexture
 {
@@ -654,7 +663,11 @@ struct Texture : MemoryTexture
 			int step = 1;
 			while (max(m_width, m_height) / step > LARGEST_PICTURE)
 				step *= 2;
-			UINT width = max(m_width / step, 1u), height = max(m_height / step, 1u);
+			// One that fills the screen has its size, and the chip only knows powers of two
+			const bool isStretched = !surface->m_compressed && !(IsPowerOfTwo(m_width) && IsPowerOfTwo(m_height));
+			if (isStretched)
+				step = 1;
+			UINT width = isStretched ? GetNearPowerOfTwo(m_width) : max(m_width / step, 1u), height = isStretched ? GetNearPowerOfTwo(m_height) : max(m_height / step, 1u);
 			// Packed again a picture takes half as much
 			bool isPacked = !(width % 4) && !(height % 4);		// a block has 4 x 4 pixels
 			std::vector<unsigned char> rows(isPacked ? width * 16 : 0);
@@ -667,12 +680,27 @@ struct Texture : MemoryTexture
 			bool isOpaque = true;
 			for (UINT y = 0; y < height; y++)
 			{
-				if (!(y * step % strip))
+				UINT down = 0;		// how far it is to the next row and pixel, in 256 parts
+				if (isStretched)
+				{
+					const UINT place = min(y * 256 * m_height / height, (m_height - 1) * 256);
+					down = place % 256;
+					DecodePicture(surface->m_memory.data() + place / 256 * surface->m_pitch, surface->m_desc.Format, surface->m_pitch, m_width, min(2u, m_height - place / 256), NULL, pixels);
+				}
+				else if (!(y * step % strip))
 					DecodePicture(surface->m_memory.data() + y * step / (surface->m_compressed ? 4 : 1) * surface->m_pitch, surface->m_desc.Format, surface->m_pitch, m_width, min(strip, m_height), NULL, pixels);
 				for (UINT x = 0; x < width; x++)
 				{
 					unsigned int sums[4] = { 0, 0, 0, 0 };
-					for (int j = 0; j < step; j++)
+					if (isStretched)
+					{
+						const UINT place = min(x * 256 * m_width / width, (m_width - 1) * 256), right = place % 256;
+						const unsigned char *from = &pixels[place / 256 * 4], *next = from + (right ? 4 : 0);
+						const UINT below = down ? m_width * 4 : 0;
+						for (int k = 0; k < 4; k++)
+							sums[k] = ((from[k] * (256 - right) + next[k] * right) * (256 - down) + (from[below + k] * (256 - right) + next[below + k] * right) * down) >> 16;
+					}
+					else for (int j = 0; j < step; j++)
 					{
 						const unsigned char *from = &pixels[((y * step % strip + j) * m_width + x * step) * 4];
 						for (int i = 0; i < step * 4; i++)

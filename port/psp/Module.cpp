@@ -5,6 +5,7 @@
 #include <malloc.h>
 #include <mutex>
 #include <unistd.h>
+#include "smallblocks.h"
 #include <pspkernel.h>
 #include <psppower.h>
 
@@ -68,12 +69,69 @@ extern "C" ssize_t pread(int file, void *buffer, size_t size, off_t offset)
 	return result;
 }
 
+// Small blocks are in a place of their own, see SmallBlocks.cpp
+static void *TakeSmall(struct _reent *reent, size_t size)
+{
+	if (size > SMALL_BLOCK)
+		return NULL;
+	__malloc_lock(reent);
+	void *memory = TakeSmallBlock(size);
+	__malloc_unlock(reent);
+	return memory;
+}
+extern "C" void __real__free_r(struct _reent *reent, void *memory);
+extern "C" void *__real__realloc_r(struct _reent *reent, void *memory, size_t size);
+extern "C" void *__real__memalign_r(struct _reent *reent, size_t alignment, size_t size);
+extern "C" void *__wrap__malloc_r(struct _reent *reent, size_t size);
+extern "C" void __wrap__free_r(struct _reent *reent, void *memory)
+{
+	if (!GetSmallBlockSize(memory))
+	{
+		__real__free_r(reent, memory);
+		return;
+	}
+	__malloc_lock(reent);
+	GiveSmallBlock(memory);
+	__malloc_unlock(reent);
+}
+extern "C" void *__wrap__realloc_r(struct _reent *reent, void *memory, size_t size)
+{
+	if (!memory)
+		return __wrap__malloc_r(reent, size);
+	size_t before = GetSmallBlockSize(memory);
+	if (!before && size > SMALL_BLOCK)
+		return __real__realloc_r(reent, memory, size);
+	if (before >= size && before <= size + 64)
+		return memory;
+	if (!before)
+		before = _malloc_usable_size_r(reent, memory);
+	void *other = __wrap__malloc_r(reent, size);
+	if (!other)
+		return before >= size ? memory : NULL;
+	memcpy(other, memory, before < size ? before : size);
+	__wrap__free_r(reent, memory);
+	return other;
+}
+extern "C" void *__wrap__calloc_r(struct _reent *reent, size_t count, size_t size)
+{
+	if (size && count > ~(size_t)0 / size)
+		return NULL;
+	void *memory = __wrap__malloc_r(reent, count * size);
+	return memory ? memset(memory, 0, count * size) : NULL;
+}
+extern "C" void *__wrap__memalign_r(struct _reent *reent, size_t alignment, size_t size)
+{
+	return __real__memalign_r(reent, alignment, size > SMALL_BLOCK ? size : SMALL_BLOCK + 1);		// it looks in front of the block, where only large ones have their size
+}
+
 // Where the memory ends, there is no other sign of it
 bool FreeOldPiece();	// see Renderer.cpp
 extern "C" void *__real__malloc_r(struct _reent *reent, size_t size);
 extern "C" void *__wrap__malloc_r(struct _reent *reent, size_t size)
 {
-	void *memory = __real__malloc_r(reent, size);
+	void *memory = TakeSmall(reent, size);
+	if (!memory)
+		memory = __real__malloc_r(reent, size);
 	while (!memory && size && FreeOldPiece())
 		memory = __real__malloc_r(reent, size);
 	if (!memory && size)
