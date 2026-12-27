@@ -266,6 +266,9 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
   - [x] Circle closes the pause menu, triangle deletes a profile, and the menus show the signs of the PSP's buttons, which `--psp-data` cuts out of a picture of the user's own copy
   - [x] A second race after the first one with the memory of a PSP-1000: large pictures are read a few rows at a time
   - [x] Sleep mode: open files are opened again, the clock of the game stands still and a race is paused. Tried in the emulator, also in the middle of loading, by making the files unreadable; not on a real PSP yet
+  - [x] Drivers, also when they fly through the windscreen: the graphics chip bends them with its own bones, three for each vertex, and `--psp-data` makes simpler ones for a distance. About 0.2 ms of the processor for a picture in the emulator
+  - [x] `--psp-data` of the Windows version writes the same file, byte for byte, as the one of Linux (tried in Wine)
+  - [ ] Music: a song needs 4 MB there, it has to be read piece by piece
   - [ ] Network play
   - [x] Loading takes 8 instead of 21 seconds to the menu and 4 instead of 14 to a race in the emulator, which does not count the memory stick: `--psp-data` stores the pictures with the size and the
     format that the chip gets, the sounds packed, and what else a race reads without compression. `psp.bfs` has 562 instead of 295 MB for that. The light of the tracks is as fine as in the recordings

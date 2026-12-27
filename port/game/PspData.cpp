@@ -155,7 +155,7 @@ struct CarModels
 	// The other nodes are small and get an end of their own in CarModel.cpp, which needs one of the three places, or belong to the view from inside
 	static bool HasDistances(const std::string &name)
 	{
-		static const char *const names[] = { "body", "part_", "door_", "hood", "trunk", "exhaust", "tire_" };
+		static const char *const names[] = { "body", "part_", "door_", "hood", "trunk", "exhaust", "tire_", "male", "female" };		// the last two: drivers
 		if (name.find("_shadow") != std::string::npos || name.find("_crash") != std::string::npos)
 			return false;
 		for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++)
@@ -661,7 +661,8 @@ bool MakePspData(const char *name)
 	for (std::set<std::string>::iterator i = names.begin(); i != names.end(); ++i)
 	{
 		const std::string ending = "/geometry/track_geom.w32";
-		bool isCar = !i->compare(0, 10, "data/cars/") && i->size() > 4 && !i->compare(i->size() - 4, 4, ".bgm");
+		// Drivers as well: their colors are numbers of bones, which vertices that stay as they are keep
+		bool isCar = (!i->compare(0, 10, "data/cars/") || !i->compare(0, 21, "data/drivers/ragdoll/")) && i->size() > 4 && !i->compare(i->size() - 4, 4, ".bgm");
 		const bool isPicture = !i->compare(0, 10, "data/menu/") && i->size() > 4 && !i->compare(i->size() - 4, 4, ".tga");
 		if (i->size() > 4 && !i->compare(i->size() - 4, 4, ".dds"))
 		{

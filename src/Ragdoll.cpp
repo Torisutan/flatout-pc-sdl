@@ -103,9 +103,6 @@ Skeleton::~Skeleton()
 // name: inferred - places all bones as one frame of the animation has them; the mode says what the position means
 void Skeleton::Animate(int mode, const Dummy *node, float position, Matrix *matrices)
 {
-#ifdef __PSP__
-	return;		// port: only drivers and wipers have bones, and the renderer does not draw them
-#endif
 	unsigned int frame = 0;
 	unsigned int count = m_endFrame - m_firstFrame;
 	switch (mode)
@@ -286,7 +283,22 @@ ObjectNode *SkinModel::CreateNode(const char *texture, const char *textureDirect
 	model->m_bounds = m_model->m_bounds;
 	ObjectNode *node = new ObjectNode;
 	node->m_lods.Add(model, 0.0f);
+#ifdef __PSP__
+	// port: PspData.cpp makes simpler models for a distance
+	const LodSet &lods = m_nodes->m_lods;
+	for (int i = 1; i < lods.m_numLods; i++)
+	{
+		DrawCall *distantPart = new DrawCall;
+		distantPart->Copy(*lods.m_lods[i].m_model->m_parts[0]);
+		distantPart->m_material = material;
+		Model *distantModel = new Model;
+		distantModel->m_parts.Add(distantPart);
+		distantModel->m_bounds = m_model->m_bounds;
+		node->m_lods.Add(distantModel, lods.m_lods[i].m_distance);
+	}
+#else
 	node->m_lods.SetFixedLod(0);
+#endif
 	node->SetBounds(m_model->m_bounds);
 	return node;
 }
@@ -325,6 +337,11 @@ Ragdoll::~Ragdoll()
 		delete part->m_material;
 		delete part;
 		delete model;
+		for (int i = 1; i < m_node->m_lods.m_numLods; i++)	// port: only the PSP has more, see CreateNode
+		{
+			delete m_node->m_lods.m_lods[i].m_model->m_parts[0];
+			delete m_node->m_lods.m_lods[i].m_model;
+		}
 		delete m_node;
 	}
 }

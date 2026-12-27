@@ -437,6 +437,25 @@ struct IndexBuffer : Buffer<IDirect3DIndexBuffer9>
 	}
 	bool m_isDynamic;
 };
+// A model that bends with bones: drivers and wipers. The chip takes up to eight bones for a draw, and every one of them takes time for each vertex. So the
+// triangles are split into groups with few bones, with the weights in front of each vertex. The original has two bones and their weights in the color
+struct Skin
+{
+	enum { FEW_BONES = 3, MOST_BONES = 8 };
+	struct Group
+	{
+		std::vector<unsigned char> m_bones;
+		UINT m_vertices, m_firstIndex, m_numIndices;		// place of the vertices in bytes
+		int m_format;
+	};
+	Skin(unsigned long long key, const KeptVertex *vertices, const unsigned short *indices, UINT count, bool isStrip);
+	static unsigned int GetBones(const KeptVertex &vertex);
+	void AddGroup(unsigned int bones, const KeptVertex *vertices, const unsigned short *indices, const std::vector<unsigned int> &triangles, std::vector<bool> &isDone, bool isStrip);
+	unsigned long long m_key;
+	std::vector<Group> m_groups;
+	std::vector<char> m_vertices;
+	std::vector<unsigned short> m_indices;		// of strips
+};
 struct VertexBuffer : Buffer<IDirect3DVertexBuffer9>
 {
 	VertexBuffer(UINT size, DWORD usage, DWORD format) : Buffer(size), m_isDynamic(usage & D3DUSAGE_DYNAMIC), m_format(format) {}
@@ -444,6 +463,8 @@ struct VertexBuffer : Buffer<IDirect3DVertexBuffer9>
 	{
 		if (s_filling == this)
 			s_filling = NULL;
+		if (!m_skins.empty())
+			Flush();		// the chip may still read them
 		if (m_isKept)
 			s_kept.erase(std::remove(s_kept.begin(), s_kept.end(), this), s_kept.end());
 	}
@@ -495,6 +516,7 @@ struct VertexBuffer : Buffer<IDirect3DVertexBuffer9>
 		for (Box &box : m_boxes)
 			box.m_firstGroup = ~0u;
 	}
+	std::vector<Skin> m_skins;		// one for each draw of it, few
 	static VertexBuffer *s_filling;
 	bool m_isLocked = false;
 	static std::vector<VertexBuffer *> s_kept;		// the parts of cars that get dents
@@ -1015,6 +1037,121 @@ void VertexBuffer::Pack()
 	}
 }
 
+// The color was turned around: the first bone and its weight are in the third and the second byte, the other bone and weight in the first and the fourth
+unsigned int Skin::GetBones(const KeptVertex &vertex)
+{
+	const unsigned int color = vertex.m_color;
+	return (color >> 8 & 0xFF ? 1u << (color >> 16 & 31) : 0) | (color >> 24 ? 1u << (color & 31) : 0);
+}
+void Skin::AddGroup(unsigned int bones, const KeptVertex *vertices, const unsigned short *indices, const std::vector<unsigned int> &triangles, std::vector<bool> &isDone, bool isStrip)
+{
+	const UINT step = isStrip ? 1 : 3, numTriangles = triangles.size();
+	auto belongs = [&](UINT i) { return triangles[i] && !isDone[i] && !(triangles[i] & ~bones); };
+	unsigned int used = 0;
+	for (UINT i = 0; i < numTriangles; i++)
+		used |= belongs(i) ? triangles[i] : 0;
+	Group group;
+	int places[32] = {};
+	for (int i = 0; i < 32; i++)
+		if (used >> i & 1)
+		{
+			places[i] = group.m_bones.size();
+			group.m_bones.push_back(i);
+		}
+	const int numBones = group.m_bones.size(), start = (numBones + 1) & ~1, size = start + 14;
+	group.m_vertices = m_vertices.size();
+	group.m_firstIndex = m_indices.size();
+	group.m_format = GU_WEIGHTS(numBones) | GU_WEIGHT_8BIT | GU_TEXTURE_16BIT | GU_NORMAL_8BIT | GU_VERTEX_16BIT | GU_INDEX_16BIT | GU_TRANSFORM_3D;
+	std::map<unsigned short, unsigned short> numbers;
+	auto add = [&](unsigned short index)
+	{
+		std::pair<std::map<unsigned short, unsigned short>::iterator, bool> found = numbers.insert(std::make_pair(index, (unsigned short)numbers.size()));
+		if (found.second)
+		{
+			const KeptVertex &from = vertices[index];
+			m_vertices.resize(m_vertices.size() + size);
+			char *out = &m_vertices[m_vertices.size() - size];
+			const int first = ((from.m_color >> 8 & 0xFF) * 128 + 127) / 255;		// 128 is a whole one for the chip
+			if (from.m_color >> 8 & 0xFF)
+				out[places[from.m_color >> 16 & 31]] = (char)first;
+			if (from.m_color >> 24)
+				out[places[from.m_color & 31]] += (char)(128 - first);
+			memcpy(out + start, &from.m_u, 4);
+			memcpy(out + start + 4, from.m_normal, 4);
+			memcpy(out + start + 8, from.m_position, 6);
+		}
+		m_indices.push_back(found.first->second);
+	};
+	for (UINT i = 0; i < numTriangles; i++)
+	{
+		if (!belongs(i))
+			continue;
+		UINT last = i;
+		for (UINT k = i + 1; isStrip && k < numTriangles && (belongs(k) || !triangles[k]); k++)
+			last = triangles[k] ? k : last;
+		// Behind the triangles that are there already, over ones without an area. Every second triangle of a strip is turned around
+		if (m_indices.size() > group.m_firstIndex)
+		{
+			m_indices.push_back(m_indices.back());
+			add(indices[i * step]);
+		}
+		if ((m_indices.size() - group.m_firstIndex & 1) != (isStrip ? i & 1 : 0))
+			add(indices[i * step]);
+		for (UINT k = i * step; k < last * step + 3; k++)
+			add(indices[k]);
+		for (UINT k = i; k <= last; k++)
+			isDone[k] = true;
+		i = last;
+	}
+	group.m_numIndices = m_indices.size() - group.m_firstIndex;
+	m_groups.push_back(group);
+}
+Skin::Skin(unsigned long long key, const KeptVertex *vertices, const unsigned short *indices, UINT count, bool isStrip) : m_key(key)
+{
+	std::vector<unsigned int> triangles(count);		// the bones of each, 0: without an area
+	std::map<unsigned int, UINT> left;
+	std::vector<bool> isDone(count);
+	unsigned int all = 0;
+	for (UINT i = 0; i < count; i++)
+	{
+		const unsigned short *corners = indices + i * (isStrip ? 1 : 3);
+		if (corners[0] == corners[1] || corners[1] == corners[2] || corners[0] == corners[2])
+			continue;
+		triangles[i] = GetBones(vertices[corners[0]]) | GetBones(vertices[corners[1]]) | GetBones(vertices[corners[2]]);
+		if (!triangles[i])
+			continue;
+		all |= triangles[i];
+		left[triangles[i]]++;
+	}
+	while (!left.empty())
+	{
+		// The few bones with the most triangles. When every triangle that is left has more of them: those of one triangle, at most six
+		unsigned int best = left.begin()->first;
+		UINT most = 0;
+		for (int a = 0; a < 32; a++)
+			for (int b = a; b < 32 && all >> a & 1; b++)
+				for (int c = b; c < 32 && all >> b & 1; c++)
+				{
+					const unsigned int bones = 1u << a | 1u << b | 1u << c;
+					UINT number = 0;
+					for (const std::pair<const unsigned int, UINT> &kind : left)
+						number += kind.first & ~bones ? 0 : kind.second;
+					if (number > most && !(bones & ~all))
+					{
+						most = number;
+						best = bones;
+					}
+				}
+		AddGroup(best, vertices, indices, triangles, isDone, isStrip);
+		for (std::map<unsigned int, UINT>::iterator i = left.begin(); i != left.end(); )
+			i = i->first & ~best ? std::next(i) : left.erase(i);
+	}
+	m_vertices.shrink_to_fit();
+	m_indices.shrink_to_fit();
+	sceKernelDcacheWritebackRange(m_vertices.data(), m_vertices.size());
+	sceKernelDcacheWritebackRange(m_indices.data(), m_indices.size() * 2);
+}
+
 struct Declaration : VertexDeclaration
 {
 	explicit Declaration(const D3DVERTEXELEMENT9 *elements) : VertexDeclaration(elements), m_layout(ReadLayout(*this)) {}
@@ -1237,9 +1374,9 @@ struct GeDevice : NullDevice
 	}
 	// The matrix of the shader has the rows as constants, and a depth from 0 to 1. The chip wants the columns, and -1 to 1. It is sent when something is in the
 	// picture
-	void FindMatrix()
+	void FindMatrix(const float *start)
 	{
-		const MatrixSource source = { m_vertices->m_isShort, { m_vertices->m_start[0], m_vertices->m_start[1], m_vertices->m_start[2] }, m_vertices->m_scale, m_viewport.Width, m_viewport.Height };
+		const MatrixSource source = { m_vertices->m_isShort, { start[0], start[1], start[2] }, m_vertices->m_scale, m_viewport.Width, m_viewport.Height };
 		if (!m_matrixChanged && source.IsSame(m_matrixSource))
 			return;
 		if (m_viewport.Width != m_matrixSource.m_width || m_viewport.Height != m_matrixSource.m_height)
@@ -1311,8 +1448,8 @@ struct GeDevice : NullDevice
 	// A direction of the world as the object sees it, so that the normals can stay as they are
 	void UseLight(int number, const float *direction, const float *color)
 	{
-		ScePspFVector3 local;
-		for (int i = 0; i < 3; i++)
+		ScePspFVector3 local = { direction[0], direction[1], direction[2] };		// bones already lead to the world
+		for (int i = 0; i < 3 && !m_vertexShader->m_isSkinned; i++)
 			(&local.x)[i] = m_constants[4][i] * direction[0] + m_constants[5][i] * direction[1] + m_constants[6][i] * direction[2];
 		sceGuLight(number, GU_DIRECTIONAL, GU_DIFFUSE, &local);
 		sceGuLightColor(number, GU_DIFFUSE, ToColor(color));
@@ -1960,11 +2097,116 @@ struct GeDevice : NullDevice
 	}
 	unsigned int m_numSent = 0;
 
+	void UseTexture(const Texture *texture)
+	{
+		Switch(GU_TEXTURE_2D, texture != NULL);
+		if (texture)
+		{
+			sceGuTexFunc(GU_TFX_MODULATE, GU_TCC_RGBA);
+			Switch(GU_FRAGMENT_2X, m_pixelShader->m_isDoubled);
+			sceGuTexWrap(m_sampler[D3DSAMP_ADDRESSU] == D3DTADDRESS_CLAMP ? GU_CLAMP : GU_REPEAT, m_sampler[D3DSAMP_ADDRESSV] == D3DTADDRESS_CLAMP ? GU_CLAMP : GU_REPEAT);
+			const float *offset = m_vertexShader->m_offset >= 0 ? m_constants[m_vertexShader->m_offset] : NULL;
+			float scale = m_vertices->m_isShort ? m_vertices->m_coordinateScale : 1.0f;
+			sceGuTexScale(scale, scale);
+			sceGuTexOffset(m_vertices->m_coordinateStart[0] + (offset ? offset[0] : 0.0f), m_vertices->m_coordinateStart[1] + (offset ? offset[1] : 0.0f));
+		}
+	}
+
+	// What bends. NULL: it cannot be read
+	const Skin *FindSkin(const Layout &layout, D3DPRIMITIVETYPE type, int firstVertex, UINT firstIndex, UINT count)
+	{
+		const unsigned long long key = (unsigned long long)firstIndex << 40 ^ (unsigned long long)(unsigned int)firstVertex << 20 ^ count;
+		for (const Skin &skin : m_vertices->m_skins)
+			if (skin.m_key == key)
+				return &skin;
+		const bool isStrip = type == D3DPT_TRIANGLESTRIP;
+		const UINT numIndices = isStrip ? count + 2 : count * 3;
+		const char *vertices = m_vertices->m_memory.data() + (m_offset / layout.m_size + firstVertex) * sizeof(KeptVertex);
+		unsigned short *indices = (unsigned short *)m_indices->GetMemory() + firstIndex;
+		bool isNew;
+		if (!FindIndices(firstIndex, firstVertex, numIndices, indices, isNew))
+			return NULL;
+		Box box = {};
+		box.m_first = 65535;
+		for (UINT i = 0; i < numIndices; i++)
+		{
+			box.m_first = min(box.m_first, (UINT)indices[i]);
+			box.m_number = max(box.m_number, (UINT)indices[i] + 1);
+		}
+		box.m_number -= box.m_first;
+		const std::vector<unsigned short> own(indices, indices + numIndices);		// they may have to go for the vertices
+		if (!FindVertices(box, layout, sizeof(KeptVertex), firstVertex, vertices))
+			return NULL;
+		m_vertices->m_skins.push_back(Skin(key, (const KeptVertex *)vertices, own.data(), count, isStrip));
+		return &m_vertices->m_skins.back();
+	}
+	HRESULT DrawSkin(D3DPRIMITIVETYPE type, int firstVertex, UINT firstIndex, UINT count)
+	{
+		enum { SCREEN = 33, BONES = 37 };		// the first constants of the matrices
+		const Layout &layout = m_declaration->m_layout;
+		Texture *texture = m_pixelShader->m_hasTexture && m_texture && m_texture->GetType() == D3DRTYPE_TEXTURE ? (Texture *)m_texture : NULL;
+		const Skin *skin = NULL;
+		if (texture && m_vertices->m_canBeKept && IsModel(layout) && layout.m_color >= 0 && (type == D3DPT_TRIANGLELIST || type == D3DPT_TRIANGLESTRIP))
+			skin = FindSkin(layout, type, firstVertex, firstIndex, count);
+		if (!skin)
+		{
+			s_counts.m_skipped++;
+			return D3D_OK;
+		}
+		// The chip has 16 bits for a number. Counted from the first bone these are fine enough, wherever on the track the driver is
+		const float middle[3] = { m_constants[BONES][3], m_constants[BONES + 1][3], m_constants[BONES + 2][3] };
+		float object[4][4];
+		memcpy(object, m_constants, sizeof(object));
+		memcpy(m_constants, m_constants[SCREEN], sizeof(object));
+		m_matrixChanged = true;
+		FindMatrix(middle);
+		memcpy(m_constants, object, sizeof(object));
+		m_matrixChanged = true;		// for the next one
+		const float scale = m_vertices->m_scale, radius = 2.0f / scale;
+		Box box = {};
+		for (int i = 0; i < 3; i++)
+		{
+			box.m_least[i] = -radius;
+			box.m_most[i] = radius;
+		}
+		if (FindPlace(box) == PLACE_OUTSIDE)
+			return D3D_OK;
+		if (!texture->Use(m_states[D3DRS_ALPHABLENDENABLE] || m_states[D3DRS_ALPHATESTENABLE], false))
+		{
+			s_counts.m_skipped++;
+			return D3D_OK;
+		}
+		UseViewport();
+		UseStates();
+		SendMatrix();
+		UseColor(*m_vertexShader);
+		UseTexture(texture);
+		for (const Skin::Group &group : skin->m_groups)
+		{
+			for (size_t i = 0; i < group.m_bones.size(); i++)
+			{
+				const UINT first = BONES + group.m_bones[i] * 4;
+				ScePspFMatrix4 matrix = {};
+				for (int k = 0; k < 3 && first + 3 <= NUM_CONSTANTS; k++)
+				{
+					(&matrix.x.x)[k] = m_constants[first + k][0];
+					(&matrix.y.x)[k] = m_constants[first + k][1];
+					(&matrix.z.x)[k] = m_constants[first + k][2];
+					(&matrix.w.x)[k] = (m_constants[first + k][3] - middle[k]) / scale;
+				}
+				sceGuBoneMatrix(i, &matrix);
+			}
+			DrawArray(GU_TRIANGLE_STRIP, group.m_format, group.m_numIndices, &skin->m_indices[group.m_firstIndex], &skin->m_vertices[group.m_vertices]);
+			s_counts.m_triangles += group.m_numIndices - 2;
+		}
+		return D3D_OK;
+	}
+
 	HRESULT Draw(D3DPRIMITIVETYPE type, int firstVertex, UINT firstIndex, UINT count, bool isIndexed)
 	{
 		FinishPicture();
 		s_counts.m_draws++;
-		if (m_target != m_screen || !m_declaration || !m_vertices || !m_vertexShader || !m_pixelShader || m_vertexShader->m_isSkinned || (isIndexed && !m_indices))
+		if (m_target != m_screen || !m_declaration || !m_vertices || !m_vertexShader || !m_pixelShader || (m_vertexShader->m_isSkinned && !isIndexed) || (isIndexed && !m_indices))
 		{
 			s_counts.m_skipped++;
 			return D3D_OK;
@@ -1985,7 +2227,9 @@ struct GeDevice : NullDevice
 		if (!m_vertices->m_used && m_vertices->m_canBeKept && !m_vertices->m_isKept)
 			m_vertices->PutAway();
 		m_vertices->m_used = true;
-		FindMatrix();
+		if (m_vertexShader->m_isSkinned)
+			return DrawSkin(type, firstVertex, firstIndex, count);
+		FindMatrix(m_vertices->m_start);
 		static const int s_types[7] = { 0, GU_POINTS, GU_LINES, GU_LINE_STRIP, GU_TRIANGLES, GU_TRIANGLE_STRIP, GU_TRIANGLE_FAN };
 		static const int s_perPrimitive[7] = { 0, 1, 2, 1, 3, 1, 1 }, s_more[7] = { 0, 0, 0, 1, 0, 2, 2 };
 		UINT numVertices = count * s_perPrimitive[type] + s_more[type];
@@ -2054,17 +2298,7 @@ struct GeDevice : NullDevice
 			sceGuDisable(GU_LIGHTING);
 			sceGuColor(0xFFFFFFFF);
 		}
-		Switch(GU_TEXTURE_2D, texture != NULL);
-		if (texture)
-		{
-			sceGuTexFunc(GU_TFX_MODULATE, GU_TCC_RGBA);
-			Switch(GU_FRAGMENT_2X, m_pixelShader->m_isDoubled);
-			sceGuTexWrap(m_sampler[D3DSAMP_ADDRESSU] == D3DTADDRESS_CLAMP ? GU_CLAMP : GU_REPEAT, m_sampler[D3DSAMP_ADDRESSV] == D3DTADDRESS_CLAMP ? GU_CLAMP : GU_REPEAT);
-			const float *offset = m_vertexShader->m_offset >= 0 ? m_constants[m_vertexShader->m_offset] : NULL;
-			float scale = m_vertices->m_isShort ? m_vertices->m_coordinateScale : 1.0f;
-			sceGuTexScale(scale, scale);
-			sceGuTexOffset(m_vertices->m_coordinateStart[0] + (offset ? offset[0] : 0.0f), m_vertices->m_coordinateStart[1] + (offset ? offset[1] : 0.0f));
-		}
+		UseTexture(texture);
 		UINT numCut = numLarge == numVertices ? count : numLarge / 3;
 		Pieces pieces;
 		if (place == PLACE_EDGE && !Cut(type, layout, *drawBox, vertices, size, (const unsigned short *)indices, numCut, pieces))
