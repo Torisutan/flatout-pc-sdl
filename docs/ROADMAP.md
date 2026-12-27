@@ -68,8 +68,8 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
         220 to 670 calls instead of 850 to 2470 in a picture, a tenth fewer instructions of the processor. Checked on a Radeon only: 13 pictures of 6 tracks differ from those of 3.3
         by one level in at most 12 pixels, no errors of OpenGL, nothing from ASan and UBSan. Not checked with the drivers of NVIDIA, Intel and Windows
   - [ ] Textures without binding, and the layouts of the vertices read by the shader: 100 to 400 changes of them in a picture still end a bundle
-  - [ ] Seen when the X server is killed under the running game, with both renderers in 3 of about 20 races: `free(): corrupted unsorted chunks` in a thread of Mesa while the program ends.
-        The cause is not known
+  - [x] Crash when the X server is killed under the running game (`free(): corrupted unsorted chunks`, in 3 of about 20 races). It was not Mesa but our mixer: Xlib ends the program from inside, and the
+        thread of the sound card went on mixing into channels that were already freed. Forced with a delayed end and ASan: 4 of 4 races before, none of 10 with the mixer silenced first
   (indirect), textures without binding, shaders compiled to SPIR-V. Chosen by itself where the driver has it. The present one stays for others, such as the Raspberry Pi 4 with OpenGL 3.1
 - **Vulkan** with the GPU interface of SDL3, which also brings Metal for macOS and Direct3D 12 for Windows. The Pi has what it needs, but for depth clamping, which can be left out
   - [x] The shaders of the game as SPIR-V, written by the port itself (`SpirvShader`), so that it needs no compiler for shaders. All of five tracks are valid for `spirv-val`, and the 71

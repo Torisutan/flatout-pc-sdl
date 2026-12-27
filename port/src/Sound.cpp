@@ -202,6 +202,13 @@ static void MixChannel(Channel &channel, float *buffer, int count)
 
 // Fills the buffer with samples for two sides, from -1 to 1
 static std::atomic<bool> s_hasFocus(true);
+static bool s_ended;
+// The program can end at any time, as when the connection to the X server breaks. The thread of the device goes on until the last moment and must not mix what is being cleared away
+static void EndMixing()
+{
+	LOCK();
+	s_ended = true;
+}
 void SetSoundFocus(bool focus) { s_hasFocus = focus; }
 
 static void Mix(float *buffer, int count)
@@ -210,7 +217,7 @@ static void Mix(float *buffer, int count)
 	std::fill(buffer, buffer + count * 2, 0.0f);
 	for (Channel &channel : s_channels)
 	{
-		if (channel.m_sample && !channel.m_paused)
+		if (channel.m_sample && !channel.m_paused && !s_ended)
 			MixChannel(channel, buffer, count);
 	}
 	for (int i = 0; i < count * 2; i++)
@@ -475,6 +482,8 @@ signed char FSOUND_Init(int mixRate, int, unsigned int)
 {
 	s_mixRate = mixRate;
 	s_lastClock = GetClock();
+	static const int registered = atexit(EndMixing);	// so late that it comes before the destructors of everything that is mixed
+	(void)registered;
 	s_hasDevice = !IsReplay() && s_output && OpenSoundDevice(mixRate, Mix, s_driver);
 	const char *file = getenv("FO_SOUND");		// a replay writes what it plays as 32-bit floats for two sides
 	if (file && !s_hasDevice)

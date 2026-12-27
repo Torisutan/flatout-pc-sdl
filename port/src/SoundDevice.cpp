@@ -10,7 +10,7 @@ static MixFunction s_mix;
 
 static void SDLCALL Fill(void *, SDL_AudioStream *stream, int needed, int)
 {
-	static std::vector<float> buffer;
+	static std::vector<float> &buffer = *new std::vector<float>;	// this thread also runs while the program ends
 	int count = needed / (2 * (int)sizeof(float));
 	if (count <= 0)
 		return;
