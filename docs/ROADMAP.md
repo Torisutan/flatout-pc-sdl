@@ -228,7 +228,8 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
   - [x] Cars and other models with 20 instead of 36 bytes for a vertex, also with dents. 24 MB in a race, 17.4 in a derby
   - [x] Particles take memory only when there are some, and the scripts have no heap of their own. 22.2 MB in a race, 15.8 in a derby
   - [x] Textures are in the file as well. The derby runs in the emulator with only the memory of a PSP-1000: a heap of 18.6 MB, of which it takes 15.2
-  - [ ] From 21.5 to 18.6 MB for a race on a PSP-1000
+  - [x] Sounds and the table of what can be seen from where are in a second file (`data.tmp`), 0.6 MB of sounds stay in memory. 19.9 MB in a race, 13.8 in a derby
+  - [ ] From 19.9 to 18.7 MB for a race on a PSP-1000
   - [ ] The second processor (Media Engine) for the sound mixer first, then perhaps for the preparation of a picture, with https://github.com/mcidclan/psp-media-engine-custom-core (MIT, its author has to be
         named). It has its own cache and can't call the system. Without it, everything has to go on working on the main one
   - [ ] Fewer triangles: with a quarter of the draw distance (the standard there now) a picture of a race has about 110000 in 520 draws instead of 210000 in 1560, still too many by about five times

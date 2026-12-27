@@ -124,6 +124,9 @@ struct VisibilitySet
 	void *m_unkC;				// +0x0C
 	void *m_unk10;				// +0x10
 	unsigned char *m_bits;		// +0x14
+#ifdef __PSP__
+	unsigned int m_bitsPlace, m_bitsSize;	// port: in GetDataFile when m_bits is NULL
+#endif
 	int m_unk18[6];				// +0x18
 	Vector3 m_min;				// +0x30
 	Vector3 m_max;				// +0x3C

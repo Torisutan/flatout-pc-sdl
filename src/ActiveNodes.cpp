@@ -6,6 +6,9 @@
 #include "TrackNodes.h"
 #include "VectorTools.h"
 #include "shadows.h"	// port
+#ifdef __PSP__
+#include "tempfile.h"
+#endif
 
 VisibleSector **g_visibleSectors;
 
@@ -32,6 +35,10 @@ ActiveNodes::ActiveNodes()
 // name: inferred - destructor
 ActiveNodes::~ActiveNodes()
 {
+#ifdef __PSP__	// port
+	if (m_visibility && !m_visibility->m_bits)
+		GetDataFile().Remove(m_visibility->m_bitsPlace, m_visibility->m_bitsSize);
+#endif
 	free(m_visibility);
 	free(m_visibleSectors);
 	free(m_sectors.m_sectors);
@@ -58,6 +65,21 @@ void ActiveNodes::LoadVisibility(const char *name)
 		data += sizeof(VisibilitySet);
 		file.Read(data, size);
 		file.Close();
+#ifdef __PSP__	// port: most of it are the bits at the end, and one row of them is needed at a time
+		const unsigned int bitsStart = ((const unsigned int *)data)[5];
+		unsigned int place = TempFile::NOWHERE;
+		bool isLast = bitsStart < (unsigned int)size;
+		for (int i = 0; i < 5; i++)
+			isLast = isLast && ((const unsigned int *)data)[i] < bitsStart;
+		if (isLast)
+			place = GetDataFile().Write(data + bitsStart, size - bitsStart);
+		if (place != TempFile::NOWHERE)
+		{
+			set = (VisibilitySet *)realloc(set, sizeof(VisibilitySet) + bitsStart);
+			m_visibility = set;
+			data = (char *)(set + 1);
+		}
+#endif
 		const unsigned int *offsets = (const unsigned int *)data;
 		set->m_rows = (short *)(data + offsets[0]);
 		set->m_columns = (short *)(data + offsets[1]);
@@ -65,6 +87,14 @@ void ActiveNodes::LoadVisibility(const char *name)
 		set->m_unkC = data + offsets[3];
 		set->m_unk10 = data + offsets[4];
 		set->m_bits = (unsigned char *)data + offsets[5];
+#ifdef __PSP__
+		if (place != TempFile::NOWHERE)
+		{
+			set->m_bits = NULL;
+			set->m_bitsPlace = place;
+			set->m_bitsSize = size - bitsStart;
+		}
+#endif
 		memcpy(set->m_unk18, offsets + 6, sizeof(VisibilitySet) - offsetof(VisibilitySet, m_unk18));
 		m_numSectorBits = (m_visibility->m_numSectors + 7) & ~7;
 	}

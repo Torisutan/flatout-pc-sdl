@@ -10,8 +10,9 @@ class SoundSource
 public:
 	virtual ~SoundSource() {}
 	virtual void Get(unsigned int position, int &left, int &right) = 0;
-	// The samples that lie in memory from there on, every step-th one. The number of them, 0: use Get. They stay until the next call
-	virtual unsigned int GetRun(unsigned int, const short *&, const short *&, int &) { return 0; }
+	// The samples that lie in memory from there on, every step-th one. The number of them, 0: use Get. They stay until the next call.
+	// Not needed: only the number counts
+	virtual unsigned int GetRun(unsigned int, const short *&, const short *&, int &, bool isNeeded = true) { return 0; }
 
 	unsigned int m_length = 0;		// samples
 	unsigned int m_loopStart = 0, m_loopEnd = 0;	// the sample behind the last one

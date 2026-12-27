@@ -1,6 +1,9 @@
 // File name: inferred, see SectorTree.h.
 #include "File.h"
 #include "SectorTree.h"
+#ifdef __PSP__
+#include "tempfile.h"
+#endif
 
 // port: a box and a group as they stand in the file, with 32 bits in the place of the pointer
 struct SectorBoxData
@@ -114,16 +117,36 @@ void GetVisibleSectors(const VisibilitySet *set, int cell, unsigned int *visible
 	if (set->m_rows[cell] == -1)
 		return;
 	int row = set->m_rows[cell] * set->m_rowSize;
+	const unsigned char *bits = set->m_bits;
+#ifdef __PSP__	// port: only this row comes into memory
+	unsigned char *read = NULL;
+	if (!bits)
+	{
+		unsigned int start = row >> 3, size = ((row + set->m_rowSize + 7) >> 3) - start;
+		read = (unsigned char *)malloc(size);
+		if (!read || !GetDataFile().Read(set->m_bitsPlace + start, read, size))
+		{
+			free(read);
+			memset(visible, 0xFF, (numSectors + 7) >> 3);
+			return;
+		}
+		bits = read;
+		row &= 7;
+	}
+#endif
 	for (int i = 0; i < numSectors; i++)
 	{
 		int column = set->m_columns[i];
 		if (column >= 0)
 		{
 			int bit = column + row;
-			if (set->m_bits[bit >> 3] & (1 << (bit & 7)))
+			if (bits[bit >> 3] & (1 << (bit & 7)))
 				visible[i >> 5] |= 1 << (i & 31);
 		}
 	}
+#ifdef __PSP__
+	free(read);
+#endif
 }
 
 // FUNCTION: FLATOUT 0x004d19b0

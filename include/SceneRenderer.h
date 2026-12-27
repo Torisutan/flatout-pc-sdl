@@ -27,7 +27,11 @@ struct VisibleList
 {
 	VisibleList()
 	{
+#ifdef __PSP__
+		const int size = 8192 * sizeof(VisibleSector);
+#else
 		const int size = 32768 * sizeof(VisibleSector);	// port: 0x10000 in the original, for 8192
+#endif
 		char *memory = (char *)malloc(size);
 		m_limit = memory + size;
 		m_begin = memory;

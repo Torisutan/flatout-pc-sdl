@@ -5,6 +5,10 @@
 #include "SoundData.h"
 #define STB_VORBIS_HEADER_ONLY
 #include "stb_vorbis.c"
+#ifdef __PSP__
+#include <mutex>
+#include "tempfile.h"
+#endif
 
 static unsigned int Read32(const unsigned char *data) { return data[0] | data[1] << 8 | data[2] << 16 | (unsigned int)data[3] << 24; }
 static unsigned int Read16(const unsigned char *data) { return data[0] | data[1] << 8; }
@@ -24,7 +28,7 @@ public:
 		left = m_samples[position * m_channels];
 		right = m_channels == 2 ? m_samples[position * 2 + 1] : left;
 	}
-	unsigned int GetRun(unsigned int position, const short *&left, const short *&right, int &step) override
+	unsigned int GetRun(unsigned int position, const short *&left, const short *&right, int &step, bool isNeeded) override
 	{
 		unsigned int count = m_samples.size() / m_channels;
 		if (position >= count)
@@ -59,10 +63,11 @@ public:
 		left = block.m_samples[0][position % BLOCK_SAMPLES];
 		right = block.m_samples[m_channels - 1][position % BLOCK_SAMPLES];
 	}
-	unsigned int GetRun(unsigned int position, const short *&left, const short *&right, int &step) override
+	unsigned int GetRun(unsigned int position, const short *&left, const short *&right, int &step, bool isNeeded) override
 	{
 		int a, b;
-		Get(position, a, b);
+		if (isNeeded)
+			Get(position, a, b);
 		const Block &block = m_blocks[position / BLOCK_SAMPLES & 1];
 		left = block.m_samples[0] + position % BLOCK_SAMPLES;
 		right = block.m_samples[m_channels - 1] + position % BLOCK_SAMPLES;
@@ -73,6 +78,7 @@ public:
 	const unsigned char *m_data;
 
 protected:
+	virtual const unsigned char *GetBlock(unsigned int number) { return m_data + number * BLOCK_SIZE * m_channels; }
 	static void Advance(int code, int &sample, int &index)
 	{
 		int step = s_steps[index], change = step >> 3;
@@ -88,7 +94,12 @@ private:
 
 	void Decode(Block &block, unsigned int number)
 	{
-		const unsigned char *data = m_data + number * BLOCK_SIZE * m_channels;
+		const unsigned char *data = GetBlock(number);
+		if (!data)
+		{
+			memset(block.m_samples, 0, sizeof(block.m_samples));
+			return;
+		}
 		block.m_number = number;
 		for (int side = 0; side < m_channels; side++)
 		{
@@ -109,6 +120,63 @@ private:
 };
 
 #ifdef INTEGER_SOUND
+#ifdef __PSP__
+// All sounds of a race take 1.8 MB, but few are heard at a time. So they are in a file, and only the parts that were heard last are in memory
+class SoundPages
+{
+public:
+	enum { SIZE = 32 * 2 * 36, COUNT = 256 };	// whole blocks, for one and for two sides
+	// NULL: it cannot be read. The number is where the source remembers the page
+	const unsigned char *Get(short &number, unsigned int place, unsigned int size)
+	{
+		std::lock_guard<std::mutex> lock(m_mutex);
+		if (number < 0)
+		{
+			int oldest = 0;
+			for (int i = 0; i < COUNT; i++)
+			{
+				if (!m_pages[i].m_memory && (m_pages[i].m_memory = (unsigned char *)malloc(SIZE)))
+				{
+					oldest = i;
+					break;
+				}
+				if (m_pages[i].m_memory && (!m_pages[oldest].m_memory || m_pages[i].m_time < m_pages[oldest].m_time))
+					oldest = i;
+			}
+			Page &page = m_pages[oldest];
+			if (!page.m_memory)
+				return NULL;
+			if (page.m_owner)
+				*page.m_owner = -1;
+			page.m_owner = NULL;
+			page.m_time = 0;
+			if (!GetDataFile().Read(place, page.m_memory, size))
+				return NULL;
+			page.m_owner = &number;
+			number = oldest;
+		}
+		m_pages[number].m_time = ++m_time;
+		return m_pages[number].m_memory;
+	}
+	void Forget(short &number)
+	{
+		std::lock_guard<std::mutex> lock(m_mutex);
+		if (number < 0)
+			return;
+		m_pages[number].m_owner = NULL;
+		m_pages[number].m_time = 0;
+		number = -1;
+	}
+
+private:
+	struct Page { unsigned char *m_memory; short *m_owner; unsigned int m_time; };
+	Page m_pages[COUNT] = {};
+	unsigned int m_time = 0;
+	std::mutex m_mutex;
+};
+static SoundPages s_soundPages;
+#endif
+
 // A WAV file packed in the same way, to a quarter of its size
 class PackedSource : public AdpcmSource
 {
@@ -129,7 +197,38 @@ public:
 				Encode(wave, block, side, indices[side]);
 		}
 		m_data = m_packed.data();
+#ifdef __PSP__
+		m_size = m_packed.size();
+		if (m_size > SoundPages::SIZE)
+			m_place = GetDataFile().Write(m_data, m_size);
+		if (m_place != TempFile::NOWHERE)
+		{
+			std::vector<unsigned char>().swap(m_packed);
+			m_pages.assign((m_size + SoundPages::SIZE - 1) / SoundPages::SIZE, -1);
+		}
+#endif
 	}
+#ifdef __PSP__
+	~PackedSource()
+	{
+		if (m_place == TempFile::NOWHERE)
+			return;
+		for (short &page : m_pages)
+			s_soundPages.Forget(page);
+		GetDataFile().Remove(m_place, m_size);
+	}
+	const unsigned char *GetBlock(unsigned int number) override
+	{
+		if (m_place == TempFile::NOWHERE)
+			return AdpcmSource::GetBlock(number);
+		unsigned int start = number * BLOCK_SIZE * m_channels, page = start / SoundPages::SIZE;
+		const unsigned char *data = s_soundPages.Get(m_pages[page], m_place + page * SoundPages::SIZE, std::min<unsigned int>(SoundPages::SIZE, m_size - page * SoundPages::SIZE));
+		return data ? data + start % SoundPages::SIZE : NULL;
+	}
+
+	unsigned int m_place = TempFile::NOWHERE, m_size = 0;
+	std::vector<short> m_pages;
+#endif
 
 private:
 	void Encode(const WaveSource &wave, unsigned int block, int side, int &index)
@@ -271,7 +370,7 @@ public:
 		left = sample[0];
 		right = sample[1];
 	}
-	unsigned int GetRun(unsigned int position, const short *&left, const short *&right, int &step) override
+	unsigned int GetRun(unsigned int position, const short *&left, const short *&right, int &step, bool isNeeded) override
 	{
 		int a, b;
 		Get(position, a, b);

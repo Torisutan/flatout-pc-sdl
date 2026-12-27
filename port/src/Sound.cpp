@@ -248,7 +248,7 @@ static void MixChannel(Channel &channel, int *buffer, int count)
 		bool isSilent = !level[0] && !level[1];
 		const short *left, *right;
 		int stride;
-		unsigned int run = std::min(source.GetRun(position, left, right, stride), end - position);
+		unsigned int run = std::min(source.GetRun(position, left, right, stride, !isSilent), end - position);
 		if (run >= 2)
 		{
 			// up to the last one that still has a neighbour, but not further than the time can count here

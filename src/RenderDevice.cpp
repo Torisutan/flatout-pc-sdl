@@ -1598,7 +1598,7 @@ void RenderDevice::CreateDynamicBuffers()
 		g_dynamicIndices = new IndexBuffer(0x10000, D3DUSAGE_DYNAMIC | D3DUSAGE_WRITEONLY, D3DPOOL_DEFAULT);
 	if (!g_dynamicVertexBuffers.GetCount())
 #ifdef __PSP__
-		g_dynamicVertexBuffers.Add(new VertexBuffer(D3DFVF_XYZ | D3DFVF_NORMAL | D3DFVF_TEX1, 32, 0x2000, D3DUSAGE_DYNAMIC | D3DUSAGE_WRITEONLY, D3DPOOL_DEFAULT));	// port: little memory, it grows
+		g_dynamicVertexBuffers.Add(new VertexBuffer(D3DFVF_XYZ | D3DFVF_NORMAL | D3DFVF_TEX1, 32, 0x1000, D3DUSAGE_DYNAMIC | D3DUSAGE_WRITEONLY, D3DPOOL_DEFAULT));	// port: little memory, it grows
 #else
 		g_dynamicVertexBuffers.Add(new VertexBuffer(D3DFVF_XYZ | D3DFVF_NORMAL | D3DFVF_TEX1, 32, 0x8000, D3DUSAGE_DYNAMIC | D3DUSAGE_WRITEONLY, D3DPOOL_DEFAULT));
 #endif

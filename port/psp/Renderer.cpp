@@ -14,6 +14,7 @@
 #include <map>
 #include <vector>
 #include "pspvertices.h"
+#include "tempfile.h"
 #include "../src/NullDevice.h"
 #include "../src/Pictures.h"
 #include "../src/Port.h"
@@ -56,61 +57,14 @@ public:
 		unsigned int m_picture = 0;		// the last one that it was in
 		Piece *m_before = NULL, *m_next = NULL;		// drawn before and after it, when it is in memory
 	};
-	enum { NOWHERE = 0xFFFFFFFF, SMALLEST = 64 << 10, BUDGET = 1 << 20 };
+	enum { NOWHERE = TempFile::NOWHERE, SMALLEST = 64 << 10, BUDGET = 1 << 20 };
 
 	// Returns the place in the file, NOWHERE when it has to stay in memory
 	UINT Write(const std::vector<char> &data, UINT smallest = SMALLEST)
 	{
-		if (data.size() < smallest || m_isBroken)
+		if (data.size() < smallest)
 			return NOWHERE;
-		// The first gap that is large enough, or the end
-		const UINT size = (data.size() + 63) & ~63;
-		std::map<UINT, UINT>::iterator gap = m_gaps.begin();
-		while (gap != m_gaps.end() && gap->second < size)
-			++gap;
-		const UINT place = gap != m_gaps.end() ? gap->first : m_end;
-		if (m_file < 0)
-			m_file = sceIoOpen("track.tmp", PSP_O_RDWR | PSP_O_CREAT | PSP_O_TRUNC, 0666);
-		if (m_file < 0 || sceIoLseek32(m_file, place, PSP_SEEK_SET) != (int)place || sceIoWrite(m_file, data.data(), data.size()) != (int)data.size())
-		{
-			fprintf(stderr, "track.tmp cannot be written, the track stays in memory\n");
-			m_isBroken = true;
-			return NOWHERE;
-		}
-		if (gap == m_gaps.end())
-			m_end += size;
-		else
-		{
-			if (gap->second > size)
-				m_gaps[place + size] = gap->second - size;
-			m_gaps.erase(place);
-		}
-		return place;
-	}
-	void Remove(UINT place, UINT size)
-	{
-		size = (size + 63) & ~63;
-		std::map<UINT, UINT>::iterator next = m_gaps.lower_bound(place);
-		if (next != m_gaps.end() && next->first == place + size)
-		{
-			size += next->second;
-			next = m_gaps.erase(next);
-		}
-		if (next != m_gaps.begin())
-		{
-			std::map<UINT, UINT>::iterator before = next;
-			--before;
-			if (before->first + before->second == place)
-			{
-				place = before->first;
-				size += before->second;
-				m_gaps.erase(before);
-			}
-		}
-		if (place + size == m_end)
-			m_end = place;
-		else
-			m_gaps[place] = size;
+		return GetTrackFile().Write(data.data(), data.size());
 	}
 	// True: it was read from the file again
 	bool Use(Piece &piece)
@@ -124,13 +78,7 @@ public:
 				Drop(*m_oldest);
 			if (!piece.m_memory)
 				return false;
-			int size = -1;
-			for (int i = 0; i < 3 && size != (int)piece.m_size; i++)
-			{
-				sceIoLseek32(m_file, piece.m_offset, PSP_SEEK_SET);
-				size = sceIoRead(m_file, piece.m_memory, piece.m_size);
-			}
-			if (size != (int)piece.m_size)
+			if (!GetTrackFile().Read(piece.m_offset, piece.m_memory, piece.m_size))
 			{
 				free(piece.m_memory);
 				piece.m_memory = NULL;
@@ -178,10 +126,7 @@ private:
 		(piece.m_before ? piece.m_before->m_next : m_oldest) = piece.m_next;
 		(piece.m_next ? piece.m_next->m_before : m_newest) = piece.m_before;
 	}
-	SceUID m_file = -1;
-	bool m_isBroken = false;
-	UINT m_end = 0, m_used = 0, m_inPicture = 0, m_budget = BUDGET;
-	std::map<UINT, UINT> m_gaps;	// in the file, by their start
+	UINT m_used = 0, m_inPicture = 0, m_budget = BUDGET;
 	unsigned int m_picture = 1;
 	Piece *m_oldest = NULL, *m_newest = NULL;
 } s_pages;
@@ -193,7 +138,7 @@ template <class T> struct Buffer : MemoryBuffer<T>
 	{
 		Flush();
 		if (m_place != PageFile::NOWHERE)
-			s_pages.Remove(m_place, m_placeSize);
+			GetTrackFile().Remove(m_place, m_placeSize);
 	}
 	HRESULT Lock(UINT offset, UINT size, void **data, DWORD flags)
 	{
@@ -426,7 +371,7 @@ struct Texture : MemoryTexture
 		if (!m_piece.m_size)
 			return;
 		s_pages.Drop(m_piece);
-		s_pages.Remove(m_piece.m_offset, m_piece.m_size);
+		GetTrackFile().Remove(m_piece.m_offset, m_piece.m_size);
 		m_piece.m_size = 0;
 	}
 	// The memory that the game fills is larger than what the chip gets, so only one texture at a time has it
