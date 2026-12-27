@@ -49,17 +49,9 @@ struct Contact
 // name: inferred - vertex of a model that 0x42ffa0 and 0x430140 write; the colour is there when the format has the flag 0x40 (D3DFVF_DIFFUSE)
 struct PartVertex
 {
-#ifdef __PSP__	// port: the end of a vertex in the order of its chip, see pspvertices.h
-	static PartVertex *GetFirst(const DrawCall *shape) { return (PartVertex *)(shape->m_memory + shape->m_vertexSize - sizeof(PartVertex)); }
-	unsigned int m_color;	// only there when the format has it
-	Vector3 m_normal;
-	Vector3 m_position;
-#else
-	static PartVertex *GetFirst(const DrawCall *shape) { return (PartVertex *)shape->m_memory; }
 	Vector3 m_position;		// +0x00
 	Vector3 m_normal;		// +0x0C
 	unsigned int m_color;	// +0x18
-#endif
 };
 
 // name: inferred - what the file of the car holds for each vertex, read in 0x42fc10
@@ -153,7 +145,7 @@ public:
 #ifdef __PSP__
 		if (m_isInBuffer)
 		{
-			KeptVerticesChanged(m_shape->m_memory, m_shape->m_numVertices * m_shape->m_vertexSize);
+			KeptVerticesChanged(m_shape->m_memory, m_shape->m_numVertices * GetKeptSize(m_shape->m_format));
 			return;
 		}
 #endif
@@ -173,7 +165,7 @@ public:
 	float m_strengthScale;	// +0x20
 	float m_unk24;			// +0x24
 	int m_numDistant;		// port
-	bool m_isInBuffer;		// port: the vertices are those of the vertex buffer
+	bool m_isInBuffer;		// port: the vertices are those of the vertex buffer, see pspvertices.h
 	DrawCall *m_distant[2];	// port
 };
 

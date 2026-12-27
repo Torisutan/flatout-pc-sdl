@@ -240,8 +240,19 @@ void ObjectPart::Reset()
 	m_damaged = 0;
 	PartPoint *point = m_points;
 	SetChanged();
-	PartVertex *vertex = PartVertex::GetFirst(m_shape);	// port
+	PartVertex *vertex = (PartVertex *)m_shape->m_memory;
 	unsigned int stride = m_shape->m_vertexSize / sizeof(float);
+#ifdef __PSP__	// port
+	if (m_isInBuffer)
+	{
+		for (int i = 0; i < m_numPoints; i++, point++)
+		{
+			point->m_damage = 0;
+			PutKeptVertex(m_shape->m_memory, i, m_shape->m_format, &point->GetPosition().x, &point->m_normal.Unpack().x, 0xFFFFFF);
+		}
+	}
+	else
+#endif
 	if (m_shape->m_format & 0x40)
 	{
 		for (int i = 0; i < m_numPoints; i++, point++)
@@ -304,7 +315,7 @@ int ObjectPart::Damage(const Array<Contact> &contacts)
 	}
 	PartPoint *point = m_points;
 	int hasColor = m_shape->m_format & 0x40;
-	PartVertex *vertex = PartVertex::GetFirst(m_shape);	// port
+	PartVertex *vertex = (PartVertex *)m_shape->m_memory;
 	unsigned int stride = m_shape->m_vertexSize / sizeof(float);
 	int changed = 0;
 	for (int i = 0; i < m_numPoints; i++, point++)
@@ -362,16 +373,30 @@ int ObjectPart::Damage(const Array<Contact> &contacts)
 			allDamage |= packedDamage;
 			point->m_damage = packedDamage;
 			float rest = 1.0f - damage;
+#ifdef __PSP__	// port
+			if (!m_isInBuffer)
+#endif
 			vertex->m_position = Vector3(position.x + way.x * damage, position.y + way.y * damage, position.z + way.z * damage);
 			float x = (point->m_normal.m_x * rest + point->m_crushedNormal.m_x * damage) * (1.0f / 1023.0f);
 			float y = (point->m_normal.m_y * rest + point->m_crushedNormal.m_y * damage) * (1.0f / 1023.0f);
 			float z = (point->m_normal.m_z * rest + point->m_crushedNormal.m_z * damage) * (1.0f / 511.0f);
 			float length = FastInverseSqrt(x * x + y * y + z * z);
-			vertex->m_normal.x = x * length;
-			vertex->m_normal.y = y * length;
-			vertex->m_normal.z = z * length;
-			if (hasColor)
-				vertex->m_color = packedDamage > 8 ? 0xFFFFFFFF : 0xFFFFFF;
+#ifdef __PSP__	// port
+			if (m_isInBuffer)
+			{
+				Vector3 place(position.x + way.x * damage, position.y + way.y * damage, position.z + way.z * damage);
+				Vector3 normal(x * length, y * length, z * length);
+				PutKeptVertex(m_shape->m_memory, i, m_shape->m_format, &place.x, &normal.x, packedDamage > 8 ? 0xFFFFFFFF : 0xFFFFFF);
+			}
+			else
+#endif
+			{
+				vertex->m_normal.x = x * length;
+				vertex->m_normal.y = y * length;
+				vertex->m_normal.z = z * length;
+				if (hasColor)
+					vertex->m_color = packedDamage > 8 ? 0xFFFFFFFF : 0xFFFFFF;
+			}
 			changed = 1;
 		}
 		vertex = (PartVertex *)((float *)vertex + stride);

@@ -1,7 +1,8 @@
 // The picture on the PSP. Its graphics chip has no shaders, but those of the game only do a few things: a color per vertex or light from above and from
 // the sun, times a texture, sometimes doubled. The chip can do this by itself, so each shader is reduced to which of these it does.
 //
-// The vertices stay where the game puts them and only change their order there: the chip wants the position last.
+// What the game fills only once is packed: models, and the track, which goes into a file. Other vertices stay where the game puts them and only change
+// their order there: the chip wants the position last.
 #include <pspgu.h>
 #include <pspge.h>
 #include <pspdisplay.h>
@@ -12,6 +13,7 @@
 #include <malloc.h>
 #include <map>
 #include <vector>
+#include "pspvertices.h"
 #include "../src/NullDevice.h"
 #include "../src/Pictures.h"
 #include "../src/Port.h"
@@ -234,6 +236,7 @@ struct VertexBuffer : Buffer<IDirect3DVertexBuffer9>
 	std::map<unsigned long long, PageFile::Piece> m_pieces;		// by the first vertex and their number
 	static VertexBuffer *s_filling;
 	bool m_isDynamic, m_isShort = false;
+	bool m_isKept = false, m_canBeKept = false;		// see KeepVertices
 	DWORD m_format;
 	float m_scale = 1.0f, m_start[3] = {}, m_coordinateScale = 1.0f, m_coordinateStart[2] = {}, m_secondScale = 1.0f;	// of short vertices
 };
@@ -553,13 +556,51 @@ Layout ReadLayout(const VertexDeclaration &declaration)
 
 // What never changes gets 16 instead of 24 to 40 bytes for each vertex, with whole numbers for coordinates and position. False: it cannot.
 // The coordinates in the light map go as a normal, from which the chip can make coordinates as well. The real normal is only for the shine of wet ground
-enum { SHORT_VERTEX = 16 };
 struct ShortVertex { unsigned short m_u, m_v; unsigned int m_color; short m_position[4]; };
 struct ShortLitVertex { unsigned short m_u, m_v; short m_second[3], m_position[3]; };
+// Models have a normal and no light map: KeptVertex and KeptPlainVertex
+bool IsModel(const Layout &layout) { return layout.m_second < 0 && layout.m_normal >= 0; }
+int GetShortSize(const Layout &layout) { return !IsModel(layout) ? 16 : layout.m_color >= 0 ? sizeof(KeptVertex) : sizeof(KeptPlainVertex); }
+int GetShortFormat(const Layout &layout)
+{
+	return GU_TEXTURE_16BIT | GU_VERTEX_16BIT | GU_TRANSFORM_3D | (layout.m_second >= 0 ? GU_NORMAL_16BIT : (layout.m_normal >= 0 ? GU_NORMAL_8BIT : 0) | (layout.m_color >= 0 ? GU_COLOR_8888 : 0));
+}
+int GetShortPosition(const Layout &layout) { return layout.m_second >= 0 ? 10 : !IsModel(layout) ? 8 : layout.m_color >= 0 ? 12 : 8; }
+void PackVertex(const VertexBuffer &buffer, const Layout &layout, const char *source, char *out)
+{
+	char from[64];
+	memcpy(from, source, layout.m_size);
+	const float *coordinates = (const float *)(from + layout.m_coordinate), *position = (const float *)(from + layout.m_position);
+	unsigned short number[2];
+	for (int k = 0; k < 2; k++)
+		number[k] = (unsigned short)max(0.0f, min(65535.0f, (coordinates[k] - buffer.m_coordinateStart[k]) / buffer.m_coordinateScale * 32768.0f));
+	short place[3];
+	for (int k = 0; k < 3; k++)
+		place[k] = (short)max(-32767L, min(32767L, lrintf((position[k] - buffer.m_start[k]) / buffer.m_scale * 32768.0f)));
+	if (layout.m_second >= 0)
+	{
+		const float *second = (const float *)(from + layout.m_second);
+		*(ShortLitVertex *)out = { number[0], number[1], { (short)lrintf(second[0] / buffer.m_secondScale * 32767.0f), (short)lrintf(second[1] / buffer.m_secondScale * 32767.0f), 0 }, { place[0], place[1], place[2] } };
+		return;
+	}
+	unsigned int color = layout.m_color >= 0 ? SwapColor(*(const unsigned int *)(from + layout.m_color)) : 0;
+	if (!IsModel(layout))
+	{
+		*(ShortVertex *)out = { number[0], number[1], color, { place[0], place[1], place[2], 0 } };
+		return;
+	}
+	signed char normal[3];
+	for (int k = 0; k < 3; k++)
+		normal[k] = (signed char)ToKept(((const float *)(from + layout.m_normal))[k], 127.0f, 127);
+	if (layout.m_color >= 0)
+		*(KeptVertex *)out = { number[0], number[1], color, { normal[0], normal[1], normal[2], 0 }, { place[0], place[1], place[2], 0 } };
+	else
+		*(KeptPlainVertex *)out = { number[0], number[1], { normal[0], normal[1], normal[2], 0 }, { place[0], place[1], place[2] } };
+}
 bool PackVertices(VertexBuffer &buffer, const Layout &layout)
 {
 	UINT count = buffer.m_memory.size() / layout.m_size;
-	if (buffer.m_isDynamic || layout.m_coordinate < 0 || (layout.m_second < 0 && (layout.m_color < 0 || layout.m_normal >= 0)) || buffer.m_changedFrom || !count)
+	if (buffer.m_isDynamic || layout.m_coordinate < 0 || (layout.m_second < 0 && layout.m_color < 0 && layout.m_normal < 0) || buffer.m_changedFrom || !count)
 		return false;
 	const char *vertices = buffer.m_memory.data();
 	float least[5], most[5], farthest = 0.001f;
@@ -592,31 +633,28 @@ bool PackVertices(VertexBuffer &buffer, const Layout &layout)
 		buffer.m_scale = k ? max(buffer.m_scale, most[k] - least[k]) : max(most[k] - least[k], 0.001f);
 	}
 	buffer.m_scale *= 0.5f * (32768.0f / 32767.0f);
-	char *out = buffer.m_memory.data();
-	for (UINT i = 0; i < count; i++, out += SHORT_VERTEX)
+	bool isNear = IsModel(layout);
+	for (int k = 0; k < 3; k++)
+		isNear &= max(-least[k], most[k]) < KEPT_SCALE - 1;
+	if (isNear)
 	{
-		char from[64];
-		memcpy(from, vertices + i * layout.m_size, layout.m_size);
-		const float *coordinates = (const float *)(from + layout.m_coordinate), *position = (const float *)(from + layout.m_position);
-		unsigned short u = (unsigned short)((coordinates[0] - first[0]) / buffer.m_coordinateScale * 32768.0f), v = (unsigned short)((coordinates[1] - first[1]) / buffer.m_coordinateScale * 32768.0f);
-		short place[3];
-		for (int k = 0; k < 3; k++)
-			place[k] = (short)lrintf((position[k] - buffer.m_start[k]) / buffer.m_scale * 32768.0f);
-		if (layout.m_second >= 0)
-		{
-			const float *second = (const float *)(from + layout.m_second);
-			*(ShortLitVertex *)out = { u, v, { (short)lrintf(second[0] / farthest * 32767.0f), (short)lrintf(second[1] / farthest * 32767.0f), 0 }, { place[0], place[1], place[2] } };
-		}
-		else
-			*(ShortVertex *)out = { u, v, SwapColor(*(const unsigned int *)(from + layout.m_color)), { place[0], place[1], place[2], 0 } };
+		// All with the same scale, for the dents
+		buffer.m_scale = KEPT_SCALE;
+		buffer.m_start[0] = buffer.m_start[1] = buffer.m_start[2] = 0.0f;
 	}
-	std::vector<char>(buffer.m_memory.begin(), buffer.m_memory.begin() + count * SHORT_VERTEX).swap(buffer.m_memory);
+	buffer.m_canBeKept = isNear;
+	const int size = GetShortSize(layout);
+	char *out = buffer.m_memory.data();
+	for (UINT i = 0; i < count; i++, out += size)
+		PackVertex(buffer, layout, vertices + i * layout.m_size, out);
+	std::vector<char>(buffer.m_memory.begin(), buffer.m_memory.begin() + count * size).swap(buffer.m_memory);
 	buffer.m_isShort = true;
 	buffer.m_changedFrom = ~0u;
 	buffer.m_changedTo = 0;
 	s_counts.m_converted += count;
 	sceKernelDcacheWritebackRange(buffer.m_memory.data(), buffer.m_memory.size());
-	buffer.PutAway();
+	if (!isNear)
+		buffer.PutAway();		// a model waits until it is drawn, see KeepVertices
 	return true;
 }
 Layout ReadFormat(DWORD format)
@@ -992,15 +1030,15 @@ struct GeDevice : NullDevice
 		if (m_vertices->m_isShort)
 		{
 			const unsigned short *coordinates = (const unsigned short *)vertex;
-			const short *position = (const short *)(vertex + (layout.m_second >= 0 ? 10 : 8)), *second = (const short *)(vertex + 4);
+			const short *position = (const short *)(vertex + GetShortPosition(layout)), *second = (const short *)(vertex + 4);
 			for (int i = 0; i < 2; i++)
 				corner.m_coordinates[i] = coordinates[i] / 32768.0f;
 			for (int i = 0; i < 3; i++)
 			{
 				corner.m_position[i] = position[i] / 32768.0f;
-				corner.m_normal[i] = layout.m_second >= 0 ? second[i] / 32768.0f : 0.0f;
+				corner.m_normal[i] = layout.m_second >= 0 ? second[i] / 32768.0f : IsModel(layout) ? ((const signed char *)vertex)[GetShortPosition(layout) - 4 + i] / 128.0f : 0.0f;
 			}
-			if (layout.m_second < 0)
+			if (layout.m_second < 0 && layout.m_color >= 0)
 				memcpy(&corner.m_color, vertex + 4, 4);
 		}
 		else
@@ -1031,7 +1069,7 @@ struct GeDevice : NullDevice
 			memcpy(position, vertex + (layout.m_coordinate >= 0 ? 8 : 0) + (layout.m_color >= 0 ? 4 : 0) + (layout.m_normal >= 0 ? 12 : 0), 12);
 			return;
 		}
-		const short *from = (const short *)(vertex + (layout.m_second >= 0 ? 10 : 8));
+		const short *from = (const short *)(vertex + GetShortPosition(layout));
 		for (int i = 0; i < 3; i++)
 			position[i] = from[i] * (1.0f / 32768.0f);
 	}
@@ -1297,6 +1335,8 @@ struct GeDevice : NullDevice
 			Flush();
 		if (m_vertices->m_changedFrom < m_vertices->m_changedTo)
 			PutInOrder(*m_vertices, layout);
+		if (!m_vertices->m_used && m_vertices->m_canBeKept && !m_vertices->m_isKept)
+			m_vertices->PutAway();
 		m_vertices->m_used = true;
 		UseViewport();
 		UseStates();
@@ -1336,8 +1376,8 @@ struct GeDevice : NullDevice
 			}
 			m_indices->m_used = true;
 		}
-		int size = m_vertices->m_isShort ? SHORT_VERTEX : layout.m_size;
-		int format = m_vertices->m_isShort ? GU_TEXTURE_16BIT | (layout.m_second >= 0 ? GU_NORMAL_16BIT : GU_COLOR_8888) | GU_VERTEX_16BIT | GU_TRANSFORM_3D : layout.m_type;
+		int size = m_vertices->m_isShort ? GetShortSize(layout) : layout.m_size;
+		int format = m_vertices->m_isShort ? GetShortFormat(layout) : layout.m_type;
 		const char *vertices = m_vertices->m_memory.data() + m_offset / layout.m_size * size + firstVertex * size;
 		format |= isIndexed ? GU_INDEX_16BIT : 0;
 		UINT numLarge = 0;
@@ -1433,17 +1473,27 @@ void *KeepVertices(IDirect3DVertexBuffer9 *source, DWORD format, UINT offset, co
 {
 	VertexBuffer &buffer = *(VertexBuffer *)source;
 	const Layout layout = ReadFormat(format);
-	if (!HasPicture() || buffer.m_isShort || buffer.m_isDynamic || layout.m_second >= 0 || layout.m_coordinate < 0 || layout.m_normal < 0 || offset % layout.m_size || offset + size > buffer.m_memory.size())
+	if (!HasPicture() || !IsModel(layout) || offset % layout.m_size || size % layout.m_size)
 		return NULL;
-	if (buffer.m_changedFrom < buffer.m_changedTo)
-		GeDevice::PutInOrder(buffer, layout);
-	memcpy(&buffer.m_memory[offset], vertices, size);
-	buffer.m_changedFrom = offset;
-	buffer.m_changedTo = offset + size;
-	GeDevice::PutInOrder(buffer, layout);
-	return &buffer.m_memory[offset];
+	if (VertexBuffer::s_filling == &buffer)
+		buffer.Pack();
+	const UINT first = offset / layout.m_size, count = size / layout.m_size, shortSize = GetShortSize(layout);
+	if (!buffer.m_isShort || !buffer.m_canBeKept || buffer.m_place != PageFile::NOWHERE || (first + count) * shortSize > buffer.m_memory.size())
+		return NULL;
+	char *kept = &buffer.m_memory[first * shortSize];
+	for (UINT i = 0; i < count; i++)
+		PackVertex(buffer, layout, (const char *)vertices + i * layout.m_size, kept + i * shortSize);
+	buffer.m_isKept = true;
+	KeptVerticesChanged(kept, count * shortSize);
+	return kept;
 }
 void KeptVerticesChanged(const void *vertices, UINT size) { sceKernelDcacheWritebackRange(vertices, size); }
+void GetKeptCoordinates(IDirect3DVertexBuffer9 *source, const void *vertex, float *coordinates)
+{
+	const VertexBuffer &buffer = *(const VertexBuffer *)source;
+	for (int i = 0; i < 2; i++)
+		coordinates[i] = buffer.m_coordinateStart[i] + ((const unsigned short *)vertex)[i] / 32768.0f * buffer.m_coordinateScale;
+}
 
 IDirect3DDevice9 *CreateGlDevice(HWND, const D3DPRESENT_PARAMETERS &parameters) { return new GeDevice(parameters); }
 IDirect3DDevice9 *CreateGpuDevice(const D3DPRESENT_PARAMETERS &parameters) { return CreateNullDevice(NULL, parameters); }
