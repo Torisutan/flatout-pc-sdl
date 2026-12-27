@@ -57,9 +57,21 @@ void Differential::CalculateAcceleration(float torque, float inertia)
 	{
 		m_unk44 = 0;
 		float needed = m_angularVelocity / g_scene->m_physics->m_seconds * totalInertia + rightTorque + leftTorque + torque;
+		// port: without this a wheel that the brake stops keeps a speed of 1e-45 for good, and then starts a step late
+		float scaleUp = 1.0f, scaleDown = 1.0f;
+		if (NEEDS_SCALE(needed))
+		{
+			scaleUp = SCALE_UP;
+			scaleDown = SCALE_DOWN;
+			rightTorque *= SCALE_UP;
+			leftTorque *= SCALE_UP;
+			torque *= SCALE_UP;
+			needed = m_angularVelocity * SCALE_UP / g_scene->m_physics->m_seconds * totalInertia + rightTorque + leftTorque + torque;
+			needed = needed * SCALE_DOWN * SCALE_UP;	// the original stores it here
+		}
 		leftBrake = fabsf(leftBrake);
 		rightBrake = fabsf(rightBrake);
-		if (leftBrake + rightBrake > fabsf(needed))
+		if (leftBrake + rightBrake > fabsf(needed) * scaleDown)
 		{
 			float part = -(needed / (leftBrake + rightBrake));
 			leftBrake *= part;
@@ -67,10 +79,15 @@ void Differential::CalculateAcceleration(float torque, float inertia)
 		}
 		else if (needed > 0.0f)
 		{
-			leftBrake = -leftBrake;
-			rightBrake = -rightBrake;
+			leftBrake = -(leftBrake * scaleUp);
+			rightBrake = -(rightBrake * scaleUp);
 		}
-		m_acceleration = ((rightBrake + rightTorque) + (leftBrake + leftTorque) + torque) / totalInertia;
+		else
+		{
+			leftBrake *= scaleUp;
+			rightBrake *= scaleUp;
+		}
+		m_acceleration = ((rightBrake + rightTorque) + (leftBrake + leftTorque) + torque) / totalInertia * scaleDown;
 		m_wheelAcceleration[0] = m_acceleration;
 		m_wheelAcceleration[1] = m_acceleration;
 		return;

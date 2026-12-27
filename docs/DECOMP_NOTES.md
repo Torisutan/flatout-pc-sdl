@@ -71,3 +71,4 @@ Visual C++ makes the code of the exe out of the source, gcc and clang do not. St
 |---|---|---|
 | 23 | 0x4b7c00 | `-w / delta_w` is a division and then a product in the exe (0x4b80bd, 0x4b81d5): `-1.0f / delta_w * w`. One rounding more |
 | 24 | many | The order in which three products are added: `DotLastX`, `DotLastZ` and the functions that use them |
+| 25 | 0x4309f0, 0x434ef0, 0x435ab0 | Speeds of a wheel below 1e-38: the registers of the x87 still hold them, single precision loses their bits. A wheel that the brake had stopped kept a speed of -3e-45 and started one step late, its angle was off by 0.07 from then on. The port calculates such numbers times 2^64 (`SCALE_UP`) |

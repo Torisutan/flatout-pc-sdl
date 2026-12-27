@@ -58,6 +58,12 @@ inline Extended PortPow(double x, double y) { return Extended(pow(x, y)); }
 inline Extended PortExp(double x) { return Extended(exp(x)); }
 inline Extended PortLog(double x) { return Extended(log(x)); }
 
+// The registers of the x87 also hold numbers far below 1e-38, where single precision loses its bits and then gives 0. A sum of such numbers is
+// calculated with all of them times SCALE_UP, which changes no bit, and the result times SCALE_DOWN: then it is rounded once, as when the x87 stores it
+#define SCALE_UP 18446744073709551616.0f	// 2 ^ 64
+#define SCALE_DOWN (1.0f / 18446744073709551616.0f)
+#define NEEDS_SCALE(value) (fabsf(value) < 1e-18f)
+
 // The game was built with /QIfist: a cast from float to an integer rounds to the nearest one (to the even one in the middle) and does not cut off.
 // It stores 64 bits and takes the lower ones. Every such cast in the game code goes through this type: (int)(Rounded)value. tools/rounded.py finds
 // casts that miss it, for instance after a sync with the decompilation
