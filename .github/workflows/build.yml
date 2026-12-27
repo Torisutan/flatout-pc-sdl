@@ -79,3 +79,13 @@ jobs:
           if FO_SCRIPT=none.lua build/flatout --data nowhere 2> message.txt; then echo "no error without the game"; exit 1; fi
           cat message.txt
           grep -q "Cannot open the folder" message.txt
+      - name: The math functions of the system give the same results as on Linux
+        run: |
+          c++ -O1 -fno-builtin -ffp-contract=off -o math tools/trace/math.cpp
+          ./math > math.txt
+          echo "d0d3139b86dcda66b7eaed66c248587ad0a0ed8ac8abf50e1b8ab30f1f40ee1f  math.txt" | shasum -a 256 -c
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: math-macos
+          path: math.txt

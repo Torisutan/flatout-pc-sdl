@@ -110,6 +110,10 @@ extern "C" void PortSrand(unsigned int seed);
 #define rand PortRand
 #define srand PortSrand
 
+// The order of equal elements is that of the original, port/src/Sort.cpp
+extern "C" void PortQsort(void *base, size_t count, size_t width, int (*compare)(const void *, const void *));
+#define qsort PortQsort
+
 #ifdef __cplusplus
 void PortBeforeStep();	// port/game/Replay.cpp
 struct CollisionShape;

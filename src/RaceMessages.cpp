@@ -224,8 +224,12 @@ int RaceMessages::FindNode(int connection) const
 // ReceivedMessage and not for the pointers to them that 0x4a41b0 sorts
 int RaceMessages::Compare(const void *a, const void *b)
 {
-	ReceivedMessage *first = (ReceivedMessage *)a;
-	ReceivedMessage *second = (ReceivedMessage *)b;
+	// port: with 32 bits the original reads m_order as the time by its mistake (docs/RETAIL_BUGS.md, number 17), with 64 bits it would be a part of an
+	// address. m_order decides here too, and what is left to the addresses there goes by the time and the player, as it was meant
+	ReceivedMessage *first = *(ReceivedMessage *const *)a;
+	ReceivedMessage *second = *(ReceivedMessage *const *)b;
+	if (first->m_order != second->m_order)
+		return first->m_order < second->m_order ? 1 : -1;
 	RaceMessage *firstMessage = (RaceMessage *)first->m_message;
 	RaceMessage *secondMessage = (RaceMessage *)second->m_message;
 	if (firstMessage->m_time != secondMessage->m_time)

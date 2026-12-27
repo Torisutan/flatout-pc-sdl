@@ -149,3 +149,11 @@ Bugs of the retail game (v1.1) that came up while porting. Each one gets an entr
   saying which file is to blame. It happens in the menu of the profiles, so the broken one cannot be deleted there either.
 - **Seen:** with files full of random numbers.
 - **Fix:** a profile with impossible numbers is treated like one with a wrong size. Text of script errors goes to the terminal, the original puts it together and does not show it.
+
+## 17. Messages of a network race are sorted by the wrong bytes
+
+- **Where:** `RaceMessages::Compare` 0x4a46e0, called by the sorting in 0x4a41b0.
+- **What happens:** the messages of one step should be sorted by time, player and order. The function gets pointers to the pointers of the entries, but takes them for the entries. What
+  it reads as the time is mostly the order of the message among those of its machine. When that is equal, the address in memory decides, so chance.
+- **Seen:** in the code. With 64 bits the wrong bytes would be others, and the messages of one machine could change their order.
+- **Fix:** the order comes first, as it does in the original by its mistake. For equal ones the time and the player decide, as it was meant.

@@ -167,7 +167,7 @@ static std::vector<std::string> ListFolders()
 	std::vector<std::string> steams;
 	if (const char *home = getenv("HOME"))
 	{
-		for (const char *steam : { "/.local/share/Steam", "/.steam/steam", "/.var/app/com.valvesoftware.Steam/.local/share/Steam" })
+		for (const char *steam : { "/.local/share/Steam", "/.steam/steam", "/.var/app/com.valvesoftware.Steam/.local/share/Steam", "/Library/Application Support/Steam" })
 			steams.push_back(std::string(home) + steam);
 	}
 #endif
