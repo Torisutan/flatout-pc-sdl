@@ -409,10 +409,15 @@ struct VertexBuffer : Buffer<IDirect3DVertexBuffer9>
 	{
 		unsigned long long m_key;
 		float m_least[3], m_most[3];
+		UINT m_firstGroup;		// ~0: they have not been needed yet
 		UINT m_numLarge, m_first, m_number;		// the lowest number of a vertex, and how many of them there are up to the highest
 		bool operator<(unsigned long long key) const { return m_key < key; }
 	};
 	std::vector<Box> m_boxes;		// in the order of their keys. Thousands on a track, so they must be small
+	// Around every 16 triangles of the draws that reach over the edge of the picture
+	enum { GROUP_SIZE = 16 };
+	struct Group { float m_middle[3], m_radius; };
+	std::vector<Group> m_groups;
 	static VertexBuffer *s_filling;
 	bool m_isDynamic, m_isShort = false;
 	bool m_isKept = false, m_canBeKept = false;		// see KeepVertices
@@ -1508,7 +1513,7 @@ struct GeDevice : NullDevice
 		return true;
 	}
 	// The box of the vertices is only looked for once. NULL: they cannot be read
-	const Box *FindBox(D3DPRIMITIVETYPE type, const Layout &layout, const char *vertices, int size, unsigned short *indices, bool isIndexed, UINT count, int firstVertex, UINT firstIndex)
+	Box *FindBox(D3DPRIMITIVETYPE type, const Layout &layout, const char *vertices, int size, unsigned short *indices, bool isIndexed, UINT count, int firstVertex, UINT firstIndex)
 	{
 		unsigned long long key = (unsigned long long)(isIndexed ? firstIndex + 1 : 0) << 40 ^ (unsigned long long)(unsigned int)firstVertex << 20 ^ count;
 		std::vector<Box> &boxes = m_vertices->m_boxes;
@@ -1517,6 +1522,7 @@ struct GeDevice : NullDevice
 			return &boxes[number];
 		Box box;
 		box.m_key = key;
+		box.m_firstGroup = ~0u;
 		bool isNew;
 		if (isIndexed && !FindIndices(firstIndex, firstVertex, count, indices, isNew))
 			return NULL;
@@ -1594,9 +1600,94 @@ struct GeDevice : NullDevice
 		}
 		return isInside || !box.m_numLarge ? PLACE_INSIDE : PLACE_EDGE;
 	}
-	// Puts the triangles that can stay into a list of indices and the cut ones into new vertices
-	struct Pieces { unsigned short *m_indices; char *m_vertices; UINT m_numIndices, m_numVertices; int m_format; };
-	bool Cut(D3DPRIMITIVETYPE type, const Layout &layout, const char *vertices, int size, const unsigned short *indices, UINT count, Pieces &pieces)
+	typedef VertexBuffer::Group Group;
+	enum { GROUP_SIZE = VertexBuffer::GROUP_SIZE };
+	void FindGroups(Box &box, D3DPRIMITIVETYPE type, const char *vertices, int size, int place, const unsigned short *indices, UINT count)
+	{
+		const bool isShort = m_vertices->m_isShort, isStrip = type == D3DPT_TRIANGLESTRIP;
+		std::vector<Group> &groups = m_vertices->m_groups;
+		const UINT number = (count + GROUP_SIZE - 1) / GROUP_SIZE;
+		if (groups.size() + number > groups.capacity())
+			groups.reserve(groups.size() + number + groups.size() / 8);
+		box.m_firstGroup = groups.size();
+		for (UINT start = 0; start < count; start += GROUP_SIZE)
+		{
+			const UINT num = min(count - start, (UINT)GROUP_SIZE), first = isStrip ? start : start * 3, last = isStrip ? first + num + 2 : first + num * 3;
+			float least[3], most[3], farthest = 0.0f;
+			Group group;
+			for (int pass = 0; pass < 2; pass++)
+			{
+				for (UINT i = first; i < last; i++)
+				{
+					const char *from = vertices + (indices ? indices[i] : i) * size + place;
+					float distance = 0.0f;
+					for (int k = 0; k < 3; k++)
+					{
+						const float x = isShort ? ((const short *)from)[k] * (1.0f / 32768.0f) : ((const float *)from)[k];
+						if (pass)
+							distance += (x - group.m_middle[k]) * (x - group.m_middle[k]);
+						else
+						{
+							least[k] = i > first ? min(least[k], x) : x;
+							most[k] = i > first ? max(most[k], x) : x;
+						}
+					}
+					farthest = max(farthest, distance);
+				}
+				for (int k = 0; k < 3 && !pass; k++)
+					group.m_middle[k] = (least[k] + most[k]) * 0.5f;
+			}
+			group.m_radius = sqrtf(farthest) * 1.001f;
+			groups.push_back(group);
+		}
+	}
+	// The planes for the groups: four a bit outside of the picture, the one in front, four where the chip leaves triangles out
+	struct GroupPlanes
+	{
+		enum { NUM_SEEN = 5, NUM = 9 };
+		float m_planes[NUM][5];		// the last one is the length
+
+		GroupPlanes(const float *m)
+		{
+			for (int i = 0; i < NUM; i++)
+			{
+				const int side = i < 4 ? i : i - 5;
+				float *plane = m_planes[i];
+				for (int k = 0; k < 4; k++)
+					plane[k] = i == 4 ? m[k * 4 + 2] + m[k * 4 + 3] : m[k * 4 + 3] * (i < 4 ? SEEN : LIMIT) + (side & 1 ? 1.0f : -1.0f) * m[k * 4 + (side >> 1)];
+				plane[4] = sqrtf(plane[0] * plane[0] + plane[1] * plane[1] + plane[2] * plane[2]);
+			}
+		}
+		Place Find(const Group &group) const
+		{
+			bool isInside = true;
+			for (int i = 0; i < NUM; i++)
+			{
+				const float *plane = m_planes[i];
+				const float distance = plane[0] * group.m_middle[0] + plane[1] * group.m_middle[1] + plane[2] * group.m_middle[2] + plane[3], reach = plane[4] * group.m_radius;
+				if (i < NUM_SEEN && distance < -reach)
+					return PLACE_OUTSIDE;
+				if (i >= NUM_SEEN - 1 && distance < reach)
+				{
+					isInside = false;
+					if (i >= NUM_SEEN)
+						break;
+				}
+			}
+			return isInside ? PLACE_INSIDE : PLACE_EDGE;
+		}
+	};
+	// Puts the triangles that can stay into a list of indices and the cut ones into new vertices. Groups that can stay as a whole are drawn from where they are
+	struct Pieces
+	{
+		enum { MAX_RUNS = 48 };
+		unsigned short *m_indices;
+		char *m_vertices;
+		UINT m_numIndices, m_numVertices, m_numRuns;
+		int m_format;
+		struct { UINT m_start, m_count; } m_runs[MAX_RUNS];		// in triangles
+	};
+	bool Cut(D3DPRIMITIVETYPE type, const Layout &layout, Box &box, const char *vertices, int size, const unsigned short *indices, UINT count, Pieces &pieces)
 	{
 		int newSize = (layout.m_coordinate >= 0 ? 8 : 0) + (layout.m_color >= 0 ? 4 : 0) + (layout.m_normal >= 0 || layout.m_second >= 0 ? 12 : 0) + 12;
 		UINT indexSize = (count * 6 + 63) & ~63u;
@@ -1604,7 +1695,7 @@ struct GeDevice : NullDevice
 			return false;
 		pieces.m_indices = (unsigned short *)(s_spare + s_spareUsed);
 		pieces.m_vertices = s_spare + s_spareUsed + indexSize;
-		pieces.m_numIndices = pieces.m_numVertices = 0;
+		pieces.m_numIndices = pieces.m_numVertices = pieces.m_numRuns = 0;
 		pieces.m_format = GU_VERTEX_32BITF | GU_TRANSFORM_3D | (layout.m_coordinate >= 0 ? GU_TEXTURE_32BITF : 0) | (layout.m_color >= 0 ? GU_COLOR_8888 : 0) | (layout.m_normal >= 0 || layout.m_second >= 0 ? GU_NORMAL_32BITF : 0);
 		char *out = pieces.m_vertices, *end = s_spare + SPARE_SIZE - 3 * (3 + NUM_PLANES) * 48;
 		const bool isShort = m_vertices->m_isShort;
@@ -1615,8 +1706,33 @@ struct GeDevice : NullDevice
 		UINT known[NUM_KNOWN];
 		unsigned int knownPlanes[NUM_KNOWN];
 		memset(known, 0xFF, sizeof(known));
+		// Not for parts that get dents, their vertices move
+		const bool hasGroups = !m_vertices->m_isKept && count > GROUP_SIZE / 2 && (type == D3DPT_TRIANGLESTRIP || type == D3DPT_TRIANGLELIST);
+		if (hasGroups && box.m_firstGroup == ~0u)
+			FindGroups(box, type, vertices, size, place, indices, count);
+		const GroupPlanes planes(&m_matrix.x.x);
 		for (UINT i = 0; i < count; i++)
 		{
+			if (hasGroups && i % GROUP_SIZE == 0)
+			{
+				const Place where = planes.Find(m_vertices->m_groups[box.m_firstGroup + i / GROUP_SIZE]);
+				const UINT number = min(count - i, (UINT)GROUP_SIZE);
+				const bool follows = pieces.m_numRuns && pieces.m_runs[pieces.m_numRuns - 1].m_start + pieces.m_runs[pieces.m_numRuns - 1].m_count == i;
+				if (where == PLACE_INSIDE && (follows || pieces.m_numRuns < Pieces::MAX_RUNS))
+				{
+					if (!follows)
+					{
+						pieces.m_runs[pieces.m_numRuns].m_start = i;
+						pieces.m_runs[pieces.m_numRuns++].m_count = 0;
+					}
+					pieces.m_runs[pieces.m_numRuns - 1].m_count += number;
+				}
+				if (where == PLACE_OUTSIDE || (where == PLACE_INSIDE && (follows || pieces.m_runs[pieces.m_numRuns - 1].m_start == i)))
+				{
+					i += number - 1;
+					continue;
+				}
+			}
 			UINT numbers[3] = { i * 3, i * 3 + 1, i * 3 + 2 };
 			if (type == D3DPT_TRIANGLESTRIP)
 			{
@@ -1805,17 +1921,19 @@ struct GeDevice : NullDevice
 		const char *vertices = m_vertices->m_memory.data() + m_offset / layout.m_size * size + firstVertex * size;
 		format |= isIndexed ? GU_INDEX_16BIT : 0;
 		UINT numLarge = 0;
+		Box *drawBox = NULL;
 		Place place = PLACE_INSIDE;
 		bool isInFile = m_vertices->m_place != PageFile::NOWHERE || (isIndexed && m_indices->m_place != PageFile::NOWHERE);
 		if (isInFile || (type >= D3DPT_TRIANGLELIST && !m_vertices->m_isDynamic && (m_matrix.x.w || m_matrix.y.w || m_matrix.z.w)))
 		{
 			unsigned short *list = (unsigned short *)indices;
-			const Box *box = FindBox(type, layout, vertices, size, list, isIndexed, numVertices, firstVertex, firstIndex);
+			Box *box = FindBox(type, layout, vertices, size, list, isIndexed, numVertices, firstVertex, firstIndex);
 			if (!box)
 			{
 				s_counts.m_skipped++;
 				return D3D_OK;
 			}
+			drawBox = box;
 			numLarge = box->m_numLarge;
 			if (type >= D3DPT_TRIANGLELIST)
 				place = FindPlace(*box);
@@ -1830,10 +1948,10 @@ struct GeDevice : NullDevice
 		}
 		UINT numCut = numLarge == numVertices ? count : numLarge / 3;
 		Pieces pieces;
-		if (place == PLACE_EDGE && !Cut(type, layout, vertices, size, (const unsigned short *)indices, numCut, pieces))
+		if (place == PLACE_EDGE && !Cut(type, layout, *drawBox, vertices, size, (const unsigned short *)indices, numCut, pieces))
 		{
 			Flush();
-			if (!Cut(type, layout, vertices, size, (const unsigned short *)indices, numCut, pieces))
+			if (!Cut(type, layout, *drawBox, vertices, size, (const unsigned short *)indices, numCut, pieces))
 				place = PLACE_INSIDE;
 		}
 		auto draw = [&]()
@@ -1842,6 +1960,12 @@ struct GeDevice : NullDevice
 			{
 				sceGuDrawArray(s_types[type], format, numVertices, indices, vertices);
 				return;
+			}
+			for (UINT i = 0; i < pieces.m_numRuns; i++)
+			{
+				const bool isStrip = type == D3DPT_TRIANGLESTRIP;
+				const UINT start = pieces.m_runs[i].m_start * (isStrip ? 1 : 3), number = isStrip ? pieces.m_runs[i].m_count + 2 : pieces.m_runs[i].m_count * 3;
+				sceGuDrawArray(s_types[type], format, number, indices ? (const unsigned short *)indices + start : NULL, indices ? vertices : vertices + start * size);
 			}
 			if (pieces.m_numIndices)
 				sceGuDrawArray(GU_TRIANGLES, (format & ~GU_INDEX_BITS) | GU_INDEX_16BIT, pieces.m_numIndices, pieces.m_indices, vertices);
