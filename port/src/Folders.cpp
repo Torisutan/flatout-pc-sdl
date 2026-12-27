@@ -33,7 +33,7 @@ static bool ReadScripts()
 	return read && hash == 0x60FE7CA5u;
 }
 
-static const char *const USER_FOLDERS[] = { "savegame", "screenshots" };
+static const char *const USER_FOLDERS[] = { "savegame", "screenshots", "textures" };
 static std::string s_userFolder;		// with a slash at the end, empty for that of the game
 
 std::string GetFolderOf(const std::string &path)

@@ -7,6 +7,7 @@
 #include "Memory.h"
 #include "RenderDevice.h"
 #include "Texture.h"
+#include "textures.h"	// port
 
 // port: the numbers of the file can be at any address
 static int ReadNumber(const char *data)
@@ -245,7 +246,12 @@ void MenuCar::CreateSkin()
 	skin.m_skin = m_skinBuffer.m_number;
 	if (skin.m_texture)
 		skin.m_texture->Release();
-	skin.m_texture = g_renderDevice->LoadTextureFromMemory(NULL, m_skinBuffer.m_data, m_skinBuffer.m_size, 0);
+	// port: the skins of the player too
+	char fileName[64];
+	sprintf(fileName, "data/cars/car_%i/skin%i.dds", skin.m_car, skin.m_skin);
+	skin.m_texture = PortLoadTexture(NULL, fileName, 0);
+	if (!skin.m_texture)
+		skin.m_texture = g_renderDevice->LoadTextureFromMemory(NULL, m_skinBuffer.m_data, m_skinBuffer.m_size, 0);
 	m_skin = m_skinBuffer.m_number;
 	MenuModel &model = m_models[m_modelIndex];
 	m_skinBuffer.m_state = LOAD_NONE;

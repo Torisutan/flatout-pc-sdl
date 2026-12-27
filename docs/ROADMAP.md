@@ -59,7 +59,10 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
         and vertical sync. They are in `Savegame/port.cfg`. Operated in a virtual screen; 30, 60 and 550 pictures per second measured; the recordings are the same.
         All usual sizes and that of the desktop were there already. Reflections are fixed pictures in the original, there is nothing to choose
   - [x] The page in the languages of the game. Only Russian is in English, as the font of the dialog has no Russian letters
-  - [ ] Larger textures or models in place of those of the game
+  - [x] Textures of the player in place of those of the game, from the folder `Textures` (see PLAYERS.md). With all 404 textures of a race replaced by copies of themselves the pictures are the same to
+        the last bit. Larger ones, without compression and with one level only, seen with OpenGL and Vulkan, broken files are left out with a message. The recordings are the same with them.
+        Not with them: the loading screens and backgrounds of the menu, which are cut into tiles, the sky as a cube, and formats newer than DXT5
+  - [ ] Larger models. Their shapes are also used for collisions, so only those that are just seen could be replaced
 - **OpenGL 4.6**
   - [x] Used by itself where it is there, or off with the option "Renderer": the constants of all draws in memory that stays mapped, and draws between which only constants change in one call.
         220 to 670 calls instead of 850 to 2470 in a picture, a tenth fewer instructions of the processor. Checked on a Radeon only: 13 pictures of 6 tracks differ from those of 3.3

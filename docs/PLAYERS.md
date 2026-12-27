@@ -69,6 +69,16 @@ the keyboard, the first one keeps the keys of the options and the second one has
 | Back to the track | T | Home |
 | Gears down, up | 1, 2 | Numpad 1, 2 |
 
+## Your own textures
+
+Textures from the folder `Textures`, next to the saved games, take the place of those of the game. A file there has the same path and name as in the game, for example
+`Textures/data/cars/car_1/skin1.dds`. The folders of the game are not changed, and the driving stays the same.
+
+- With `FLATOUT_LIST_TEXTURES=1` in the environment the program writes the names and sizes of all textures it loads to the terminal.
+- The files are DDS files with DXT1, DXT3, DXT5 or 32 bits without compression, with a width and height of 4, 8, 16 and so on up to 4096. Smaller levels are made when the file has only one.
+- Many textures of the tracks use the transparency for something else, and have a colour where they are transparent. A program that drops this colour when it scales leaves black spots on the road.
+- Loading screens, backgrounds of the menu and the sky cannot be replaced yet.
+
 ## Network games
 
 Games in the local network work, also together with the original version 1.1 (tested with Wine). The search for games on the internet does not, because its service was switched off.

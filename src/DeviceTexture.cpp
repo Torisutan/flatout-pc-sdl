@@ -3,6 +3,7 @@
 #include "File.h"
 #include "Image.h"
 #include "RenderDevice.h"
+#include "textures.h"	// port
 
 BlockList<DeviceTexture *> g_deviceTextures;
 int g_textureMemory;
@@ -873,6 +874,8 @@ Texture *RenderDevice::LoadTexture(const char *name, int flags)
 // first four letters of a DDS file
 Texture *RenderDevice::ReloadTexture(Texture *texture, const char *name, int flags)
 {
+	if (Texture *replaced = PortLoadTexture(texture, name, flags))	// port
+		return replaced;
 	DeviceTexture *deviceTexture = (DeviceTexture *)texture;
 	if (!deviceTexture)
 	{
