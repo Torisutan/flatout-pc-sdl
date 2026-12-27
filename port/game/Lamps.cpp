@@ -1,0 +1,153 @@
+// Light from what shines in a race (lamps.h): the brake lamps, engines on fire and sparks. No car of the game has headlights, and its nitro has no flame.
+// Only reads the simulation.
+#include <algorithm>
+#include <math.h>
+#include <string.h>
+#include "Camera.h"
+#include "Car.h"
+#include "CarLights.h"
+#include "ParticleSystem.h"
+#include "Player.h"
+#include "Race.h"
+#include "DebrisParticles.h"
+#include "VectorTools.h"
+#include "options.h"
+#include "pieces.h"
+#include "shadows.h"
+
+namespace
+{
+
+const float BRAKE_COLOR[3] = { 1.1f, 0.05f, 0.02f }, FIRE_COLOR[3] = { 1.0f, 0.42f, 0.1f }, SPARK_COLOR[3] = { 1.0f, 0.6f, 0.25f };
+const float BRAKE_REACH = 7.0f, FIRE_REACH = 9.0f, SPARK_REACH = 5.0f;		// meters
+const float FIRE_STRENGTH = 1.1f, MOST_FIRE = 4.0f, SPARK_STRENGTH = 0.05f, MOST_SPARKS = 1.0f;
+const float SPARK_GROUP = 1.5f;		// meters: sparks as close as that are one light
+const int MAX_FOUND = 64;
+
+struct FoundLamp : LampValues
+{
+	float m_distance;		// squared, from the camera
+	bool operator<(const FoundLamp &other) const { return m_distance < other.m_distance; }
+};
+FoundLamp s_found[MAX_FOUND];
+int s_numFound;
+
+FoundLamp *AddLamp(const Vector3 &place, float reach, const float *color, float strength)
+{
+	if (s_numFound == MAX_FOUND)
+		return NULL;
+	FoundLamp &lamp = s_found[s_numFound++];
+	memcpy(lamp.m_place, &place, sizeof(place));
+	lamp.m_place[3] = 1.0f / (reach * reach);
+	for (int i = 0; i < 3; i++)
+	{
+		lamp.m_color[i] = color[i] * strength;
+		lamp.m_direction[i] = 0.0f;
+	}
+	lamp.m_color[3] = lamp.m_direction[3] = 0.0f;
+	return &lamp;
+}
+
+void FindBrakeLamps()
+{
+	for (int i = 0; i < g_lamps.GetCount(); i++)
+	{
+		const Lamp *source = g_lamps.Begin()[i];
+		if (source->m_brightness <= 0.0f || !source->m_parent)
+			continue;
+		Matrix matrix;
+		matrix.SetProduct(source->m_matrix, source->m_parent->m_worldMatrix);
+		const Vector3 &direction = *(const Vector3 *)matrix.m[2];
+		if (FoundLamp *lamp = AddLamp(*(const Vector3 *)matrix.m[3] + direction * 0.1f, BRAKE_REACH, BRAKE_COLOR, source->m_brightness))
+		{
+			memcpy(lamp->m_direction, &direction, sizeof(direction));
+			lamp->m_direction[3] = 1.0f;
+		}
+	}
+}
+
+// All flames of a car are one light. How many there are changes all the time, so it flickers by itself
+void FindFires()
+{
+	float time = g_particleRenderer.m_unk20;
+	for (int i = 0; g_race && i < g_race->GetNumPlayers(); i++)
+	{
+		const Car *car = g_race->GetPlayer(i)->m_car;
+		if (!car)
+			continue;
+		const ExhaustParticleSystem &system = car->m_exhaustSmoke;
+		Vector3 sum(0.0f, 0.0f, 0.0f);
+		float strength = 0.0f;
+		for (int j = 0; j < (int)system.m_fires.m_count; j++)
+		{
+			const ExhaustParticle &flame = system.m_fires.m_particles[j];
+			float age = flame.m_time - time, rest = (flame.m_life - age) / flame.m_life;
+			if (rest <= 0.0f)
+				continue;
+			float weight = flame.m_color.m_alpha / 255.0f * rest * rest * flame.m_size;
+			sum += (flame.m_velocity * age + flame.m_position) * weight;
+			strength += weight;
+		}
+		if (strength <= 0.01f)
+			continue;
+		sum *= 1.0f / strength;
+		Vector3 place;
+		TransformPoint(place, sum, car->m_body.m_matrix);
+		AddLamp(place + Vector3(0.0f, 0.3f, 0.0f), FIRE_REACH, FIRE_COLOR, std::min(strength * FIRE_STRENGTH, MOST_FIRE));
+	}
+}
+
+void FindSparks()
+{
+	float stepTime = g_particleRenderer.m_stepTime, offset = stepTime - g_particleRenderer.m_unk20;
+	int first = s_numFound;
+	for (int i = 0; i < (int)g_sparks.m_count; i++)
+	{
+		const Spark &spark = g_sparks.m_particles[i];
+		float age = (g_particleRenderer.m_numSteps - spark.m_step) * stepTime + spark.m_time + offset;
+		if (age < 0.0f || age >= spark.m_life)
+			continue;
+		Vector3 place = spark.m_velocity * age + spark.m_position + Vector3(0.0f, g_sparkGravity, 0.0f) * 0.5f * (age * age);
+		if (PortMovesParticles() && spark.m_step <= g_particleRenderer.m_numSteps)		// as DrawParticleStrips
+			place = spark.m_physical.m_position + (spark.m_physical.m_before - spark.m_physical.m_position) * g_particleRenderer.m_unk24;
+		float share = age / spark.m_life, strength = SPARK_STRENGTH * (1.0f - share * share);
+		int j;
+		for (j = first; j < s_numFound; j++)
+		{
+			if ((*(const Vector3 *)s_found[j].m_place - place).LengthSquared() < SPARK_GROUP * SPARK_GROUP)
+				break;
+		}
+		if (j == s_numFound && !AddLamp(place, SPARK_REACH, SPARK_COLOR, 0.0f))
+			return;
+		s_found[j].m_color[3] = std::min(s_found[j].m_color[3] + strength, MOST_SPARKS);
+	}
+	for (int j = first; j < s_numFound; j++)
+	{
+		for (int i = 0; i < 3; i++)
+			s_found[j].m_color[i] = SPARK_COLOR[i] * s_found[j].m_color[3];
+	}
+}
+
+}
+
+void PortFindLamps()
+{
+	s_numFound = 0;
+	if (GetPortOption(OPTION_LAMPS) <= 0.0f)
+		return;
+	FindBrakeLamps();
+	FindFires();
+	FindSparks();
+}
+
+int PortTakeLamps(const CameraView *view, LampValues *lamps)
+{
+	const Vector3 &eye = *(const Vector3 *)view->m_worldMatrix.m[3];
+	for (int i = 0; i < s_numFound; i++)
+		s_found[i].m_distance = (*(const Vector3 *)s_found[i].m_place - eye).LengthSquared();
+	std::sort(s_found, s_found + s_numFound);
+	int count = std::min(s_numFound, (int)MAX_LAMPS);
+	for (int i = 0; i < count; i++)
+		lamps[i] = s_found[i];
+	return count;
+}

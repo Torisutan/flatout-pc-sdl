@@ -63,6 +63,12 @@ uniform sampler2DArrayShadow shadowMaps;
 TEXTURE(6) samplerCube surroundings;
 #endif
 // ShadowValues in shadows.h, for Vulkan GpuShadowValues
+struct Lamp
+{
+	vec4 place;
+	vec4 color;
+	vec4 direction;
+};
 BLOCK(1) Shadows
 {
 	mat4 camera;
@@ -72,6 +78,7 @@ BLOCK(1) Shadows
 	vec4 sunlight;
 	vec4 light;
 	vec4 under;
+	Lamp lamps[24];
 #ifdef VULKAN
 	vec4 tiles[6];
 	vec4 point;
@@ -170,6 +177,31 @@ Pixel GetPixel()
 	return here;
 }
 
+// ---- Lamps (LampValues in shadows.h). albedo: the colour of the surface without light, normal: 0 when there is none, then it is that of the triangle ----
+vec3 AddLamps(vec3 lit, vec3 albedo, vec3 normal, Pixel here)
+{
+	int count = int(under.w);
+	if (count == 0)
+		return lit;
+	if (dot(normal, normal) == 0.0)
+	{
+		normal = cross(dFdx(here.m_ray), dFdy(here.m_ray));
+		normal *= (dot(normal, here.m_ray) > 0.0 ? -1.0 : 1.0) / max(length(normal), 1e-12);
+	}
+	vec3 sum = vec3(0.0);
+	for (int i = 0; i < count; i++)
+	{
+		vec3 way = lamps[i].place.xyz - here.m_place;
+		float square = dot(way, way), far = square * lamps[i].place.w;
+		if (far >= 1.0)
+			continue;
+		way *= inversesqrt(max(square, 1e-6));
+		float cone = mix(1.0, max(-dot(way, lamps[i].direction.xyz), 0.0), lamps[i].direction.w);
+		sum += lamps[i].color.xyz * (max(dot(way, normal), 0.0) * cone * (1.0 - far) * (1.0 - far) / (square + 0.2));
+	}
+	return LINEAR != 0 ? ToNumbers(ToLight(lit) + ToLight(albedo) * sum) : lit + albedo * sum;
+}
+
 // ---- Bumps: the brighter a place of the texture, the higher. The meshes have no normals, so everything comes from the places of the pixels ----
 struct Bumps
 {
@@ -240,13 +272,15 @@ void main()
 	vec2 at = c1t.xy;
 	if (HAS_BUMPS != 0)
 		bumps = GetBumps(s1, at, here);
-	vec4 painted = texture(s0, c0t.xy), lit = painted * texture(s1, at);
+	vec4 painted = texture(s0, c0t.xy), seen = texture(s1, at), lit = painted * seen;
 	if (GLARE != 0)
 		lit.xyz = Limit(d0.xyz * lit.w + lit.xyz);
 	float still = GetSun(here.m_place, 0, 3, painted.w), moving = GetMovingSun(here.m_place);
 	float sunlit = mix(min(still, moving), painted.w, here.m_far);
 	vec3 strength = textureLod(sunMap, c0t.xy, 0.0).xyz;
-	lit.xyz = ChangeSun(lit.xyz, strength, painted.w, sunlit, bumps.m_sun, GetSky(here.m_place) * bumps.m_sky);
+	float sky = GetSky(here.m_place);
+	lit.xyz = ChangeSun(lit.xyz, strength, painted.w, sunlit, bumps.m_sun, sky * bumps.m_sky);
+	lit.xyz = AddLamps(lit.xyz, seen.xyz * sky, bumps.m_rough, here);
 	if (SHINES != 0)
 		lit.xyz = AddShine(lit.xyz, bumps.m_rough, bumps.m_view, sunlit);
 	color = Finish(lit);
@@ -266,6 +300,7 @@ void main()
 	float still = GetSun(here.m_place, 0, 3, 1.0), moving = GetSun(here.m_place, 3, 2, 1.0), sunlit = mix(min(still, moving), 1.0, here.m_far);
 	still *= 1.0 - here.m_far;
 	lit.xyz = ChangeSun(lit.xyz, sunlight.xyz, still, min(still, moving), bumps.m_sun, GetSky(here.m_place) * bumps.m_sky);
+	lit.xyz = AddLamps(lit.xyz, seen.xyz, bumps.m_rough, here);
 	if (SHINES != 0)
 		lit.xyz = AddShine(lit.xyz, bumps.m_rough, bumps.m_view, sunlit);
 	color = Finish(lit);
@@ -317,6 +352,7 @@ void main()
 	float sunlit = GetSunOnThing(here);
 	vec3 all = GetThingLight(d0.xyz, facing * light.xyz, sunlit);
 	vec4 lit = vec4(DOUBLED != 0 ? Limit((all * 0.5 * seen.xyz) * 2.0) : Limit(all) * seen.xyz, seen.w);
+	lit.xyz = AddLamps(lit.xyz, seen.xyz, normalize(c1t.xyz), here);
 	if (SHINES != 0)
 		lit.xyz = AddShine(lit.xyz, normalize(c1t.xyz), normalize(camera[3].xyz - here.m_place), sunlit);
 	color = Finish(lit);
@@ -339,7 +375,8 @@ void main()
 	vec4 fresh = texture(s0, c0t.xy), damaged = texture(s2, c2t.xy), seen = d1.w * (damaged - fresh) + fresh;
 	vec4 mirrored = SHINES != 0 ? GetPaint(clamp(fresh.w, 0.0, 1.0), c1t.xyz) : texture(s1, StayOnSide(s1, c1t.xyz));
 	float facing = texture(s3, StayOnSide(s3, c3t.xyz)).w;
-	float sunlit = GetSunOnThing(GetPixel()), mirrors = clamp(seen.w * d0.w, 0.0, 1.0);
+	Pixel here = GetPixel();
+	float sunlit = GetSunOnThing(here), mirrors = clamp(seen.w * d0.w, 0.0, 1.0);
 	vec3 sun = light.xyz * (0.2 + 0.8 * sunlit), all = GetThingLight(d0.xyz, facing * light.xyz, sunlit), lit;
 	if (LINEAR != 0)
 	{
@@ -351,6 +388,6 @@ void main()
 		lit = clamp((seen.xyz * (all * 0.5) + sun * (seen.w * mirrored.w) * 0.5) * 2.0, 0.0, 1.0);
 		lit = mirrors * (mirrored.xyz - lit) + lit;
 	}
-	color = Finish(vec4(lit, seen.w));
+	color = Finish(vec4(AddLamps(lit, seen.xyz, normalize(c3t.xyz), here), seen.w));
 }
 #endif

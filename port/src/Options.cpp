@@ -29,6 +29,7 @@ const PortOption g_portOptions[NUM_PORT_OPTIONS] =
 	{ "relief", "Rough surfaces", 0, 1, { { 0, "Original" }, { 1, "With depth" } } },
 	{ "materials", "Materials", 0, 1, { { 0, "Original" }, { 1, "Realistic" } } },
 	{ "light", "Light", 0, 1, { { 0, "Original" }, { 1, "Realistic" } } },
+	{ "lamps", "Brake lights and fire", 0, 1, { { 0, "Original" }, { 1, "Light the surroundings" } } },
 };
 // English, French, German, Italian, Spanish, Czech, Polish and Hungarian. The font of the dialog has the letters of western Europe, others are without their accents
 static const char *const s_texts[][8] =
@@ -66,6 +67,8 @@ static const char *const s_texts[][8] =
 	{ "Materials", "Matériaux", "Materialien", "Materiali", "Materiales", "Materiály", "Materialy", "Anyagok" },
 	{ "Realistic", "Réalistes", "Realistisch", "Realistici", "Realistas", "Realistické", "Realistyczne", "Valósághu" },
 	{ "Light", "Lumière", "Licht", "Luce", "Luz", "Svetlo", "Swiatlo", "Fény" },
+	{ "Brake lights and fire", "Feux stop et flammes", "Bremslichter und Feuer", "Luci dei freni e fuoco", "Luces de freno y fuego", "Brzdová svetla a ohen", "Swiatla stopu i ogien", "Féklámpák és tuz" },
+	{ "Light the surroundings", "Éclairent les environs", "Beleuchten die Umgebung", "Illuminano i dintorni", "Iluminan el entorno", "Osvetlují okolí", "Oswietlaja otoczenie", "Megvilágítják a környezetet" },
 	{ "No limit", "Sans limite", "Unbegrenzt", "Senza limite", "Sin límite", "Bez omezení", "Bez limitu", "Korlátlan" },
 };
 const char *TranslateOption(const char *text, int language)

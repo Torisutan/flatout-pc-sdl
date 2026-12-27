@@ -21,6 +21,15 @@ enum ShadowReceiver
 	SHADOWS_SOFT				// not a receiver: in a map, what is half transparent takes half of the points, spread out
 };
 
+// A light that is not the sun (OPTION_LAMPS): only near, throws no shadows
+struct LampValues
+{
+	float m_place[4];		// in the world, then 1 / the square of how far it reaches
+	float m_color[4];		// as light, one meter away
+	float m_direction[4];	// where it shines to, the last one is 1, or 0 to all sides
+};
+enum { MAX_LAMPS = 24 };
+
 // In the order and with the gaps that the shaders read them (std140)
 struct ShadowValues
 {
@@ -30,7 +39,8 @@ struct ShadowValues
 	float m_viewport[4];						// its corner in pixels, then the distance from which the shadows go over into the painted ones, and 1 / the length of that
 	float m_sun[4];								// the last one is the first map of this view. The others: how much brighter it is in the sun than in the shade, where there is no map of that: 0 the same, 1 twice as bright
 	float m_light[4];							// the pixel constant 2 for something wholly in the sun
-	float m_under[4];							// UNDER_MAP: from one point that is read to the next, how high things have an effect (both in units of the map), how much light they take
+	float m_under[4];							// UNDER_MAP: from one point that is read to the next, how high things have an effect (both in units of the map), how much light they take. Then the number of lamps
+	LampValues m_lamps[MAX_LAMPS];
 };
 
 class CameraView;
@@ -39,6 +49,8 @@ bool PortHasDynamicShadows();
 extern float g_shadowMapDepth;		// how far the near plane of a map is behind the camera, otherwise 0: small things are left out by their distance from that plane
 extern bool g_drawsShadowMap;		// trees are then either near or far: half transparent, as between both, they would throw no shadow at all
 void PortDrawShadowMaps(SceneRenderer *renderer, CameraView **views, int numViews);	// between SaveRenderTarget and RestoreRenderTarget
+void PortFindLamps();											// Lamps.cpp, once for a picture
+int PortTakeLamps(const CameraView *view, LampValues *lamps);	// the nearest ones, how many
 void PortSetShadows(ShadowReceiver receiver, int view = 0);					// for what is drawn next
 
 #endif

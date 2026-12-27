@@ -20,6 +20,7 @@ enum
 	OPTION_RELIEF,		// 1: ground and walls are as rough as their textures look (GetReliefTexture in GlShader.h), read when the window opens, needs OPTION_DYNAMIC
 	OPTION_MATERIALS,	// 1: the sun shines on surfaces as on what they are made of (materials.h), read when the window opens, needs OPTION_DYNAMIC
 	OPTION_LIGHT,		// 1: light is added up as light, may be brighter than white and comes into the picture as on film (surfaces.glsl, glow.glsl), read when the window opens
+	OPTION_LAMPS,		// 1: brake lamps, fire and sparks light what is near them (shadows.h), needs OPTION_DYNAMIC
 	NUM_PORT_OPTIONS
 };
 float GetPortOption(int option);

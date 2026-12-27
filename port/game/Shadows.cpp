@@ -369,6 +369,7 @@ bool DrawMaps(SceneRenderer *renderer, const CameraView *view, int index, int nu
 	values.m_under[1] = UNDER_HEIGHT / (ABOVE + BELOW);
 	values.m_under[2] = UNDER_STRENGTH;
 	values.m_sun[3] = (float)(index * NUM_SHADOW_MAPS);
+	values.m_under[3] = (float)PortTakeLamps(view, values.m_lamps);
 	return true;
 }
 
@@ -389,6 +390,7 @@ void PortDrawShadowMaps(SceneRenderer *renderer, CameraView **views, int numView
 	g_drawsShadowMap = true;
 	g_shadowMapDepth = ABOVE;
 	s_drawn = true;
+	PortFindLamps();
 	for (i = 0; i < numViews; i++)
 		s_drawn = s_drawn && DrawMaps(renderer, views[i], i, numViews);
 	g_drawsShadowMap = false;

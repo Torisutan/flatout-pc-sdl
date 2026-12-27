@@ -35,7 +35,7 @@ const std::vector<Row> s_settings =
 std::vector<Row> MakePortRows()
 {
 	std::vector<Row> rows = { { 0, MORE, TITLE, 74 } };
-	const int first = 96, step = std::min(21, 320 / NUM_PORT_OPTIONS);
+	const int first = 96, step = std::min(21, 340 / NUM_PORT_OPTIONS);
 	for (int i = 0; i < NUM_PORT_OPTIONS; i++)
 		rows.push_back({ FIRST_OPTION + i, FIRST_OPTION_LABEL + i, CHOICE, first + i * step });
 	rows.push_back({ BACK, BACK, BUTTON, first + NUM_PORT_OPTIONS * step + 3 });
