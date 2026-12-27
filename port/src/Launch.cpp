@@ -64,6 +64,11 @@ bool WantsFullScreen(bool chosen)
 
 bool PortGetWantedSize(int *width, int *height)
 {
+#ifdef __PSP__
+	*width = 480;		// there is only this one, for a comparison with a recording too
+	*height = 272;
+	return true;
+#endif
 	if (IsReplay() || (!s_desktopSize && !s_width))
 		return false;
 	if (s_desktopSize)

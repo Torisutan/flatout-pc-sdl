@@ -205,8 +205,15 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
   - [x] A renderer for its graphics chip (`port/psp/Renderer.cpp`): title screen and a race with 8 cars, simulation equal. The chip has no shaders, so each one of the game is reduced to a color per
         vertex or light from above and from the sun, times a texture. Vertices of the track have 16 instead of 24 to 40 bytes, textures at most 64 pixels, sound effects are packed (a quarter of the size, 24 dB
         above the error). 45 of about 48 MB are in use in this race
-  - [ ] Fewer triangles: a picture of a race has about 189000 in 1250 draws, too many for this chip by about ten times. A shorter view, simpler models for what is far away, the trees first
-  - [ ] What a picture needs of the processor besides the steps: 44 ms at 25 pictures a second, about 10 are the goal. A step takes 1.6 ms. The emulator does not say how long the chip needs to draw
+  - [x] The shape of the picture: the game draws for 480x272 itself, with the wide layout, instead of 640x480 pulled apart
+  - [x] Large triangles close to the camera, such as the ground below the car: the chip leaves out a triangle with a corner more than 2048 pixels from the middle, so these are cut before
+  - [ ] That cutting takes 14 ms a picture (52 without it, 66 with it), it belongs on the vector unit
+  - [ ] Data made for the PSP: a tool that runs once on a PC and turns the files of the user's own copy into smaller ones (simpler models with fewer triangles, small textures already in the order
+        of the chip, packed sounds). It helps with both memory and speed. Afterwards the PSP-1000 with 32 MB comes into reach: the series ran on it, but with data made for it
+  - [ ] The second processor (Media Engine) for the sound mixer first, then perhaps for the preparation of a picture, with https://github.com/mcidclan/psp-media-engine-custom-core (MIT, its author has to be
+        named). It has its own cache and can't call the system. Without it, everything has to go on working on the main one
+  - [ ] Fewer triangles: a picture of a race has about 210000 in 1560 draws (sky and clouds already have a sixteenth of theirs), too many for this chip by about ten times. A shorter view, simpler models for what is far away, the trees first
+  - [ ] What a picture needs of the processor besides the steps: 66 ms at 25 pictures a second, about 10 are the goal. A step takes 1.6 ms. The emulator does not say how long the chip needs to draw
   - [ ] The sound chip for 32 packed sounds instead of the mixer, and the music, which is off: a song needs 4 MB, it has to be read piece by piece
   - [ ] Drivers and spectators, reflections of the cars, shadows, pictures that the game draws for itself
   - [ ] Other tracks, a whole race and going back to the menu within the memory; replays end after two minutes instead of ten

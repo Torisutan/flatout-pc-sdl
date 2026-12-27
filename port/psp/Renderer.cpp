@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <map>
 #include <vector>
 #include "../src/NullDevice.h"
 #include "../src/Pictures.h"
@@ -21,11 +22,17 @@ namespace
 enum { WIDTH = 480, HEIGHT = 272, ROW = 512, SCREEN_SIZE = ROW * HEIGHT * 4, LIST_SIZE = 256 << 10, LARGEST_TEXTURE = 64, LARGEST_PICTURE = 256 };
 unsigned int __attribute__((aligned(16))) s_list[LIST_SIZE / 4];
 
-struct Counts { unsigned int m_pictures, m_draws, m_skipped, m_triangles, m_vertices, m_converted, m_flushes; unsigned long long m_waited; } s_counts;
+struct Counts { unsigned int m_pictures, m_draws, m_skipped, m_triangles, m_vertices, m_converted, m_flushes, m_clipped; unsigned long long m_waited; } s_counts;
+
+// Vertices and indices that only exist until the list is drawn
+enum { SPARE_SIZE = 192 << 10 };
+char __attribute__((aligned(64))) s_spare[SPARE_SIZE];
+UINT s_spareUsed;
 
 // Hands over what is in the list, and waits until it is drawn
 void Flush()
 {
+	s_spareUsed = 0;
 	unsigned long long start = GetMachineClock();
 	sceGuFinish();
 	sceGuSync(GU_SYNC_FINISH, GU_SYNC_WHAT_DONE);
@@ -74,6 +81,9 @@ struct VertexBuffer : Buffer<IDirect3DVertexBuffer9>
 		return Buffer::Lock(offset, size, data, flags);
 	}
 	void Pack();
+	// Around the vertices of a draw, in the numbers that are in the buffer
+	struct Box { float m_least[3], m_most[3]; UINT m_numLarge; };
+	std::map<unsigned long long, Box> m_boxes;
 	static VertexBuffer *s_filling;
 	bool m_isDynamic, m_isShort = false;
 	DWORD m_format;
@@ -487,8 +497,8 @@ struct GeDevice : NullDevice
 		{
 			float part = 1.0f / c.m_pictures;
 			if (isWanted)
-				fprintf(stderr, "a picture: %.0f draws, %.0f left out, %.0f triangles, %.0f vertices put in order, %.1f times waited, %.2f ms\n", c.m_draws * part, c.m_skipped * part,
-					c.m_triangles * part, c.m_converted * part, c.m_flushes * part, c.m_waited * part * 0.001f);
+				fprintf(stderr, "a picture: %.0f draws, %.0f left out, %.0f triangles, %.0f vertices put in order, %.0f triangles cut, %.1f times waited, %.2f ms\n", c.m_draws * part, c.m_skipped * part,
+					c.m_triangles * part, c.m_converted * part, c.m_clipped * part, c.m_flushes * part, c.m_waited * part * 0.001f);
 			c = Counts();
 		}
 		return D3D_OK;
@@ -620,10 +630,12 @@ struct GeDevice : NullDevice
 		const float (&c)[NUM_CONSTANTS][4] = m_constants;
 		ScePspFMatrix4 matrix;
 		float *to = &matrix.x.x;
+		// Direct3D has the middle of a pixel at whole numbers, the chip half a pixel further
+		float right = 1.0f / m_viewport.Width, down = 1.0f / m_viewport.Height;
 		for (int i = 0; i < 4; i++, to += 4)
 		{
-			to[0] = c[0][i];
-			to[1] = c[1][i];
+			to[0] = c[0][i] + c[3][i] * right;
+			to[1] = c[1][i] - c[3][i] * down;
 			to[2] = c[2][i] * 2.0f - c[3][i];
 			to[3] = c[3][i];
 		}
@@ -641,6 +653,7 @@ struct GeDevice : NullDevice
 			}
 		}
 		sceGuSetMatrix(GU_PROJECTION, &matrix);
+		m_matrix = matrix;
 	}
 	// A direction of the world as the object sees it, so that the normals can stay as they are
 	void UseLight(int number, const float *direction, const float *color)
@@ -704,6 +717,280 @@ struct GeDevice : NullDevice
 		sceKernelDcacheWritebackRange(&buffer.m_memory[from], to - from);
 	}
 
+	// The chip leaves out a triangle when a corner is more than 2048 pixels from the middle, as happens to the ground below the camera. These are cut
+	// here at four planes a bit closer than that, and at the one in front of the camera
+	struct Corner { float m_coordinates[2]; unsigned int m_color; float m_normal[3], m_position[3], m_clip[4]; };
+	enum { NUM_PLANES = 5 };
+	static constexpr float LIMIT = 7.0f;		// in halves of the picture
+	static float GetDistance(const Corner &corner, int plane)
+	{
+		switch (plane)
+		{
+		case 0: return corner.m_clip[2] + corner.m_clip[3];
+		case 1: return corner.m_clip[3] * LIMIT - corner.m_clip[0];
+		case 2: return corner.m_clip[3] * LIMIT + corner.m_clip[0];
+		case 3: return corner.m_clip[3] * LIMIT - corner.m_clip[1];
+		default: return corner.m_clip[3] * LIMIT + corner.m_clip[1];
+		}
+	}
+	void Transform(Corner &corner) const
+	{
+		const float *m = &m_matrix.x.x, *v = corner.m_position;
+		for (int i = 0; i < 4; i++)
+			corner.m_clip[i] = m[i] * v[0] + m[4 + i] * v[1] + m[8 + i] * v[2] + m[12 + i];
+	}
+	static Corner Mix(const Corner &a, const Corner &b, float part)
+	{
+		Corner result;
+		const float *from = a.m_coordinates, *to = b.m_coordinates;
+		float *out = result.m_coordinates;
+		for (size_t i = 0; i < sizeof(Corner) / 4; i++)
+			out[i] = i == 2 ? 0.0f : from[i] + (to[i] - from[i]) * part;
+		result.m_color = 0;
+		for (int i = 0; i < 32; i += 8)
+			result.m_color |= (unsigned int)((a.m_color >> i & 0xFF) + ((int)(b.m_color >> i & 0xFF) - (int)(a.m_color >> i & 0xFF)) * part + 0.5f) << i;
+		return result;
+	}
+	Corner ReadCorner(const char *vertex, const Layout &layout) const
+	{
+		Corner corner = {};
+		corner.m_color = 0xFFFFFFFF;
+		if (m_vertices->m_isShort)
+		{
+			const unsigned short *coordinates = (const unsigned short *)vertex;
+			const short *position = (const short *)(vertex + (layout.m_second >= 0 ? 10 : 8)), *second = (const short *)(vertex + 4);
+			for (int i = 0; i < 2; i++)
+				corner.m_coordinates[i] = coordinates[i] / 32768.0f;
+			for (int i = 0; i < 3; i++)
+			{
+				corner.m_position[i] = position[i] / 32768.0f;
+				corner.m_normal[i] = layout.m_second >= 0 ? second[i] / 32768.0f : 0.0f;
+			}
+			if (layout.m_second < 0)
+				memcpy(&corner.m_color, vertex + 4, 4);
+		}
+		else
+		{
+			if (layout.m_coordinate >= 0)
+			{
+				memcpy(corner.m_coordinates, vertex, 8);
+				vertex += 8;
+			}
+			if (layout.m_color >= 0)
+			{
+				memcpy(&corner.m_color, vertex, 4);
+				vertex += 4;
+			}
+			if (layout.m_normal >= 0)
+			{
+				memcpy(corner.m_normal, vertex, 12);
+				vertex += 12;
+			}
+			memcpy(corner.m_position, vertex, 12);
+		}
+		return corner;
+	}
+	void ReadPosition(const char *vertex, const Layout &layout, float *position) const
+	{
+		if (!m_vertices->m_isShort)
+		{
+			memcpy(position, vertex + (layout.m_coordinate >= 0 ? 8 : 0) + (layout.m_color >= 0 ? 4 : 0) + (layout.m_normal >= 0 ? 12 : 0), 12);
+			return;
+		}
+		const short *from = (const short *)(vertex + (layout.m_second >= 0 ? 10 : 8));
+		for (int i = 0; i < 3; i++)
+			position[i] = from[i] * (1.0f / 32768.0f);
+	}
+	enum Place { PLACE_INSIDE, PLACE_EDGE, PLACE_OUTSIDE };
+	// The box of the vertices is only looked for once. Buffers that change all the time have small things and the menus
+	// numLarge: how many triangles are large enough to reach from the picture to where the chip leaves them out. They are put first
+	Place FindPlace(D3DPRIMITIVETYPE type, const Layout &layout, const char *vertices, int size, unsigned short *indices, UINT count, int firstVertex, UINT firstIndex, UINT &numLarge)
+	{
+		if (m_vertices->m_isDynamic || (!m_matrix.x.w && !m_matrix.y.w && !m_matrix.z.w))
+			return PLACE_INSIDE;
+		unsigned long long key = (unsigned long long)(indices ? firstIndex + 1 : 0) << 40 ^ (unsigned long long)(unsigned int)firstVertex << 20 ^ count;
+		std::map<unsigned long long, VertexBuffer::Box>::iterator found = m_vertices->m_boxes.find(key);
+		if (found == m_vertices->m_boxes.end())
+		{
+			VertexBuffer::Box box;
+			for (UINT i = 0; i < count; i++)
+			{
+				Corner corner = ReadCorner(vertices + (indices ? indices[i] : i) * size, layout);
+				for (int k = 0; k < 3; k++)
+				{
+					box.m_least[k] = i ? min(box.m_least[k], corner.m_position[k]) : corner.m_position[k];
+					box.m_most[k] = i ? max(box.m_most[k], corner.m_position[k]) : corner.m_position[k];
+				}
+			}
+			box.m_numLarge = count;		// strips are cut as a whole
+			if (type == D3DPT_TRIANGLELIST)
+			{
+				const float largest = 1.0f / (m_vertices->m_isShort ? m_vertices->m_scale : 1.0f);		// a meter
+				box.m_numLarge = 0;
+				for (UINT i = 0; indices && i + 3 <= count; i += 3)
+				{
+					float longest = 0.0f;
+					for (int k = 0; k < 3; k++)
+					{
+						Corner a = ReadCorner(vertices + indices[i + k] * size, layout), b = ReadCorner(vertices + indices[i + (k + 1) % 3] * size, layout);
+						float x = a.m_position[0] - b.m_position[0], y = a.m_position[1] - b.m_position[1], z = a.m_position[2] - b.m_position[2];
+						longest = max(longest, x * x + y * y + z * z);
+					}
+					if (longest <= largest * largest)
+						continue;
+					for (int k = 0; k < 3; k++)
+						std::swap(indices[i + k], indices[box.m_numLarge + k]);
+					box.m_numLarge += 3;
+				}
+				if (indices)
+					sceKernelDcacheWritebackRange(indices, count * 2);
+				else
+					box.m_numLarge = count;
+			}
+			found = m_vertices->m_boxes.insert(std::make_pair(key, box)).first;
+		}
+		numLarge = found->second.m_numLarge;
+		// The distance of the middle of the box from each plane, against how far the box reaches towards it
+		const float *m = &m_matrix.x.x;
+		float middle[3], half[3];
+		for (int k = 0; k < 3; k++)
+		{
+			middle[k] = (found->second.m_most[k] + found->second.m_least[k]) * 0.5f;
+			half[k] = (found->second.m_most[k] - found->second.m_least[k]) * 0.5f;
+		}
+		bool isInside = true;
+		for (int axis = 0; axis < 3; axis++)
+		{
+			float x = m[axis] * middle[0] + m[4 + axis] * middle[1] + m[8 + axis] * middle[2] + m[12 + axis];
+			float w = m[3] * middle[0] + m[7] * middle[1] + m[11] * middle[2] + m[15];
+			for (float side = -1.0f; side <= 1.0f; side += 2.0f)
+			{
+				float reach = 0.0f;
+				for (int k = 0; k < 3; k++)
+					reach += fabsf(m[k * 4 + 3] + side * m[k * 4 + axis]) * half[k];
+				float distance = w + side * x;
+				if (distance + reach < 0.0f)
+					return PLACE_OUTSIDE;
+				if (axis < 2)
+				{
+					reach = 0.0f;
+					for (int k = 0; k < 3; k++)
+						reach += fabsf(m[k * 4 + 3] * LIMIT + side * m[k * 4 + axis]) * half[k];
+					distance = w * LIMIT + side * x;
+				}
+				if (distance - reach < 0.0f && (axis < 2 || side > 0.0f))
+					isInside = false;
+			}
+		}
+		return isInside || !numLarge ? PLACE_INSIDE : PLACE_EDGE;
+	}
+	// Puts the triangles that can stay into a list of indices and the cut ones into new vertices
+	struct Pieces { unsigned short *m_indices; char *m_vertices; UINT m_numIndices, m_numVertices; int m_format; };
+	bool Cut(D3DPRIMITIVETYPE type, const Layout &layout, const char *vertices, int size, const unsigned short *indices, UINT count, Pieces &pieces)
+	{
+		int newSize = (layout.m_coordinate >= 0 ? 8 : 0) + (layout.m_color >= 0 ? 4 : 0) + (layout.m_normal >= 0 || layout.m_second >= 0 ? 12 : 0) + 12;
+		UINT indexSize = (count * 6 + 63) & ~63u;
+		if (s_spareUsed + indexSize + 16384 > SPARE_SIZE)
+			return false;
+		pieces.m_indices = (unsigned short *)(s_spare + s_spareUsed);
+		pieces.m_vertices = s_spare + s_spareUsed + indexSize;
+		pieces.m_numIndices = pieces.m_numVertices = 0;
+		pieces.m_format = GU_VERTEX_32BITF | GU_TRANSFORM_3D | (layout.m_coordinate >= 0 ? GU_TEXTURE_32BITF : 0) | (layout.m_color >= 0 ? GU_COLOR_8888 : 0) | (layout.m_normal >= 0 || layout.m_second >= 0 ? GU_NORMAL_32BITF : 0);
+		char *out = pieces.m_vertices, *end = s_spare + SPARE_SIZE - 3 * (3 + NUM_PLANES) * 48;
+		for (UINT i = 0; i < count; i++)
+		{
+			UINT numbers[3] = { i * 3, i * 3 + 1, i * 3 + 2 };
+			if (type == D3DPT_TRIANGLESTRIP)
+			{
+				numbers[0] = i + (i & 1);
+				numbers[1] = i + 1 - (i & 1);
+				numbers[2] = i + 2;
+			}
+			else if (type == D3DPT_TRIANGLEFAN)
+			{
+				numbers[0] = 0;
+				numbers[1] = i + 1;
+				numbers[2] = i + 2;
+			}
+			Corner corners[2][3 + NUM_PLANES];
+			int crossed = 0, outside = 31;
+			for (int k = 0; k < 3; k++)
+			{
+				if (indices)
+					numbers[k] = indices[numbers[k]];
+				ReadPosition(vertices + numbers[k] * size, layout, corners[0][k].m_position);
+				Transform(corners[0][k]);
+				int behind = 0;
+				for (int plane = 0; plane < NUM_PLANES; plane++)
+					behind |= (GetDistance(corners[0][k], plane) < 0.0f) << plane;
+				crossed |= behind;
+				outside &= behind;
+			}
+			if (outside)
+				continue;
+			if (!crossed && numbers[0] < 65536 && numbers[1] < 65536 && numbers[2] < 65536)
+			{
+				for (int k = 0; k < 3; k++)
+					pieces.m_indices[pieces.m_numIndices++] = numbers[k];
+				continue;
+			}
+			for (int k = 0; k < 3; k++)
+			{
+				corners[0][k] = ReadCorner(vertices + numbers[k] * size, layout);
+				Transform(corners[0][k]);
+			}
+			int now = 0, num = 3;
+			for (int plane = 0; plane < NUM_PLANES && num; plane++)
+			{
+				if (!(crossed >> plane & 1))
+					continue;
+				int left = 0;
+				for (int k = 0; k < num; k++)
+				{
+					const Corner &a = corners[now][k], &b = corners[now][(k + 1) % num];
+					float da = GetDistance(a, plane), db = GetDistance(b, plane);
+					if (da >= 0.0f)
+						corners[!now][left++] = a;
+					if ((da >= 0.0f) != (db >= 0.0f))
+						corners[!now][left++] = Mix(a, b, da / (da - db));
+				}
+				now = !now;
+				num = left;
+			}
+			if (out >= end)
+				return false;
+			for (int k = 2; k < num; k++)
+			{
+				const Corner *triangle[3] = { &corners[now][0], &corners[now][k - 1], &corners[now][k] };
+				for (const Corner *corner : triangle)
+				{
+					if (layout.m_coordinate >= 0)
+					{
+						memcpy(out, corner->m_coordinates, 8);
+						out += 8;
+					}
+					if (layout.m_color >= 0)
+					{
+						memcpy(out, &corner->m_color, 4);
+						out += 4;
+					}
+					if (layout.m_normal >= 0 || layout.m_second >= 0)
+					{
+						memcpy(out, corner->m_normal, 12);
+						out += 12;
+					}
+					memcpy(out, corner->m_position, 12);
+					out += 12;
+					pieces.m_numVertices++;
+				}
+			}
+			s_counts.m_clipped++;
+		}
+		sceKernelDcacheWritebackRange(s_spare + s_spareUsed, out - (s_spare + s_spareUsed));
+		s_spareUsed = (out - s_spare + newSize + 63) & ~63;
+		return true;
+	}
+
 	HRESULT Draw(D3DPRIMITIVETYPE type, int firstVertex, UINT firstIndex, UINT count, bool isIndexed)
 	{
 		s_counts.m_draws++;
@@ -759,7 +1046,33 @@ struct GeDevice : NullDevice
 		int format = m_vertices->m_isShort ? GU_TEXTURE_16BIT | (layout.m_second >= 0 ? GU_NORMAL_16BIT : GU_COLOR_8888) | GU_VERTEX_16BIT | GU_TRANSFORM_3D : layout.m_type;
 		const char *vertices = m_vertices->m_memory.data() + m_offset / layout.m_size * size + firstVertex * size;
 		format |= isIndexed ? GU_INDEX_16BIT : 0;
-		sceGuDrawArray(s_types[type], format, numVertices, indices, vertices);
+		UINT numLarge = 0;
+		Place place = type >= D3DPT_TRIANGLELIST ? FindPlace(type, layout, vertices, size, (unsigned short *)indices, numVertices, firstVertex, firstIndex, numLarge) : PLACE_INSIDE;
+		if (place == PLACE_OUTSIDE)
+			return D3D_OK;
+		UINT numCut = numLarge == numVertices ? count : numLarge / 3;
+		Pieces pieces;
+		if (place == PLACE_EDGE && !Cut(type, layout, vertices, size, (const unsigned short *)indices, numCut, pieces))
+		{
+			Flush();
+			if (!Cut(type, layout, vertices, size, (const unsigned short *)indices, numCut, pieces))
+				place = PLACE_INSIDE;
+		}
+		auto draw = [&]()
+		{
+			if (place == PLACE_INSIDE)
+			{
+				sceGuDrawArray(s_types[type], format, numVertices, indices, vertices);
+				return;
+			}
+			if (pieces.m_numIndices)
+				sceGuDrawArray(GU_TRIANGLES, (format & ~GU_INDEX_BITS) | GU_INDEX_16BIT, pieces.m_numIndices, pieces.m_indices, vertices);
+			if (numLarge < numVertices)
+				sceGuDrawArray(GU_TRIANGLES, format, numVertices - numLarge, (const unsigned short *)indices + numLarge, vertices);
+			if (pieces.m_numVertices)
+				sceGuDrawArray(GU_TRIANGLES, pieces.m_format, pieces.m_numVertices, NULL, pieces.m_vertices);
+		};
+		draw();
 		if (layout.m_second >= 0 && m_vertices->m_isShort && m_lightMap && m_lightMap->GetType() == D3DRTYPE_TEXTURE && ((Texture *)m_lightMap)->Use())
 		{
 			// Once more, times the light
@@ -774,7 +1087,7 @@ struct GeDevice : NullDevice
 			sceGuEnable(GU_BLEND);
 			sceGuBlendFunc(GU_ADD, GU_DST_COLOR, GU_FIX, 0, 0);
 			sceGuDepthFunc(GU_EQUAL);
-			sceGuDrawArray(s_types[type], format, numVertices, indices, vertices);
+			draw();
 			sceGuTexMapMode(GU_TEXTURE_COORDS, 0, 0);
 			m_statesChanged = true;
 			s_counts.m_triangles += count;
@@ -796,6 +1109,7 @@ struct GeDevice : NullDevice
 	IndexBuffer *m_indices = NULL;
 	IDirect3DBaseTexture9 *m_texture = NULL, *m_lightMap = NULL;
 	UINT m_offset = 0, m_stride = 0;
+	ScePspFMatrix4 m_matrix = {};	// that of the last draw, for the numbers in the buffer
 	void *m_drawn = NULL;		// where the next picture goes, the one before is shown
 };
 }

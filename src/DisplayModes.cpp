@@ -33,8 +33,10 @@ int RenderDevice::AddModes(D3DFORMAT format)
 	{
 		D3DDISPLAYMODE displayMode;
 		g_direct3D->EnumAdapterModes(m_adapter, format, i, &displayMode);
+#ifndef __PSP__	// port: its screen is smaller
 		if (displayMode.Width < 512 || displayMode.Height < 384)
 			continue;
+#endif
 		unsigned int j;
 		for (j = 0; j < m_modes.GetCount(); j++)
 		{

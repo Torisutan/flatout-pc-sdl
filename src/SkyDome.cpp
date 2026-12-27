@@ -135,6 +135,10 @@ void SkyDome::BuildDome()
 	int slices = m_domeSlices;
 	float radius = m_domeRadius;
 	int sides = m_domeSides;
+#ifdef __PSP__	// port: a sixteenth of the triangles is enough for its screen
+	slices = max(slices / 4, 8);
+	sides = max(sides / 4, 16);
+#endif
 	int numVertices = slices * sides;
 	int numStripVertices = (sides + 1) * (slices * 2 - 2);
 	SkyVertex *vertices = new SkyVertex[numVertices];
@@ -238,6 +242,11 @@ void SkyDome::BuildClouds()
 {
 	int layers = m_numCloudLayers;
 	int size = m_cloudGridSize;
+	float cells = size;		// port: a variable for it
+#ifdef __PSP__	// port: a sixteenth of the triangles. The original stops one cell before the end, which would show here
+	size = max(size / 4, 8) + 1;
+	cells = size - 1;
+#endif
 	float width = m_cloudSize;
 	float curvature = m_cloudCurvature;
 	float altitude = m_cloudAltitude;
@@ -254,8 +263,8 @@ void SkyDome::BuildClouds()
 	{
 		for (int j = 0; j < size; j++)
 		{
-			float x = j / (size * 0.5f) - 1.0f;
-			float z = i / (size * 0.5f) - 1.0f;
+			float x = j / (cells * 0.5f) - 1.0f;
+			float z = i / (cells * 0.5f) - 1.0f;
 			Vector3 position;
 			position.z = width * z;
 			position.x = width * x;
@@ -294,8 +303,8 @@ void SkyDome::BuildClouds()
 				fade = 1.0f;
 			vertices[count].m_color = D3DCOLOR_ARGB((int)(Rounded)(alpha * fade * 255.0f), (int)(Rounded)(color.x * 255.0f), (int)(Rounded)(color.y * 255.0f), (int)(Rounded)(color.z * 255.0f));
 			colors[count].Set((int)(Rounded)(shadow.x * 255.0f), (int)(Rounded)(shadow.y * 255.0f), (int)(Rounded)(shadow.z * 255.0f), (int)(Rounded)(fade * 255.0f));
-			vertices[count].m_u = j * tiling / size;
-			vertices[count].m_v = i * tiling / size;
+			vertices[count].m_u = j * tiling / cells;
+			vertices[count].m_v = i * tiling / cells;
 			count++;
 		}
 	}
