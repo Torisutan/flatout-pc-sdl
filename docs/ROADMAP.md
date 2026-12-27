@@ -104,7 +104,11 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
           a derby and a race the same with it on and off
     - [x] Splitscreen: maps for each player, with half the width and height. Pictures of a race for two seen, its simulation the same with shadows on and off, one player unchanged to the pixel
     - [x] How fast it is on a fast PC: 1.8 instead of 1.1 ms of work for a picture at 1280x720 (two races each, in turn, which differ much: 452 and 621 instead of 683 and 991 pictures a second)
-    - [ ] Vulkan, the speed on the Raspberry Pi, and then whether it is on by default
+    - [x] Vulkan: the same shadows, with all maps in one picture. Checked: against OpenGL in a race, a derby and splitscreen there is no more difference than without the shadows; simulation the same;
+          all 1191 variants of the shaders pass `spirv-val`; ASan and UBSan clean; 15 of 15 recordings equal
+    - [x] Found with it: OpenGL repeated the sides of the cube textures, so at some angles a car got the light of the opposite side at its rear (up to 6500 pixels of a picture). Direct3D 9 stops at
+          the edge of a side. Now OpenGL and Vulkan do so too, and their pictures of a derby are equal but for single pixels
+    - [ ] The speed on the Raspberry Pi, and then whether it is on by default
   - [ ] Darker corners and contacts with the ground (ambient occlusion)
   - [ ] Reflections of the surroundings on the cars, instead of a fixed picture
   - [ ] Surfaces with depth (normal maps and parallax), at the wish of the owner. The game has no such maps: either made from its textures when they are loaded, or in a folder of the player with better

@@ -425,7 +425,7 @@ SDL_GPUShader *MakeShader(const SpirvShader &code, bool pixel)
 	info.format = SDL_GPU_SHADERFORMAT_SPIRV;
 	info.stage = pixel ? SDL_GPU_SHADERSTAGE_FRAGMENT : SDL_GPU_SHADERSTAGE_VERTEX;
 	info.num_samplers = code.m_numSamplers;
-	info.num_uniform_buffers = 1;
+	info.num_uniform_buffers = code.m_numBlocks;
 	SDL_GPUShader *shader = SDL_CreateGPUShader(s_gpu, &info);
 	if (!shader)
 		ShowError("shader");
@@ -453,13 +453,13 @@ struct GpuPixelShader : Counted<IDirect3DPixelShader9>
 			FreeShader(entry.second.m_shader);
 	}
 	struct Variant { SDL_GPUShader *m_shader; int m_numSamplers; };
-	const Variant &Get(unsigned int cubes, int function = D3DCMP_ALWAYS, int reference = 0)
+	const Variant &Get(unsigned int cubes, int function = D3DCMP_ALWAYS, int reference = 0, int receiver = 0)
 	{
-		unsigned int key = cubes | (unsigned int)function << 8 | (unsigned int)reference << 16;
+		unsigned int key = cubes | (unsigned int)receiver << 4 | (unsigned int)function << 8 | (unsigned int)reference << 16;
 		auto found = m_variants.find(key);
 		if (found != m_variants.end())
 			return found->second;
-		SpirvShader code = WriteSpirvPixelShader(m_code, cubes, function, reference);
+		SpirvShader code = WriteSpirvPixelShader(m_code, cubes, function, reference, receiver);
 		Variant variant = { MakeShader(code, true), code.m_numSamplers };
 		return m_variants[key] = variant;
 	}
@@ -473,14 +473,14 @@ struct PipelineKey
 	Uint64 m_vertex, m_pixel;
 	DWORD m_type, m_stride, m_inputs[NUM_INPUTS];	// type and offset of each, 0 when there is none
 	DWORD m_cull, m_bias, m_slope, m_depthTest, m_depthWrite, m_depthFunction, m_blend, m_source, m_destination;
-	DWORD m_samples, m_hasDepth, m_mask;
+	DWORD m_samples, m_hasDepth, m_mask, m_isShadowMap;
 	bool operator<(const PipelineKey &other) const { return memcmp(this, &other, sizeof(*this)) < 0; }
 };
 
 // The draws of a picture until it is handed over
 struct Command
 {
-	enum Type { PASS, END, PIPELINE, VIEWPORT, VERTICES, INDICES, TEXTURE, VERTEX_DATA, PIXEL_DATA, DRAW, DRAW_INDEXED } m_type;
+	enum Type { PASS, END, PIPELINE, VIEWPORT, VERTICES, INDICES, TEXTURE, VERTEX_DATA, PIXEL_DATA, SHADOW_DATA, DRAW, DRAW_INDEXED } m_type;
 	Uint32 m_a, m_b;
 	Sint32 m_c;
 	const void *m_object, *m_other;
@@ -489,7 +489,7 @@ struct Pass
 {
 	SDL_GPUColorTargetInfo m_color;
 	SDL_GPUDepthStencilTargetInfo m_depth;
-	bool m_hasDepth;
+	bool m_hasDepth, m_hasColor;
 };
 struct CommandList
 {
@@ -509,7 +509,7 @@ struct CommandList
 			case Command::PASS:
 			{
 				const Pass &start = m_passes[command.m_a];
-				pass = SDL_BeginGPURenderPass(commands, &start.m_color, 1, start.m_hasDepth ? &start.m_depth : NULL);
+				pass = SDL_BeginGPURenderPass(commands, &start.m_color, start.m_hasColor, start.m_hasDepth ? &start.m_depth : NULL);
 				if (!pass)
 					return ShowError("cannot draw into this picture");
 				break;
@@ -546,6 +546,7 @@ struct CommandList
 			}
 			case Command::VERTEX_DATA: SDL_PushGPUVertexUniformData(commands, 0, &m_data[command.m_a], command.m_b); break;
 			case Command::PIXEL_DATA: SDL_PushGPUFragmentUniformData(commands, 0, &m_data[command.m_a], command.m_b); break;
+			case Command::SHADOW_DATA: SDL_PushGPUFragmentUniformData(commands, 1, &m_data[command.m_a], command.m_b); break;
 			case Command::DRAW: SDL_DrawGPUPrimitives(pass, command.m_b, 1, command.m_a, 0); break;
 			case Command::DRAW_INDEXED: SDL_DrawGPUIndexedPrimitives(pass, command.m_b, 1, command.m_a, command.m_c, 0); break;
 			}
@@ -638,6 +639,14 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 		m_noTexture->Release();
 		for (auto &entry : m_pipelines)
 			SDL_ReleaseGPUGraphicsPipeline(s_gpu, entry.second);
+		Free(m_shadowMaps);
+		Free(m_sunMap);
+		FreeOld();
+		if (m_mapSampler)
+		{
+			SDL_ReleaseGPUSampler(s_gpu, m_mapSampler);
+			SDL_ReleaseGPUSampler(s_gpu, m_sunSampler);
+		}
 		for (auto &entry : m_samplers)
 			SDL_ReleaseGPUSampler(s_gpu, entry.second);
 		s_uploader.Close();
@@ -720,6 +729,24 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 	// The picture that is drawn into, bound until something else is. clear: D3DCLEAR_ flags
 	bool BeginPass(DWORD clear = 0, D3DCOLOR color = 0, float z = 1)
 	{
+		m_key.m_isShadowMap = m_inShadowMap;
+		if (m_inShadowMap)
+		{
+			SDL_GPUDepthStencilTargetInfo maps = {};
+			maps.texture = m_shadowMaps;
+			maps.load_op = m_drawnMaps ? SDL_GPU_LOADOP_LOAD : SDL_GPU_LOADOP_CLEAR;
+			maps.clear_depth = 1;
+			maps.store_op = SDL_GPU_STOREOP_STORE;
+			maps.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
+			maps.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
+			m_key.m_mask = 0;
+			m_key.m_samples = SDL_GPU_SAMPLECOUNT_1;
+			m_key.m_hasDepth = 1;
+			m_list.Add(Command::PASS, NULL, (Uint32)m_list.m_passes.size());
+			m_list.m_passes.push_back({ {}, maps, true, false });
+			StartPass();
+			return true;
+		}
 		SDL_GPUColorTargetInfo target = {};
 		GpuSurface *surface = dynamic_cast<GpuSurface *>(m_target);
 		MemorySurface *memory = static_cast<MemorySurface *>(m_target);
@@ -763,14 +790,145 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 		}
 		m_key.m_hasDepth = depthSurface != NULL;
 		m_list.Add(Command::PASS, NULL, (Uint32)m_list.m_passes.size());
-		m_list.m_passes.push_back({ target, depth, depthSurface != NULL });
+		m_list.m_passes.push_back({ target, depth, depthSurface != NULL, true });
+		StartPass();
+		return true;
+	}
+	void StartPass()
+	{
 		m_inPass = true;
 		s_counts.m_passes++;
 		m_pipelineChanged = m_viewportChanged = true;
 		m_pipeline = NULL;
 		m_boundVertices = m_boundIndices = 0;
 		memset(m_boundTextures, 0, sizeof(m_boundTextures));
-		return true;
+	}
+
+	// ---- Shadows (shadows.h). All maps are parts of one picture: SDL can only draw into a layer of a depth buffer since 3.4 ----
+	enum { TILES_IN_ROW = 5 };
+	static SDL_GPUTextureFormat GetMapFormat()
+	{
+		static const SDL_GPUTextureUsageFlags usage = SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
+		static const SDL_GPUTextureFormat format = SDL_GPUTextureSupportsFormat(s_gpu, SDL_GPU_TEXTUREFORMAT_D32_FLOAT, SDL_GPU_TEXTURETYPE_2D, usage) ? SDL_GPU_TEXTUREFORMAT_D32_FLOAT
+			: SDL_GPUTextureSupportsFormat(s_gpu, SDL_GPU_TEXTUREFORMAT_D24_UNORM, SDL_GPU_TEXTURETYPE_2D, usage) ? SDL_GPU_TEXTUREFORMAT_D24_UNORM : SDL_GPU_TEXTUREFORMAT_INVALID;
+		return format;
+	}
+	bool HasShadowMaps() const { return GetMapFormat() != SDL_GPU_TEXTUREFORMAT_INVALID && !m_noMaps; }
+	bool HasShadowMap(UINT map) const { return (m_drawnMaps & 1u << map) != 0; }
+	HRESULT BeginShadowMap(UINT map, UINT size, UINT count)
+	{
+		if (!m_shadowMaps || m_mapSize != size || m_numMaps != count)
+		{
+			EndPass();
+			Free(m_shadowMaps);
+			m_mapSize = size;
+			m_numMaps = count;
+			m_drawnMaps = 0;
+			SDL_GPUTextureCreateInfo info = {};
+			info.type = SDL_GPU_TEXTURETYPE_2D;
+			info.format = GetMapFormat();
+			info.usage = SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
+			info.width = min(count, (UINT)TILES_IN_ROW) * size;
+			info.height = (count + TILES_IN_ROW - 1) / TILES_IN_ROW * size;
+			info.layer_count_or_depth = info.num_levels = 1;
+			m_shadowMaps = SDL_CreateGPUTexture(s_gpu, &info);
+			if (!m_shadowMaps)
+			{
+				ShowError("no shadow maps");
+				m_noMaps = true;
+				return D3DERR_INVALIDCALL;
+			}
+			m_shadowVersion = ++s_lastVersion;
+		}
+		if (!m_mapSampler)
+		{
+			SDL_GPUSamplerCreateInfo info = {};
+			info.address_mode_u = info.address_mode_v = info.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+			info.min_filter = info.mag_filter = SDL_GPU_FILTER_LINEAR;
+			m_sunSampler = SDL_CreateGPUSampler(s_gpu, &info);
+			info.enable_compare = true;
+			info.compare_op = SDL_GPU_COMPAREOP_LESS_OR_EQUAL;
+			m_mapSampler = SDL_CreateGPUSampler(s_gpu, &info);
+		}
+		if (!m_inShadowMap)
+		{
+			EndPass();
+			m_viewportBefore = m_viewport;
+		}
+		m_inShadowMap = true;
+		m_pipelineChanged = m_viewportChanged = true;
+		m_viewport.X = map % TILES_IN_ROW * size;
+		m_viewport.Y = map / TILES_IN_ROW * size;
+		m_viewport.Width = m_viewport.Height = size;
+		HRESULT result = ClearPart(D3DCLEAR_ZBUFFER, 0, 1);
+		m_drawnMaps |= 1u << map;
+		return result;
+	}
+	void EndShadowMaps()
+	{
+		if (!m_inShadowMap)
+			return;
+		EndPass();
+		m_inShadowMap = false;
+		m_viewport = m_viewportBefore;
+		m_pipelineChanged = m_viewportChanged = true;
+	}
+	void SetShadowValues(const ShadowValues &wanted)
+	{
+		if (!m_shadowMaps)
+			return;
+		GpuShadowValues all = {};
+		all.m_values = wanted;
+		int scale = m_target == m_screen ? m_scale : 1, first = (int)wanted.m_sun[3];
+		all.m_values.m_volume[2] = 1.0f / (m_viewport.Width * scale);
+		all.m_values.m_volume[3] = 1.0f / (m_viewport.Height * scale);
+		all.m_values.m_viewport[0] = (float)(m_viewport.X * scale);
+		all.m_values.m_viewport[1] = (float)(m_viewport.Y * scale);
+		float columns = (float)min(m_numMaps, (UINT)TILES_IN_ROW), rows = (float)((m_numMaps + TILES_IN_ROW - 1) / TILES_IN_ROW);
+		for (int i = 0; i < NUM_SHADOW_MAPS; i++)
+		{
+			float *tile = all.m_tiles[i];
+			tile[0] = (first + i) % TILES_IN_ROW / columns;
+			tile[1] = (first + i) / TILES_IN_ROW / rows;
+			tile[2] = 1 / columns;
+			tile[3] = 1 / rows;
+		}
+		all.m_point[0] = 1 / (columns * m_mapSize);
+		all.m_point[1] = 1 / (rows * m_mapSize);
+		m_list.AddData(Command::SHADOW_DATA, &all, sizeof(all));
+	}
+	// 16 bit numbers can be filtered on every card. These are never negative and at most 6
+	static Uint16 GetHalf(float value)
+	{
+		Uint32 bits;
+		memcpy(&bits, &value, 4);
+		int exponent = (int)(bits >> 23 & 255) - 112;
+		return exponent <= 0 ? 0 : (Uint16)(exponent << 10 | (bits >> 13 & 1023));
+	}
+	void SetSunMap(const float *values)
+	{
+		SDL_GPUTextureCreateInfo info = {};
+		info.type = SDL_GPU_TEXTURETYPE_2D;
+		info.format = SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT;
+		info.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
+		info.width = info.height = SUN_MAP_SIZE;
+		info.layer_count_or_depth = info.num_levels = 1;
+		Free(m_sunMap);
+		m_sunMap = SDL_CreateGPUTexture(s_gpu, &info);
+		if (!m_sunMap)
+			return ShowError("no map of the sun");
+		m_sunVersion = ++s_lastVersion;
+		std::vector<Uint16> halves(SUN_MAP_SIZE * SUN_MAP_SIZE * 4);
+		for (size_t i = 0; i < halves.size(); i++)
+			halves[i] = GetHalf(values[i]);
+		SDL_GPUTextureTransferInfo from = {};
+		SDL_GPUTextureRegion to = {};
+		from.transfer_buffer = s_uploader.Put(halves.data(), (Uint32)halves.size() * 2, from.offset);
+		to.texture = m_sunMap;
+		to.w = to.h = SUN_MAP_SIZE;
+		to.d = 1;
+		SDL_UploadToGPUTexture(s_uploader.GetPass(), &from, &to, false);
+		s_uploader.Release(from.transfer_buffer);
 	}
 
 	HRESULT Present(const RECT *, const RECT *, HWND, const RGNDATA *)
@@ -852,7 +1010,7 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 		target.store_op = SDL_GPU_STOREOP_RESOLVE_AND_STORE;
 		target.resolve_texture = m_mixed->m_texture;
 		m_list.Add(Command::PASS, NULL, (Uint32)m_list.m_passes.size());
-		m_list.m_passes.push_back({ target, {}, false });
+		m_list.m_passes.push_back({ target, {}, false, true });
 		m_list.Add(Command::END);
 	}
 	HRESULT GetFrontBufferData(UINT, IDirect3DSurface9 *surface)
@@ -1025,6 +1183,7 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 		key.m_samples = m_key.m_samples;
 		key.m_hasDepth = m_key.m_hasDepth;
 		key.m_mask = flags & D3DCLEAR_TARGET ? m_key.m_mask : 0;
+		key.m_isShadowMap = m_key.m_isShadowMap;
 		SDL_GPUGraphicsPipeline *pipeline = GetPipeline(key, m_screenShader->m_inputs);
 		if (!pipeline)
 			return D3DERR_INVALIDCALL;
@@ -1271,9 +1430,9 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 		blend.enable_color_write_mask = true;
 		blend.color_write_mask = (SDL_GPUColorComponentFlags)key.m_mask;
 		info.target_info.color_target_descriptions = &target;
-		info.target_info.num_color_targets = 1;
+		info.target_info.num_color_targets = !key.m_isShadowMap;
 		info.target_info.has_depth_stencil_target = key.m_hasDepth != 0;
-		info.target_info.depth_stencil_format = GetDepthFormat();
+		info.target_info.depth_stencil_format = key.m_isShadowMap ? GetMapFormat() : GetDepthFormat();
 		pipeline = info.vertex_shader && info.fragment_shader ? SDL_CreateGPUGraphicsPipeline(s_gpu, &info) : NULL;
 		if (!pipeline)
 			ShowError("pipeline");
@@ -1307,7 +1466,7 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 	void UseViewport()
 	{
 		D3DVIEWPORT9 place = m_viewport;
-		if (m_target == m_screen)
+		if (m_target == m_screen && !m_inShadowMap)
 		{
 			place.X *= m_scale;
 			place.Y *= m_scale;
@@ -1351,7 +1510,16 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 		if (m_pipelineChanged || m_key.m_type != (DWORD)type || m_cubes != cubes)
 		{
 			int function = m_states[D3DRS_ALPHATESTENABLE] ? min(m_states[D3DRS_ALPHAFUNC], (DWORD)D3DCMP_ALWAYS) : (int)D3DCMP_ALWAYS;
-			const GpuPixelShader::Variant &pixel = m_pixelShader->Get(cubes, function, function == D3DCMP_ALWAYS ? 0 : m_states[D3DRS_ALPHAREF] & 255);
+			int reference = m_states[D3DRS_ALPHAREF] & 255, receiver = m_shadowMaps && m_sunMap ? (int)m_states[D3DRS_PORT_SHADOWS] : (int)SHADOWS_NONE;
+			if (m_inShadowMap)
+			{
+				// As in GlRenderer: with holes where the texture has them
+				bool holes = m_states[D3DRS_ALPHABLENDENABLE] || function != D3DCMP_ALWAYS;
+				receiver = m_states[D3DRS_PORT_SHADOWS] == SHADOWS_SOFT ? SHADOWS_SOFT : SHADOWS_NONE;
+				function = holes && !receiver ? D3DCMP_GREATEREQUAL : D3DCMP_ALWAYS;
+				reference = 128;
+			}
+			const GpuPixelShader::Variant &pixel = m_pixelShader->Get(cubes, function, function == D3DCMP_ALWAYS ? 0 : reference, receiver);
 			m_cubes = cubes;
 			m_numSamplers = pixel.m_numSamplers;
 			m_key.m_vertex = (size_t)vertexShader->m_shader;
@@ -1366,6 +1534,17 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 			m_key.m_blend = m_states[D3DRS_ALPHABLENDENABLE] != 0;
 			m_key.m_source = m_key.m_blend ? m_states[D3DRS_SRCBLEND] : (DWORD)D3DBLEND_ONE;
 			m_key.m_destination = m_key.m_blend ? m_states[D3DRS_DESTBLEND] : (DWORD)D3DBLEND_ZERO;
+			if (m_inShadowMap)
+			{
+				const float slope = 2.0f;
+				m_key.m_cull = D3DCULL_NONE;
+				m_key.m_bias = m_key.m_blend = 0;
+				memcpy(&m_key.m_slope, &slope, 4);
+				m_key.m_depthTest = m_key.m_depthWrite = 1;
+				m_key.m_depthFunction = D3DCMP_LESSEQUAL;
+				m_key.m_source = D3DBLEND_ONE;
+				m_key.m_destination = D3DBLEND_ZERO;
+			}
 			SDL_GPUGraphicsPipeline *pipeline = GetPipeline(m_key, vertexShader->m_inputs);
 			if (!pipeline)
 				return false;
@@ -1384,7 +1563,14 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 			m_list.Add(Command::VERTICES, vertices->m_buffer, m_streamOffset, 0, 0, m_noInput->m_buffer);
 			m_boundVertices = vertices->m_version;
 		}
-		for (int i = 0; i < m_numSamplers; i++)
+		if (m_numSamplers > SHADOW_SAMPLER && (m_boundTextures[SHADOW_SAMPLER] != m_shadowVersion || m_boundTextures[SHADOW_SAMPLER + 1] != m_sunVersion))
+		{
+			m_list.Add(Command::TEXTURE, m_shadowMaps, SHADOW_SAMPLER, 0, 0, m_mapSampler);
+			m_list.Add(Command::TEXTURE, m_sunMap, SHADOW_SAMPLER + 1, 0, 0, m_sunSampler);
+			m_boundTextures[SHADOW_SAMPLER] = m_shadowVersion;
+			m_boundTextures[SHADOW_SAMPLER + 1] = m_sunVersion;
+		}
+		for (int i = 0; i < min(m_numSamplers, (int)NUM_SAMPLERS); i++)
 		{
 			SDL_GPUSampler *&sampler = m_usedSamplers[i];
 			if (sampler && m_boundTextures[i] == textures[i]->m_version && m_boundSamplers[i] == sampler)
@@ -1432,13 +1618,19 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 	std::map<PipelineKey, SDL_GPUGraphicsPipeline *> m_pipelines;
 	std::map<std::vector<DWORD>, SDL_GPUSampler *> m_samplers;
 
+	SDL_GPUTexture *m_shadowMaps = NULL, *m_sunMap = NULL;
+	SDL_GPUSampler *m_mapSampler = NULL, *m_sunSampler = NULL;
+	unsigned int m_shadowVersion = 0, m_sunVersion = 0, m_drawnMaps = 0, m_mapSize = 0, m_numMaps = 0;
+	bool m_inShadowMap = false, m_noMaps = false;
+	D3DVIEWPORT9 m_viewportBefore = {};
+
 	// What is bound
 	PipelineKey m_key = {};
 	SDL_GPUGraphicsPipeline *m_pipeline = NULL;
 	bool m_pipelineChanged = true, m_viewportChanged = true, m_vertexPushed = false, m_pixelPushed = false;
 	bool m_onScreen = false;
 	int m_numPushed = 0, m_numSamplers = 0;
-	unsigned int m_cubes = 0, m_boundVertices = 0, m_boundIndices = 0, m_boundTextures[NUM_SAMPLERS] = {};
+	unsigned int m_cubes = 0, m_boundVertices = 0, m_boundIndices = 0, m_boundTextures[NUM_RECEIVER_SAMPLERS] = {};
 	SDL_GPUSampler *m_usedSamplers[NUM_SAMPLERS] = {}, *m_boundSamplers[NUM_SAMPLERS] = {};		// for the states of the game, and what is bound
 };
 }

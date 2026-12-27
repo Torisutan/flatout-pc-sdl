@@ -5,6 +5,7 @@
 
 #include <vector>
 #include "GlShader.h"
+#include "shadows.h"
 
 struct SpirvShader
 {
@@ -12,12 +13,22 @@ struct SpirvShader
 	unsigned int m_inputs = 0;		// a bit for each ShaderInput that is read, its number is the location
 	int m_numSamplers = 0;			// the highest that is read and one more
 	int m_numConstants = 0;			// without the four numbers of the port
+	int m_numBlocks = 1;
 };
 SpirvShader WriteSpirvVertexShader(const ShaderCode &code);
 // The vertices are on the screen already, in pixels
 SpirvShader WriteSpirvScreenVertexShader();
 // cubes: a bit for each texture that is a cube. function (D3DCMPFUNC, 8 without a test) and reference (0 to 255) are the alpha test. They are part of the shader, as
 // some cards leave out hidden pixels early only without a test, and read constants from memory for every pixel
-SpirvShader WriteSpirvPixelShader(const ShaderCode &code, unsigned int cubes, int function, int reference);
+// receiver: a ShadowReceiver. All but SHADOWS_NONE and SHADOWS_SOFT read GpuShadowValues from a second block, all maps in one picture from texture SHADOW_SAMPLER and
+// the strength of the sun from the one after it
+enum { SHADOW_SAMPLER = NUM_SAMPLERS, NUM_RECEIVER_SAMPLERS = NUM_SAMPLERS + 2 };
+struct GpuShadowValues
+{
+	ShadowValues m_values;
+	float m_tiles[NUM_SHADOW_MAPS][4];		// where each map is in the picture: left, top, width and height, all as parts of it
+	float m_point[4];						// 1 / width and 1 / height of the picture
+};
+SpirvShader WriteSpirvPixelShader(const ShaderCode &code, unsigned int cubes, int function, int reference, int receiver = 0);
 
 #endif

@@ -13,12 +13,12 @@ enum Op
 	OpExtInstImport = 11, OpExtInst = 12, OpMemoryModel = 14, OpEntryPoint = 15, OpExecutionMode = 16, OpCapability = 17, OpTypeVoid = 19, OpTypeBool = 20, OpTypeInt = 21,
 	OpTypeFloat = 22, OpTypeVector = 23, OpTypeImage = 25, OpTypeSampledImage = 27, OpTypeArray = 28, OpTypeStruct = 30, OpTypePointer = 32, OpTypeFunction = 33,
 	OpConstant = 43, OpConstantComposite = 44, OpFunction = 54, OpFunctionEnd = 56, OpVariable = 59, OpLoad = 61, OpStore = 62, OpAccessChain = 65, OpDecorate = 71,
-	OpMemberDecorate = 72, OpVectorShuffle = 79, OpCompositeConstruct = 80, OpCompositeExtract = 81, OpImageSampleImplicitLod = 87, OpConvertFToS = 110, OpFNegate = 127,
-	OpIAdd = 128, OpFAdd = 129, OpFSub = 131, OpFMul = 133, OpFDiv = 136, OpDot = 148, OpLogicalOr = 166, OpLogicalAnd = 167, OpSelect = 169, OpFOrdEqual = 180,
+	OpMemberDecorate = 72, OpVectorShuffle = 79, OpCompositeConstruct = 80, OpCompositeExtract = 81, OpImageSampleImplicitLod = 87, OpImageSampleExplicitLod = 88, OpImageSampleDrefExplicitLod = 90, OpImage = 100, OpImageQuerySizeLod = 103, OpConvertFToS = 110, OpConvertSToF = 111, OpFNegate = 127,
+	OpIAdd = 128, OpFAdd = 129, OpFSub = 131, OpFMul = 133, OpFDiv = 136, OpFMod = 141, OpDot = 148, OpLogicalOr = 166, OpLogicalAnd = 167, OpSelect = 169, OpFOrdEqual = 180,
 	OpFOrdNotEqual = 182, OpFOrdLessThan = 184, OpFOrdGreaterThan = 186, OpFOrdLessThanEqual = 188, OpFOrdGreaterThanEqual = 190, OpSelectionMerge = 247, OpLabel = 248,
 	OpBranchConditional = 250, OpKill = 252, OpReturn = 253
 };
-enum Extended { FAbs = 4, Floor = 8, InverseSqrt = 32, FMin = 37, FMax = 40, FClamp = 43 };		// of GLSL.std.450
+enum Extended { FAbs = 4, Floor = 8, Fract = 10, InverseSqrt = 32, FMin = 37, FMax = 40, FClamp = 43 };		// of GLSL.std.450
 enum Storage { UniformConstant = 0, Input = 1, Uniform = 2, Output = 3 };
 enum Decoration { Block = 2, ArrayStride = 6, BuiltIn = 11, Location = 30, Binding = 33, DescriptorSet = 34, Offset = 35 };
 
@@ -151,7 +151,7 @@ struct Writer
 			Id index = Integer(source.m_index);
 			if (source.m_relative)
 				index = Value(OpIAdd, m_int, { m_address ? m_address : Integer(0), index });
-			value = Load(m_vector[4], Value(OpAccessChain, m_blockVector, { m_block, Integer(1), index }));
+			value = m_sun && source.m_index == 2 && !source.m_relative ? m_sun : Load(m_vector[4], Value(OpAccessChain, m_blockVector, { m_block, Integer(1), index }));
 		}
 		else
 			value = Register(source.m_file, source.m_index);
@@ -185,7 +185,32 @@ struct Writer
 		if (cube)
 			shuffle.push_back(2);
 		place = Value(OpVectorShuffle, m_vector[cube ? 3 : 2], shuffle);
-		return Value(OpImageSampleImplicitLod, m_vector[4], { Load(m_samplerTypes[index], sampler), place });
+		Id picture = Load(m_samplerTypes[index], sampler);
+		if (cube)
+			place = StayOnSide(picture, place);
+		return Value(OpImageSampleImplicitLod, m_vector[4], { picture, place });
+	}
+	// Vulkan always mixes the pixels at the edges of a cube with those of the next side, Direct3D 9 never. So nothing is read closer to an edge than half a pixel
+	Id StayOnSide(Id picture, Id place)
+	{
+		m_asksSize = true;
+		Id image = Type(OpTypeImage, { m_float, 3, 0, 0, 0, 1, 0 }), whole2 = Type(OpTypeVector, { m_int, 2 });
+		Id size = Value(OpImageQuerySizeLod, whole2, { Value(OpImage, image, { picture }), Integer(0) });
+		size = Value(OpConvertSToF, m_float, { Value(OpCompositeExtract, m_int, { size, 0 }) });
+		Id parts[3], sizes[3];
+		for (int i = 0; i < 3; i++)
+		{
+			parts[i] = Part(place, i);
+			sizes[i] = Call(FAbs, m_float, { parts[i] });
+		}
+		Id largest = Call(FMax, m_float, { Call(FMax, m_float, { sizes[0], sizes[1] }), sizes[2] });
+		Id limit = Value(OpFMul, m_float, { largest, Value(OpFSub, m_float, { Float(1), Value(OpFDiv, m_float, { Float(1), size }) }) }), least = Value(OpFNegate, m_float, { limit });
+		for (int i = 0; i < 3; i++)
+		{
+			Id isSide = Value(OpFOrdGreaterThanEqual, m_bool, { sizes[i], largest });
+			parts[i] = Value(OpSelect, m_float, { isSide, parts[i], Call(FClamp, m_float, { parts[i], least, limit }) });
+		}
+		return Value(OpCompositeConstruct, m_vector[3], { parts[0], parts[1], parts[2] });
 	}
 	Id Result(const ShaderInstruction &instruction)
 	{
@@ -301,15 +326,160 @@ struct Writer
 		{
 			Id alpha = Call(FClamp, m_float, { Part(color, 3), Float(0), Float(1) });
 			alpha = Call(Floor, m_float, { Value(OpFAdd, m_float, { Value(OpFMul, m_float, { alpha, Float(255) }), Float(0.5f) }) });
-			Id passes = Value(tests[function - 2], m_bool, { alpha, Float((float)reference) }), fails = NewId(), end = NewId();
-			Add(m_body, OpSelectionMerge, { end, 0 });
-			Add(m_body, OpBranchConditional, { passes, end, fails });
-			Add(m_body, OpLabel, { fails });
-			Add(m_body, OpKill, {});
-			Add(m_body, OpLabel, { end });
+			Id passes = Value(tests[function - 2], m_bool, { alpha, Float((float)reference) });
+			KillUnless(passes);
 		}
 		Add(m_body, OpStore, { Interface(m_vector[4], Output, Location, 0), color });
 		Add(m_body, OpReturn, {});
+	}
+
+	// ---- Shadows, see s_shadowFunctions in GlShader.cpp. Without branches: first the map is chosen, then it is read ----
+	Id Single(Op op, Id a, Id b) { return Value(op, m_float, { a, b }); }
+	Id Shadow(int row) { return Load(m_vector[4], Value(OpAccessChain, m_blockVector, { m_shadowBlock, Integer(0), Integer(row) })); }
+	enum { CAMERA = 0, TO_LIGHT = 4, VOLUME = TO_LIGHT + 4 * NUM_SHADOW_MAPS, VIEWPORT, SUN, LIGHT, TILES, POINT = TILES + NUM_SHADOW_MAPS, NUM_ROWS };
+	Id Transform(int row, Id x, Id y, Id z)
+	{
+		Id sum = Math(OpFAdd, Math(OpFMul, Shadow(row), Repeat(x)), Math(OpFMul, Shadow(row + 1), Repeat(y)));
+		return Math(OpFAdd, Math(OpFAdd, sum, Math(OpFMul, Shadow(row + 2), Repeat(z))), Shadow(row + 3));
+	}
+	Id Choose(Id condition, Id a, Id b) { return Value(OpSelect, m_vector[4], { Value(OpCompositeConstruct, m_vectorBool, { condition, condition, condition, condition }), a, b }); }
+	// maps: the best one last
+	Id ReadMaps(const std::vector<int> &maps, Id outside)
+	{
+		Id place = 0, tile = 0, found = 0;
+		for (int map : maps)
+		{
+			Id p = Transform(TO_LIGHT + map * 4, m_place[0], m_place[1], m_place[2]);
+			Id side = Call(FMax, m_float, { Call(FAbs, m_float, { Part(p, 0) }), Call(FAbs, m_float, { Part(p, 1) }) });
+			Id inside = Value(OpLogicalAnd, m_bool, { Value(OpFOrdLessThanEqual, m_bool, { side, Float(0.99f) }), Value(OpFOrdLessThan, m_bool, { Part(p, 2), Float(1) }) });
+			place = place ? Choose(inside, p, place) : p;
+			tile = tile ? Choose(inside, Shadow(TILES + map), tile) : Shadow(TILES + map);
+			found = found ? Value(OpLogicalOr, m_bool, { inside, found }) : inside;
+		}
+		Id point = Shadow(POINT), half = Float(0.5f), sum = 0;
+		Id x = Single(OpFAdd, half, Single(OpFMul, half, Part(place, 0))), y = Single(OpFSub, half, Single(OpFMul, half, Part(place, 1)));
+		x = Single(OpFAdd, Part(tile, 0), Single(OpFMul, x, Part(tile, 2)));
+		y = Single(OpFAdd, Part(tile, 1), Single(OpFMul, y, Part(tile, 3)));
+		Id columns[4], maps2d = Load(m_mapsType, m_maps);
+		for (int i = 0; i < 4; i++)
+			columns[i] = Single(OpFAdd, x, Single(OpFMul, Part(point, 0), Float(i - 1.0f)));
+		for (int j = 0; j < 4; j++)
+		{
+			Id row = Single(OpFAdd, y, Single(OpFMul, Part(point, 1), Float(j - 1.0f)));
+			for (int i = 0; i < 4; i++)
+			{
+				Id at = Value(OpCompositeConstruct, m_vector[2], { columns[i], row });
+				Id lit = Value(OpImageSampleDrefExplicitLod, m_float, { maps2d, at, Part(place, 2), 2, Float(0) });
+				sum = sum ? Single(OpFAdd, sum, lit) : lit;
+			}
+		}
+		return Value(OpSelect, m_float, { found, Single(OpFMul, sum, Float(1 / 16.0f)), outside });
+	}
+	Id Sampler(int index, Id depth, Id &type)
+	{
+		type = Type(OpTypeSampledImage, { Type(OpTypeImage, { m_float, 1, depth, 0, 0, 1, 0 }) });
+		Id sampler = Variable(type, UniformConstant);
+		Add(m_decorations, OpDecorate, { sampler, DescriptorSet, 2 });
+		Add(m_decorations, OpDecorate, { sampler, Binding, (Id)index });
+		return sampler;
+	}
+	void StartShadows()
+	{
+		Id count = NewId();
+		Add(m_globals, OpConstant, { Type(OpTypeInt, { 32, 0 }), count, NUM_ROWS });
+		Id array = Type(OpTypeArray, { m_vector[4], count }), block = Type(OpTypeStruct, { array });
+		Add(m_decorations, OpDecorate, { array, ArrayStride, 16 });
+		Add(m_decorations, OpDecorate, { block, Block });
+		Add(m_decorations, OpMemberDecorate, { block, 0, Offset, 0 });
+		m_shadowBlock = Variable(block, Uniform);
+		Add(m_decorations, OpDecorate, { m_shadowBlock, DescriptorSet, 3 });
+		Add(m_decorations, OpDecorate, { m_shadowBlock, Binding, 1 });
+		m_maps = Sampler(SHADOW_SAMPLER, 1, m_mapsType);
+		m_strengths = Sampler(SHADOW_SAMPLER + 1, 0, m_strengthsType);
+		m_result.m_numSamplers = NUM_RECEIVER_SAMPLERS;
+		m_result.m_numBlocks = 2;
+	}
+	Id GetScreenPlace()
+	{
+		if (!m_screenPlace)
+			m_screenPlace = Load(m_vector[4], Interface(m_vector[4], Input, BuiltIn, 15));		// FragCoord
+		return m_screenPlace;
+	}
+	// How much of the sun gets there: past the track in still, past what moves in moving, and how far it goes over into painted
+	void ReadShadows(int receiver, Id painted, Id &still, Id &moving, Id &far)
+	{
+		Id place = GetScreenPlace(), volume = Shadow(VOLUME), viewport = Shadow(VIEWPORT), depth = Single(OpFDiv, Float(1), Part(place, 3)), sides[2];
+		for (int i = 0; i < 2; i++)
+		{
+			Id side = Single(OpFMul, Single(OpFSub, Part(place, i), Part(viewport, i)), Part(volume, i + 2));
+			side = Single(OpFSub, Single(OpFMul, side, Float(2)), Float(1));
+			sides[i] = Single(OpFMul, Single(OpFMul, side, Part(volume, i)), depth);
+		}
+		Id world = Transform(CAMERA, sides[0], Value(OpFNegate, m_float, { sides[1] }), depth);
+		for (int i = 0; i < 3; i++)
+			m_place[i] = Part(world, i);
+		still = ReadMaps({ 2, 1, 0 }, painted);
+		moving = ReadMaps(receiver == SHADOWS_PAINTED ? std::vector<int>{ 4, 3 } : std::vector<int>{ 2, 4, 3 }, Float(1));
+		far = Call(FClamp, m_float, { Single(OpFMul, Single(OpFSub, depth, Part(viewport, 2)), Part(viewport, 3)), Float(0), Float(1) });
+	}
+	Id Mix(Id a, Id b, Id share) { return Single(OpFAdd, a, Single(OpFMul, Single(OpFSub, b, a), share)); }
+	Id Smaller(Id a, Id b) { return Call(FMin, m_float, { a, b }); }
+	Id KeepAlpha(Id color, Id alpha) { return Value(OpVectorShuffle, m_vector[4], { color, alpha, 0, 1, 2, 7 }); }
+	void LightSun()
+	{
+		Id light = Shadow(LIGHT), constant = Load(m_vector[4], Value(OpAccessChain, m_blockVector, { m_block, Integer(1), Integer(2) })), still, moving, far;
+		Id painted = Single(OpFDiv, Part(constant, 1), Call(FMax, m_float, { Part(light, 1), Float(0.001f) }));
+		painted = Call(FClamp, m_float, { Single(OpFDiv, Single(OpFSub, painted, Float(0.2f)), Float(0.8f)), Float(0), Float(1) });
+		ReadShadows(SHADOWS_LIT, painted, still, moving, far);
+		Id share = Single(OpFAdd, Float(0.2f), Single(OpFMul, Float(0.8f), Mix(Smaller(still, moving), painted, far)));
+		m_sun = KeepAlpha(Math(OpFMul, light, Repeat(share)), constant);
+	}
+	// color * (1 + strength * now) / (1 + strength * before)
+	void Relight(Id strength, Id now, Id before)
+	{
+		Id &color = Register(FILE_TEMP, 0), old = color;
+		Id up = Math(OpFAdd, m_one, Math(OpFMul, strength, Repeat(now))), down = Math(OpFAdd, m_one, Math(OpFMul, strength, Repeat(before)));
+		color = KeepAlpha(Math(OpFDiv, Math(OpFMul, old, up), down), old);
+	}
+	void ShadeGround(Id coordinate)
+	{
+		Id painted = Part(Register(FILE_TEXTURE, 0), 3), still, moving, far;
+		ReadShadows(SHADOWS_GROUND, painted, still, moving, far);
+		Id at = Value(OpVectorShuffle, m_vector[2], { coordinate, coordinate, 0, 1 });
+		Id strength = Value(OpImageSampleExplicitLod, m_vector[4], { Load(m_strengthsType, m_strengths), at, 2, Float(0) });
+		Relight(strength, Mix(Smaller(still, moving), painted, far), painted);
+	}
+	void ShadePainted()
+	{
+		Id still, moving, far;
+		ReadShadows(SHADOWS_PAINTED, Float(1), still, moving, far);
+		still = Single(OpFMul, still, Single(OpFSub, Float(1), far));
+		Relight(Shadow(SUN), Smaller(still, moving), still);
+	}
+	void KillUnless(Id passes)
+	{
+		Id fails = NewId(), end = NewId();
+		Add(m_body, OpSelectionMerge, { end, 0 });
+		Add(m_body, OpBranchConditional, { passes, end, fails });
+		Add(m_body, OpLabel, { fails });
+		Add(m_body, OpKill, {});
+		Add(m_body, OpLabel, { end });
+	}
+	void LeaveHoles()
+	{
+		Id place = GetScreenPlace(), p[2], q[2];
+		for (int i = 0; i < 2; i++)
+		{
+			Id in4 = Single(OpFMod, Call(Floor, m_float, { Part(place, i) }), Float(4));
+			q[i] = Call(Floor, m_float, { Single(OpFMul, in4, Float(0.5f)) });
+			p[i] = Single(OpFMod, in4, Float(2));
+		}
+		Id coarse = Single(OpFAdd, Single(OpFMul, Float(2), Call(FAbs, m_float, { Single(OpFSub, p[0], p[1]) })), p[1]);
+		Id fine = Single(OpFAdd, Single(OpFMul, Float(2), Call(FAbs, m_float, { Single(OpFSub, q[0], q[1]) })), q[1]);
+		Id order = Single(OpFAdd, Single(OpFMul, Float(4), coarse), fine);
+		order = Single(OpFMul, Single(OpFAdd, order, Float(0.5f)), Float(1 / 16.0f));
+		order = Single(OpFAdd, order, Call(Fract, m_float, { Single(OpFMul, Part(place, 2), Float(7919)) }));
+		KillUnless(Value(OpFOrdGreaterThan, m_bool, { Part(Register(FILE_TEMP, 0), 3), Call(Fract, m_float, { order }) }));
 	}
 
 	SpirvShader Finish()
@@ -318,6 +488,8 @@ struct Writer
 		Words &words = m_result.m_words;
 		words = { 0x07230203, 0x00010000, 0, m_numIds, 0 };
 		Add(words, OpCapability, { 1 });										// Shader
+		if (m_asksSize)
+			Add(words, OpCapability, { 50 });									// ImageQuery
 		Add(words, OpExtInstImport, { m_extended, 0x4c534c47, 0x6474732e, 0x3035342e, 0 });	// "GLSL.std.450"
 		Add(words, OpMemoryModel, { 0, 1 });									// Logical, GLSL450
 		Words entry = { m_pixel ? 4u : 0u, m_main, 0x6e69616d, 0 };				// "main"
@@ -334,12 +506,13 @@ struct Writer
 		return m_result;
 	}
 
-	bool m_pixel;
+	bool m_pixel, m_asksSize = false;
 	unsigned int m_cubes;
 	SpirvShader m_result;
 	Id m_numIds = 1;
 	Words m_decorations, m_globals, m_body, m_interface;
 	Id m_extended, m_void, m_bool, m_int, m_float, m_vector[5], m_vectorBool, m_main, m_zero, m_one, m_block, m_blockVector, m_port, m_address = 0;
+	Id m_shadowBlock = 0, m_maps = 0, m_mapsType = 0, m_strengths = 0, m_strengthsType = 0, m_screenPlace = 0, m_place[3] = {}, m_sun = 0;
 	Id m_samplers[NUM_SAMPLERS] = {}, m_samplerTypes[NUM_SAMPLERS] = {};
 	std::map<Words, Id> m_types;
 	std::map<std::pair<Id, Id>, Id> m_constants;
@@ -374,12 +547,23 @@ SpirvShader WriteSpirvScreenVertexShader()
 	return w.Finish();
 }
 
-SpirvShader WriteSpirvPixelShader(const ShaderCode &code, unsigned int cubes, int function, int reference)
+SpirvShader WriteSpirvPixelShader(const ShaderCode &code, unsigned int cubes, int function, int reference, int receiver)
 {
 	Writer writer(true, NUM_PIXEL_CONSTANTS, cubes);
 	for (int i = 0; i < 6; i++)
 		writer.Register(i < 2 ? FILE_INPUT : FILE_TEXTURE, i < 2 ? i : i - 2) = writer.Load(writer.m_vector[4], writer.Interface(writer.m_vector[4], Input, Location, i));
+	Id coordinate = writer.Register(FILE_TEXTURE, 0);
+	if (receiver && receiver != SHADOWS_SOFT)
+		writer.StartShadows();
+	if (receiver == SHADOWS_LIT)
+		writer.LightSun();
 	writer.WriteBody(code);
+	if (receiver == SHADOWS_SOFT)
+		writer.LeaveHoles();
+	else if (receiver == SHADOWS_GROUND)
+		writer.ShadeGround(coordinate);
+	else if (receiver == SHADOWS_PAINTED)
+		writer.ShadePainted();
 	writer.WritePixel(function, reference);
 	return writer.Finish();
 }

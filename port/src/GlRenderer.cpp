@@ -1132,9 +1132,13 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		Enable(GL_POLYGON_OFFSET_FILL, bias != 0.0f || slope != 0.0f);
 		gl.PolygonOffset(slope, bias * 16777216.0f);
 	}
-	void UseSampler(int i)
+	void UseSampler(int i, bool cube)
 	{
-		const DWORD *states = m_samplerStates[i];
+		DWORD states[NUM_SAMPLER_STATES];
+		memcpy(states, m_samplerStates[i], sizeof(states));
+		// Direct3D 9 never repeats the side of a cube, whatever the game has set for flat textures: at its edges the opposite one would shine through
+		if (cube)
+			states[D3DSAMP_ADDRESSU] = states[D3DSAMP_ADDRESSV] = states[D3DSAMP_ADDRESSW] = D3DTADDRESS_CLAMP;
 		if (!memcmp(states, m_usedSamplerStates[i], sizeof(m_usedSamplerStates[i])))
 			return;
 		memcpy(m_usedSamplerStates[i], states, sizeof(m_usedSamplerStates[i]));
@@ -1267,10 +1271,11 @@ struct GlDevice : Counted<IDirect3DDevice9>
 			}
 			else
 				BindTexture(GL_TEXTURE_2D, 0);
-			if (m_samplersChanged & 1 << i)
-				UseSampler(i);
+			if ((m_samplersChanged | (cubes ^ m_boundCubes)) & 1 << i)
+				UseSampler(i, (cubes & 1 << i) != 0);
 		}
 		m_samplersChanged = 0;
+		m_boundCubes = cubes;
 		if (GetAlphaFunction() != D3DCMP_ALWAYS)
 			cubes |= ALPHA_TEST;
 		if (!m_inShadowMap && m_shadowBuffer)
@@ -1333,6 +1338,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 	unsigned int m_samplersChanged = ~0u, m_inputs = 0;
 	DWORD m_states[NUM_RENDER_STATES] = {}, m_samplerStates[NUM_SAMPLERS][NUM_SAMPLER_STATES] = {};
 	enum { NUM_USED_STATES = 9 };
+	unsigned int m_boundCubes = 0;
 	DWORD m_usedStates[NUM_USED_STATES] = { ~0u }, m_usedSamplerStates[NUM_SAMPLERS][NUM_SAMPLER_STATES] = { { ~0u }, { ~0u }, { ~0u }, { ~0u } };	// what OpenGL has
 	IDirect3DBaseTexture9 *m_textures[NUM_SAMPLERS] = {};
 	IDirect3DVertexBuffer9 *m_vertices = NULL;
