@@ -698,7 +698,7 @@ bool PackVertices(VertexBuffer &buffer, const Layout &layout)
 	}
 	// Whole numbers are taken away, and added again by the chip, as not every texture repeats
 	float first[2] = { floorf(least[3]), floorf(least[4]) }, range = max(most[3] - first[0], most[4] - first[1]);
-	if (layout.m_second < 0 && !(range <= 64.0f))
+	if (layout.m_second < 0 && !(range <= 128.0f))		// steps of an eighth of a pixel in a texture of 64
 		return false;
 	buffer.m_coordinateScale = max(range, 1.0f) * (32768.0f / 65535.0f);
 	buffer.m_coordinateStart[0] = first[0];
@@ -757,12 +757,48 @@ Layout ReadFormat(DWORD format)
 	layout.m_size += count * 8;
 	return layout;
 }
+// As the chip reads them, when they cannot be packed
+void PutInOrder(VertexBuffer &buffer, const Layout &layout)
+{
+	if (!buffer.m_used && PackVertices(buffer, layout))
+		return;
+	UINT size = layout.m_size, from = buffer.m_changedFrom / size * size, to = min(buffer.m_changedTo, (UINT)buffer.m_memory.size());
+	buffer.m_changedFrom = ~0u;
+	buffer.m_changedTo = 0;
+	for (UINT place = from; place + size <= to; place += size)
+	{
+		unsigned int vertex[16], *out = (unsigned int *)&buffer.m_memory[place];
+		memcpy(vertex, out, size);
+		if (layout.m_coordinate >= 0)
+		{
+			*out++ = vertex[layout.m_coordinate / 4];
+			*out++ = vertex[layout.m_coordinate / 4 + 1];
+		}
+		if (layout.m_color >= 0)
+			*out++ = SwapColor(vertex[layout.m_color / 4]);
+		if (layout.m_normal >= 0)
+		{
+			memcpy(out, vertex + layout.m_normal / 4, 12);
+			out += 3;
+		}
+		memcpy(out, vertex + layout.m_position / 4, 12);
+		s_counts.m_converted++;
+	}
+	sceKernelDcacheWritebackRange(&buffer.m_memory[from], to - from);
+}
 VertexBuffer *VertexBuffer::s_filling;
 void VertexBuffer::Pack()
 {
 	s_filling = NULL;
 	if ((m_format & D3DFVF_POSITION_MASK) == D3DFVF_XYZ && m_changedTo >= m_memory.size())
-		PackVertices(*this, ReadFormat(m_format));
+	{
+		const Layout layout = ReadFormat(m_format);
+		if (!PackVertices(*this, layout) && !m_isDynamic && !m_changedFrom && layout.m_coordinate >= 0 && m_memory.size() >= PageFile::SMALLEST)
+		{
+			PutInOrder(*this, layout);
+			PutAway();
+		}
+	}
 }
 
 struct Declaration : VertexDeclaration
@@ -1036,34 +1072,6 @@ struct GeDevice : NullDevice
 		}
 		else
 			sceGuColor(shader.m_color == COLOR_CONSTANT && shader.m_constant >= 0 ? ToColor(m_constants[shader.m_constant]) : 0xFFFFFFFF);
-	}
-	static void PutInOrder(VertexBuffer &buffer, const Layout &layout)
-	{
-		if (!buffer.m_used && PackVertices(buffer, layout))
-			return;
-		UINT size = layout.m_size, from = buffer.m_changedFrom / size * size, to = min(buffer.m_changedTo, (UINT)buffer.m_memory.size());
-		buffer.m_changedFrom = ~0u;
-		buffer.m_changedTo = 0;
-		for (UINT place = from; place + size <= to; place += size)
-		{
-			unsigned int vertex[16], *out = (unsigned int *)&buffer.m_memory[place];
-			memcpy(vertex, out, size);
-			if (layout.m_coordinate >= 0)
-			{
-				*out++ = vertex[layout.m_coordinate / 4];
-				*out++ = vertex[layout.m_coordinate / 4 + 1];
-			}
-			if (layout.m_color >= 0)
-				*out++ = SwapColor(vertex[layout.m_color / 4]);
-			if (layout.m_normal >= 0)
-			{
-				memcpy(out, vertex + layout.m_normal / 4, 12);
-				out += 3;
-			}
-			memcpy(out, vertex + layout.m_position / 4, 12);
-			s_counts.m_converted++;
-		}
-		sceKernelDcacheWritebackRange(&buffer.m_memory[from], to - from);
 	}
 
 	// The chip leaves out a triangle when a corner is more than 2048 pixels from the middle, as happens to the ground below the camera. These are cut
