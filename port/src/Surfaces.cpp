@@ -25,7 +25,7 @@ static const std::string s_paint = s_thingStart + "	t2.xyzw = (texture(s2, t2.xy
 static const struct { const char *m_name; bool m_isWhole; } s_settings[] =
 {
 	{ "GLARE", true }, { "HAS_BUMPS", true }, { "SHINES", true }, { "BUMPS", false }, { "SHIFT", false }, { "ROUGHNESS", false }, { "REFLECTANCE", false }, { "EDGE", false }, { "MIRROR", false },
-	{ "DOUBLED", true }, { "LINEAR", true }, { "MAPS", true }, { "alphaFunction", true }, { "alphaReference", false }
+	{ "DOUBLED", true }, { "LINEAR", true }, { "MAPS", true }, { "GRAIN", false }, { "alphaFunction", true }, { "alphaReference", false }
 };
 static const float RELIEF_BUMPS = 0.02f, RELIEF_SHIFT = 0.03f, PAINT_BUMPS = 0.012f;		// meters
 static const int NUM_SETTINGS = sizeof(s_settings) / sizeof(s_settings[0]);
@@ -79,6 +79,7 @@ bool FindSurface(const ShaderCode &code, unsigned int cubes, bool alphaTest, int
 	{
 		settings.m_bumps = RELIEF_BUMPS;
 		settings.m_shift = RELIEF_SHIFT;
+		settings.m_grain = surface.m_kind == SURFACE_GROUND;		// a pattern on a wall would come back in small
 	}
 	if (material && !alphaTest && (hasRoughness || g_materials[material - 1].m_reflectance > 0.0f))
 	{

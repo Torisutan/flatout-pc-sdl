@@ -14,8 +14,9 @@ layout(constant_id = 8) const float MIRROR = 0.0;
 layout(constant_id = 9) const int DOUBLED = 0;			// the light may be twice as bright as white
 layout(constant_id = 10) const int LINEAR = 0;			// light is added up as light and not as the numbers of a picture, and may be brighter than white
 layout(constant_id = 11) const int MAPS = 0;				// 1: the player has normals for the texture, 2: roughness (TextureMaps in textures.h)
-layout(constant_id = 12) const int alphaFunction = 8;	// D3DCMPFUNC
-layout(constant_id = 13) const float alphaReference = 0.0;
+layout(constant_id = 12) const float GRAIN = 0.0;		// how strong the finer grain is where the texture is stretched
+layout(constant_id = 13) const int alphaFunction = 8;	// D3DCMPFUNC
+layout(constant_id = 14) const float alphaReference = 0.0;
 #define FROM(number) layout(location = number) in
 #define TEXTURE(number) layout(set = 2, binding = number) uniform
 #define BLOCK(number) layout(std140, set = 3, binding = number) uniform
@@ -36,6 +37,7 @@ uniform float alphaReference;
 #endif
 const float BUMPS_END = 60.0, MOST_SHINE = 8.0, MIRROR_BLUR = 5.0, PAINT_BLUR = 4.0, PAINT_COAT = 0.05, SUN_BOOST = 1.3, SKY_SHARE = 0.8;
 const float COAT = 0.04, COAT_EDGE = 0.5, COAT_SHINE = 0.0003, COAT_MOST = 2.5;
+const float GRAIN_SCALE = 6.0, GRAIN_BUMPS = 0.003;
 
 FROM(0) vec4 d0;
 FROM(2) vec4 c0t;
@@ -236,10 +238,18 @@ struct Bumps
 	vec3 m_view;			// to the camera
 	float m_sun;			// how much more or less of the sun a place gets than the flat surface
 	float m_sky;			// the same for the sky
+	float m_grain;			// and for the colour
 };
 // How rough the surface is there
 float GetRoughness(vec2 at) { return (MAPS & 2) != 0 ? clamp(texture(maps, at).z, 0.08, 1.0) : ROUGHNESS; }
 float GetHeight(sampler2D image, vec2 at, float level) { return dot(textureLod(image, at, level).xyz, vec3(0.299, 0.587, 0.114)); }
+// What a texture would show if it had more pixels: its own fine parts once more, but smaller, without what is larger than 8 of its pixels. The picture still repeats at the same places
+float GetGrain(sampler2D image, vec2 at, float level)
+{
+	vec2 small = at.yx * GRAIN_SCALE;
+	float grain = GetHeight(image, small, level) - GetHeight(image, small, level + 3.0), strong = grain * grain * 20.0;
+	return grain / (1.0 + strong * strong);		// painted lines are not grain
+}
 // at: the coordinate, is moved to what is seen there. smoothed: the normal between those of the vertices, or 0. mapped: image is the texture that the maps belong to
 Bumps GetBumps(sampler2D image, inout vec2 at, vec3 smoothed, Pixel here, bool mapped)
 {
@@ -275,6 +285,24 @@ Bumps GetBumps(sampler2D image, inout vec2 at, vec3 smoothed, Pixel here, bool m
 		float slopeV = GetHeight(image, at + vec2(0.0, next.y), level) - GetHeight(image, at - vec2(0.0, next.y), level);
 		bumps.m_rough = normalize(normal - (toU * (slopeU / next.x) + toV * (slopeV / next.y)) * (BUMPS * 0.5 * share));
 	}
+	bumps.m_grain = 1.0;
+	if (GRAIN > 0.0)
+	{
+		// Pixels of the texture in one of the screen, the middle of both directions. Where it is one or more, the texture has everything that can be seen
+		vec2 across = du * points, along = dv * points;
+		float stretched = 0.5 * log2(max(abs(across.x * along.y - across.y * along.x), 1e-9)), much = GRAIN * clamp(-stretched, 0.0, 1.0);
+		if (mapped && much > 0.0)
+		{
+			// Seen from low, one direction is much closer together. It may be a little too fine for that one, but not more, or it glitters
+			float closest = 0.5 * log2(max(dot(across, across), dot(along, along))), fine = max(max(stretched, closest - 1.0) + log2(GRAIN_SCALE) + 0.5, 0.0);
+			vec2 further = exp2(fine) / (points * GRAIN_SCALE);
+			float grain = GetGrain(image, at, fine);
+			vec2 slope = (vec2(GetGrain(image, at + vec2(further.x, 0.0), fine), GetGrain(image, at + vec2(0.0, further.y), fine)) - grain) / further;
+			bumps.m_grain += grain * 2.0 * much;
+			vec3 tilt = (toU * slope.x + toV * slope.y) * (GRAIN_BUMPS * much);
+			bumps.m_rough = normalize(bumps.m_rough - tilt / (1.0 + length(tilt) * 3.0));		// never steeper than a third, where a texture is small and repeats often
+		}
+	}
 	vec3 toSun = GetSunDirection();
 	float facing = dot(normal, toSun);
 	bumps.m_sun = clamp(1.0 + (dot(bumps.m_rough, toSun) - facing) / max(facing, 0.3), 0.0, 2.0);
@@ -304,7 +332,7 @@ vec3 AddShine(vec3 lit, vec3 normal, vec3 view, float sunlit, float rough)
 }
 
 // Without them the surface is flat, and nothing asks for the directions
-Bumps GetNoBumps() { return Bumps(vec3(0.0), vec3(0.0), vec3(0.0), 1.0, 1.0); }
+Bumps GetNoBumps() { return Bumps(vec3(0.0), vec3(0.0), vec3(0.0), 1.0, 1.0, 1.0); }
 // A picture of 8 bits a colour does the same by itself, one of 16 does not (glow.h)
 vec4 Finish(vec4 lit) { return vec4(clamp(lit.xyz, 0.0, 16.0), clamp(lit.w, 0.0, 1.0)); }
 
@@ -317,7 +345,7 @@ void main()
 	vec2 at = c1t.xy;
 	if (HAS_BUMPS != 0)
 		bumps = GetBumps(s1, at, c3t.xyz, here, true);
-	vec4 painted = texture(s0, c0t.xy), seen = texture(s1, at), lit = painted * seen;
+	vec4 painted = texture(s0, c0t.xy), seen = texture(s1, at) * vec4(vec3(bumps.m_grain), 1.0), lit = painted * seen;
 	if (GLARE != 0)
 		lit.xyz = Limit(d0.xyz * lit.w + lit.xyz);
 	float still = GetSun(here.m_place, 0, 3, painted.w), moving = GetMovingSun(here.m_place);

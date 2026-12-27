@@ -146,7 +146,9 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
         Checked: forest, racing, winter, derby, stunt and splitscreen; OpenGL and Vulkan the same but for single pixels, with and without antialiasing and supersampling; with it off no pixel
         changes; 15 of 15 recordings equal, the simulation the same with it on and off; all 1913 variants of the shaders with `spirv-val`; ASan and UBSan clean; Windows build 15 of 15 under Wine.
         Speed on a PC that others used too, at 2560x1440 with supersampling: 101 and 100 pictures a second without, 99 and 86 with (one race each, the last one with a stop of 84 ms)
-    - [ ] Better maps from a folder of the player. Waits for somebody who paints some
+    - [x] Better maps from a folder of the player (above)
+    - [x] Finer grain on the ground where its texture is stretched, near the camera: the shader reads the fine parts of the same texture once more, 6 times smaller, as colour and as bumps that are never steep (`GetGrain` in
+          `port/src/surfaces.glsl`). Instead of larger textures made on the computer of the player, which would need up to 2 GB of memory and time to load. Not on walls: their patterns would come back in small
   - [x] Physically based materials ("Materials", on by default but on small ARM boards). The names of the textures tell what a surface is made of (`port/src/Materials.cpp`): tarmac, wet road, ice, snow,
         metal, plastic; everything else stays as it was. The shine of the sun is calculated from roughness and reflectance (GGX), with the bumps of the rough surfaces and in the shadows of the sun.
         Wet road, ice and metal mirror the cube of the reflections, which is right around the car of the player and only roughly further away. In the paint, the alpha of the texture says how polished

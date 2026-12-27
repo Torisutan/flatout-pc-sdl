@@ -14,6 +14,7 @@ struct SurfaceSettings
 	float m_bumps, m_shift, m_roughness, m_reflectance, m_edge, m_mirror;
 	int m_doubled, m_linear;
 	int m_maps;					// 1: the player has normals for the texture, 2: roughness
+	float m_grain;
 	int m_alphaFunction;		// these two only for Vulkan, OpenGL has them as uniforms
 	float m_alphaReference;
 };
