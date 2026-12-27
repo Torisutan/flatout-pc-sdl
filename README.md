@@ -84,6 +84,7 @@ the game a fixed clock, starts a race, presses keys from a small script and writ
 | `compare.py` | compares two recordings bit by bit and shows the first step that differs |
 | `test.sh` | runs all recorded races with the port and compares them |
 | `pictures.py` | compares pictures of the original and the port |
+| `looks.py` | draws a fixed set of moments with the port, in the original look and with all options in OpenGL and Vulkan, compares them with an older build and prints the times of the graphics card |
 | `soundprobe.py` | plays test tones with the sound library of the original and measures levels, panning and pitch |
 
 Two recordings with the same input are identical, also when they start at different times. There are 15 so far: normal races

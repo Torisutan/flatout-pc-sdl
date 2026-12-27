@@ -3,6 +3,7 @@
 // What draws is collected and handed over at the end of the picture, so that everything that is copied to the card can stand before it in the same list of commands.
 // In a list of its own it came too late for the first stage of the Raspberry Pi 4 (V3DV of Mesa 26.2), which then missed the newest vertices. When something is
 // overwritten that a draw of the same picture still reads, it gets new memory.
+#include <algorithm>
 #include <map>
 #include <set>
 #include <stdio.h>
@@ -758,10 +759,20 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 		m_vertexPushed = m_pixelPushed = false;
 		return commands;
 	}
-	void Submit()
+	// The interface of SDL has no clock of the card. So with FLATOUT_STATS a replay waits until the card is done with a picture
+	void Submit(bool isMeasured = false)
 	{
-		if (!SDL_SubmitGPUCommandBuffer(Finish()))
+		SDL_GPUCommandBuffer *commands = Finish();
+		if (isMeasured)
+			SDL_WaitForGPUIdle(s_gpu);
+		Uint64 begun = SDL_GetTicksNS();	// GetPreciseClock stands still in a replay
+		if (!SDL_SubmitGPUCommandBuffer(commands))
 			ShowError("draw");
+		if (isMeasured)
+		{
+			SDL_WaitForGPUIdle(s_gpu);
+			CountTime((SDL_GetTicksNS() - begun) * 1e-6f);
+		}
 		FreeOld();
 		s_bufferPool.EndPicture();
 	}
@@ -1184,13 +1195,24 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 		s_uploader.Release(from.transfer_buffer);
 	}
 
+	static void CountTime(float time)
+	{
+		static std::vector<float> times;
+		times.push_back(time);
+		if (times.size() < 100)
+			return;
+		std::nth_element(times.begin(), times.begin() + 50, times.end());	// as in GlRenderer
+		fprintf(stderr, "card, ms: all %.3f\n", times[50]);
+		times.clear();
+	}
 	HRESULT Present(const RECT *, const RECT *, HWND, const RGNDATA *)
 	{
 		static Uint64 last;
 		if (SDL_GetTicks() - last > 150)
 			GpuTexture::UseAll();
 		Resolve();
-		Submit();
+		static const bool isMeasured = IsReplay() && getenv("FLATOUT_STATS");
+		Submit(isMeasured);
 		// Before the window is touched: its next buffer may only be free when the screen has shown the last one
 		if (IsPictureFinishedFirst())
 			SDL_WaitForGPUIdle(s_gpu);

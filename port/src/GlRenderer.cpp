@@ -1,6 +1,7 @@
 // The renderer with OpenGL 3.3, or 3.1 with samplers. With 4.6 it draws the same in fewer calls (Collector). The game draws into a picture of its own size, which is then scaled to the window.
 //
 // Only what OpenGL ES 3.0 has as well is used, but for the anisotropic filter and the compressed textures, which are extensions there.
+#include <algorithm>
 #include <map>
 #include <stdio.h>
 #include <string>
@@ -139,6 +140,101 @@ void BindBuffer(GLenum target, GLuint buffer)
 	}
 	bound = buffer;
 }
+
+// With FLATOUT_STATS: how long the card works on each part of a picture. The card writes down the time whenever another part begins, and the times are read some pictures
+// later. When the card has to wait for the processor in the middle of a part, that counts as well
+enum Part { PART_SHADOWS, PART_DEPTH, PART_OCCLUSION, PART_MAPS, PART_SCENE, PART_GLOW, PART_REST, PART_SHOWN, NUM_PARTS, NO_PART = NUM_PARTS };
+struct PartTimer
+{
+	enum { NUM_PICTURES = 4, MAX_MARKS = 64 };
+	struct Picture { GLuint m_queries[MAX_MARKS]; Part m_parts[MAX_MARKS]; int m_count; } m_pictures[NUM_PICTURES];
+	bool m_on = false;
+	int m_picture;
+	Part m_part, m_screenPart;		// the second one is what a draw into the screen belongs to
+	std::vector<float> m_times[NUM_PARTS + 1];	// milliseconds of each picture, the last ones are the sums
+	PFNGLGENQUERIESPROC m_genQueries;
+	PFNGLDELETEQUERIESPROC m_deleteQueries;
+	PFNGLQUERYCOUNTERPROC m_queryCounter;
+	PFNGLGETQUERYOBJECTUI64VPROC m_getResult;
+
+	void Open()
+	{
+		m_genQueries = (PFNGLGENQUERIESPROC)FindGlFunction("glGenQueries");
+		m_deleteQueries = (PFNGLDELETEQUERIESPROC)FindGlFunction("glDeleteQueries");
+		m_queryCounter = (PFNGLQUERYCOUNTERPROC)FindGlFunction("glQueryCounter");
+		m_getResult = (PFNGLGETQUERYOBJECTUI64VPROC)FindGlFunction("glGetQueryObjectui64v");
+		m_on = getenv("FLATOUT_STATS") && HasGlExtension("GL_ARB_timer_query") && m_genQueries && m_deleteQueries && m_queryCounter && m_getResult;
+		if (!m_on)
+			return;
+		for (Picture &picture : m_pictures)
+		{
+			m_genQueries(MAX_MARKS, picture.m_queries);
+			picture.m_count = 0;
+		}
+		for (std::vector<float> &times : m_times)
+			times.clear();
+		m_picture = 0;
+		m_part = NO_PART;
+		m_screenPart = PART_SCENE;
+	}
+	void Close()
+	{
+		for (int i = 0; m_on && i < NUM_PICTURES; i++)
+			m_deleteQueries(MAX_MARKS, m_pictures[i].m_queries);
+		m_on = false;
+	}
+	void Begin(Part part)
+	{
+		if (!m_on || part == m_part)
+			return;
+		Picture &picture = m_pictures[m_picture];
+		if (picture.m_count == MAX_MARKS - (part != NO_PART))		// the last one is for the end
+			return;
+		FlushDraws();
+		m_queryCounter(picture.m_queries[picture.m_count], GL_TIMESTAMP);
+		picture.m_parts[picture.m_count++] = part;
+		m_part = part;
+	}
+	void EndPicture()
+	{
+		if (!m_on)
+			return;
+		Begin(NO_PART);
+		m_screenPart = PART_SCENE;
+		m_picture = (m_picture + 1) % NUM_PICTURES;
+		Picture &picture = m_pictures[m_picture];
+		if (!picture.m_count)
+			return;
+		float times[NUM_PARTS + 1] = {};
+		GLuint64 before = 0, now;
+		for (int i = 0; i < picture.m_count; i++, before = now)
+		{
+			m_getResult(picture.m_queries[i], GL_QUERY_RESULT, &now);
+			if (i && picture.m_parts[i - 1] != NO_PART)
+				times[picture.m_parts[i - 1]] += (now - before) * 1e-6f;
+		}
+		picture.m_count = 0;
+		for (int i = 0; i < NUM_PARTS; i++)
+			times[NUM_PARTS] += times[i];
+		for (int i = 0; i <= NUM_PARTS; i++)
+			m_times[i].push_back(times[i]);
+		if (m_times[0].size() == 100)
+			Show();
+	}
+	// The one in the middle, as the pictures in which something is loaded or saved say nothing
+	void Show()
+	{
+		static const char *const names[] = { "shadows", "depth", "occlusion", "maps", "scene", "glow", "rest", "shown", "all" };
+		fprintf(stderr, "card, ms:");
+		for (int i = 0; i <= NUM_PARTS; i++)
+		{
+			std::nth_element(m_times[i].begin(), m_times[i].begin() + 50, m_times[i].end());
+			fprintf(stderr, " %s %.3f", names[i], m_times[i][50]);
+			m_times[i].clear();
+		}
+		fprintf(stderr, "\n");
+	}
+} s_timer;
 
 bool LoadFunctions()
 {
@@ -522,10 +618,12 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		gl.GetIntegerv(GL_MINOR_VERSION, &version[1]);
 		if (GetPortOption(OPTION_RENDERER) != 3.3f && version[0] * 10 + version[1] >= 46)
 			s_collector.Open();
+		s_timer.Open();
 	}
 	~GlDevice()
 	{
 		s_collector.Close();
+		s_timer.Close();
 		for (IDirect3DBaseTexture9 *&texture : m_textures)
 			SetReference(texture, (IDirect3DBaseTexture9 *)NULL);
 		SetReference(m_target, (IDirect3DSurface9 *)NULL);
@@ -693,6 +791,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 			shape[0] = from[0], shape[1] = from[1];
 		int shownWidth = min(width, height * shape[0] / shape[1]), shownHeight = min(height, width * shape[1] / shape[0]);
 		int left = (width - shownWidth) / 2, bottom = (height - shownHeight) / 2;
+		s_timer.Begin(PART_SHOWN);
 		Resolve();
 		// Before the window is touched: its next buffer may only be free when the screen has shown the last one
 		if (IsPictureFinishedFirst())
@@ -705,6 +804,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		gl.BindFramebuffer(GL_READ_FRAMEBUFFER, m_mixed ? m_mixedFrame : m_screenFrame);
 		gl.BlitFramebuffer(0, 0, from[0] * m_scale, from[1] * m_scale, left, bottom + shownHeight, left + shownWidth, bottom, GL_COLOR_BUFFER_BIT, GL_LINEAR);
 		gl.Enable(GL_SCISSOR_TEST);
+		s_timer.EndPicture();
 		SwapWindow();
 		LimitQueue();
 		ShowCounts();
@@ -989,6 +1089,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 	HRESULT BeginShadowMap(UINT map, UINT size, UINT count)
 	{
 		FlushDraws();
+		s_timer.Begin(PART_SHADOWS);
 		if (!m_shadowFrame)
 		{
 			gl.GenFramebuffers(1, &m_shadowFrame);
@@ -1156,6 +1257,8 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		if (!m_wide || m_target != m_screen)
 			return;
 		FlushDraws();
+		s_timer.Begin(PART_GLOW);
+		s_timer.m_screenPart = PART_REST;
 		int width = m_parameters.BackBufferWidth * m_scale, height = m_parameters.BackBufferHeight * m_scale;
 		if (!m_glowBuffer)
 		{
@@ -1215,6 +1318,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 	bool BeginDepthMap()
 	{
 		FlushDraws();
+		s_timer.Begin(PART_DEPTH);
 		UINT width = m_parameters.BackBufferWidth, height = m_parameters.BackBufferHeight;
 		if (!m_occlusionBuffer)
 		{
@@ -1291,6 +1395,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 	void DrawOcclusion(const OcclusionValues &wanted)
 	{
 		SetDepthValues(wanted);
+		s_timer.Begin(PART_OCCLUSION);
 		StartScreenDraws();
 		gl.BindFramebuffer(GL_FRAMEBUFFER, m_hiddenFrame);
 		int left = m_viewport.X / 2, top = m_viewport.Y / 2, width = (m_viewport.X + m_viewport.Width + 1) / 2 - left, height = (m_viewport.Y + m_viewport.Height + 1) / 2 - top;
@@ -1304,6 +1409,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		gl.BlendFunc(GL_ZERO, GL_SRC_COLOR);
 		gl.UseProgram(m_occlusionPrograms[1]);
 		gl.DrawArrays(GL_TRIANGLES, 0, 3);
+		s_timer.Begin(s_timer.m_screenPart);
 		EndScreenDraws();
 	}
 	// In a map everything with holes or edges in its texture has them where it is less than half there
@@ -1357,6 +1463,8 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		if (m_targetChanged)
 		{
 			FlushDraws();
+			if (s_timer.m_part != PART_OCCLUSION)
+				s_timer.Begin(m_target == m_screen ? s_timer.m_screenPart : PART_MAPS);
 			gl.BindFramebuffer(GL_FRAMEBUFFER, m_drawFrame);
 			s_counts.m_targets++;
 			if (GlSurface *surface = dynamic_cast<GlSurface *>(m_target))
