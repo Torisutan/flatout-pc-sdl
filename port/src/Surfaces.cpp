@@ -27,7 +27,7 @@ static const struct { const char *m_name; bool m_isWhole; } s_settings[] =
 	{ "GLARE", true }, { "HAS_BUMPS", true }, { "SHINES", true }, { "BUMPS", false }, { "SHIFT", false }, { "ROUGHNESS", false }, { "REFLECTANCE", false }, { "EDGE", false }, { "MIRROR", false },
 	{ "DOUBLED", true }, { "LINEAR", true }, { "alphaFunction", true }, { "alphaReference", false }
 };
-static const float RELIEF_BUMPS = 0.02f, RELIEF_SHIFT = 0.03f;		// meters
+static const float RELIEF_BUMPS = 0.02f, RELIEF_SHIFT = 0.03f, PAINT_BUMPS = 0.012f;		// meters
 static const int NUM_SETTINGS = sizeof(s_settings) / sizeof(s_settings[0]);
 static_assert(sizeof(SurfaceSettings) == NUM_SETTINGS * 4, "a setting without a name");
 static const int NUM_FIXED_SETTINGS = NUM_SETTINGS - 2;		// without the alpha test
@@ -67,6 +67,8 @@ bool FindSurface(const ShaderCode &code, unsigned int cubes, bool alphaTest, int
 	if (surface.m_kind == SURFACE_PAINT)
 	{
 		settings.m_shines = material != 0;
+		settings.m_hasBumps = material && relief;
+		settings.m_bumps = PAINT_BUMPS;
 		surface.m_mirrors = mirror && g_linearLight;
 		return true;
 	}

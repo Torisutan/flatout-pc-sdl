@@ -34,6 +34,7 @@ uniform int alphaFunction;
 uniform float alphaReference;
 #endif
 const float BUMPS_END = 60.0, MOST_SHINE = 8.0, MIRROR_BLUR = 5.0, PAINT_BLUR = 4.0, PAINT_COAT = 0.05, SUN_BOOST = 1.3, SKY_SHARE = 0.8;
+const float COAT = 0.04, COAT_EDGE = 0.5, COAT_SHINE = 0.0003, COAT_MOST = 2.5;
 
 FROM(0) vec4 d0;
 FROM(2) vec4 c0t;
@@ -395,15 +396,41 @@ vec4 GetPaint(float polished, vec3 at)
 	float straight = 0.5 + 0.5 * dot(normalize(at), GetSunDirection()), spread = straight * (a2 - 1.0) + 1.0;
 	return vec4(seen.xyz, seen.w * 0.7 + min(PAINT_COAT * a2 / (spread * spread * (rough * 2.0 + 1.0)), MOST_SHINE));
 }
+// The clear coat on paint that is whole: it mirrors sharply, most along the surface. Where the paint is not polished at all is rust, rubber or the inside
+vec3 AddCoat(vec3 lit, float coat, vec3 normal, vec3 view, vec3 mirror, float sunlit)
+{
+	float share = (COAT + COAT_EDGE * pow(1.0 - clamp(dot(normal, view), 0.15, 1.0), 5.0)) * coat;
+	float straight = 0.5 + 0.5 * dot(normalize(mirror), GetSunDirection()), spread = straight * (COAT_SHINE - 1.0) + 1.0;
+	float shine = min(COAT * COAT_SHINE / (spread * spread), COAT_MOST) * coat * sunlit;
+	vec3 seen = texture(s1, StayOnSide(s1, mirror), 1.0).xyz;
+	if (LINEAR == 0)
+		return clamp(mix(lit, seen, share) + light.xyz * shine, 0.0, 1.0);
+	return ToNumbers(mix(ToLight(lit), ToLight(seen), share) + ToLight(light.xyz) * shine);
+}
 // The paint of the cars: texture 0 new, 2 damaged, with the alpha of the second colour between them. Their alpha is how polished they are, 3 is as 1 for a thing
 void main()
 {
-	vec4 fresh = texture(s0, c0t.xy), damaged = texture(s2, c2t.xy), seen = d1.w * (damaged - fresh) + fresh;
-	vec4 mirrored = SHINES != 0 ? GetPaint(clamp(fresh.w, 0.0, 1.0), c1t.xyz) : texture(s1, StayOnSide(s1, c1t.xyz));
-	float facing = texture(s3, StayOnSide(s3, c3t.xyz)).w;
+	vec4 fresh = texture(s0, c0t.xy), damaged = texture(s2, c2t.xy);
+	vec3 normal = normalize(c3t.xyz), mirror = c1t.xyz, view = vec3(0.0);
+	float hurt = d1.w;		// for each corner of a triangle. So with materials the scratches, where both pictures differ most, come first
 	Pixel here = GetPixel();
+	if (SHINES != 0)
+	{
+		hurt = clamp(hurt + (length(damaged.xyz - fresh.xyz) - 0.25) * 6.0 * hurt * (1.0 - hurt), 0.0, 1.0);
+		view = -normalize(here.m_ray);
+		if (HAS_BUMPS != 0)
+		{
+			vec2 at = c2t.xy;
+			Bumps bumps = GetBumps(s2, at, normal, here);
+			normal = normalize(normal + (bumps.m_rough - bumps.m_flat) * hurt);
+		}
+		mirror = reflect(-view, normal);
+	}
+	vec4 seen = hurt * (damaged - fresh) + fresh;
+	vec4 mirrored = SHINES != 0 ? GetPaint(clamp(seen.w, 0.0, 1.0), mirror) : texture(s1, StayOnSide(s1, mirror));
+	float facing = texture(s3, StayOnSide(s3, SHINES != 0 ? normal : c3t.xyz)).w;
 	float sunlit = GetSunOnThing(here), mirrors = clamp(seen.w * d0.w, 0.0, 1.0);
-	vec3 sun = light.xyz * (0.2 + 0.8 * sunlit), all = GetThingLight(d0.xyz * GetSkyColor(normalize(c3t.xyz)), facing * light.xyz, sunlit), lit;
+	vec3 sun = light.xyz * (0.2 + 0.8 * sunlit), all = GetThingLight(d0.xyz * GetSkyColor(normal), facing * light.xyz, sunlit), lit;
 	if (LINEAR != 0)
 	{
 		lit = ToLight(Limit(seen.xyz * all)) + min(ToLight(sun * (seen.w * mirrored.w)), vec3(MOST_SHINE));		// wide, so it would make dark paint milky as light
@@ -414,6 +441,8 @@ void main()
 		lit = clamp((seen.xyz * (all * 0.5) + sun * (seen.w * mirrored.w) * 0.5) * 2.0, 0.0, 1.0);
 		lit = mirrors * (mirrored.xyz - lit) + lit;
 	}
-	color = Finish(vec4(AddLamps(lit, seen.xyz, normalize(c3t.xyz), here), seen.w));
+	if (SHINES != 0)
+		lit = AddCoat(lit, clamp((fresh.w - 0.06) * 8.0, 0.0, 1.0) * (1.0 - hurt), normal, view, mirror, sunlit);
+	color = Finish(vec4(AddLamps(lit, seen.xyz, normal, here), seen.w));
 }
 #endif

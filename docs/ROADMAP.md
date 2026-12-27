@@ -161,6 +161,8 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
         triangles that differ by less than 45 degrees are one round surface. Trunks of trees and other objects with a matrix of their own stay flat
   - [x] Light of the sky by direction on cars and loose things, part of "Light", with "Reflections: Surroundings". In the game it is the same from all sides. The smallest level of the cube of reflections has one colour
         for each side, and what a surface gets depends on where it faces (`GetSkyColor` in `port/src/surfaces.glsl`). On average it stays as bright as in the game. At most 0.05 ms on an RX 9060 XT at 1920x1080
+  - [x] Paint of the cars, part of "Materials": a clear coat that mirrors sharply where the paint is whole, scratches with sharp edges that come before dents, bare metal that shines, and with "Rough surfaces" creases that
+        catch the light. All of it comes from the two pictures that the game has for each car, new and damaged, and its value of the damage
   - [x] Lamps, fire and sparks light what is near them ("Brake lights and fire", on by default but on small ARM boards). `port/game/Lamps.cpp` finds them for each picture, the 24 nearest go to the shaders with
         the values of the shadows. A list is enough: the cars of the game have one brake lamp each and no headlights, and its nitro has no flame. No shadows. They are drawn 1.3 times as bright (`SHINING`), so what is brighter than white glows. Eight burning cars cost 0.03 ms on an RX 9060 XT at 1920x1080
   - [x] Bright light that glows, with more range than 8 bits a colour ("Bright light", on by default but on small ARM boards). The picture has 16 bits a colour and keeps what is brighter than white;
