@@ -222,7 +222,9 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
     is 0.65 MB smaller without the code that is never called
   - [x] Another 3.7 MB less, 35 MB in a race and 21 in a derby: parts that get dents have their vertices only once, in the order of the chip, and sound effects have half as many samples, which is what the
     mixer has there anyway (duller by 2 dB from 4000 Hz, by 5 from 7000). The program is 1.3 MB smaller without the renderer of SDL. A picture takes 48 instead of 52 ms in this race
-  - [ ] From 35 to about 24 MB for the PSP-1000. The series ran on it, but with data made for it
+  - [x] The shape of the track is in a file (`track.tmp`, written while the track is loaded), only what was drawn last is in memory, at most 1 MB of up to 11. 27 instead of 35 MB in a race, 20 in a derby.
+    A picture needs up to 6 small pieces from the file, 5 KB. How long a real memory stick takes for that is not known yet
+  - [ ] From 27 to about 18 MB for the PSP-1000, the program itself takes 6. The series ran on it, but with data made for it
   - [ ] The second processor (Media Engine) for the sound mixer first, then perhaps for the preparation of a picture, with https://github.com/mcidclan/psp-media-engine-custom-core (MIT, its author has to be
         named). It has its own cache and can't call the system. Without it, everything has to go on working on the main one
   - [ ] Fewer triangles: with a quarter of the draw distance (the standard there now) a picture of a race has about 110000 in 520 draws instead of 210000 in 1560, still too many by about five times
