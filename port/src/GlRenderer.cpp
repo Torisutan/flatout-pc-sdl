@@ -110,7 +110,7 @@ inline void FlushDraws()
 
 // What is bound, so that OpenGL only hears of what changes. The Raspberry Pi spends most of a picture on these calls
 int s_unit;
-GLuint s_textures[NUM_SAMPLERS][2];	// flat and cube
+GLuint s_textures[16][2];		// flat and cube. Of the units behind those of the game only MAPS_UNIT is bound with it
 GLuint s_buffers[2];			// vertices and indices
 
 void SelectUnit(int unit)
@@ -1575,7 +1575,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 			gl.SamplerParameteri(sampler, GL_TEXTURE_MAX_ANISOTROPY_EXT, states[D3DSAMP_MINFILTER] == D3DTEXF_ANISOTROPIC ? min((int)states[D3DSAMP_MAXANISOTROPY], s_maxAnisotropy) : 1);
 	}
 
-	enum { ALPHA_TEST = 1 << NUM_SAMPLERS, RECEIVER = ALPHA_TEST << 1, MATERIAL = RECEIVER << 3, MIRROR = MATERIAL << 4, SURROUNDINGS_UNIT = GLOW_UNIT + 1 };
+	enum { ALPHA_TEST = 1 << NUM_SAMPLERS, RECEIVER = ALPHA_TEST << 1, MATERIAL = RECEIVER << 3, MIRROR = MATERIAL << 5, SURROUNDINGS_UNIT = GLOW_UNIT + 1, MAPS_UNIT };
 	static int GetReceiver(unsigned int cubes) { return cubes / RECEIVER & 7; }
 	Program &FindProgram(bool onScreen, unsigned int cubes)
 	{
@@ -1583,7 +1583,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		Program &program = m_programs[key];
 		if (program.m_program)
 			return program;
-		std::string vertexText = onScreen ? WriteScreenVertexShader() : m_vertexShader->m_text, pixelText = WritePixelShader(m_pixelShader->m_code, cubes, (cubes & ALPHA_TEST) != 0, GetReceiver(cubes), m_relief, cubes / MATERIAL & 15, (cubes & MIRROR) != 0);
+		std::string vertexText = onScreen ? WriteScreenVertexShader() : m_vertexShader->m_text, pixelText = WritePixelShader(m_pixelShader->m_code, cubes, (cubes & ALPHA_TEST) != 0, GetReceiver(cubes), m_relief, cubes / MATERIAL & 31, (cubes & MIRROR) != 0);
 		if (s_collector.m_on)
 		{
 			vertexText = UseCollectedConstants(vertexText, false);
@@ -1629,6 +1629,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		else if (GetReceiver(cubes) && GetReceiver(cubes) < SHADOWS_EDGES)
 		{
 			gl.Uniform1i(gl.GetUniformLocation(made, "surroundings"), SURROUNDINGS_UNIT);
+			gl.Uniform1i(gl.GetUniformLocation(made, "maps"), MAPS_UNIT);
 			gl.Uniform1i(gl.GetUniformLocation(made, "shadowMaps"), SHADOW_UNIT);
 			gl.Uniform1i(gl.GetUniformLocation(made, "sunMap"), SUN_UNIT);
 			GLuint block = gl.GetUniformBlockIndex(made, "Shadows");
@@ -1719,8 +1720,20 @@ struct GlDevice : Counted<IDirect3DDevice9>
 			cubes |= m_states[D3DRS_PORT_SHADOWS] * RECEIVER;
 			if (m_states[D3DRS_PORT_SHADOWS] < SHADOWS_EDGES && m_states[D3DRS_PORT_SHADOWS])
 			{
-				const IDirect3DBaseTexture9 *surface = m_textures[GetMaterialTexture(m_states[D3DRS_PORT_SHADOWS])];
+				const int stage = GetMaterialTexture(m_states[D3DRS_PORT_SHADOWS]);
+				const IDirect3DBaseTexture9 *surface = m_textures[stage];
 				cubes |= (m_materials ? 1 + (surface ? surface->m_material : 0) : 0) * MATERIAL | (m_surroundings ? MIRROR : 0);
+				if (surface && surface->m_maps)
+				{
+					SelectUnit(MAPS_UNIT);
+					GetGlTexture(surface->m_maps)->Use();
+					if (m_mapsStage != stage)		// repeats and is filtered as the texture that it belongs to
+					{
+						FlushDraws();
+						gl.BindSampler(MAPS_UNIT, m_samplers[stage]);
+						m_mapsStage = stage;
+					}
+				}
 			}
 		}
 		else if (m_inShadowMap && m_states[D3DRS_PORT_SHADOWS] == SHADOWS_SOFT)
@@ -1809,6 +1822,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 	bool m_wide = false;		// the screen has 16 bits a colour
 	bool m_relief = false, m_materials = false;		// options
 	bool m_surroundings = false;
+	int m_mapsStage = -1;
 	bool m_canCrossSides = false, m_crossesSides = false;
 	GLuint m_glowBuffer = 0, m_glowMaps[1 + NUM_GLOW_LEVELS] = {}, m_glowFrames[1 + NUM_GLOW_LEVELS] = {}, m_glowPrograms[4] = {};
 	int m_glowWidth = 0, m_glowHeight = 0;

@@ -1828,10 +1828,18 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 		GpuVertexShader *vertexShader = m_onScreen ? m_screenShader : m_vertexShader;
 		const DWORD shadows = m_states[D3DRS_PORT_SHADOWS];
 		int material = 0;
+		GpuTexture *maps = m_noTexture;
 		if (s_materials && !m_inShadowMap && shadows && shadows < SHADOWS_EDGES)
 		{
 			const IDirect3DBaseTexture9 *surface = m_textures[GetMaterialTexture((int)shadows)];
 			material = 1 + (surface ? surface->m_material : 0);
+			if (surface && surface->m_maps)
+			{
+				maps = GetGpuTexture(surface->m_maps);
+				maps->Use();
+				if (!maps->m_texture)
+					maps = m_noTexture;
+			}
 		}
 		if (m_pipelineChanged || m_key.m_type != (DWORD)type || m_cubes != cubes || m_material != material)
 		{
@@ -1923,6 +1931,16 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 			m_boundTextures[i] = textures[i]->m_version;
 			m_boundSamplers[i] = sampler;
 		}
+		if (m_numSamplers > MAPS_SAMPLER)
+		{
+			SDL_GPUSampler *sampler = m_usedSamplers[GetMaterialTexture((int)shadows)];		// repeats and is filtered as the texture that it belongs to
+			if (m_boundTextures[MAPS_SAMPLER] != maps->m_version || (maps != m_noTexture && m_mapsSampler != sampler))
+			{
+				m_list.Add(Command::TEXTURE, maps->m_texture, MAPS_SAMPLER, 0, 0, sampler);
+				m_boundTextures[MAPS_SAMPLER] = maps->m_version;
+				m_mapsSampler = sampler;
+			}
+		}
 		int numConstants = vertexShader->m_numConstants;
 		if (!m_vertexPushed || m_numPushed < numConstants)
 		{
@@ -1985,6 +2003,7 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 	unsigned int m_cubes = 0, m_boundVertices = 0, m_boundIndices = 0, m_boundTextures[SURROUNDINGS_SAMPLER + 1] = {};
 	int m_material = 0;
 	GpuTexture *m_surroundings = NULL;
+	SDL_GPUSampler *m_mapsSampler = NULL;
 	SDL_GPUSampler *m_usedSamplers[NUM_SAMPLERS] = {}, *m_boundSamplers[NUM_SAMPLERS] = {};		// for the states of the game, and what is bound
 };
 }

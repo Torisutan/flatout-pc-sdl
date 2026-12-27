@@ -25,7 +25,7 @@ static const std::string s_paint = s_thingStart + "	t2.xyzw = (texture(s2, t2.xy
 static const struct { const char *m_name; bool m_isWhole; } s_settings[] =
 {
 	{ "GLARE", true }, { "HAS_BUMPS", true }, { "SHINES", true }, { "BUMPS", false }, { "SHIFT", false }, { "ROUGHNESS", false }, { "REFLECTANCE", false }, { "EDGE", false }, { "MIRROR", false },
-	{ "DOUBLED", true }, { "LINEAR", true }, { "alphaFunction", true }, { "alphaReference", false }
+	{ "DOUBLED", true }, { "LINEAR", true }, { "MAPS", true }, { "alphaFunction", true }, { "alphaReference", false }
 };
 static const float RELIEF_BUMPS = 0.02f, RELIEF_SHIFT = 0.03f, PAINT_BUMPS = 0.012f;		// meters
 static const int NUM_SETTINGS = sizeof(s_settings) / sizeof(s_settings[0]);
@@ -64,6 +64,9 @@ bool FindSurface(const ShaderCode &code, unsigned int cubes, bool alphaTest, int
 	}
 	SurfaceSettings &settings = surface.m_settings;
 	settings.m_linear = g_linearLight;
+	settings.m_maps = alphaTest ? 0 : material / MATERIAL_HAS_NORMALS;
+	material %= MATERIAL_HAS_NORMALS;
+	const bool hasNormals = settings.m_maps & 1, hasRoughness = settings.m_maps & 2;
 	if (surface.m_kind == SURFACE_PAINT)
 	{
 		settings.m_shines = material != 0;
@@ -72,14 +75,15 @@ bool FindSurface(const ShaderCode &code, unsigned int cubes, bool alphaTest, int
 		surface.m_mirrors = mirror && g_linearLight;
 		return true;
 	}
-	if (relief)
+	if (relief && surface.m_kind != SURFACE_THING)
 	{
 		settings.m_bumps = RELIEF_BUMPS;
 		settings.m_shift = RELIEF_SHIFT;
 	}
-	if (material && !alphaTest && g_materials[material - 1].m_reflectance > 0.0f)
+	if (material && !alphaTest && (hasRoughness || g_materials[material - 1].m_reflectance > 0.0f))
 	{
-		const MaterialValues &values = g_materials[material - 1];
+		static const MaterialValues unknown = { 1.0f, 0.04f, 0.5f };		// as most things, with the roughness of the player
+		const MaterialValues &values = g_materials[material - 1].m_reflectance > 0.0f ? g_materials[material - 1] : unknown;
 		settings.m_shines = 1;
 		settings.m_roughness = values.m_roughness;
 		settings.m_reflectance = values.m_reflectance;
@@ -89,7 +93,7 @@ bool FindSurface(const ShaderCode &code, unsigned int cubes, bool alphaTest, int
 	}
 	if (surface.m_kind == SURFACE_THING && !alphaTest)		// the light of the sky
 		surface.m_mirrors |= mirror && g_linearLight;
-	settings.m_hasBumps = relief || settings.m_shines;
+	settings.m_hasBumps = relief || settings.m_shines || hasNormals;
 	return true;
 }
 

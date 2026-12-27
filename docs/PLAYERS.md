@@ -106,6 +106,9 @@ Textures from the folder `Textures`, next to the saved games, take the place of 
 - With `FLATOUT_LIST_TEXTURES=1` in the environment the program writes the names and sizes of all textures it loads to the terminal.
 - The files are DDS files with DXT1, DXT3, DXT5 or 32 bits without compression, with a width and height of 4, 8, 16 and so on up to 4096. Smaller levels are made when the file has only one.
 - Many textures of the tracks use the transparency for something else, and have a colour where they are transparent. A program that drops this colour when it scales leaves black spots on the road.
+- With "Materials" on, a texture can also have maps for its surface, for example `skin1_normal.dds` and `skin1_roughness.dds` beside `skin1.dds`. Each works alone, also with the texture of the game, and may have
+  another size. The normal map is as in OpenGL and Blender: red to the right, green up (turn green around for one made for DirectX). In the roughness map black is polished and white matt. They work on ground,
+  walls, cars and loose things, not on leaves, fences and glass. Dented paint shows the damage of the game instead.
 - Loading screens, backgrounds of the menu and the sky cannot be replaced yet.
 
 ## Network games

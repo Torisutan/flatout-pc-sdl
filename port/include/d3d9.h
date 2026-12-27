@@ -335,8 +335,14 @@ struct IDirect3DBaseTexture9 : IDirect3DResource9
 {
 	virtual D3DRESOURCETYPE GetType() = 0;
 	virtual DWORD GetLevelCount() = 0;
-	IDirect3DBaseTexture9() : m_material(0) {}
-	int m_material;		// not of Direct3D: a SurfaceMaterial
+	IDirect3DBaseTexture9() : m_material(0), m_maps(0) {}
+	~IDirect3DBaseTexture9()
+	{
+		if (m_maps)
+			m_maps->Release();
+	}
+	int m_material;					// not of Direct3D: a SurfaceMaterial, with a bit for each of its maps
+	IDirect3DBaseTexture9 *m_maps;	// nor this: normals and roughness from the player (textures.h), belongs to this texture
 };
 struct IDirect3DTexture9 : IDirect3DBaseTexture9
 {

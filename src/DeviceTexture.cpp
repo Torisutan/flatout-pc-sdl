@@ -153,6 +153,8 @@ HRESULT DeviceTexture::Create(int format, unsigned int width, unsigned int heigh
 	{
 		m_numLevels = m_texture->GetLevelCount();
 		m_texture->m_material = FindMaterial(m_name.c_str());	// port
+		if (pool == D3DPOOL_MANAGED)	// port
+			PortLoadMaps((IDirect3DTexture9 *)m_texture, m_name.c_str());	// port
 		int size = 0;
 		int pixelSize;
 		switch (m_format)

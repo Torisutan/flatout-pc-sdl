@@ -13,8 +13,9 @@ layout(constant_id = 7) const float EDGE = 0.0;
 layout(constant_id = 8) const float MIRROR = 0.0;
 layout(constant_id = 9) const int DOUBLED = 0;			// the light may be twice as bright as white
 layout(constant_id = 10) const int LINEAR = 0;			// light is added up as light and not as the numbers of a picture, and may be brighter than white
-layout(constant_id = 11) const int alphaFunction = 8;	// D3DCMPFUNC
-layout(constant_id = 12) const float alphaReference = 0.0;
+layout(constant_id = 11) const int MAPS = 0;				// 1: the player has normals for the texture, 2: roughness (TextureMaps in textures.h)
+layout(constant_id = 12) const int alphaFunction = 8;	// D3DCMPFUNC
+layout(constant_id = 13) const float alphaReference = 0.0;
 #define FROM(number) layout(location = number) in
 #define TEXTURE(number) layout(set = 2, binding = number) uniform
 #define BLOCK(number) layout(std140, set = 3, binding = number) uniform
@@ -62,8 +63,9 @@ TEXTURE(4) sampler2DShadow shadowMaps;		// all maps in one picture
 #else
 uniform sampler2DArrayShadow shadowMaps;
 #endif
+TEXTURE(6) sampler2D maps;
 #ifdef MIRRORS
-TEXTURE(6) samplerCube surroundings;
+TEXTURE(7) samplerCube surroundings;
 #endif
 // ShadowValues in shadows.h, for Vulkan GpuShadowValues
 struct Lamp
@@ -235,9 +237,11 @@ struct Bumps
 	float m_sun;			// how much more or less of the sun a place gets than the flat surface
 	float m_sky;			// the same for the sky
 };
+// How rough the surface is there
+float GetRoughness(vec2 at) { return (MAPS & 2) != 0 ? clamp(texture(maps, at).z, 0.08, 1.0) : ROUGHNESS; }
 float GetHeight(sampler2D image, vec2 at, float level) { return dot(textureLod(image, at, level).xyz, vec3(0.299, 0.587, 0.114)); }
-// at: the coordinate, is moved to what is seen there. smoothed: the normal between those of the vertices, or 0
-Bumps GetBumps(sampler2D image, inout vec2 at, vec3 smoothed, Pixel here)
+// at: the coordinate, is moved to what is seen there. smoothed: the normal between those of the vertices, or 0. mapped: image is the texture that the maps belong to
+Bumps GetBumps(sampler2D image, inout vec2 at, vec3 smoothed, Pixel here, bool mapped)
 {
 	Bumps bumps;
 	// Seen from the camera, as places in the world are too coarse for differences between two pixels
@@ -255,13 +259,22 @@ Bumps GetBumps(sampler2D image, inout vec2 at, vec3 smoothed, Pixel here)
 	float slant = dot(bumps.m_view, normal), share = clamp(2.0 - 2.0 * here.m_depth / BUMPS_END, 0.0, 1.0);
 	vec3 along = (bumps.m_view - normal * slant) * (SHIFT * share / (slant + 0.4));
 	at += vec2(dot(toU, along), dot(toV, along)) * (GetHeight(image, at, level) - 0.5);
-	float slopeU = GetHeight(image, at + vec2(next.x, 0.0), level) - GetHeight(image, at - vec2(next.x, 0.0), level);
-	float slopeV = GetHeight(image, at + vec2(0.0, next.y), level) - GetHeight(image, at - vec2(0.0, next.y), level);
 	float known = length(smoothed);
 	if (known > 0.1)
 		normal = smoothed * ((dot(smoothed, normal) < 0.0 ? -1.0 : 1.0) / known);
 	bumps.m_flat = normal;
-	bumps.m_rough = normalize(normal - (toU * (slopeU / next.x) + toV * (slopeV / next.y)) * (BUMPS * 0.5 * share));
+	if (mapped && (MAPS & 1) != 0)
+	{
+		vec2 tilt = (texture(maps, at).xy * 255.0 - 128.0) / 127.0;
+		float straight = sqrt(max(1.0 - dot(tilt, tilt), 0.01));
+		bumps.m_rough = normalize(normal * straight + toU * (tilt.x / max(length(toU), 1e-12)) - toV * (tilt.y / max(length(toV), 1e-12)));
+	}
+	else
+	{
+		float slopeU = GetHeight(image, at + vec2(next.x, 0.0), level) - GetHeight(image, at - vec2(next.x, 0.0), level);
+		float slopeV = GetHeight(image, at + vec2(0.0, next.y), level) - GetHeight(image, at - vec2(0.0, next.y), level);
+		bumps.m_rough = normalize(normal - (toU * (slopeU / next.x) + toV * (slopeV / next.y)) * (BUMPS * 0.5 * share));
+	}
 	vec3 toSun = GetSunDirection();
 	float facing = dot(normal, toSun);
 	bumps.m_sun = clamp(1.0 + (dot(bumps.m_rough, toSun) - facing) / max(facing, 0.3), 0.0, 2.0);
@@ -270,20 +283,21 @@ Bumps GetBumps(sampler2D image, inout vec2 at, vec3 smoothed, Pixel here)
 }
 
 // ---- Shine: that of the sun (GGX, with the shorter term for shadows between the bumps by Karis), then what is mirrored. sunlit: how much of the sun gets there ----
-vec3 AddShine(vec3 lit, vec3 normal, vec3 view, float sunlit)
+vec3 AddShine(vec3 lit, vec3 normal, vec3 view, float sunlit, float rough)
 {
+	float alongEdge = (MAPS & 2) != 0 ? max(1.0 - rough - REFLECTANCE, 0.0) : EDGE;		// GetEdgeReflectance in materials.h
 	vec3 toSun = GetSunDirection(), between = normalize(toSun + view);
-	float a2 = ROUGHNESS * ROUGHNESS * ROUGHNESS * ROUGHNESS, straight = max(dot(normal, between), 0.0), low = max(dot(view, between), 0.0);
+	float a2 = rough * rough * rough * rough, straight = max(dot(normal, between), 0.0), low = max(dot(view, between), 0.0);
 	float spread = straight * straight * (a2 - 1.0) + 1.0;
-	float shine = a2 / (spread * spread * max(low * low, 0.1) * (ROUGHNESS * 4.0 + 2.0)) * (REFLECTANCE + EDGE * pow(1.0 - low, 5.0));
+	float shine = a2 / (spread * spread * max(low * low, 0.1) * (rough * 4.0 + 2.0)) * (REFLECTANCE + alongEdge * pow(1.0 - low, 5.0));
 	lit = LINEAR != 0 ? ToLight(lit) : lit;
 	lit += (LINEAR != 0 ? ToLight(light.xyz) * SUN_BOOST : light.xyz) * (min(shine, MOST_SHINE) * max(dot(normal, toSun), 0.0) * sunlit);
 #ifdef MIRRORS
 	if (MIRROR > 0.0)
 	{
 		float edge = pow(1.0 - clamp(dot(normal, view), 0.0, 1.0), 5.0);
-		vec3 seen = textureLod(surroundings, reflect(-view, normal), ROUGHNESS * MIRROR_BLUR).xyz;
-		lit = mix(lit, LINEAR != 0 ? ToLight(seen) : seen, (REFLECTANCE + EDGE * edge) * MIRROR);
+		vec3 seen = textureLod(surroundings, reflect(-view, normal), rough * MIRROR_BLUR).xyz;
+		lit = mix(lit, LINEAR != 0 ? ToLight(seen) : seen, (REFLECTANCE + alongEdge * edge) * MIRROR);
 	}
 #endif
 	return LINEAR != 0 ? ToNumbers(lit) : lit;
@@ -302,7 +316,7 @@ void main()
 	Bumps bumps = GetNoBumps();
 	vec2 at = c1t.xy;
 	if (HAS_BUMPS != 0)
-		bumps = GetBumps(s1, at, c3t.xyz, here);
+		bumps = GetBumps(s1, at, c3t.xyz, here, true);
 	vec4 painted = texture(s0, c0t.xy), seen = texture(s1, at), lit = painted * seen;
 	if (GLARE != 0)
 		lit.xyz = Limit(d0.xyz * lit.w + lit.xyz);
@@ -313,7 +327,7 @@ void main()
 	lit.xyz = ChangeSun(lit.xyz, strength, painted.w, sunlit, bumps.m_sun, sky * bumps.m_sky);
 	lit.xyz = AddLamps(lit.xyz, seen.xyz * sky, bumps.m_rough, here);
 	if (SHINES != 0)
-		lit.xyz = AddShine(lit.xyz, bumps.m_rough, bumps.m_view, sunlit);
+		lit.xyz = AddShine(lit.xyz, bumps.m_rough, bumps.m_view, sunlit, GetRoughness(at));
 	color = Finish(lit);
 }
 #endif
@@ -326,14 +340,14 @@ void main()
 	Bumps bumps = GetNoBumps();
 	vec2 at = c0t.xy;
 	if (HAS_BUMPS != 0)
-		bumps = GetBumps(s0, at, c3t.xyz, here);
+		bumps = GetBumps(s0, at, c3t.xyz, here, true);
 	vec4 seen = texture(s0, at), lit = vec4(Limit((seen.xyz * d0.xyz) * 2.0), seen.w * d0.w);
 	float still = GetSun(here.m_place, 0, 3, 1.0), moving = GetSun(here.m_place, 3, 2, 1.0), sunlit = mix(min(still, moving), 1.0, here.m_far);
 	still *= 1.0 - here.m_far;
 	lit.xyz = ChangeSun(lit.xyz, sunlight.xyz, still, min(still, moving), bumps.m_sun, GetSky(here.m_place) * bumps.m_sky);
 	lit.xyz = AddLamps(lit.xyz, seen.xyz, bumps.m_rough, here);
 	if (SHINES != 0)
-		lit.xyz = AddShine(lit.xyz, bumps.m_rough, bumps.m_view, sunlit);
+		lit.xyz = AddShine(lit.xyz, bumps.m_rough, bumps.m_view, sunlit, GetRoughness(at));
 	color = Finish(lit);
 }
 #endif
@@ -367,7 +381,14 @@ vec3 StayOnSide(samplerCube picture, vec3 at)
 void main()
 {
 	vec4 seen = texture(s0, c0t.xy);
-	float facing = texture(s1, StayOnSide(s1, c1t.xyz)).w;
+	Pixel here = GetPixel();
+	vec3 normal = normalize(c1t.xyz);
+	if ((MAPS & 1) != 0)
+	{
+		vec2 at = c0t.xy;
+		normal = GetBumps(s0, at, normal, here, true).m_rough;
+	}
+	float facing = texture(s1, StayOnSide(s1, (MAPS & 1) != 0 ? normal : c1t.xyz)).w;
 #ifdef HOLES
 	// The test compares the 8 bits that the picture gets
 	float a = floor(clamp(seen.w, 0.0, 1.0) * 255.0 + 0.5);
@@ -375,13 +396,12 @@ void main()
 		: alphaFunction == 4 ? a <= alphaReference : alphaFunction == 3 ? a == alphaReference : alphaFunction == 6 ? a != alphaReference : false))
 		discard;
 #endif
-	Pixel here = GetPixel();
 	float sunlit = GetSunOnThing(here);
-	vec3 all = GetThingLight(d0.xyz * GetSkyColor(normalize(c1t.xyz)), facing * light.xyz, sunlit);
+	vec3 all = GetThingLight(d0.xyz * GetSkyColor(normal), facing * light.xyz, sunlit);
 	vec4 lit = vec4(DOUBLED != 0 ? Limit((all * 0.5 * seen.xyz) * 2.0) : Limit(all) * seen.xyz, seen.w);
-	lit.xyz = AddLamps(lit.xyz, seen.xyz, normalize(c1t.xyz), here);
+	lit.xyz = AddLamps(lit.xyz, seen.xyz, normal, here);
 	if (SHINES != 0)
-		lit.xyz = AddShine(lit.xyz, normalize(c1t.xyz), normalize(camera[3].xyz - here.m_place), sunlit);
+		lit.xyz = AddShine(lit.xyz, normal, normalize(camera[3].xyz - here.m_place), sunlit, GetRoughness(c0t.xy));
 	color = Finish(lit);
 }
 #endif
@@ -418,16 +438,30 @@ void main()
 	{
 		hurt = clamp(hurt + (length(damaged.xyz - fresh.xyz) - 0.25) * 6.0 * hurt * (1.0 - hurt), 0.0, 1.0);
 		view = -normalize(here.m_ray);
+		vec3 change = vec3(0.0);
 		if (HAS_BUMPS != 0)
 		{
 			vec2 at = c2t.xy;
-			Bumps bumps = GetBumps(s2, at, normal, here);
-			normal = normalize(normal + (bumps.m_rough - bumps.m_flat) * hurt);
+			Bumps bumps = GetBumps(s2, at, normal, here, false);
+			change = (bumps.m_rough - bumps.m_flat) * hurt;
 		}
+		if ((MAPS & 1) != 0)
+		{
+			vec2 at = c0t.xy;
+			Bumps bumps = GetBumps(s0, at, normal, here, true);
+			change += (bumps.m_rough - bumps.m_flat) * (1.0 - hurt);
+		}
+		normal = normalize(normal + change);
 		mirror = reflect(-view, normal);
 	}
 	vec4 seen = hurt * (damaged - fresh) + fresh;
-	vec4 mirrored = SHINES != 0 ? GetPaint(clamp(seen.w, 0.0, 1.0), mirror) : texture(s1, StayOnSide(s1, mirror));
+	float polished = clamp(seen.w, 0.0, 1.0), coat = 1.0;
+	if ((MAPS & 2) != 0)
+	{
+		coat = clamp((0.5 - GetRoughness(c0t.xy)) / 0.35, 0.0, 1.0);		// as GetPaint makes it rough
+		polished = mix(coat, polished, hurt);
+	}
+	vec4 mirrored = SHINES != 0 ? GetPaint(polished, mirror) : texture(s1, StayOnSide(s1, mirror));
 	float facing = texture(s3, StayOnSide(s3, SHINES != 0 ? normal : c3t.xyz)).w;
 	float sunlit = GetSunOnThing(here), mirrors = clamp(seen.w * d0.w, 0.0, 1.0);
 	vec3 sun = light.xyz * (0.2 + 0.8 * sunlit), all = GetThingLight(d0.xyz * GetSkyColor(normal), facing * light.xyz, sunlit), lit;
@@ -442,7 +476,7 @@ void main()
 		lit = mirrors * (mirrored.xyz - lit) + lit;
 	}
 	if (SHINES != 0)
-		lit = AddCoat(lit, clamp((fresh.w - 0.06) * 8.0, 0.0, 1.0) * (1.0 - hurt), normal, view, mirror, sunlit);
+		lit = AddCoat(lit, clamp((fresh.w - 0.06) * 8.0, 0.0, 1.0) * coat * (1.0 - hurt), normal, view, mirror, sunlit);
 	color = Finish(vec4(AddLamps(lit, seen.xyz, normal, here), seen.w));
 }
 #endif

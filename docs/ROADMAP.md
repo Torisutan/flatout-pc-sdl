@@ -63,6 +63,7 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
         and vertical sync. They are in `Savegame/port.cfg`. Operated in a virtual screen; 30, 60 and 550 pictures per second measured; the recordings are the same.
         All usual sizes and that of the desktop were there already. Reflections are fixed pictures in the original, there is nothing to choose
   - [x] The page in the languages of the game. Only Russian is in English, as the font of the dialog has no Russian letters
+  - [x] Maps of the player for normals and roughness beside them (`NAME_normal.dds`, `NAME_roughness.dds`), read by the shaders of "Materials". Without such files every picture is as before
   - [x] Textures of the player in place of those of the game, from the folder `Textures` (see PLAYERS.md). With all 404 textures of a race replaced by copies of themselves the pictures are the same to
         the last bit. Larger ones, without compression and with one level only, seen with OpenGL and Vulkan, broken files are left out with a message. The recordings are the same with them.
         Not with them: the loading screens and backgrounds of the menu, which are cut into tiles, the sky as a cube, and formats newer than DXT5

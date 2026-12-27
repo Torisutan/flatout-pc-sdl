@@ -21,9 +21,9 @@ SpirvShader WriteSpirvScreenVertexShader();
 // cubes: a bit for each texture that is a cube. function (D3DCMPFUNC, 8 without a test) and reference (0 to 255) are the alpha test. They are part of the shader, as
 // some cards leave out hidden pixels early only without a test, and read constants from memory for every pixel
 // receiver: a ShadowReceiver. All but SHADOWS_NONE and SHADOWS_SOFT read GpuShadowValues from a second block, all maps in one picture from texture SHADOW_SAMPLER and
-// the strength of the sun from the one after it
+// the strength of the sun from the one after it, then come the maps of the player (TextureMaps), a black texture where there are none
 // With mirror and a material that does, the surroundings follow as a cube
-enum { SHADOW_SAMPLER = NUM_SAMPLERS, NUM_RECEIVER_SAMPLERS = NUM_SAMPLERS + 2, SURROUNDINGS_SAMPLER = NUM_RECEIVER_SAMPLERS };
+enum { SHADOW_SAMPLER = NUM_SAMPLERS, MAPS_SAMPLER = NUM_SAMPLERS + 2, NUM_RECEIVER_SAMPLERS, SURROUNDINGS_SAMPLER = NUM_RECEIVER_SAMPLERS };
 struct GpuShadowValues
 {
 	ShadowValues m_values;

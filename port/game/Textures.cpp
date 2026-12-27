@@ -4,6 +4,8 @@
 #include "File.h"
 #include "Image.h"
 #include "RenderDevice.h"
+#include "materials.h"
+#include "options.h"
 #include "textures.h"
 
 namespace
@@ -32,6 +34,33 @@ void GetOwnSize(const char *name, int flags, unsigned int &width, unsigned int &
 	}
 	g_renderDevice->FitTextureSize(&width, &height, (flags & TEXTURE_ONE_LEVEL) || numLevels == 1 ? 0 : 2, flags);
 }
+}
+
+void PortLoadMaps(IDirect3DTexture9 *texture, const char *name)
+{
+	TextureMaps maps;
+	IDirect3DTexture9 *result;
+	if (strlen(name) <= 4 || GetPortOption(OPTION_MATERIALS) <= 0.0f || !ReadPlayersMaps(name, maps))
+		return;
+	if (FAILED(g_direct3DDevice->CreateTexture(maps.m_width, maps.m_height, maps.m_numLevels, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &result, NULL)))
+	{
+		fprintf(stderr, "no memory for the maps of %s\n", name);
+		return;
+	}
+	const unsigned char *from = &maps.m_pixels[0];
+	for (unsigned int i = 0; i < maps.m_numLevels; i++)
+	{
+		unsigned int pitch = max(maps.m_width >> i, 1u) * 4, height = max(maps.m_height >> i, 1u);
+		D3DLOCKED_RECT locked;
+		result->LockRect(i, &locked, NULL, 0);
+		for (unsigned int row = 0; row < height; row++, from += pitch)
+			memcpy((unsigned char *)locked.pBits + row * locked.Pitch, from, pitch);
+		result->UnlockRect(i);
+	}
+	if (getenv("FLATOUT_LIST_TEXTURES"))
+		fprintf(stderr, "maps for %s, %u x %u:%s%s\n", name, maps.m_width, maps.m_height, maps.m_kinds & MATERIAL_HAS_NORMALS ? " normals" : "", maps.m_kinds & MATERIAL_HAS_ROUGHNESS ? " roughness" : "");
+	texture->m_maps = result;
+	texture->m_material |= maps.m_kinds;
 }
 
 Texture *PortLoadTexture(Texture *texture, const char *name, int flags)
