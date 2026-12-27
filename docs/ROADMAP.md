@@ -142,7 +142,7 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
         Checked: forest, racing, winter, derby, stunt and splitscreen on ice; OpenGL and Vulkan the same but for single pixels, also with antialiasing and supersampling, and without reflections and
         bumps; with it off no pixel changes; 15 of 15 recordings equal, the simulation the same with it on and off; all variants of the shaders with `spirv-val` (18153, 1666 of them different);
         ASan and UBSan clean; Windows build 15 of 15 under Wine
-    - [ ] Wet road and metal looked at closely: none of the pictures so far shows them well
+    - [x] Wet road and metal looked at: for a test all tarmac was wet and all signs and cones were metal, on a race track and in a derby. Both look right, the real ones are few and were not seen yet
   - [x] Bright light that glows, with more range than 8 bits a colour ("Bright light", on by default but on small ARM boards). The picture has 16 bits a colour and keeps what is brighter than white;
         before the instruments are drawn that goes through five smaller pictures and back over it, each view of a splitscreen for itself (`port/src/glow.glsl`). How bright something is counts as the eye
         sees it, otherwise a blue sky glows as well. Checked: forest, racing, winter, derby, stunt and splitscreen; OpenGL and Vulkan the same but for single pixels, with and without
