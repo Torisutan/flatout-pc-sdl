@@ -95,6 +95,7 @@ public:
 		UINT m_offset = 0, m_size = 0;
 		char *m_memory = NULL;
 		unsigned int m_picture = 0;		// the last one that it was in
+		unsigned int m_missing = 0;		// the last one that had no room for it
 		Piece *m_before = NULL, *m_next = NULL;		// drawn before and after it, when it is in memory
 		Piece *m_chain = NULL;		// see Get
 		UINT m_user = 0;
@@ -110,11 +111,13 @@ public:
 		return GetTrackFile().Write(data.data(), data.size());
 	}
 	// True: it was read from the file again
-	bool Use(Piece &piece)
+	bool Use(Piece &piece, bool isAgain = false)
 	{
 		bool isNew = !piece.m_memory;
 		if (isNew)
 		{
+			if (piece.m_missing == m_picture && !isAgain)
+				return false;		// all that is left is in this picture
 			while (m_used + piece.m_size > m_budget && m_oldest && m_oldest->m_picture != m_picture)
 				Drop(*m_oldest);
 			while (!FindRoom(piece) && m_oldest && m_oldest->m_picture != m_picture)
@@ -122,7 +125,12 @@ public:
 			if (!piece.m_memory)
 				piece.m_memory = (char *)memalign(64, GetRoom(piece));
 			if (!piece.m_memory)
+			{
+				// Without smaller textures in the next pictures everything would be read again for each of them
+				piece.m_missing = m_picture;
+				m_fullUntil = m_picture + 150;
 				return false;
+			}
 			if (!GetTrackFile().Read(piece.m_offset, piece.m_memory, piece.m_size))
 			{
 				Free(piece);
@@ -152,7 +160,7 @@ public:
 		while (!piece.m_memory && m_oldest)
 		{
 			Drop(*m_oldest);
-			Use(piece);
+			Use(piece, true);
 		}
 	}
 	void Drop(Piece &piece)
@@ -227,7 +235,7 @@ public:
 	void PictureDone()
 	{
 		// A picture that needs too much gets smaller textures instead of gaps
-		m_isFull = m_inPicture > (m_isFull ? ROOM - (320 << 10) : ROOM - (32 << 10));
+		m_isFull = m_picture < m_fullUntil || m_inPicture > (m_isFull ? ROOM - (320 << 10) : ROOM - (32 << 10));
 		m_budget = max(max((UINT)ROOM, m_inPicture / 4 * 5), m_budget - 4096);
 		PushTogether();
 		m_picture++;
@@ -312,7 +320,7 @@ private:
 	static char s_room[ROOM] __attribute__((aligned(64)));
 	std::vector<Piece *> m_inRoom;		// by their place
 	UINT m_used = 0, m_inPicture = 0, m_budget = ROOM;
-	unsigned int m_picture = 1;
+	unsigned int m_picture = 1, m_fullUntil = 0;
 	Piece *m_oldest = NULL, *m_newest = NULL;
 	Piece *m_lists[NUM_LISTS] = {};
 } s_pages;
