@@ -5,6 +5,7 @@
 #include "FloatToInt.h"
 #include "TrackNodes.h"
 #include "VectorTools.h"
+#include "shadows.h"	// port
 
 VisibleSector **g_visibleSectors;
 
@@ -371,7 +372,7 @@ void ActiveNodes::FindVisibleNodes(float distanceScale)
 		{
 			unsigned int crossed;
 			if (m_frustum.TestSphere(place->m_center, place->m_radius, planes, crossed)
-				&& m_frustum.m_planes[0].GetDistance(place->m_center) < distanceScale * place->m_maxDistance)
+				&& m_frustum.m_planes[0].GetDistance(place->m_center) - g_shadowMapDepth < distanceScale * place->m_maxDistance)	// port: g_shadowMapDepth
 			{
 				VisibleSector *&visible = *g_visibleSectors;
 				visible->m_node = place->m_node;

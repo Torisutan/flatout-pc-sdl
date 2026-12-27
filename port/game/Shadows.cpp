@@ -204,6 +204,7 @@ void FindSun(const DrawList &ground)
 }
 
 bool g_drawsShadowMap;
+float g_shadowMapDepth = 0.0f;
 
 bool PortHasDynamicShadows()
 {
@@ -235,6 +236,7 @@ void PortDrawShadowMaps(SceneRenderer *renderer, const CameraView *view)
 			g_race->GetPlayer(i)->m_car->SetViewMode(1);		// also when the camera is in it
 	}
 	g_drawsShadowMap = true;
+	g_shadowMapDepth = ABOVE;
 	for (int map = 0; map < NUM_SHADOW_MAPS; map++)
 	{
 		SetLightView(light, sun, view, HALF_SIZES[map]);
@@ -269,6 +271,7 @@ void PortDrawShadowMaps(SceneRenderer *renderer, const CameraView *view)
 		memcpy(s_values.m_toLight[map], product.m, sizeof(product.m));
 	}
 	g_drawsShadowMap = false;
+	g_shadowMapDepth = 0.0f;
 	g_direct3DDevice->EndShadowMaps();
 	renderer->m_drawLists->Clear();
 	memcpy(s_values.m_camera, view->m_worldMatrix.m, sizeof(s_values.m_camera));

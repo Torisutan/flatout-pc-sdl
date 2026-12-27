@@ -92,6 +92,9 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
     - [x] Cars and loose things: shadows of everything, instead of one value from `shadowmap_w2.dat` for the whole thing. Their shaders have the sun as a constant of its own, so only that gets less,
           with its highlights; a fifth of it stays, as in the original. Checked: 15 of 15 recordings equal; the simulation of a derby with pictures the same with it on and off; OpenGL 3.3 and 4.6
           differ by one pixel of two pictures; no spots on cars seen from near
+    - [x] Pylons, tyres, carts, poles and small parts of cars were missing in the maps: the game leaves small things out by their distance from the near plane, which is 400 m behind the camera there.
+          Seen in a derby: they throw shadows now, and that of a lamp post lies where the painted one was
+    - [ ] Shadows of particles, at the wish of the owner: splinters, stones and glass that fly as solid pieces, smoke and dust as soft ones that let light through. They are not in the maps yet
     - [ ] Cars in the shade of trees have nothing dark under them any more, which the picture of the original gave them: needs the contact with the ground of the next point, at least under cars
     - [ ] The option, splitscreen, Vulkan, and how fast it is
   - [ ] Darker corners and contacts with the ground (ambient occlusion)
