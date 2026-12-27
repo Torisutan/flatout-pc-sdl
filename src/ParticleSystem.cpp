@@ -282,6 +282,7 @@ void DebrisParticleSystem::Draw(int a)
 	{
 		Vector3 position;
 		position.SetScaledSum(particle->m_velocity, -step, particle->m_position);
+		PortPlace(particle, step, position);	// port
 		float distance = g_particleViewPlane.x * position.x + g_particleViewPlane.y * position.y + g_particleViewPlane.z * position.z + g_particleViewPlane.w;
 		if (distance > nearDistance)
 		{
@@ -504,6 +505,7 @@ void DebrisParticleSystem::Unk18(int a, const Vector3 &viewX, const Vector3 &vie
 			float left = (particle->m_life - age) / particle->m_life;
 			Vector3 position = particle->m_position;
 			position -= particle->m_velocity * step;
+			PortPlace(particle, step, position);	// port
 			sprite->m_position = position;
 			sprite->m_size = (left * left * left * 0.9f + 0.1f) * particle->m_size;
 			sprite->m_angle = (unsigned short)(Rounded)(particle->m_angle - particle->m_angleSpeed * age) & 1023;
@@ -544,6 +546,14 @@ void DrawParticleStrips(const CameraView *view)
 				strip->m_position = spark->m_velocity * age + spark->m_position + gravity * 0.5f * (age * age);
 				strip->m_age = age;
 				strip->m_gravity = gravity;
+				if (g_drawsPhysical && spark->m_step <= g_particleRenderer.m_numSteps)	// port
+				{
+					const PhysicalPlace &place = spark->m_physical;
+					strip->m_position = place.m_position + (place.m_before - place.m_position) * g_particleRenderer.m_unk24;
+					strip->m_velocity = place.m_velocity;
+					if (place.m_sinceHit < strip->m_age)
+						strip->m_age = place.m_sinceHit;
+				}
 				unsigned char alpha = spark->m_color.m_alpha;
 				strip->m_color = (alpha - (int)(Rounded)(share * share * alpha)) << 24 | (spark->m_color.m_value & 0xFFFFFF);
 				strip->m_unk2C = spark->m_unkC;
@@ -714,6 +724,8 @@ void DrawGlass(const CameraView *view)
 					rotation.z = piece->m_rotation.z;
 					rotation.w = piece->m_rotation.w;
 					float half = age * 0.5f;
+					if (g_drawsPhysical && piece->m_startStep <= step && piece->m_physical.m_markTime < age)	// port: it lies still since then
+						half = piece->m_physical.m_markTime * 0.5f;
 					float x = (rotation.z * piece->m_angleSpeed.y + rotation.w * piece->m_angleSpeed.x - rotation.y * piece->m_angleSpeed.z) * half;
 					float y = (rotation.x * piece->m_angleSpeed.z + rotation.w * piece->m_angleSpeed.y - rotation.z * piece->m_angleSpeed.x) * half;
 					float z = (rotation.y * piece->m_angleSpeed.x - rotation.x * piece->m_angleSpeed.y + rotation.w * piece->m_angleSpeed.z) * half;
@@ -733,6 +745,8 @@ void DrawGlass(const CameraView *view)
 					Vector3 up = *(const Vector3 *)matrix.m[1] * piece->m_halfHeight;
 					Vector3 position = piece->m_position + piece->m_velocity * age;
 					position.y -= age * age * 4.0f;
+					if (g_drawsPhysical && piece->m_startStep <= step)	// port
+						position = piece->m_physical.m_position + (piece->m_physical.m_before - piece->m_physical.m_position) * g_particleRenderer.m_unk24;
 					GlassVertex vertices[3];
 					vertices[0].m_position = position + up;
 					vertices[1].m_position = position - up + right;
@@ -945,6 +959,7 @@ void DirtParticleSystem::Draw(int a)
 	{
 		Vector3 position;
 		position.SetScaledSum(particle->m_velocity, -step, particle->m_position);
+		PortPlace(particle, step, position);	// port
 		float distance = g_particleViewPlane.x * position.x + g_particleViewPlane.y * position.y + g_particleViewPlane.z * position.z + g_particleViewPlane.w;
 		if (distance > g_particleNearDistance)
 		{
@@ -1060,6 +1075,7 @@ void WaterParticleSystem::Draw(int a)
 	{
 		Vector3 position;
 		position.SetScaledSum(particle->m_velocity, -step, particle->m_position);
+		PortPlace(particle, step, position);	// port
 		float distance = g_particleViewPlane.x * position.x + g_particleViewPlane.y * position.y + g_particleViewPlane.z * position.z + g_particleViewPlane.w;
 		if (distance > nearDistance)
 		{
@@ -1459,6 +1475,7 @@ void ExhaustParticleSystem::Draw(int a)
 	{
 		Vector3 position;
 		position.SetScaledSum(particle->m_velocity, -step, particle->m_position);
+		PortPlace(particle, step, position);	// port
 		float distance = g_particleViewPlane.x * position.x + g_particleViewPlane.y * position.y + g_particleViewPlane.z * position.z + g_particleViewPlane.w;
 		if (distance > nearDistance + particle->m_size)
 		{
@@ -1746,6 +1763,8 @@ void ExhaustParticleSystem::Unk18(int a, const Vector3 &viewX, const Vector3 &vi
 				TransformPoint(place, position, m_car->m_body.m_matrix);
 			else
 				place = position;
+			if (m_car && g_drawsPhysical)	// port
+				place += PortGetWind(m_car, age);
 			sprite->m_position = place;
 			sprite->m_size = size;
 			sprite->m_unk10 = particle->m_unkC;
@@ -1823,8 +1842,10 @@ void ParticleRenderer::Update(int timeStep)
 	{
 		m_timeLeft -= 40;
 		m_numSteps++;
+		PortMoveParticles(0.04f);	// port
 		for (ParticleSystem **system = m_unk4.Begin(); system != m_unk4.End(); system++)
 			(*system)->Update(0.04f);
+		PortMarkParticles();	// port
 		PortMovePieces(0.04f);	// port
 	}
 	m_unk20 = (40 - m_timeLeft) * 0.001f;
@@ -1991,7 +2012,9 @@ void ParticleRenderer::DrawUncounted(const CameraView *view, Material *material,
 		counts[i].m_numDrawn = system->m_numDrawn;
 		counts[i].m_unk50 = system->m_unk50;
 	}
+	g_drawsPhysical = PortMovesParticles();
 	Draw(view, material, nearDistance, hiddenCar);
+	g_drawsPhysical = false;
 	for (i = 0; i < count; i++)
 	{
 		ParticleSystem *system = m_unk4[i];
@@ -2550,6 +2573,7 @@ void SurfaceParticleSystem::Draw(int a)
 	{
 		Vector3 position;
 		position.SetScaledSum(particle->m_velocity, -step, particle->m_position);
+		PortPlace(particle, step, position);	// port
 		float distance = g_particleViewPlane.x * position.x + g_particleViewPlane.y * position.y + g_particleViewPlane.z * position.z + g_particleViewPlane.w;
 		if (distance > nearDistance)
 		{

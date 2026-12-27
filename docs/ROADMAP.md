@@ -71,8 +71,12 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
   - [x] Drawing with twice the width and height and scaling down ("Supersampling"), in OpenGL and Vulkan. Pictures of both are closer to one of twice the size than without, and without it the same as
         before. Positions stay those of the original. Splitscreen seen, ASan and UBSan clean in both. Off by default: at 2560x1440 it leaves 263 of 493 pictures a second on a Radeon RX 9060 XT
         (one race each), so half the speed. The antialiasing is limited to 512 MB with it
-  - [ ] Physical particles, at the wish of the owner: gravel, splinters, sparks and debris that fall, bounce off the ground and the cars and stay for a while. Only to be seen: they read the
-        simulation and never write to it, with random numbers of their own
+  - [x] Physical particles, at the wish of the owner ("Flying pieces"), in two parts. New pieces: splinters, broken glass and stones from the wheels that lie where they stop and fly up again when a
+        car drives over them. And the particles of the game itself: its splinters, sparks, glass, dirt, bits of the ground and water bounce off the track and the cars, smoke slides along them and is
+        whirled by other cars, flames lean with the wind. The places of the original stay beside the physical ones, because they decide which cars get new particles, and that takes random numbers
+        which the computer drivers use too. Checked: 15 of 15 recordings equal with it on, off, and on with smooth motion; at most 0.28 ms of work in a step of 40 ms on a fast PC (derby and race);
+        ASan and UBSan clean; pictures of a derby with OpenGL and Vulkan. On by default except on ARM with Linux. Not looked at closely: flames, smoke against a car. Not measured on the Raspberry Pi
+  - [ ] Splinters in the colour of the car, pieces that land on objects that can be moved
   - [ ] Shadows of trees, buildings and things on the track that move with the light of the level. In the original only cars have such, the others are painted into the track
   - [ ] Darker corners and contacts with the ground (ambient occlusion)
   - [ ] Reflections of the surroundings on the cars, instead of a fixed picture

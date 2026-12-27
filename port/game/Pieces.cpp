@@ -6,6 +6,7 @@
 #include <vector>
 #include "Camera.h"
 #include "Car.h"
+#include "DebrisParticles.h"
 #include "DynamicObject.h"
 #include "Material.h"
 #include "ObjectParts.h"
@@ -28,10 +29,8 @@ const float SEEN = 90.0f;				// meters
 const int VERTICES_OF_PIECE = 12;		// four triangles
 const int PIECES_AT_ONCE = 80;			// 341 pieces of glass with three vertices are the most that the game puts into the buffer
 
-struct Piece
+struct Piece : PhysicalPlace
 {
-	Vector3 m_position, m_before;		// now and a step before
-	Vector3 m_velocity;					// meters a second
 	Vector3 m_axis;						// of the turn, length 1
 	Vector3 m_shape;					// half length, width and height
 	float m_angle, m_turned, m_spin;	// radians, in the last step, a second
@@ -66,7 +65,11 @@ Vector3 RandomDirection()
 	return direction * (1.0f / sqrtf(square));
 }
 
-int GetMost() { return (int)GetPortOption(OPTION_PIECES); }
+int GetMost()
+{
+	static const int most = (int)GetPortOption(OPTION_PIECES);
+	return most;
+}
 
 void Add(const Vector3 &position, const Vector3 &velocity, const Vector3 &shape, float life, DWORD color)
 {
@@ -74,6 +77,7 @@ void Add(const Vector3 &position, const Vector3 &velocity, const Vector3 &shape,
 	Piece piece;
 	piece.m_position = piece.m_before = position;
 	piece.m_velocity = velocity;
+	piece.m_sinceHit = piece.m_markTime = piece.m_markX = 0.0f;
 	piece.m_axis = RandomDirection();
 	piece.m_shape = shape;
 	piece.m_angle = RandomIn(0.0f, 6.28f);
@@ -97,36 +101,79 @@ DWORD GetGrey(float brightness, float red, float blue)
 	return 0xFF000000 | (DWORD)(int)(brightness * red * 255.0f) << 16 | (DWORD)(int)(brightness * 255.0f) << 8 | (DWORD)(int)(brightness * blue * 255.0f);
 }
 
-// Without the turn of the car, which hardly matters for a kick
-bool HitBox(Piece &piece, const CenterBox &box, const Matrix &matrix, const Vector3 &speed)
+// Only what comes from outside: many particles start within a car. Without the turn of the car, which hardly matters for a kick
+bool HitBox(PhysicalPlace &place, const CenterBox &box, const Matrix &matrix, const Vector3 &speed, float time, float bounce, float keep)
 {
-	Vector3 distance = piece.m_position - *(const Vector3 *)matrix.m[3];
+	const Vector3 middle = *(const Vector3 *)matrix.m[3];
+	Vector3 distance = place.m_position - middle, start = place.m_before + speed * time - middle;
 	float inside[3], center[3] = { box.m_center.x, box.m_center.y, box.m_center.z }, half[3] = { box.m_halfSize.x, box.m_halfSize.y, box.m_halfSize.z };
 	int nearest = 0;
 	float least = 1e9f;
+	bool wasInside = true;
 	for (int i = 0; i < 3; i++)
 	{
 		inside[i] = distance.Dot(*(const Vector3 *)matrix.m[i]) - center[i];
 		float depth = half[i] - fabsf(inside[i]);
 		if (depth <= 0.0f)
 			return false;
+		if (fabsf(start.Dot(*(const Vector3 *)matrix.m[i]) - center[i]) > half[i])
+			wasInside = false;
 		if (depth < least)
 		{
 			least = depth;
 			nearest = i;
 		}
 	}
+	if (wasInside)
+		return false;
 	Vector3 normal = *(const Vector3 *)matrix.m[nearest] * (inside[nearest] < 0.0f ? -1.0f : 1.0f);
-	piece.m_position += normal * least;
-	Vector3 relative = piece.m_velocity - speed;
+	place.m_position += normal * least;
+	Vector3 relative = place.m_velocity - speed;
 	float towards = relative.Dot(normal);
 	if (towards < 0.0f)
-		piece.m_velocity = speed + (relative - normal * (towards * 1.4f)) * 0.8f;
-	piece.m_rests = false;
+		place.m_velocity = speed + (relative - normal * (towards * (1.0f + bounce))) * keep;
+	place.m_sinceHit = 0.0f;
 	return true;
 }
 
-void HitCar(Piece &piece, const Car &car)
+// One step with what is in the way
+bool Move(PhysicalPlace &place, float time, float bounce, float keep, Vector3 *normal)
+{
+	place.m_before = place.m_position;
+	place.m_sinceHit += time;
+	Vector3 way = place.m_velocity * time;
+	float length = way.Length();
+	if (length < 0.00001f)
+		return false;
+	Vector3 direction = way * (1.0f / length);
+	Ray ray;
+	RayHit hit;
+	ray.m_unk75 = false;
+	ray.m_unk74 = true;
+	ray.m_length = length;
+	ray.m_unk40 = 1.0f / length;
+	if (!s_track->CastRay(ray, place.m_position, NULL, direction, &hit, 8, NULL))
+	{
+		place.m_position += way;
+		return false;
+	}
+	const TrackVertex *points[3];
+	hit.m_triangle->GetPoints(s_track->m_vertices, points);
+	SetCross(*normal, points[1]->m_position - points[0]->m_position, points[2]->m_position - points[0]->m_position);
+	Normalize(*normal);
+	float towards = place.m_velocity.Dot(*normal);
+	if (towards > 0.0f)
+	{
+		*normal = *normal * -1.0f;
+		towards = -towards;
+	}
+	place.m_position += direction * hit.m_distance + *normal * 0.01f;
+	place.m_velocity = (place.m_velocity - *normal * towards) * keep - *normal * (towards * bounce);
+	place.m_sinceHit = 0.0f;
+	return true;
+}
+
+void HitCar(Piece &piece, const Car &car, float time)
 {
 	const Matrix &matrix = car.m_body.m_matrix;
 	Vector3 distance = piece.m_position - *(const Vector3 *)matrix.m[3];
@@ -147,8 +194,8 @@ void HitCar(Piece &piece, const Car &car)
 		piece.m_rests = false;
 		return;
 	}
-	if (piece.m_age > 0.2f && !HitBox(piece, car.m_startBoxes[0], matrix, speed))
-		HitBox(piece, car.m_startBoxes[1], matrix, speed);
+	if (HitBox(piece, car.m_startBoxes[0], matrix, speed, time, 0.4f, 0.8f) || HitBox(piece, car.m_startBoxes[1], matrix, speed, time, 0.4f, 0.8f))
+		piece.m_rests = false;
 }
 
 void Fly(Piece &piece, float time)
@@ -157,42 +204,84 @@ void Fly(Piece &piece, float time)
 	piece.m_velocity *= 1.0f - 0.25f * time;
 	piece.m_turned = piece.m_spin * time;
 	piece.m_angle += piece.m_turned;
-	Vector3 way = piece.m_velocity * time;
-	float length = way.Length();
-	if (length < 0.00001f)
-		return;
-	Vector3 direction = way * (1.0f / length);
-	Ray ray;
-	RayHit hit;
-	ray.m_unk75 = false;
-	ray.m_unk74 = true;
-	ray.m_length = length;
-	ray.m_unk40 = 1.0f / length;
-	if (!s_track->CastRay(ray, piece.m_position, NULL, direction, &hit, 8, NULL))
-	{
-		piece.m_position += way;
-		return;
-	}
-	const TrackVertex *points[3];
-	hit.m_triangle->GetPoints(s_track->m_vertices, points);
 	Vector3 normal;
-	SetCross(normal, points[1]->m_position - points[0]->m_position, points[2]->m_position - points[0]->m_position);
-	Normalize(normal);
-	float towards = piece.m_velocity.Dot(normal);
-	if (towards > 0.0f)
-	{
-		normal = normal * -1.0f;
-		towards = -towards;
-	}
-	piece.m_position += direction * hit.m_distance + normal * 0.01f;
-	Vector3 along = piece.m_velocity - normal * towards;
-	piece.m_velocity = along * 0.65f - normal * (towards * 0.35f);
+	if (!Move(piece, time, 0.35f, 0.65f, &normal))
+		return;
 	piece.m_spin *= 0.6f;
 	if (normal.y > 0.6f && piece.m_velocity.LengthSquared() < 0.2f)
 	{
 		piece.m_rests = true;
 		piece.m_velocity = Vector3(0.0f, 0.0f, 0.0f);
 		piece.m_spin = piece.m_turned = 0.0f;
+	}
+}
+
+// Bounces off everything, for the particles of the game
+bool MoveAmongCars(PhysicalPlace &place, float time, float bounce, float keep)
+{
+	Vector3 normal;
+	bool hit = Move(place, time, bounce, keep, &normal);
+	int numCars = g_race ? g_race->GetNumPlayers() : 0;
+	for (int i = 0; i < numCars; i++)
+	{
+		const Car *car = g_race->GetPlayer(i)->m_car;
+		if (!car || (place.m_position - *(const Vector3 *)car->m_body.m_matrix.m[3]).LengthSquared() > 16.0f)
+			continue;
+		for (int j = 0; j < 2; j++)
+			hit |= HitBox(place, car->m_startBoxes[j], car->m_body.m_matrix, car->m_body.m_speed, time, bounce, keep);
+	}
+	return hit;
+}
+
+// The air behind a fast car takes smoke and dust along and whirls it
+void Whirl(PhysicalPlace &place, const Car *own, float time)
+{
+	int numCars = g_race ? g_race->GetNumPlayers() : 0;
+	for (int i = 0; i < numCars; i++)
+	{
+		const Car *car = g_race->GetPlayer(i)->m_car;
+		if (!car || car == own)
+			continue;
+		const Matrix &matrix = car->m_body.m_matrix;
+		Vector3 distance = place.m_position - *(const Vector3 *)matrix.m[3];
+		float square = distance.LengthSquared(), speed = car->m_body.m_speed.Length();
+		if (square > 25.0f || speed < 3.0f)
+			continue;
+		float share = (1.0f - sqrtf(square) * 0.2f) * 4.0f * time;
+		float side = distance.Dot(*(const Vector3 *)matrix.m[0]) < 0.0f ? -1.0f : 1.0f;
+		Vector3 wind = car->m_body.m_speed * 0.5f + *(const Vector3 *)matrix.m[0] * (side * speed * 0.12f);
+		wind.y += speed * 0.08f;
+		place.m_velocity += (wind - place.m_velocity) * share;
+	}
+}
+
+// A new particle starts where that of the original is
+template <class T> void Begin(T &particle, float time)
+{
+	PhysicalPlace &place = particle.m_physical;
+	if (place.m_markTime == particle.m_time && place.m_markX == particle.m_position.x)
+		return;
+	place.m_position = particle.m_position;
+	place.m_velocity = particle.m_velocity * (1.0f / time);
+	place.m_sinceHit = 100.0f;
+}
+template <class T> void Mark(ParticlePool<T> &pool)
+{
+	for (int i = 0; i < pool.m_count; i++)
+	{
+		pool.m_particles[i].m_physical.m_markTime = pool.m_particles[i].m_time;
+		pool.m_particles[i].m_physical.m_markX = pool.m_particles[i].m_position.x;
+	}
+}
+
+void MoveDebris(ParticlePool<DebrisParticle> &pool, float time)
+{
+	for (int i = 0; i < pool.m_count; i++)
+	{
+		Begin(pool.m_particles[i], time);
+		PhysicalPlace &place = pool.m_particles[i].m_physical;
+		place.m_velocity.y -= 7.81f * time;
+		MoveAmongCars(place, time, 0.35f, 0.7f);
 	}
 }
 
@@ -293,14 +382,139 @@ void PortThrowGravel(const Vector3 &position, const Vector3 &velocity, unsigned 
 	Add(position, speed, Vector3(size, size * RandomIn(0.6f, 1.0f), size * RandomIn(0.5f, 0.9f)), RandomIn(4.0f, 10.0f), Shade(color | 0xFF000000, brightness, 1.0f));
 }
 
+bool g_drawsPhysical;
+
+bool PortMovesParticles() { return GetMost() > 0; }
+
+void PortMoveParticles(float time)
+{
+	s_track = g_scene ? g_scene->m_collision : NULL;
+	if (!GetMost() || !s_track)
+		return;
+	int i;
+	for (ParticleSystem **next = g_particleRenderer.m_unk4.Begin(); next != g_particleRenderer.m_unk4.End(); next++)
+	{
+		if ((*next)->m_type == 1)
+		{
+			MoveDebris(((DebrisParticleSystem *)*next)->m_particles, time);
+			MoveDebris(((DebrisParticleSystem *)*next)->m_unk64, time);
+		}
+		else if ((*next)->m_type == 2 || (*next)->m_type == 3)
+		{
+			bool isWater = (*next)->m_type == 3;
+			ParticlePool<SmokeParticle> &pool = isWater ? ((WaterParticleSystem *)*next)->m_particles : ((DirtParticleSystem *)*next)->m_particles;
+			for (i = 0; i < pool.m_count; i++)
+			{
+				SmokeParticle &particle = pool.m_particles[i];
+				Begin(particle, time);
+				PhysicalPlace &place = particle.m_physical;
+				place.m_velocity *= isWater ? 0.975f : g_dirtDamping;
+				place.m_velocity.y -= GRAVITY * time * (isWater ? particle.m_weight : 1.0f);
+				if (particle.m_time > 0.3f)
+					Whirl(place, NULL, time);
+				MoveAmongCars(place, time, isWater ? 0.05f : 0.35f, isWater ? 0.5f : 0.7f);
+			}
+		}
+		else if ((*next)->m_type == 4)
+		{
+			ExhaustParticleSystem *system = (ExhaustParticleSystem *)*next;
+			for (i = 0; i < system->m_particles.m_count; i++)
+			{
+				ExhaustParticle &particle = system->m_particles.m_particles[i];
+				Begin(particle, time);
+				PhysicalPlace &place = particle.m_physical;
+				place.m_velocity = place.m_velocity * 0.9f + (particle.m_targetVelocity * 0.1f + particle.m_drift) * (1.0f / time);
+				Whirl(place, system->m_car, time);
+				MoveAmongCars(place, time, 0.0f, 0.95f);
+			}
+		}
+		else if ((*next)->m_type == 5)
+		{
+			ParticlePool<SurfaceParticle> &pool = ((SurfaceParticleSystem *)*next)->m_particles;
+			for (i = 0; i < pool.m_count; i++)
+			{
+				SurfaceParticle &particle = pool.m_particles[i];
+				Begin(particle, time);
+				PhysicalPlace &place = particle.m_physical;
+				place.m_velocity *= particle.m_damping;
+				place.m_velocity.y -= GRAVITY * time;
+				MoveAmongCars(place, time, 0.35f, 0.7f);
+			}
+		}
+	}
+	int step = g_particleRenderer.m_numSteps;
+	for (i = 0; i < g_sparks.m_count; i++)
+	{
+		Spark &spark = g_sparks.m_particles[i];
+		PhysicalPlace &place = spark.m_physical;
+		if (spark.m_step >= step)
+		{
+			place.m_position = spark.m_position + spark.m_velocity * spark.m_time;
+			place.m_velocity = spark.m_velocity;
+			place.m_sinceHit = 100.0f;
+		}
+		place.m_velocity.y += g_sparkGravity * time;
+		MoveAmongCars(place, time, 0.5f, 0.8f);
+	}
+	for (i = 0; i < g_glassPieces.m_count; i++)
+	{
+		GlassPiece &piece = g_glassPieces.m_particles[i];
+		PhysicalPlace &place = piece.m_physical;
+		if (piece.m_startStep >= step)
+		{
+			place.m_position = piece.m_position + piece.m_velocity * piece.m_startAge;
+			place.m_velocity = piece.m_velocity;
+			place.m_sinceHit = 100.0f;
+			place.m_markTime = 1.0e9f;		// for glass: when it came to rest
+		}
+		place.m_velocity.y -= 8.0f * time;
+		if (MoveAmongCars(place, time, 0.3f, 0.6f) && place.m_velocity.LengthSquared() < 0.2f && place.m_markTime > 1.0e8f)
+			place.m_markTime = (step - piece.m_startStep + 1) * time + piece.m_startAge;
+	}
+}
+
+void PortMarkParticles()
+{
+	if (!GetMost())
+		return;
+	for (ParticleSystem **next = g_particleRenderer.m_unk4.Begin(); next != g_particleRenderer.m_unk4.End(); next++)
+	{
+		switch ((*next)->m_type)
+		{
+		case 1:
+			Mark(((DebrisParticleSystem *)*next)->m_particles);
+			Mark(((DebrisParticleSystem *)*next)->m_unk64);
+			break;
+		case 2:
+			Mark(((DirtParticleSystem *)*next)->m_particles);
+			break;
+		case 3:
+			Mark(((WaterParticleSystem *)*next)->m_particles);
+			break;
+		case 4:
+			Mark(((ExhaustParticleSystem *)*next)->m_particles);
+			break;
+		case 5:
+			Mark(((SurfaceParticleSystem *)*next)->m_particles);
+			break;
+		}
+	}
+}
+
+Vector3 PortGetWind(const Car *car, float age)
+{
+	Vector3 wind = car->m_body.m_speed * (-0.15f * age);
+	float square = wind.LengthSquared();
+	return square > 1.0f ? wind * (1.0f / sqrtf(square)) : wind;
+}
+
 void PortMovePieces(float time)
 {
+	static const TrackCollision *last;
 	const TrackCollision *track = g_scene ? g_scene->m_collision : NULL;
-	if (track != s_track)
-	{
+	if (track != last)
 		s_pieces.clear();
-		s_track = track;
-	}
+	last = s_track = track;
 	if (!track || s_pieces.empty())
 		return;
 	int numCars = g_race ? g_race->GetNumPlayers() : 0;
@@ -321,7 +535,7 @@ void PortMovePieces(float time)
 		{
 			const Car *car = g_race->GetPlayer(j)->m_car;
 			if (car)
-				HitCar(piece, *car);
+				HitCar(piece, *car, time);
 		}
 		i++;
 	}

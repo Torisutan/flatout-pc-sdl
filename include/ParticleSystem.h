@@ -20,6 +20,17 @@ struct Contact;
 
 class ConfigRegistry;
 
+// port: where the picture has a particle that bounces and rests (port/game/Pieces.cpp). The place of the original stays beside it, ChooseDetail counts by that
+struct PhysicalPlace
+{
+	Vector3 m_position;
+	Vector3 m_before;		// a step ago
+	Vector3 m_velocity;		// meters a second
+	float m_sinceHit;		// seconds
+	float m_markTime;		// time and place of the original after the last step, other ones mean that the particle is new
+	float m_markX;
+};
+
 // name: inferred - what is drawn of a particle in a frame, 0x476e20 makes four corners of it
 struct ParticleSprite
 {
@@ -121,6 +132,7 @@ struct SmokeParticle
 	float m_grow;			// +0x34
 	float m_fadePeak;		// +0x38, part of the life
 	float m_weight;			// +0x3C
+	PhysicalPlace m_physical;	// port
 };
 
 // name: inferred - piece that falls off a car
@@ -135,6 +147,7 @@ struct DebrisParticle
 	float m_size;			// +0x28
 	Color m_color;			// +0x2C
 	float m_angleSpeed;		// +0x30
+	PhysicalPlace m_physical;	// port
 };
 
 // VTABLE: FLATOUT 0x006622c0
@@ -237,6 +250,7 @@ struct ExhaustParticle
 	float m_size;				// +0x44
 	Color m_color;				// +0x48
 	float m_grow;				// +0x4C
+	PhysicalPlace m_physical;	// port
 };
 
 // VTABLE: FLATOUT 0x006626e4
@@ -273,6 +287,7 @@ struct SurfaceParticle
 	Color m_color;			// +0x2C
 	float m_angleSpeed;		// +0x30
 	float m_damping;		// +0x34, name: inferred - from "Damping" in 0x479240, what is left of the speed after a step
+	PhysicalPlace m_physical;	// port
 };
 
 // VTABLE: FLATOUT 0x00662868
@@ -370,6 +385,7 @@ struct GlassPiece
 	int m_startStep;		// +0x3C, compared with ParticleRenderer::m_numSteps
 	float m_startAge;		// +0x40, seconds
 	float m_life;			// +0x44
+	PhysicalPlace m_physical;	// port
 };
 
 struct GlassVertex
@@ -390,6 +406,7 @@ struct Spark
 	float m_size;		// +0x28
 	Color m_color;		// +0x2C
 	int m_unk30[4];		// +0x30
+	PhysicalPlace m_physical;	// port
 };
 
 // name: inferred - a spark at this moment, 0x4771a0 makes a strip along its way from it

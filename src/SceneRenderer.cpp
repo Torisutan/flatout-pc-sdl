@@ -22,6 +22,7 @@
 #include "TrackObject.h"
 #include "Tree.h"
 #include "Settings.h"
+#include "pieces.h"	// port
 
 int SceneRenderer::s_count;
 float SceneRenderer::s_plantEnd = 60.0f;
@@ -384,7 +385,7 @@ void SceneRenderer::DrawRace(CameraView **views, int drawArrows, const float *fo
 	{
 		CameraView *view = views[i];
 		SetViewport(i, view);
-		if (g_smoothing || g_sideWidth)	// port
+		if (g_smoothing || g_sideWidth || PortMovesParticles())	// port
 		{
 			g_particleRenderer.DrawUncounted(view, &scene->m_unkE80, view->m_nearClipping, m_insideCars[i]);
 			if (!g_isBetweenSteps)
