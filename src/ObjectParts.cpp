@@ -138,6 +138,59 @@ const PartPoint *ObjectParts::FindNearestPoint(const Vector3 &point) const
 	return result;
 }
 
+#ifdef __PSP__	// port
+short ObjectParts::GetDamage(const PartPoint *point) const
+{
+	for (ObjectPart **part = m_parts.Begin(); part != m_parts.End(); part++)
+		if (point >= (*part)->m_points && point < (*part)->m_points + (*part)->m_numPoints)
+			return (*part)->m_damages[point - (*part)->m_points];
+	return 0;
+}
+
+struct SharedPoints
+{
+	SharedPoints *m_next;
+	PartPoint *m_points;
+	int m_count, m_numUses;
+};
+static SharedPoints *s_sharedPoints;
+const PartPoint *SharePoints(PartPoint *points, int count)
+{
+	SharedPoints *shared = s_sharedPoints;
+	while (shared && (shared->m_count != count || memcmp(shared->m_points, points, count * sizeof(PartPoint))))
+		shared = shared->m_next;
+	if (shared)
+	{
+		free(points);
+		shared->m_numUses++;
+		return shared->m_points;
+	}
+	shared = (SharedPoints *)malloc(sizeof(SharedPoints));
+	shared->m_next = s_sharedPoints;
+	shared->m_points = points;
+	shared->m_count = count;
+	shared->m_numUses = 1;
+	s_sharedPoints = shared;
+	return points;
+}
+void ReleasePoints(const PartPoint *points)
+{
+	for (SharedPoints **link = &s_sharedPoints; *link; link = &(*link)->m_next)
+	{
+		SharedPoints *shared = *link;
+		if (shared->m_points != points)
+			continue;
+		if (!--shared->m_numUses)
+		{
+			*link = shared->m_next;
+			free(shared->m_points);
+			free(shared);
+		}
+		return;
+	}
+}
+#endif
+
 // FUNCTION: FLATOUT 0x0042f910
 // name: inferred - replaces the result when a point is nearer, the distance is the square of it
 void ObjectPart::FindNearestPoint(const Vector3 &point, const PartPoint **result, float *distance) const
@@ -164,7 +217,11 @@ void ObjectPart::Read(File &file, DrawCall *shape)
 {
 	file.Read(&m_numPoints, sizeof(m_numPoints));
 	PartPoint *points = (PartPoint *)malloc(m_numPoints * sizeof(PartPoint) + 64);
+#ifdef __PSP__	// port
+	m_damages = (short *)malloc(m_numPoints * sizeof(short) + 4);
+#else
 	m_points = points;
+#endif
 	m_shape = shape;
 	int size;
 	file.Read(&size, sizeof(size));
@@ -188,7 +245,7 @@ void ObjectPart::Read(File &file, DrawCall *shape)
 		PartPointData data;
 		file.Read(&data, sizeof(data));
 		Vector3 way = data.m_crushedPosition - data.m_position;
-		point->m_damage = 0;
+		GetDamage(i) = 0;
 		point->m_x = (short)(Rounded)(data.m_position.x * 1024.0f);
 		point->m_y = (short)(Rounded)(data.m_position.y * 1024.0f);
 		point->m_z = (short)(Rounded)(data.m_position.z * 1024.0f);
@@ -204,6 +261,9 @@ void ObjectPart::Read(File &file, DrawCall *shape)
 			packedScale = 0xFFFF;
 		point->m_scale = (unsigned short)packedScale;
 	}
+#ifdef __PSP__	// port
+	m_points = SharePoints(points, m_numPoints);
+#endif
 	shape->m_unk8 = (shape->m_unk8 & ~0x200) | 0xD00;
 }
 
@@ -219,7 +279,7 @@ void ObjectPart::ExtendBox(Vector3 &min, Vector3 &max) const
 	int maxZ = (int)(Rounded)(high.z * 1024.0f);
 	for (int i = 0; i < m_numPoints; i++, point++)
 	{
-		int damage = point->m_damage;
+		int damage = GetDamage(i);
 		int y = ((point->m_wayY * damage) >> 8) + point->m_y;
 		int z = ((point->m_wayZ * damage) >> 8) + point->m_z;
 		maxY = maxY > y ? maxY : y;
@@ -238,7 +298,7 @@ void ObjectPart::ExtendBox(Vector3 &min, Vector3 &max) const
 void ObjectPart::Reset()
 {
 	m_damaged = 0;
-	PartPoint *point = m_points;
+	const PartPoint *point = m_points;
 	SetChanged();
 	PartVertex *vertex = (PartVertex *)m_shape->m_memory;
 	unsigned int stride = m_shape->m_vertexSize / sizeof(float);
@@ -247,7 +307,7 @@ void ObjectPart::Reset()
 	{
 		for (int i = 0; i < m_numPoints; i++, point++)
 		{
-			point->m_damage = 0;
+			GetDamage(i) = 0;
 			PutKeptVertex(m_shape->m_memory, i, m_shape->m_format, &point->GetPosition().x, &point->m_normal.Unpack().x, 0xFFFFFF);
 		}
 	}
@@ -257,7 +317,7 @@ void ObjectPart::Reset()
 	{
 		for (int i = 0; i < m_numPoints; i++, point++)
 		{
-			point->m_damage = 0;
+			GetDamage(i) = 0;
 			vertex->m_position.x = point->m_x * (1.0f / 1024.0f);
 			vertex->m_position.y = point->m_y * (1.0f / 1024.0f);
 			vertex->m_position.z = point->m_z * (1.0f / 1024.0f);
@@ -272,7 +332,7 @@ void ObjectPart::Reset()
 	{
 		for (int i = 0; i < m_numPoints; i++, point++)
 		{
-			point->m_damage = 0;
+			GetDamage(i) = 0;
 			vertex->m_position.x = point->m_x * (1.0f / 1024.0f);
 			vertex->m_position.y = point->m_y * (1.0f / 1024.0f);
 			vertex->m_position.z = point->m_z * (1.0f / 1024.0f);
@@ -313,7 +373,7 @@ int ObjectPart::Damage(const Array<Contact> &contacts)
 		range->m_innerSquare = radius * radius;
 		range->m_scale = 1.0f / (range->m_outerSquare - range->m_innerSquare);
 	}
-	PartPoint *point = m_points;
+	const PartPoint *point = m_points;
 	int hasColor = m_shape->m_format & 0x40;
 	PartVertex *vertex = (PartVertex *)m_shape->m_memory;
 	unsigned int stride = m_shape->m_vertexSize / sizeof(float);
@@ -322,7 +382,7 @@ int ObjectPart::Damage(const Array<Contact> &contacts)
 	{
 		Vector3 position = point->GetPosition();
 		Vector3 way = point->GetWay();
-		float damage = point->m_damage * (1.0f / 256.0f);
+		float damage = GetDamage(i) * (1.0f / 256.0f);
 		Vector3 current;
 		current.x = position.x + way.x * damage;
 		current.y = position.y + way.y * damage;
@@ -371,7 +431,7 @@ int ObjectPart::Damage(const Array<Contact> &contacts)
 		{
 			short packedDamage = (short)(Rounded)(damage * 256.0f);
 			allDamage |= packedDamage;
-			point->m_damage = packedDamage;
+			GetDamage(i) = packedDamage;
 			float rest = 1.0f - damage;
 #ifdef __PSP__	// port
 			if (!m_isInBuffer)

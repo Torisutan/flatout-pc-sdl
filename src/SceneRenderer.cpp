@@ -734,9 +734,13 @@ void SceneRenderer::DrawPlants(CameraView *view, RenderDevice *device, float nea
 				vertexBuffer->Unlock();
 				device->Draw(&s_plantCall, 0);
 			}
-			vertices = (SpriteVertex *)vertexBuffer->Lock(2048 * 4 * sizeof(SpriteVertex));
+#ifdef __PSP__
+			capacity = numPlants > 1024 ? numPlants : 1024;		// port: little memory
+#else
 			capacity = 2048;
-			numFree = 2048;
+#endif
+			vertices = (SpriteVertex *)vertexBuffer->Lock(capacity * 4 * sizeof(SpriteVertex));
+			numFree = capacity;
 		}
 		const Plant *plant = sectors[i]->m_plants;
 		for (int j = 0; j < numPlants; j++)

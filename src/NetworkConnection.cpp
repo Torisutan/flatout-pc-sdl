@@ -13,7 +13,11 @@
 #include <algorithm>
 
 MemoryPool g_connectionPool(sizeof(NetworkConnection), 12, POOL_FIXED);
+#ifdef __PSP__
+MemoryPool g_packetPool(sizeof(NetworkPacket), 512, POOL_FIXED);	// port: memory only when it is used
+#else
 MemoryPool g_packetPool(sizeof(NetworkPacket), 512, POOL_FIXED, true);
+#endif
 LockedObject g_packetLock;
 const int g_sendIntervals[4] = { 100, 70, 50, 30 };
 

@@ -8,7 +8,11 @@
 #include <string.h>
 #include "LinkedList.h"
 
+#ifdef __PSP__
+MemoryPool g_nodePool(sizeof(ListNode<void *>), 512, POOL_SAME);	// port
+#else
 MemoryPool g_nodePool(sizeof(ListNode<void *>), 8192, POOL_FATAL);
+#endif
 
 // FUNCTION: FLATOUT 0x004d86c0
 // name: inferred - makes room for the given number of elements

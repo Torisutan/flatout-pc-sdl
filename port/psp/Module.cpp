@@ -69,10 +69,13 @@ extern "C" ssize_t pread(int file, void *buffer, size_t size, off_t offset)
 }
 
 // Where the memory ends, there is no other sign of it
+bool FreeOldPiece();	// see Renderer.cpp
 extern "C" void *__real__malloc_r(struct _reent *reent, size_t size);
 extern "C" void *__wrap__malloc_r(struct _reent *reent, size_t size)
 {
 	void *memory = __real__malloc_r(reent, size);
+	while (!memory && size && FreeOldPiece())
+		memory = __real__malloc_r(reent, size);
 	if (!memory && size)
 	{
 		char text[120];

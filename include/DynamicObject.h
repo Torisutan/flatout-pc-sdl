@@ -468,7 +468,11 @@ public:
 	}
 
 	// name: inferred - expanded in 0x4c0d70
+#ifdef __PSP__
+	NodeList() : m_pool(sizeof(NodePlace), 256, POOL_SAME)	// port
+#else
 	NodeList() : m_pool(sizeof(NodePlace), 6000, POOL_FATAL)
+#endif
 	{
 		m_changed = NULL;
 		m_boxes = NULL;

@@ -271,7 +271,11 @@ void Car::UpdateDamage()
 	for (CarLight **p = m_lights.Begin(); p != m_lights.End(); p++)
 	{
 		CarLight *light = *p;
+#ifdef __PSP__	// port
+		if (light->m_isWorking && light->m_point && m_unk10D8->GetDamage(light->m_point) > 0.05f)
+#else
 		if (light->m_isWorking && light->m_point && light->m_point->m_damage > 0.05f)
+#endif
 		{
 			light->m_isWorking = 0;
 			AddSpecialSound(1, &m_body, -1.0f);

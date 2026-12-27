@@ -40,6 +40,25 @@ public:
 	}
 
 	std::vector<short> m_samples;
+#ifdef INTEGER_SOUND
+	// They are read from the file in memory instead, as there is not much of it
+	int GetRaw(unsigned int i) const { return m_bits == 16 ? (short)(m_raw[i * 2] | m_raw[i * 2 + 1] << 8) : (m_raw[i] - 128) * 256; }
+	int GetSample(unsigned int i) const
+	{
+		if (!m_shift)
+			return GetRaw(i);
+		// Half as many samples take half of the memory. What is too high for them is taken away
+		static const int FILTER[4] = { 16, 9, 0, -1 };
+		const int side = i % m_channels, at = i / m_channels * 2;
+		int sum = FILTER[0] * GetRaw(at * m_channels + side);
+		for (int k = 1; k < 4; k++)
+			if (FILTER[k])
+				sum += FILTER[k] * (GetRaw(std::max(at - k, 0) * m_channels + side) + GetRaw(std::min(at + k, m_last) * m_channels + side));
+		return std::max(-32768, std::min(32767, sum >> 5));
+	}
+	const unsigned char *m_raw = NULL;
+	int m_bits = 0, m_last = 0;
+#endif
 };
 
 static const short s_steps[89] = { 7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97, 107, 118,
@@ -235,14 +254,14 @@ private:
 	{
 		unsigned char *data = &m_packed[block * BLOCK_SIZE * m_channels], *head = data + side * 4;
 		unsigned int start = block * BLOCK_SAMPLES;
-		int sample = wave.m_samples[start * m_channels + side];
+		int sample = wave.GetSample(start * m_channels + side);
 		head[0] = sample & 0xFF;
 		head[1] = sample >> 8 & 0xFF;
 		head[2] = index;
 		for (int i = 1; i < BLOCK_SAMPLES; i++)
 		{
 			unsigned int position = std::min(start + i, m_length - 1);
-			int rest = wave.m_samples[position * m_channels + side] - sample, step = s_steps[index], code = rest < 0 ? 8 : 0;
+			int rest = wave.GetSample(position * m_channels + side) - sample, step = s_steps[index], code = rest < 0 ? 8 : 0;
 			rest = abs(rest);
 			if (rest >= step) { code |= 4; rest -= step; }
 			if (rest >= step >> 1) { code |= 2; rest -= step >> 1; }
@@ -282,9 +301,14 @@ SoundSource *ReadWave(const void *memory, unsigned int size)
 			if (!HasPicture())
 				break;		// a comparison with a recording has no sound, and little memory
 #endif
+#ifdef INTEGER_SOUND
+			wave->m_raw = chunk + 8;
+			wave->m_bits = bits;
+#else
 			wave->m_samples.resize(count);
 			for (unsigned int i = 0; i < count; i++)
 				wave->m_samples[i] = bits == 16 ? (short)Read16(chunk + 8 + i * 2) : (chunk[8 + i] - 128) * 256;
+#endif
 			break;
 		}
 		position += 8 + length + (length & 1);
@@ -293,24 +317,12 @@ SoundSource *ReadWave(const void *memory, unsigned int size)
 	if (wave->m_length && wave->m_frequency > 0)
 	{
 #ifdef INTEGER_SOUND
-		if (!wave->m_samples.empty())
+		if (wave->m_raw)
 		{
-			// Half as many samples take half of the memory. What is too high for them is taken away
 			if (wave->m_frequency > 32000 && wave->m_length >= 2)
 			{
-				static const int FILTER[4] = { 16, 9, 0, -1 };
-				const int channels = wave->m_channels, last = wave->m_length - 1, length = wave->m_length / 2;
-				std::vector<short> half(length * channels);
-				for (int i = 0; i < length * channels; i++)
-				{
-					const short *samples = &wave->m_samples[i % channels];
-					int at = i / channels * 2, sum = FILTER[0] * samples[at * channels];
-					for (int k = 1; k < 4; k++)
-						sum += FILTER[k] * (samples[std::max(at - k, 0) * channels] + samples[std::min(at + k, last) * channels]);
-					half[i] = std::max(-32768, std::min(32767, sum >> 5));
-				}
-				wave->m_samples.swap(half);
-				wave->m_length = wave->m_loopEnd = length;
+				wave->m_last = wave->m_length - 1;
+				wave->m_length = wave->m_loopEnd = wave->m_length / 2;
 				wave->m_shift = 1;
 			}
 			SoundSource *packed = new PackedSource(*wave);

@@ -18,8 +18,12 @@ SkidMarks::SkidMarks()
 {
 	m_width = 0.2f;
 	m_maxVertices = MAX_SKID_VERTICES;
+#ifdef __PSP__
+	m_vertices = NULL;		// port: when the wheel leaves its first mark
+#else
 	m_vertices = new SkidVertex[MAX_SKID_VERTICES];
 	memset(m_vertices, 0, MAX_SKID_VERTICES * sizeof(SkidVertex));
+#endif
 	Clear();
 }
 
@@ -119,6 +123,13 @@ void SkidMarks::Unk4c1f50(const Vector3 *point, const Vector3 &normal, const Mat
 		End();
 		return;
 	}
+#ifdef __PSP__	// port
+	if (!m_vertices)
+	{
+		m_vertices = new SkidVertex[MAX_SKID_VERTICES];
+		memset(m_vertices, 0, MAX_SKID_VERTICES * sizeof(SkidVertex));
+	}
+#endif
 	int last = m_lastSegment;
 	int numFree;
 	if (m_firstSegment == last)

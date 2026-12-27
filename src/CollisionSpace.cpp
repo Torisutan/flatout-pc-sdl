@@ -9,7 +9,12 @@ static bool IsBehind(const CollisionShape *a, const CollisionShape *b) { return 
 
 // FUNCTION: FLATOUT 0x004aa7f0
 // name: inferred - constructor, 0x4ad3a0 calls it first
-CollisionSpace::CollisionSpace() : m_pool(sizeof(ShapePair), 2048, POOL_SAME)
+CollisionSpace::CollisionSpace() : 
+#ifdef __PSP__
+	m_pool(sizeof(ShapePair), 256, POOL_SAME)	// port
+#else
+	m_pool(sizeof(ShapePair), 2048, POOL_SAME)
+#endif
 {
 	m_firstEnds[0] = NULL;
 	m_firstEnds[1] = NULL;

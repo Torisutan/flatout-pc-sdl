@@ -98,7 +98,9 @@ struct PartPoint
 	}
 	Vector3 GetWay() const { return Vector3(m_wayX * (1.0f / 1024.0f), m_wayY * (1.0f / 1024.0f), m_wayZ * (1.0f / 1024.0f)); }
 
+#ifndef __PSP__		// port: there in ObjectPart::m_damages, so that equal cars share the points
 	short m_damage;				// +0x00, 256 at the end of the way
+#endif
 	unsigned short m_scale;		// +0x02, 64 divided by the length of the way
 	int m_wayX : 11;			// this and the next two are the int at +4
 	int m_wayY : 10;
@@ -106,21 +108,47 @@ struct PartPoint
 	short m_x;					// +0x08
 	short m_y;					// +0x0A
 	short m_z;					// +0x0C
+#ifndef __PSP__
 	short m_padE;				// +0x0E
+#endif
 	PackedNormal m_normal;			// +0x10
 	PackedNormal m_crushedNormal;	// +0x14
 };
+
+#ifdef __PSP__	// port
+const PartPoint *SharePoints(PartPoint *points, int count);	// the same points of another car, or these ones
+void ReleasePoints(const PartPoint *points);
+#endif
 
 // name: inferred - a part of an object that can be damaged
 class ObjectPart
 {
 public:
-	ObjectPart() : m_damaged(0), m_numPoints(0), m_points(NULL), m_shape(NULL), m_unk24(0.5f), m_numDistant(0), m_isInBuffer(false) {}
+	ObjectPart() : m_damaged(0), m_numPoints(0), m_points(NULL), m_shape(NULL), m_unk24(0.5f), m_numDistant(0), m_isInBuffer(false)
+	{
+#ifdef __PSP__
+		m_damages = NULL;
+#endif
+	}
 	~ObjectPart()
 	{
 		if (!m_isInBuffer)	// port
 			free(m_shape->m_memory);
+#ifdef __PSP__	// port
+		ReleasePoints(m_points);
+		free(m_damages);
+#else
 		free(m_points);
+#endif
+	}
+	// port
+	short &GetDamage(int point) const
+	{
+#ifdef __PSP__
+		return m_damages[point];
+#else
+		return m_points[point].m_damage;
+#endif
 	}
 	void Read(File &file, DrawCall *shape);	// 0x0042fc10
 	void Reset();	// 0x0042ffa0
@@ -156,7 +184,12 @@ public:
 
 	int m_damaged;			// +0x00
 	int m_numPoints;		// +0x04
+#ifdef __PSP__
+	const PartPoint *m_points;	// port: shared
+	short *m_damages;			// port: one for each point
+#else
 	PartPoint *m_points;	// +0x08
+#endif
 	DrawCall *m_shape;		// +0x0C
 	float m_minRadius;		// +0x10
 	float m_maxRadius;		// +0x14
@@ -182,6 +215,9 @@ public:
 	int Damage(const Array<Contact> &contacts, int onlyStrong);	// 0x0042f740
 	void GetBox(Vector3 &min, Vector3 &max) const;	// 0x0042f830
 	const PartPoint *FindNearestPoint(const Vector3 &point) const;	// 0x0042f8c0
+#ifdef __PSP__
+	short GetDamage(const PartPoint *point) const;	// port
+#endif
 
 	PointerList<ObjectPart *> m_parts;	// +0x00
 	Model *m_model;				// +0x0C

@@ -12,6 +12,7 @@
 #include <cstring>
 #include <malloc.h>
 #include <map>
+#include <memory>
 #include <vector>
 #include "pspvertices.h"
 #include "tempfile.h"
@@ -57,7 +58,7 @@ public:
 		unsigned int m_picture = 0;		// the last one that it was in
 		Piece *m_before = NULL, *m_next = NULL;		// drawn before and after it, when it is in memory
 	};
-	enum { NOWHERE = TempFile::NOWHERE, SMALLEST = 64 << 10, BUDGET = 1 << 20 };
+	enum { NOWHERE = TempFile::NOWHERE, SMALLEST = 64 << 10, BUDGET = 768 << 10 };
 
 	// Returns the place in the file, NOWHERE when it has to stay in memory
 	UINT Write(const std::vector<char> &data, UINT smallest = SMALLEST)
@@ -111,6 +112,14 @@ public:
 		piece.m_memory = NULL;
 		m_used -= piece.m_size;
 	}
+	// False: all that is left is in the picture that is drawn now
+	bool DropOldest()
+	{
+		if (!m_oldest || m_oldest->m_picture == m_picture)
+			return false;
+		Drop(*m_oldest);
+		return true;
+	}
 	// There is room for a quarter more than a picture needs, or everything would be read again for each one. It gets smaller slowly
 	void PictureDone()
 	{
@@ -130,6 +139,8 @@ private:
 	unsigned int m_picture = 1;
 	Piece *m_oldest = NULL, *m_newest = NULL;
 } s_pages;
+
+SceUID s_thread = -1;		// the one that draws
 
 template <class T> struct Buffer : MemoryBuffer<T>
 {
@@ -171,8 +182,62 @@ struct IndexBuffer : Buffer<IDirect3DIndexBuffer9>
 	HRESULT Unlock()
 	{
 		if (!m_isDynamic && !m_memory.empty() && !m_changedFrom && m_changedTo >= m_memory.size())
+		{
 			PutAway();
+			if (m_place == PageFile::NOWHERE)
+				Share();
+		}
 		return D3D_OK;
+	}
+	// Equal cars have equal indices. One of them is enough
+	struct Shared
+	{
+		std::vector<char> m_memory;
+		std::map<unsigned long long, UINT> m_numLarge;		// by the first index and the count, for those that PutLargeFirst has put in order
+	};
+	void Share()
+	{
+		static std::vector<std::weak_ptr<Shared>> s_all;
+		for (size_t i = 0; i < s_all.size(); )
+		{
+			std::shared_ptr<Shared> other = s_all[i].lock();
+			if (!other)
+			{
+				s_all[i] = s_all.back();
+				s_all.pop_back();
+				continue;
+			}
+			if (other->m_numLarge.empty() && other->m_memory == m_memory)
+				m_shared = other;
+			i++;
+		}
+		if (!m_shared)
+		{
+			m_shared = std::make_shared<Shared>();
+			m_shared->m_memory.swap(m_memory);
+			sceKernelDcacheWritebackRange(m_shared->m_memory.data(), m_shared->m_memory.size());
+			s_all.push_back(m_shared);
+		}
+		std::vector<char>().swap(m_memory);
+		m_changedFrom = ~0u;
+		m_changedTo = 0;
+	}
+	char *GetMemory() { return m_shared ? m_shared->m_memory.data() : m_memory.data(); }
+	std::shared_ptr<Shared> m_shared;
+	HRESULT Lock(UINT offset, UINT size, void **data, DWORD flags)
+	{
+		if (m_shared)
+		{
+			Flush();
+			m_memory = m_shared->m_memory;		// it changes, the others do not
+			m_shared.reset();
+		}
+		if (m_isDynamic && offset + size > m_memory.size() && !m_memory.empty())
+		{
+			Flush();		// the chip may still read the old place
+			m_memory.resize(offset + size);
+		}
+		return Buffer::Lock(offset, size, data, flags);
 	}
 	bool m_isDynamic;
 };
@@ -400,10 +465,10 @@ struct Texture : MemoryTexture
 				StartFilling();
 			return surface->LockRect(locked, rect, flags);
 		}
-		// Too large, or too small to be used
-		s_unused.resize(max(s_unused.size(), (size_t)surface->m_pitch * surface->GetNumRows()));
-		locked->Pitch = surface->m_pitch;
-		locked->pBits = s_unused.data() + (rect ? surface->m_compressed ? rect->top / 4 * surface->m_pitch + rect->left / 4 * surface->m_unitSize : rect->top * surface->m_pitch + rect->left * surface->m_unitSize : 0);
+		// Too large, or too small to be used. All rows go to the same place, as the largest ones take 4 MB
+		s_unused.resize(max(s_unused.size(), (size_t)surface->m_pitch));
+		locked->Pitch = 0;
+		locked->pBits = s_unused.data() + (rect ? (surface->m_compressed ? rect->left / 4 : rect->left) * surface->m_unitSize : 0);
 		return D3D_OK;
 	}
 	bool Use()
@@ -487,7 +552,8 @@ struct Texture : MemoryTexture
 		std::vector<char>().swap(surface->m_memory);
 		sceKernelDcacheWritebackRange(m_data.data(), m_data.size());
 		m_isReady = true;
-		UINT place = s_pages.Write(m_data, SMALLEST_IN_FILE);
+		// The map of the track is in every picture, and later there may be no room for it in one piece
+		UINT place = m_data.size() >= LARGEST_IN_FILE ? (UINT)PageFile::NOWHERE : s_pages.Write(m_data, SMALLEST_IN_FILE);
 		if (place != PageFile::NOWHERE)
 		{
 			m_piece.m_offset = place;
@@ -527,10 +593,10 @@ struct Texture : MemoryTexture
 	int m_width = 0, m_height = 0, m_format = 0;
 	bool m_isTarget = false, m_isReady = false;
 	std::vector<char> m_data;
-	enum { SMALLEST_IN_FILE = 8 << 10 };
+	enum { SMALLEST_IN_FILE = 2 << 10, LARGEST_IN_FILE = 128 << 10 };
 	PageFile::Piece m_piece;		// when it is in the file, with a size
 	static Texture *s_filling;
-	static std::vector<char> s_unused;		// for the levels that nobody needs
+	static std::vector<char> s_unused;		// a row for the levels that nobody needs
 };
 Texture *Texture::s_filling;
 std::vector<char> Texture::s_unused;
@@ -1179,7 +1245,19 @@ struct GeDevice : NullDevice
 				box.m_most[k] = i ? max(box.m_most[k], corner.m_position[k]) : corner.m_position[k];
 			}
 		}
-		box.m_numLarge = indices && type == D3DPT_TRIANGLELIST ? PutLargeFirst(layout, vertices, size, indices, count) : count;		// strips are cut as a whole
+		if (!indices || type != D3DPT_TRIANGLELIST)
+			box.m_numLarge = count;		// strips are cut as a whole
+		else if (isIndexed && m_indices->m_shared)
+		{
+			// The first car puts them in order for all
+			std::map<unsigned long long, UINT> &all = m_indices->m_shared->m_numLarge;
+			std::map<unsigned long long, UINT>::iterator known = all.find((unsigned long long)firstIndex << 32 | count);
+			if (known == all.end())
+				known = all.insert(std::make_pair((unsigned long long)firstIndex << 32 | count, PutLargeFirst(layout, vertices, size, indices, count))).first;
+			box.m_numLarge = known->second;
+		}
+		else
+			box.m_numLarge = PutLargeFirst(layout, vertices, size, indices, count);
 		return &box;
 	}
 	Place FindPlace(const Box &box) const
@@ -1378,7 +1456,7 @@ struct GeDevice : NullDevice
 		const void *indices = NULL;
 		if (isIndexed)
 		{
-			indices = m_indices->m_memory.data() + firstIndex * 2;		// of one in the file: see FindMemory
+			indices = m_indices->GetMemory() + firstIndex * 2;		// of one in the file: see FindMemory
 			if (m_indices->m_changedFrom < m_indices->m_changedTo)
 			{
 				sceKernelDcacheWritebackRange(&m_indices->m_memory[m_indices->m_changedFrom], m_indices->m_changedTo - m_indices->m_changedFrom);
@@ -1479,6 +1557,9 @@ struct GeDevice : NullDevice
 };
 }
 
+// When there is no memory left, what was drawn before can be read from the file again
+bool FreeOldPiece() { return s_thread >= 0 && sceKernelGetThreadId() == s_thread && s_pages.DropOldest(); }
+
 // The vertices of a part that gets dents, see port/include/pspvertices.h
 void *KeepVertices(IDirect3DVertexBuffer9 *source, DWORD format, UINT offset, const void *vertices, UINT size)
 {
@@ -1506,7 +1587,11 @@ void GetKeptCoordinates(IDirect3DVertexBuffer9 *source, const void *vertex, floa
 		coordinates[i] = buffer.m_coordinateStart[i] + ((const unsigned short *)vertex)[i] / 32768.0f * buffer.m_coordinateScale;
 }
 
-IDirect3DDevice9 *CreateGlDevice(HWND, const D3DPRESENT_PARAMETERS &parameters) { return new GeDevice(parameters); }
+IDirect3DDevice9 *CreateGlDevice(HWND, const D3DPRESENT_PARAMETERS &parameters)
+{
+	s_thread = sceKernelGetThreadId();
+	return new GeDevice(parameters);
+}
 IDirect3DDevice9 *CreateGpuDevice(const D3DPRESENT_PARAMETERS &parameters) { return CreateNullDevice(NULL, parameters); }
 bool OpenGpuWindow(SDL_Window *) { return false; }
 bool SetGpuVsync(bool) { return false; }
