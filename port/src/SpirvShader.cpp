@@ -1,4 +1,5 @@
 #include "SpirvShader.h"
+#include "Surfaces.h"
 #include "materials.h"
 #include <map>
 #include <string.h>
@@ -439,7 +440,6 @@ struct Writer
 	{
 		AddRows(NUM_ROWS);
 		m_maps = Sampler(SHADOW_SAMPLER, 1, m_mapsType);
-		m_strengths = Sampler(SHADOW_SAMPLER + 1, 0, m_strengthsType);
 		m_result.m_numSamplers = NUM_RECEIVER_SAMPLERS;
 	}
 	Id GetScreenPlace()
@@ -613,15 +613,6 @@ struct Writer
 		Id up = Math(OpFAdd, Repeat(sky), Math(OpFMul, strength, Repeat(now))), down = Math(OpFAdd, m_one, Math(OpFMul, strength, Repeat(before)));
 		color = KeepAlpha(Math(OpFDiv, Math(OpFMul, old, up), down), old);
 	}
-	void ShadeGround(Id coordinate)
-	{
-		Id painted = Part(Register(FILE_TEXTURE, 0), 3), still, moving, far;
-		ReadShadows(SHADOWS_GROUND, painted, still, moving, far);
-		Id at = Value(OpVectorShuffle, m_vector[2], { coordinate, coordinate, 0, 1 });
-		Id strength = Value(OpImageSampleExplicitLod, m_vector[4], { Load(m_strengthsType, m_strengths), at, 2, Float(0) });
-		m_sunlit = Mix(Smaller(still, moving), painted, far);
-		Relight(strength, m_sunlit, painted);
-	}
 	void ShadePainted()
 	{
 		Id still, moving, far;
@@ -690,7 +681,7 @@ struct Writer
 	Id m_numIds = 1;
 	Words m_decorations, m_globals, m_body, m_interface;
 	Id m_extended, m_void, m_bool, m_int, m_float, m_vector[5], m_vectorBool, m_main, m_zero, m_one, m_block, m_blockVector, m_port, m_address = 0;
-	Id m_shadowBlock = 0, m_maps = 0, m_mapsType = 0, m_strengths = 0, m_strengthsType = 0, m_screenPlace = 0, m_place[3] = {}, m_sun = 0, m_bump = 0, m_dent = 0, m_rough = 0, m_view = 0, m_sunlit = 0;
+	Id m_shadowBlock = 0, m_maps = 0, m_mapsType = 0, m_screenPlace = 0, m_place[3] = {}, m_sun = 0, m_bump = 0, m_dent = 0, m_rough = 0, m_view = 0, m_sunlit = 0;
 	bool m_isPaint = false;
 	Id m_samplers[NUM_SAMPLERS] = {}, m_samplerTypes[NUM_SAMPLERS] = {};
 	std::map<Words, Id> m_types;
@@ -728,10 +719,21 @@ SpirvShader WriteSpirvScreenVertexShader()
 
 SpirvShader WriteSpirvPixelShader(const ShaderCode &code, unsigned int cubes, int function, int reference, int receiver, bool relief, int material, bool mirror)
 {
+	Surface own;
+	if (FindSurface(code, cubes, function != 8, receiver, relief, material, mirror, own))
+	{
+		SpirvShader shader;
+		shader.m_words = MakeSpirvSurface(own);
+		shader.m_numSamplers = own.m_mirrors ? SURROUNDINGS_SAMPLER + 1 : NUM_RECEIVER_SAMPLERS;
+		shader.m_numConstants = NUM_PIXEL_CONSTANTS;
+		shader.m_numBlocks = 2;
+		return shader;
+	}
+	if (receiver == SHADOWS_GROUND)		// as in GlShader.cpp
+		receiver = SHADOWS_NONE;
 	Writer writer(true, NUM_PIXEL_CONSTANTS, cubes);
 	for (int i = 0; i < 6; i++)
 		writer.Register(i < 2 ? FILE_INPUT : FILE_TEXTURE, i < 2 ? i : i - 2) = writer.Load(writer.m_vector[4], writer.Interface(writer.m_vector[4], Input, Location, i));
-	Id coordinate = writer.Register(FILE_TEXTURE, 0);
 	if (receiver && receiver < SHADOWS_EDGES)
 		writer.StartShadows();
 	if (receiver == SHADOWS_LIT)
@@ -747,8 +749,6 @@ SpirvShader WriteSpirvPixelShader(const ShaderCode &code, unsigned int cubes, in
 		writer.LeaveHoles();
 	else if (receiver == SHADOWS_EDGES)
 		writer.FadeEdges();
-	else if (receiver == SHADOWS_GROUND)
-		writer.ShadeGround(coordinate);
 	else if (receiver == SHADOWS_PAINTED)
 		writer.ShadePainted();
 	if (shine == SHINE_FLAT || shine == SHINE_ROUND)

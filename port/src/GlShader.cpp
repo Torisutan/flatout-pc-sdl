@@ -1,4 +1,5 @@
 #include "GlShader.h"
+#include "Surfaces.h"
 #include "materials.h"
 #include "shadows.h"
 
@@ -68,7 +69,7 @@ static std::string WriteValue(bool pixel, const ShaderInstruction &instruction)
 	return value;
 }
 
-static std::string WriteBody(const ShaderCode &code, unsigned int cubes)
+std::string WriteShaderBody(const ShaderCode &code, unsigned int cubes)
 {
 	std::string text;
 	for (size_t i = 0; i < code.m_instructions.size(); i++)
@@ -149,7 +150,7 @@ std::string WriteVertexShader(const ShaderCode &code)
 	text += s_outputs;
 	for (int i = 0; i < 12; i++)
 		text += "	vec4 r" + std::to_string(i) + " = vec4(0.0);\n";
-	return text + WriteBody(code, 0) + s_vertexEnd;
+	return text + WriteShaderBody(code, 0) + s_vertexEnd;
 }
 
 std::string WriteScreenVertexShader()
@@ -166,7 +167,7 @@ static const char *s_order =
 // Read at 4 x 4 points, because the pattern of SHADOWS_SOFT repeats after 4 and so disappears.
 // The place of a pixel comes from where it is on the screen and how deep, so the vertex shaders stay as they are. y goes down as in Direct3D
 static const char *s_shadowFunctions =
-	"layout(std140) uniform Shadows\n{\n	mat4 camera;\n	mat4 toLight[6];\n	vec4 volume;\n	vec4 viewport;\n	vec4 sunlight;\n	vec4 light;\n	vec4 under;\n};\nuniform sampler2DArrayShadow shadowMaps;\nuniform sampler2D sunMap;\n"
+	"layout(std140) uniform Shadows\n{\n	mat4 camera;\n	mat4 toLight[6];\n	vec4 volume;\n	vec4 viewport;\n	vec4 sunlight;\n	vec4 light;\n	vec4 under;\n};\nuniform sampler2DArrayShadow shadowMaps;\n"
 	"float GetSun(vec3 place, int first, int count, float outside)\n{\n"
 	// Every pixel changes to the next map a little earlier or later, otherwise the edge between a sharp and a coarse one can be seen
 	"	float border = 0.99 - 0.2 * GetOrder();\n"
@@ -202,13 +203,12 @@ static std::string GetShadowStart(int receiver)
 
 int GetReliefTexture(const ShaderCode &code, unsigned int cubes, bool alphaTest, int receiver)
 {
-	int texture = receiver == SHADOWS_GROUND ? 1 : 0;
-	if (alphaTest || (receiver != SHADOWS_GROUND && receiver != SHADOWS_PAINTED) || cubes & 1 << texture)
+	if (alphaTest || receiver != SHADOWS_PAINTED || cubes & 1)
 		return -1;
 	for (const ShaderInstruction &instruction : code.m_instructions)
 	{
-		if (instruction.m_op == OP_TEX && instruction.m_index == texture)
-			return texture;
+		if (instruction.m_op == OP_TEX && instruction.m_index == 0)
+			return 0;
 	}
 	return -1;
 }
@@ -297,6 +297,11 @@ static std::string GetRelief(int texture, bool relief)
 
 std::string WritePixelShader(const ShaderCode &code, unsigned int cubes, bool alphaTest, int receiver, bool relief, int material, bool mirror)
 {
+	Surface own;
+	if (FindSurface(code, cubes, alphaTest, receiver, relief, material, mirror, own))
+		return WriteSurfaceShader(own);
+	if (receiver == SHADOWS_GROUND)		// FindSurface has said that it does not know it
+		receiver = SHADOWS_NONE;
 	std::string text = "in vec4 d0;\nin vec4 d1;\nin vec4 c0t;\nin vec4 c1t;\nin vec4 c2t;\nin vec4 c3t;\nout vec4 color;\nuniform vec4 pc[8];\nuniform int alphaFunction;\nuniform float alphaReference;\n";
 	for (int i = 0; i < NUM_SAMPLERS; i++)
 		text += std::string("uniform ") + (cubes & 1 << i ? "samplerCube" : "sampler2D") + " s" + std::to_string(i) + ";\n";
@@ -323,7 +328,7 @@ std::string WritePixelShader(const ShaderCode &code, unsigned int cubes, bool al
 		text += "float GetHeight(vec2 at, float level)\n{\n	return dot(textureLod(s" + std::to_string(surface) + ", at, level).xyz, vec3(0.299, 0.587, 0.114));\n}\n";
 	text += "void main()\n{\n	vec4 v0 = d0, v1 = d1, t0 = c0t, t1 = c1t, t2 = c2t, t3 = c3t;\n	vec4 r0 = vec4(0.0), r1 = vec4(0.0), pairA, pairB;\n";
 	text += surface >= 0 ? GetRelief(surface, relief) : "	float bump = 1.0, dent = 1.0;\n";
-	std::string body = WriteBody(code, cubes);
+	std::string body = WriteShaderBody(code, cubes);
 	if (receiver == SHADOWS_LIT)
 	{
 		text += "	float painted = clamp((pc[2].y / max(light.y, 0.001) - 0.2) / 0.8, 0.0, 1.0);\n";
@@ -351,10 +356,8 @@ std::string WritePixelShader(const ShaderCode &code, unsigned int cubes, bool al
 	else if (receiver == SHADOWS_EDGES)
 		text += "	r0.w *= clamp((volume.w / (texture(depths, gl_FragCoord.xy * scale.zw).x - volume.z) - 1.0 / gl_FragCoord.w) * scale.y, 0.0, 1.0);\n";
 	else if (readsMaps && receiver != SHADOWS_LIT)
-		text += std::string("	float painted = ") + (receiver == SHADOWS_GROUND ? "t0.w" : "1.0") + ";\n" + GetShadowStart(receiver);
-	if (receiver == SHADOWS_GROUND)
-		text += "	vec3 strength = texture(sunMap, c0t.xy).xyz;\n	r0.xyz *= (GetSky(place) * dent + strength * bump * mix(min(still, moving), t0.w, far)) / (1.0 + strength * t0.w);\n";
-	else if (receiver == SHADOWS_PAINTED)
+		text += "	float painted = 1.0;\n" + GetShadowStart(receiver);
+	if (receiver == SHADOWS_PAINTED)
 		text += "	still *= 1.0 - far;\n	r0.xyz *= (GetSky(place) * dent + sunlight.xyz * bump * min(still, moving)) / (1.0 + sunlight.xyz * still);\n";
 	if (shine == SHINE_ROUND)
 		text += "	vec3 rough = normalize(c1t.xyz), view = normalize(camera[3].xyz - place), toSun = -normalize(vec3(toLight[0][0].z, toLight[0][1].z, toLight[0][2].z));\n";
