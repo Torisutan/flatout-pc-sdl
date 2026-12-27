@@ -21,6 +21,7 @@ void ShowMessage(const char *title, const char *text);
 
 // Clock in milliseconds. A replay counts frames instead of the real time
 bool IsReplay();
+bool MayBecomeReplay();		// it is not known yet
 const unsigned int REPLAY_START = 1000000;	// the first value of GetClock
 unsigned int GetClock();			// milliseconds
 unsigned long long GetPreciseClock();	// microseconds

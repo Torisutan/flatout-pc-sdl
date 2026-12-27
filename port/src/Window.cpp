@@ -199,7 +199,10 @@ void SendKey(int virtualKey, bool down, bool repeated)
 
 unsigned long long GetPreciseClock()
 {
-	// From zero in a replay too: the timer of the application is made, and reads the clock, before the replay starts
+	// From zero in a replay too: the timer of the application is made, and reads the clock, before the replay starts. A few microseconds until then
+	// would make its time a whole millisecond less in some replays
+	if (MayBecomeReplay())
+		return 0;
 	static const auto start = std::chrono::steady_clock::now();
 	return IsReplay() ? (GetClock() - REPLAY_START) * 1000ull : std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count();
 }

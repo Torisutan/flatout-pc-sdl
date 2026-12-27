@@ -35,6 +35,8 @@ SCENES = {
 }
 LOOKS = ('original', 'gl', 'vulkan')
 NOT_LOOKS = ('limit', 'vsync', 'renderer', 'smooth')
+# Leaves behind each other are drawn in the order of their places in memory, which are others at every start without this
+FIXED = ['setarch', '-R'] if shutil.which('setarch') else []
 SPLIT = '''GameFlow.SetNumSplitScreenPlayers(2)
 GameFlow.SetGameMode("SPLITSCREEN")'''
 
@@ -72,7 +74,7 @@ def draw(binary, game, savegame, out, scene, look, size, variables):
             environment.update(best_options())
         environment.update(variables)
         try:
-            log = subprocess.run([binary, '--data', data], env=environment, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=150).stdout.decode('latin-1')
+            log = subprocess.run([*FIXED, binary, '--data', data], env=environment, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=150).stdout.decode('latin-1')
         except subprocess.TimeoutExpired as error:
             log = (error.stdout or b'').decode('latin-1') + '\ntoo slow, stopped'
         (out / f'{scene}-{look}.log').write_text(log)

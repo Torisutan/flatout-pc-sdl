@@ -61,6 +61,9 @@ static std::string ReadAll(const char *variable)
 
 bool IsReplay() { return s_replay; }
 
+static bool s_isDecided;	// StartReplay has looked whether this is one
+bool MayBecomeReplay() { return !s_isDecided && getenv("FO_SCRIPT"); }
+
 unsigned int GetClock()
 {
 	if (s_replay)
@@ -91,6 +94,7 @@ void SleepClock(unsigned int milliseconds)
 
 void StartReplay()
 {
+	s_isDecided = true;
 	s_script = ReadAll("FO_SCRIPT");
 	if (s_script.empty())
 		return;
