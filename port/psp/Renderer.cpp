@@ -1002,9 +1002,26 @@ void PutInOrder(VertexBuffer &buffer, const Layout &layout)
 {
 	if (!buffer.m_used && PackVertices(buffer, layout))
 		return;
-	UINT size = layout.m_size, from = buffer.m_changedFrom / size * size, to = min(buffer.m_changedTo, (UINT)buffer.m_memory.size());
+	UINT size = layout.m_size, start = buffer.m_changedFrom / size * size, from = start, to = min(buffer.m_changedTo, (UINT)buffer.m_memory.size());
 	buffer.m_changedFrom = ~0u;
 	buffer.m_changedTo = 0;
+	if (size == 24 && layout.m_position == 0 && layout.m_color == 12 && layout.m_coordinate == 16 && layout.m_normal < 0)
+	{
+		// Leaves, plants and particles: ten thousand in every picture
+		unsigned int *vertex = (unsigned int *)&buffer.m_memory[from], *end = vertex + (to - from) / size * 6;
+		s_counts.m_converted += (to - from) / size;
+		for (; vertex < end; vertex += 6)
+		{
+			const unsigned int x = vertex[0], y = vertex[1], z = vertex[2], color = vertex[3], u = vertex[4], v = vertex[5];
+			vertex[0] = u;
+			vertex[1] = v;
+			vertex[2] = SwapColor(color);
+			vertex[3] = x;
+			vertex[4] = y;
+			vertex[5] = z;
+		}
+		from = to;
+	}
 	for (UINT place = from; place + size <= to; place += size)
 	{
 		unsigned int vertex[16], *out = (unsigned int *)&buffer.m_memory[place];
@@ -1024,7 +1041,7 @@ void PutInOrder(VertexBuffer &buffer, const Layout &layout)
 		memcpy(out, vertex + layout.m_position / 4, 12);
 		s_counts.m_converted++;
 	}
-	sceKernelDcacheWritebackRange(&buffer.m_memory[from], to - from);
+	sceKernelDcacheWritebackRange(&buffer.m_memory[start], to - start);
 }
 VertexBuffer *VertexBuffer::s_filling;
 void VertexBuffer::Pack()
@@ -1318,7 +1335,7 @@ struct GeDevice : NullDevice
 	// here at four planes a bit closer than that, and at the one in front of the camera
 	struct Corner { float m_coordinates[2]; unsigned int m_color; float m_normal[3], m_position[3], m_clip[4]; };
 	enum { NUM_PLANES = 5 };
-	static constexpr float LIMIT = 7.0f;		// in halves of the picture
+	static constexpr float LIMIT = 7.0f, SEEN = 1.02f;		// in halves of the picture
 	static float GetDistance(const Corner &corner, int plane)
 	{
 		switch (plane)
@@ -1640,6 +1657,23 @@ struct GeDevice : NullDevice
 			Corner corners[3 + NUM_PLANES * 2];
 			const Corner *lists[2][3 + NUM_PLANES];
 			int now = 0, num = 3, numCorners = 3;
+			for (int k = 0; k < 3; k++)
+			{
+				const char *position = vertices + numbers[k] * size + place;
+				for (int i = 0; i < 3; i++)
+					corners[k].m_position[i] = isShort ? ((const short *)position)[i] * (1.0f / 32768.0f) : ((const float *)position)[i];
+				Transform(corners[k]);
+			}
+			// Most of them are next to the picture as a whole, with a corner that is too far away. A bit more than the picture, as the chip rounds
+			bool isSeen = true;
+			for (int axis = 0; axis < 2 && isSeen; axis++)
+			{
+				const float a = corners[0].m_clip[axis], b = corners[1].m_clip[axis], c = corners[2].m_clip[axis];
+				const float wa = corners[0].m_clip[3] * SEEN, wb = corners[1].m_clip[3] * SEEN, wc = corners[2].m_clip[3] * SEEN;
+				isSeen = !((a > wa && b > wb && c > wc) || (a < -wa && b < -wb && c < -wc));
+			}
+			if (!isSeen)
+				continue;
 			for (int k = 0; k < 3; k++)
 			{
 				corners[k] = ReadCorner(vertices + numbers[k] * size, layout);

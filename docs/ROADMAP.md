@@ -210,7 +210,7 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
         above the error). 45 of about 48 MB are in use in this race
   - [x] The shape of the picture: the game draws for 480x272 itself, with the wide layout, instead of 640x480 pulled apart
   - [x] Large triangles close to the camera, such as the ground below the car: the chip leaves out a triangle with a corner more than 2048 pixels from the middle, so these are cut before
-  - [ ] That cutting takes about 14 ms a picture, it belongs on the vector unit
+  - [x] That cutting took 14 ms a picture. It is on the vector unit now, and triangles next to the picture are no longer cut: 60 instead of 400 to 500 in a picture
   - [x] The ground: its map of 2048 pixels with light and color is 512 there, the gravel on top repeats, and the color of the sun's glare no longer tints it
   - [x] `flatout --psp-data psp.bfs` on a PC makes simpler models of all tracks and cars out of the files of the user's own copy, in 10 to 20 seconds, with meshoptimizer. `psp.bfs` belongs next to the other
         archives. 15 of 15 recordings are equal with it. Tracks lose 14 to 49 percent of the vertices that are drawn, cars about a quarter. In the race of track 1 this is only 1.3 MB less and hardly fewer triangles,
@@ -239,6 +239,7 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
     with 512 x 384 pixels and the skins of the cars without the level that the PSP cannot draw (295 instead of 191 MB on the memory stick)
   - [x] Pictures that fill the screen, such as the backgrounds of the menu, are no longer slanted: the chip only knows textures with powers of two
   - [x] The replay with the memory of a PSP-1000 in the emulator: a whole race and a minute of its replay, all 29924 steps equal to Linux
+  - [x] Leaves and plants get to the chip on a shorter way. With the cutting above, a picture takes 25 to 29 instead of 27 to 33 ms in the emulator, and is the same to the pixel
   - [x] The simpler models of the cars are for 5 and 10 m now, with about 6400 and 2900 triangles instead of 12100. 13 percent fewer triangles in a picture
   - [x] Sounds are unpacked with a table, and what is known about a corner of a triangle is kept for the next ones: a tenth less time for the processor in the emulator
   - [ ] The second processor (Media Engine) for the sound mixer first, then perhaps for the preparation of a picture, with https://github.com/mcidclan/psp-media-engine-custom-core (MIT, its author has to be
