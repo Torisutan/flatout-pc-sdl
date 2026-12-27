@@ -23,6 +23,7 @@
 #include "VectorMath.h"
 #include "VideoPlayer.h"
 #include "options.h"	// port
+#include "pspdata.h"	// port
 
 HINSTANCE g_instance;
 int g_setupOnly;
@@ -182,6 +183,15 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previousInstance, LPSTR command
 		for (int i = 0; i < count; i++)
 			OpenBfsArchive(archives[i + 1].ToString());
 	}
+#ifdef __PSP__	// port: simpler models, see port/game/PspData.cpp
+	if (FileExists("psp.bfs", FILE_NOT_IN_ARCHIVE))
+		OpenBfsArchive("psp.bfs");
+#else
+	if (GetPspDataName())
+		exit(MakePspData(GetPspDataName()) ? 0 : 1);
+	if (getenv("FLATOUT_PSPDATA"))	// to look at them on a PC
+		OpenBfsArchive("psp.bfs");
+#endif
 	LoadLanguageNames();
 	g_saveDevice = new DiskSaveDevice;
 	g_commandLine = new CommandLine(commandLine);

@@ -104,5 +104,7 @@ THE SOFTWARE.
 
 The music is decoded by `stb_vorbis.c` by Sean Barrett and others (`third_party/stb`), which is in the public domain. Its licence text is at the end of the file.
 
+Models for the PSP are simplified by meshoptimizer (`third_party/meshoptimizer`), Copyright (c) 2016-2026 Arseny Kapoulkine, under the MIT licence: `third_party/meshoptimizer/LICENSE.md`.
+
 The films are decoded by libtheora (`third_party/theora`), Copyright (C) 2002-2009 Xiph.Org Foundation and contributors, under a BSD licence: `third_party/theora/COPYING`. `LICENSE`
 beside it is the patent grant of On2 for VP3.

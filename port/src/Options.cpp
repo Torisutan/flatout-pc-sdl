@@ -12,7 +12,12 @@
 
 const PortOption g_portOptions[NUM_PORT_OPTIONS] =
 {
-	{ "distance", "Draw distance", 1, 4, { { 0.5f, "Half" }, { 1, "Original" }, { 1.5f, "1.5x" }, { 2, "2x" }, { 3, "3x" }, { 4, "4x" } } },
+#ifdef __PSP__
+	{ "distance", "Draw distance", 0.25f, 0.25f,
+#else
+	{ "distance", "Draw distance", 1, 4,
+#endif
+		{ { 0.5f, "Half" }, { 1, "Original" }, { 1.5f, "1.5x" }, { 2, "2x" }, { 3, "3x" }, { 4, "4x" } } },
 	{ "shadows", "Car shadows", 256, 1024, { { 0, "Off" }, { 256, "Original" }, { 512, "Sharp" }, { 1024, "Very sharp" } } },
 	{ "smooth", "Motion", 1, 1, { { 1, "Smooth" }, { 0, "Original" } } },
 	{ "limit", "Pictures per second", 0, 0, { { 0, "As the screen" }, { 30, "30" }, { 40, "40" }, { 50, "50" }, { 60, "60" }, { 75, "75" }, { 90, "90" }, { 120, "120" }, { 144, "144" },

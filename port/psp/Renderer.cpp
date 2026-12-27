@@ -19,7 +19,7 @@
 
 namespace
 {
-enum { WIDTH = 480, HEIGHT = 272, ROW = 512, SCREEN_SIZE = ROW * HEIGHT * 4, LIST_SIZE = 256 << 10, LARGEST_TEXTURE = 64, LARGEST_PICTURE = 256 };
+enum { WIDTH = 480, HEIGHT = 272, ROW = 512, SCREEN_SIZE = ROW * HEIGHT * 4, LIST_SIZE = 256 << 10, LARGEST_TEXTURE = 64, LARGEST_MAP = 512, LARGEST_PICTURE = 256 };
 unsigned int __attribute__((aligned(16))) s_list[LIST_SIZE / 4];
 
 struct Counts { unsigned int m_pictures, m_draws, m_skipped, m_triangles, m_vertices, m_converted, m_flushes, m_clipped; unsigned long long m_waited; } s_counts;
@@ -87,7 +87,7 @@ struct VertexBuffer : Buffer<IDirect3DVertexBuffer9>
 	static VertexBuffer *s_filling;
 	bool m_isDynamic, m_isShort = false;
 	DWORD m_format;
-	float m_scale = 1.0f, m_start[3] = {}, m_coordinateScale = 1.0f, m_secondScale = 1.0f;	// of short vertices
+	float m_scale = 1.0f, m_start[3] = {}, m_coordinateScale = 1.0f, m_coordinateStart[2] = {}, m_secondScale = 1.0f;	// of short vertices
 };
 typedef Buffer<IDirect3DIndexBuffer9> IndexBuffer;
 
@@ -156,7 +156,9 @@ struct Texture : MemoryTexture
 	Texture(UINT width, UINT height, UINT levels, DWORD usage, D3DFORMAT format, D3DPOOL pool) : MemoryTexture(width, height, levels, usage, format, pool)
 	{
 		m_isTarget = usage & D3DUSAGE_RENDERTARGET;
-		while (m_level + 1 < m_levels.m_count && max(m_levels.Get(m_level)->m_desc.Width, m_levels.Get(m_level)->m_desc.Height) > LARGEST_TEXTURE)
+		// One of 2048 pixels is the map of a whole track, with the light and the color of the ground
+		const UINT largest = max(width, height) >= 2048 ? LARGEST_MAP : LARGEST_TEXTURE;
+		while (m_level + 1 < m_levels.m_count && max(m_levels.Get(m_level)->m_desc.Width, m_levels.Get(m_level)->m_desc.Height) > largest)
 			m_level++;
 	}
 	~Texture()
@@ -219,7 +221,7 @@ struct Texture : MemoryTexture
 			s_filling = NULL;
 		m_width = surface->m_desc.Width;
 		m_height = surface->m_desc.Height;
-		if (surface->m_compressed && max(m_width, m_height) <= LARGEST_TEXTURE && min(m_width, m_height) >= 4)
+		if (surface->m_compressed && max(m_width, m_height) <= (m_level ? LARGEST_MAP : LARGEST_TEXTURE) && min(m_width, m_height) >= 4)
 		{
 			// The same blocks in another order
 			m_data = surface->m_memory;
@@ -348,11 +350,13 @@ bool PackVertices(VertexBuffer &buffer, const Layout &layout)
 			farthest = max(farthest, max(fabsf(second[0]), fabsf(second[1])));
 		}
 	}
-	// A texture repeats, so whole numbers can be taken away
+	// Whole numbers are taken away, and added again by the chip, as not every texture repeats
 	float first[2] = { floorf(least[3]), floorf(least[4]) }, range = max(most[3] - first[0], most[4] - first[1]);
 	if (layout.m_second < 0 && !(range <= 64.0f))
 		return false;
 	buffer.m_coordinateScale = max(range, 1.0f) * (32768.0f / 65535.0f);
+	buffer.m_coordinateStart[0] = first[0];
+	buffer.m_coordinateStart[1] = first[1];
 	buffer.m_secondScale = farthest;
 	for (int k = 0; k < 3; k++)
 	{
@@ -571,7 +575,7 @@ struct GeDevice : NullDevice
 	HRESULT SetTexture(DWORD stage, IDirect3DBaseTexture9 *texture)
 	{
 		if (stage < 2)
-			SetReference(stage ? m_lightMap : m_texture, texture);
+			SetReference(stage ? m_second : m_texture, texture);
 		return D3D_OK;
 	}
 	HRESULT SetVertexShaderConstantF(UINT first, const float *values, UINT count)
@@ -1014,7 +1018,14 @@ struct GeDevice : NullDevice
 		UseViewport();
 		UseStates();
 		UseMatrix();
-		UseColor(*m_vertexShader);
+		if (layout.m_second < 0)
+			UseColor(*m_vertexShader);
+		else
+		{
+			// The light is in the first texture. The color of the vertices is only the glare of the sun, which is added and left out here
+			sceGuDisable(GU_LIGHTING);
+			sceGuColor(0xFFFFFFFF);
+		}
 		Switch(GU_TEXTURE_2D, texture != NULL);
 		if (texture)
 		{
@@ -1024,7 +1035,7 @@ struct GeDevice : NullDevice
 			const float *offset = m_vertexShader->m_offset >= 0 ? m_constants[m_vertexShader->m_offset] : NULL;
 			float scale = m_vertices->m_isShort ? m_vertices->m_coordinateScale : 1.0f;
 			sceGuTexScale(scale, scale);
-			sceGuTexOffset(offset ? offset[0] : 0.0f, offset ? offset[1] : 0.0f);
+			sceGuTexOffset(m_vertices->m_coordinateStart[0] + (offset ? offset[0] : 0.0f), m_vertices->m_coordinateStart[1] + (offset ? offset[1] : 0.0f));
 		}
 		static const int s_types[7] = { 0, GU_POINTS, GU_LINES, GU_LINE_STRIP, GU_TRIANGLES, GU_TRIANGLE_STRIP, GU_TRIANGLE_FAN };
 		static const int s_perPrimitive[7] = { 0, 1, 2, 1, 3, 1, 1 }, s_more[7] = { 0, 0, 0, 1, 0, 2, 2 };
@@ -1073,9 +1084,9 @@ struct GeDevice : NullDevice
 				sceGuDrawArray(GU_TRIANGLES, pieces.m_format, pieces.m_numVertices, NULL, pieces.m_vertices);
 		};
 		draw();
-		if (layout.m_second >= 0 && m_vertices->m_isShort && m_lightMap && m_lightMap->GetType() == D3DRTYPE_TEXTURE && ((Texture *)m_lightMap)->Use())
+		if (layout.m_second >= 0 && m_vertices->m_isShort && m_second && m_second->GetType() == D3DRTYPE_TEXTURE && ((Texture *)m_second)->Use())
 		{
-			// Once more, times the light
+			// Once more, times what the ground is made of
 			float scale = m_vertices->m_secondScale * (32768.0f / 32767.0f);
 			ScePspFMatrix4 matrix = { { scale, 0, 0, 0 }, { 0, scale, 0, 0 }, { 0, 0, 0, 0 }, { 0, 0, 1, 1 } };
 			sceGuSetMatrix(GU_TEXTURE, &matrix);
@@ -1083,7 +1094,7 @@ struct GeDevice : NullDevice
 			sceGuTexProjMapMode(GU_NORMAL);
 			sceGuTexScale(1.0f, 1.0f);
 			sceGuTexOffset(0.0f, 0.0f);
-			sceGuTexWrap(GU_CLAMP, GU_CLAMP);
+			sceGuTexWrap(GU_REPEAT, GU_REPEAT);
 			sceGuEnable(GU_BLEND);
 			sceGuBlendFunc(GU_ADD, GU_DST_COLOR, GU_FIX, 0, 0);
 			sceGuDepthFunc(GU_EQUAL);
@@ -1107,7 +1118,7 @@ struct GeDevice : NullDevice
 	PixelShader *m_pixelShader = NULL;
 	VertexBuffer *m_vertices = NULL;
 	IndexBuffer *m_indices = NULL;
-	IDirect3DBaseTexture9 *m_texture = NULL, *m_lightMap = NULL;
+	IDirect3DBaseTexture9 *m_texture = NULL, *m_second = NULL;
 	UINT m_offset = 0, m_stride = 0;
 	ScePspFMatrix4 m_matrix = {};	// that of the last draw, for the numbers in the buffer
 	void *m_drawn = NULL;		// where the next picture goes, the one before is shown

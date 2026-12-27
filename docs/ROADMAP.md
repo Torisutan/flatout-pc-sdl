@@ -196,7 +196,7 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
   - [x] A package (`tools/package-macos.sh`), built by GitHub for every commit: `FlatOut SDL.app` for the chips of Apple and of Intel, from macOS 11 on, with SDL3 inside. Checked on GitHub's Mac: it starts
         on both kinds of chips (Intel through Rosetta), says when the game is missing, looks for it next to itself and needs nothing but the libraries of the system. Without a paid signature of Apple,
         macOS warns when it is opened. Not seen: its window
-- **PSP**, with 64 MB of memory (PSP-2000 and later), 60 pictures a second as the goal. `port/psp`, on the branch `psp`. All numbers are from the emulator PPSSPP, which does not count what
+- **PSP**, 60 pictures a second as the goal. It needs 64 MB so far (PSP-2000 and later), the real one for the tests is a PSP-1000 with 32, of which about 24 are for the game. `port/psp`, on the branch `psp`. All numbers are from the emulator PPSSPP, which does not count what
   waiting for memory costs, so a real PSP is slower
   - [x] The whole game runs there without a picture: 15 of 15 recordings equal to the last step
   - [x] A step of the simulation takes 2 instead of 10 ms. The PSP has no unit for doubles, so sine, cosine, arc tangent, rounding and the product of a double and a float are done with
@@ -207,13 +207,17 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
         above the error). 45 of about 48 MB are in use in this race
   - [x] The shape of the picture: the game draws for 480x272 itself, with the wide layout, instead of 640x480 pulled apart
   - [x] Large triangles close to the camera, such as the ground below the car: the chip leaves out a triangle with a corner more than 2048 pixels from the middle, so these are cut before
-  - [ ] That cutting takes 14 ms a picture (52 without it, 66 with it), it belongs on the vector unit
-  - [ ] Data made for the PSP: a tool that runs once on a PC and turns the files of the user's own copy into smaller ones (simpler models with fewer triangles, small textures already in the order
-        of the chip, packed sounds). It helps with both memory and speed. Afterwards the PSP-1000 with 32 MB comes into reach: the series ran on it, but with data made for it
+  - [ ] That cutting takes about 14 ms a picture, it belongs on the vector unit
+  - [x] The ground: its map of 2048 pixels with light and color is 512 there, the gravel on top repeats, and the color of the sun's glare no longer tints it
+  - [x] `flatout --psp-data psp.bfs` on a PC makes simpler models of all tracks and cars out of the files of the user's own copy, in 10 to 20 seconds, with meshoptimizer. `psp.bfs` belongs next to the other
+        archives. 15 of 15 recordings are equal with it. Tracks lose 14 to 49 percent of the vertices that are drawn, cars about a quarter. In the race of track 1 this is only 1.3 MB less and hardly fewer triangles,
+        because the cars and what has holes in it are most of the picture there
+  - [ ] More of that: models of cars and wheels for a greater distance (half of the triangles in a race are cars), trees and fences, small textures already in the order of the chip, packed sounds
+  - [ ] From 44 to about 24 MB for the PSP-1000. The series ran on it, but with data made for it
   - [ ] The second processor (Media Engine) for the sound mixer first, then perhaps for the preparation of a picture, with https://github.com/mcidclan/psp-media-engine-custom-core (MIT, its author has to be
         named). It has its own cache and can't call the system. Without it, everything has to go on working on the main one
-  - [ ] Fewer triangles: a picture of a race has about 210000 in 1560 draws (sky and clouds already have a sixteenth of theirs), too many for this chip by about ten times. A shorter view, simpler models for what is far away, the trees first
-  - [ ] What a picture needs of the processor besides the steps: 66 ms at 25 pictures a second, about 10 are the goal. A step takes 1.6 ms. The emulator does not say how long the chip needs to draw
+  - [ ] Fewer triangles: with a quarter of the draw distance (the standard there now) a picture of a race has about 110000 in 520 draws instead of 210000 in 1560, still too many by about five times
+  - [ ] What a picture needs of the processor besides the steps: 45 to 56 ms at 25 pictures a second, about 10 are the goal. A step takes 1.6 ms. The emulator does not say how long the chip needs to draw
   - [ ] The sound chip for 32 packed sounds instead of the mixer, and the music, which is off: a song needs 4 MB, it has to be read piece by piece
   - [ ] Drivers and spectators, reflections of the cars, shadows, pictures that the game draws for itself
   - [ ] Other tracks, a whole race and going back to the menu within the memory; replays end after two minutes instead of ten

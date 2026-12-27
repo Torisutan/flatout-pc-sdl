@@ -1,8 +1,13 @@
 // Start of the program: reads the command line and calls the WinMain of the game.
+#include <filesystem>
 #include <string>
 #include <windows.h>
 #include "Port.h"
 #include "System.h"
+#include "pspdata.h"
+
+std::string g_pspDataName;
+const char *GetPspDataName() { return g_pspDataName.empty() ? NULL : g_pspDataName.c_str(); }
 
 int main(int count, char **arguments)
 {
@@ -17,6 +22,8 @@ int main(int count, char **arguments)
 			folder = arguments[++i];
 		else if (!strcmp(arguments[i], "--user") && i + 1 < count)
 			userFolder = arguments[++i];
+		else if (!strcmp(arguments[i], "--psp-data") && i + 1 < count)
+			g_pspDataName = std::filesystem::absolute(arguments[++i]).string();		// the folder changes later
 		else if (!strcmp(arguments[i], "--help") || !strcmp(arguments[i], "--version"))
 		{
 			printf("FlatOut SDL " PORT_VERSION "\n\n"
@@ -26,7 +33,8 @@ int main(int count, char **arguments)
 				"  --settings      the same, then starts the game\n"
 				"  --size SIZE     such as 1920x1080, or desktop. For this start, as the next ones\n"
 				"  --antialiasing N   0, 2, 4 or 8\n"
-				"  --window, --fullscreen\n");
+				"  --window, --fullscreen\n"
+				"  --psp-data FILE  makes psp.bfs for the PSP, simpler models out of the files of the game, then ends\n");
 			return 0;
 		}
 		else if (int used = TakeArgument(arguments[i], i + 1 < count ? arguments[i + 1] : NULL))
@@ -35,7 +43,7 @@ int main(int count, char **arguments)
 			commandLine += (commandLine.empty() ? "" : " ") + std::string(arguments[i]);
 	}
 	OpenLog(userFolder);
-	ChoosePicture(!getenv("FO_SCRIPT") || getenv("FO_PICTURE"));	// a comparison with a recording only needs the simulation
+	ChoosePicture((!getenv("FO_SCRIPT") || getenv("FO_PICTURE")) && !GetPspDataName());	// a comparison with a recording only needs the simulation
 	StartReplay();	// before the folder changes, its files are relative to the one of the caller
 	if (!ChooseFolders(folder, userFolder))
 		return EXIT_NO_GAME;
