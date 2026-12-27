@@ -330,7 +330,6 @@ void DebrisParticleSystem::AddImpact(Car *car, const Contact &contact)
 	if (count > (unsigned int)g_debrisMaxCountPerHit)
 		count = g_debrisMaxCountPerHit;
 	float smallest = g_debrisSize.x;
-	float range = g_debrisSize.y - g_debrisSize.x;
 	for (unsigned int i = 0; i < count; i++)
 	{
 		Vector3 point = position;
@@ -338,7 +337,8 @@ void DebrisParticleSystem::AddImpact(Car *car, const Contact &contact)
 		float factor = GetRandomFloat();
 		velocity *= factor * 0.2f + 0.8f;
 		velocity.x += GetSigned(GetRandomFloat()) * (strength * 0.25f);
-		velocity.y += GetRandomFloat() * (strength * 0.8f);
+		factor = GetRandomFloat();
+		velocity.y += factor * (strength * 0.8f);
 		velocity.z += GetSigned(GetRandomFloat()) * (strength * 0.25f);
 
 		DebrisParticle particle;
@@ -349,7 +349,7 @@ void DebrisParticleSystem::AddImpact(Car *car, const Contact &contact)
 		float size = GetRandomFloat();
 		particle.m_time = g_particleRenderer.m_unk20;
 		size *= size;
-		particle.m_size = size * range + smallest;
+		particle.m_size = size * (g_debrisSize.y - g_debrisSize.x) + smallest;
 		factor = GetRandomFloat();
 		particle.m_life = factor * factor * 2.5f + size + 0.5f;
 		particle.m_angle = (float)(GetRandomInt() & 0x3FF);
@@ -425,7 +425,7 @@ void DebrisParticleSystem::ThrowSplinters(Car *car, const Vector3 &position, con
 			particle.m_angleSpeed = particle.m_angle;
 			particle.m_position = velocity * g_particleRenderer.m_unk20 + point;
 			particle.m_velocity = velocity * g_particleRenderer.m_stepTime;
-			m_unk64.Add(particle);
+			memcpy(m_unk64.Add(), &particle, sizeof(particle));
 		}
 	}
 
@@ -435,19 +435,16 @@ void DebrisParticleSystem::ThrowSplinters(Car *car, const Vector3 &position, con
 		Vector3 point = place;
 		float distance = GetSigned(GetRandomFloat()) * g_sparkRandomPos;
 		Vector3 offset(distance, distance, distance);
-		offset -= direction * offset.Dot(direction);
-		point += offset;
+		point += GetAlong(offset, direction);
 		Vector3 random(GetSigned(GetRandomFloat()), GetSigned(GetRandomFloat()), GetSigned(GetRandomFloat()));
-		Vector3 velocity(random.x * g_sparkNormalVelocityMul.x, random.y * g_sparkNormalVelocityMul.y, random.z * g_sparkNormalVelocityMul.z);
-		velocity -= direction * velocity.Dot(direction);
+		Vector3 velocity = GetAlong(Vector3(random.x * g_sparkNormalVelocityMul.x, random.y * g_sparkNormalVelocityMul.y, random.z * g_sparkNormalVelocityMul.z), direction);
 		factor = GetRandomFloat();
-		velocity.y += GetInRange(g_sparkUpVelocity, factor);
+		velocity.y += factor * (g_sparkUpVelocity.y - g_sparkUpVelocity.x) + g_sparkUpVelocity.x;
 		factor = GetRandomFloat();
 		float backwards = GetInRange(g_sparkBackwards, factor);
 		Vector3 back(-carSpeed.x, -carSpeed.y, -carSpeed.z);
 		Normalize(back);
-		back -= direction * back.Dot(direction);
-		velocity += back * backwards;
+		velocity += GetAlong(back, direction) * backwards;
 
 		Spark spark;
 		spark.m_position = point;
@@ -460,7 +457,7 @@ void DebrisParticleSystem::ThrowSplinters(Car *car, const Vector3 &position, con
 		factor = GetRandomFloat();
 		spark.m_size = GetInRange(g_sparkSize, factor);
 		spark.m_color.m_value = (int)(Rounded)((GetRandomFloat() * 0.5f + 0.5f) * 255.0f) << 24 | 0xFFFFFF;
-		g_sparks.Add(spark);
+		memcpy(g_sparks.Add(), &spark, sizeof(spark));
 	}
 
 	for (i = 0; i < numHits; i++)
@@ -484,7 +481,7 @@ void DebrisParticleSystem::ThrowSplinters(Car *car, const Vector3 &position, con
 		factor = GetRandomFloat();
 		spark.m_size = GetInRange(g_sparkSize, factor);
 		spark.m_color.m_value = (int)(Rounded)((GetRandomFloat() * 0.5f + 0.5f) * 255.0f) << 24 | 0xFFFFFF;
-		g_sparks.Add(spark);
+		memcpy(g_sparks.Add(), &spark, sizeof(spark));
 	}
 }
 
@@ -542,12 +539,11 @@ void DrawParticleStrips(const CameraView *view)
 			if (distance.LengthSquared() < 2500.0f)
 			{
 				float share = age / spark->m_life;
-				Vector3 gravity(0.0f, g_sparkGravity, 0.0f);
 				strip->m_size = spark->m_size;
-				strip->m_velocity = gravity * age + spark->m_velocity;
-				strip->m_position = spark->m_velocity * age + spark->m_position + gravity * 0.5f * (age * age);
+				strip->m_velocity = Vector3(0.0f, g_sparkGravity, 0.0f) * age + spark->m_velocity;
+				strip->m_position = spark->m_velocity * age + spark->m_position + Vector3(0.0f, g_sparkGravity, 0.0f) * 0.5f * (age * age);
 				strip->m_age = age;
-				strip->m_gravity = gravity;
+				strip->m_gravity = Vector3(0.0f, g_sparkGravity, 0.0f);
 				if (g_drawsPhysical && spark->m_step <= g_particleRenderer.m_numSteps)	// port
 				{
 					const PhysicalPlace &place = spark->m_physical;
@@ -557,7 +553,7 @@ void DrawParticleStrips(const CameraView *view)
 						strip->m_age = place.m_sinceHit;
 				}
 				unsigned char alpha = spark->m_color.m_alpha;
-				strip->m_color = (alpha - (int)(Rounded)(share * share * alpha)) << 24 | (spark->m_color.m_value & 0xFFFFFF);
+				strip->m_color = (alpha - (int)(Rounded)((share * share) * alpha)) << 24 | (spark->m_color.m_value & 0xFFFFFF);
 				strip->m_unk2C = spark->m_unkC;
 				strip++;
 			}
@@ -670,7 +666,7 @@ void DebrisParticleSystem::AddGlass(int window, Car *car)
 		piece.m_angleSpeed.x = GetSigned(GetRandomFloat()) * g_glassAngleSpeed.x;
 		piece.m_angleSpeed.y = GetSigned(GetRandomFloat()) * g_glassAngleSpeed.y;
 		piece.m_angleSpeed.z = GetSigned(GetRandomFloat()) * g_glassAngleSpeed.z;
-		g_glassPieces.Add(piece);
+		memcpy(g_glassPieces.Add(), &piece, sizeof(piece));
 	}
 }
 
@@ -720,11 +716,7 @@ void DrawGlass(const CameraView *view)
 				float age = (step - piece->m_startStep) * stepTime + piece->m_startAge + offset;
 				if (*(int *)&age < *(int *)&piece->m_life)
 				{
-					Quaternion rotation;
-					rotation.x = piece->m_rotation.x;
-					rotation.y = piece->m_rotation.y;
-					rotation.z = piece->m_rotation.z;
-					rotation.w = piece->m_rotation.w;
+					Quaternion rotation = piece->m_rotation;
 					float half = age * 0.5f;
 					if (g_drawsPhysical && piece->m_startStep <= step && piece->m_physical.m_markTime < age)	// port: it lies still since then
 						half = piece->m_physical.m_markTime * 0.5f;
@@ -757,7 +749,7 @@ void DrawGlass(const CameraView *view)
 					float square = direction.LengthSquared();
 					if (square >= 1.0f)
 						direction *= 1.0f / sqrtf(square);
-					float shade = 1.0f - fabsf(((const Vector3 *)matrix.m[2])->Dot(direction));
+					float shade = 1.0f - fabsf((matrix.m[2][0] * direction.x + matrix.m[2][1] * direction.y + matrix.m[2][2] * direction.z));
 					float shade2 = shade * shade;
 					shade = shade2 * shade2 * shade * 0.8f + 0.2f;
 					DWORD color = D3DCOLOR_COLORVALUE(shade, shade, shade, shade);
@@ -973,9 +965,7 @@ void DirtParticleSystem::Draw(int a)
 				distances[numSprites] = distance;
 				sprite->m_angle = (unsigned short)(Rounded)(particle->m_angle - particle->m_angleSpeed * step) & 1023;
 				sprite->m_size = particle->m_size - particle->m_grow * step;
-				Color color = particle->m_color;
-				color.m_alpha = 255 - (int)(Rounded)((particle->m_time - time) / particle->m_life * 255.0f);
-				sprite->m_color = color.m_value;
+				sprite->m_color = (255 - (int)(Rounded)((particle->m_time - time) / particle->m_life * 255.0f)) << 24 | (particle->m_color.m_value & 0xFFFFFF);
 				sprite->m_unk10 = particle->m_unkC;
 				sprite->m_position = position;
 				sprite++;
@@ -1288,7 +1278,7 @@ void WaterParticleSystem::AddSplash(Car *car, int a, const Contact &contact)
 	particle.m_position = velocity * g_particleRenderer.m_unk20 + position;
 	particle.m_velocity = velocity * g_particleRenderer.m_stepTime;
 	particle.m_size = (1.0f - g_particleRenderer.m_unk24) * particle.m_grow + size;
-	m_particles.Add(particle);
+	memcpy(m_particles.Add(), &particle, sizeof(particle));
 }
 
 // FUNCTION: FLATOUT 0x004705c0
@@ -1322,14 +1312,22 @@ void WaterParticleSystem::Unk4705c0(CarWheel *wheel, Car *car)
 	turn.m[3][0] = 0.0f;
 	turn.m[3][1] = 0.0f;
 	turn.m[3][2] = 0.0f;
-	float placeZ = GetInRange(g_waterEmitPosZ, GetRandomFloat());
-	float velocityX = GetInRange(g_waterSplashVelX, GetRandomFloat());
-	float velocityY = GetInRange(g_waterSplashVelY, GetRandomFloat());
-	float size = GetInRange(g_waterSize, GetRandomFloat());
-	float grow = GetInRange(g_waterGrow, GetRandomFloat());
-	float life = GetInRange(g_waterLife, GetRandomFloat());
-	float follow = GetInRange(g_waterFollowCar, GetRandomFloat());
-	float alpha = GetInRange(g_waterAlpha, GetRandomFloat());
+	float factor = GetRandomFloat();
+	float placeZ = GetInRange(g_waterEmitPosZ, factor);
+	factor = GetRandomFloat();
+	float velocityX = GetInRange(g_waterSplashVelX, factor);
+	factor = GetRandomFloat();
+	float velocityY = GetInRange(g_waterSplashVelY, factor);
+	factor = GetRandomFloat();
+	float size = GetInRange(g_waterSize, factor);
+	factor = GetRandomFloat();
+	float grow = GetInRange(g_waterGrow, factor);
+	factor = GetRandomFloat();
+	float life = GetInRange(g_waterLife, factor);
+	factor = GetRandomFloat();
+	float follow = GetInRange(g_waterFollowCar, factor);
+	factor = GetRandomFloat();
+	float alpha = GetInRange(g_waterAlpha, factor);
 	Vector3 tint = g_waterColor;
 	float fadePeak = g_waterFadePeak;
 
@@ -1371,7 +1369,7 @@ void WaterParticleSystem::Unk4705c0(CarWheel *wheel, Car *car)
 	particle.m_position = position;
 	position -= velocity * g_particleRenderer.m_stepTime;
 	particle.m_velocity = particle.m_position - position;
-	m_particles.Add(particle);
+	memcpy(m_particles.Add(), &particle, sizeof(particle));
 	m_position = position;
 }
 
@@ -1555,7 +1553,7 @@ void ExhaustParticleSystem::AddSmoke(Car *car, float load)
 	}
 	float time = g_particleRenderer.m_unk20;
 	float speed = car->m_body.m_speed.Length();
-	float chance = load * load * g_exhaustPropability * 0.4f;
+	float chance = (load * load) * g_exhaustPropability * 0.4f;
 	if (iterations <= 0)
 		return;
 	float spread = speed * 0.01f + load * 0.2f + 0.6f;
@@ -1579,10 +1577,11 @@ void ExhaustParticleSystem::AddSmoke(Car *car, float load)
 			Vector3 velocity = speeds[i];
 			particle->m_targetVelocity = velocity * g_particleRenderer.m_stepTime;
 			float factor = GetRandomFloat();
-			float back = load * 3.0f + 0.2f + factor * (load + 0.2f);
+			float back = load * 3.0f + 0.2f;
+			back += factor * (load + 0.2f);
 			velocity -= Vector3(matrix.m[2][0] * back, matrix.m[2][1] * back, matrix.m[2][2] * back);
-			float side = GetSigned(GetRandomFloat()) * 0.5f * (load + 1.0f);
-			float up = (GetRandomFloat() - 0.8f) * 0.5f * (load + 1.0f);
+			float side = (GetSigned(GetRandomFloat()) * 0.5f) * (load + 1.0f);
+			float up = ((GetRandomFloat() - 0.8f) * 0.5f) * (load + 1.0f);
 			velocity += Vector3(matrix.m[0][0] * side, matrix.m[0][1] * side, matrix.m[0][2] * side);
 			velocity += Vector3(matrix.m[1][0] * up, matrix.m[1][1] * up, matrix.m[1][2] * up);
 			particle->m_drift = drift;
@@ -1691,8 +1690,10 @@ void ExhaustParticleSystem::AddFire(Car *car, const Vector3 &smokePosition, cons
 		color.m_blue = (unsigned char)(Rounded)((m_color & 0xFF) * b);
 		particle->m_color.m_value = color.m_value;
 		particle->m_color.m_alpha = (unsigned char)(Rounded)((strength + 1.0f) * 0.5f * fade * 255.0f);
-		particle->m_size = (GetRandomFloat() + 1.0f) * 0.2f;
-		particle->m_grow = (GetRandomFloat() + 1.0f) * 0.2f * stepTime;
+		factor = GetRandomFloat();
+		particle->m_size = factor * 0.2f + 0.2f;
+		factor = GetRandomFloat();
+		particle->m_grow = (factor * 0.2f + 0.2f) * stepTime;
 		particle->m_angle = (float)(GetRandomInt() & 0x3FF);
 		particle->m_angleSpeed = GetSigned(GetRandomFloat()) * stepTime * 512.0f;
 		position += velocity * time;
@@ -1810,15 +1811,17 @@ void ParticleRenderer::Add(ParticleSystem *system)
 	system->m_numDrawn = 0;
 	system->m_unk50 = 999999999.0f;
 	system->m_unk44 = 2;
-	for (ParticleSystem **other = m_unk4.Begin(); other != m_unk4.End(); other++)
+	ParticleSystem **other;
+	ParticleSystem **end = m_unk4.End();
+	for (other = m_unk4.Begin(); other != end; other++)
 	{
 		if ((*other)->m_type > system->m_type)
-		{
-			m_unk4.Insert(other, system);
-			return;
-		}
+			break;
 	}
-	m_unk4.Add(system);
+	if (other != end)
+		m_unk4.Insert(other, system);
+	else
+		m_unk4.Add(system);
 }
 
 // FUNCTION: FLATOUT 0x00475fa0
@@ -1921,11 +1924,12 @@ void ParticleRenderer::FindVisible(const CameraView *view, const Car *hiddenCar)
 	for (ParticleSystem **system = m_unk4.Begin(); system != m_unk4.End(); system++)
 	{
 		ParticleSystem *current = *system;
-		if (hiddenCar && current->m_unk3C & 8 && current->m_car == hiddenCar)
+		if (hiddenCar && current->m_unk3C & 8 && hiddenCar == current->m_car)
 			continue;
 		Vector3 center = (current->m_bounds.m_max + current->m_bounds.m_min) * 0.5f;
 		Vector3 halfSize = current->m_bounds.m_max - center;
-		if (frustum.IsVisible(center, halfSize, 63))
+		unsigned int crossed;
+		if (frustum.TestBox(center, halfSize, ALL_PLANES, crossed))
 			m_systems.Add(current);
 	}
 }
@@ -2111,7 +2115,8 @@ void ParticleRenderer::DrawSprites(const CameraView *view)
 	g_particleDistances.Resize(numSprites);
 	g_numParticleSprites = 0;
 	float width = g_displayAdapter->m_width * (1.0f / 3.0f);
-	g_particleSizeScale = 1.5707964f / view->m_fov * width;
+	float pixelsPerRadian = 1.5707964f / view->m_fov;
+	g_particleSizeScale = pixelsPerRadian * width;
 	for (next = begin; next != end; next++)
 	{
 		if ((int)(g_numParticleSprites + (*next)->m_numParticles) > numSprites)
@@ -2149,12 +2154,10 @@ void ParticleRenderer::DrawSprites(const CameraView *view)
 			{
 				const ParticleSprite *sprite = sprites[first + i];
 				SpriteVertex vertices[4];
-				float cosine = g_particleTurns[sprite->m_angle].x * sprite->m_size;
-				Vector3 right = g_particleViewX * cosine;
-				float sine = g_particleTurns[sprite->m_angle].y * sprite->m_size;
-				right.AddScaled(g_particleViewY, sine);
-				Vector3 up = g_particleViewX * -sine;
-				up.AddScaled(g_particleViewY, cosine);
+				Vector3 right = g_particleViewX * (g_particleTurns[sprite->m_angle].x * sprite->m_size);
+				right.AddScaled(g_particleViewY, g_particleTurns[sprite->m_angle].y * sprite->m_size);
+				Vector3 up = g_particleViewX * -(g_particleTurns[sprite->m_angle].y * sprite->m_size);
+				up.AddScaled(g_particleViewY, g_particleTurns[sprite->m_angle].x * sprite->m_size);
 				Vector3 sum = right + up;
 				Vector3 difference = right - up;
 				vertices[0].m_position = sprite->m_position;
@@ -2252,12 +2255,10 @@ void DrawParticleSprites(int count, const ParticleSprite *sprites)
 			{
 				const ParticleSprite &source = *sprite++;
 				SpriteVertex vertices[4];
-				float cosine = g_particleTurns[source.m_angle].x * source.m_size;
-				Vector3 right = g_particleViewX * cosine;
-				float sine = g_particleTurns[source.m_angle].y * source.m_size;
-				right.AddScaled(g_particleViewY, sine);
-				Vector3 up = g_particleViewX * -sine;
-				up.AddScaled(g_particleViewY, cosine);
+				Vector3 right = g_particleViewX * (g_particleTurns[source.m_angle].x * source.m_size);
+				right.AddScaled(g_particleViewY, g_particleTurns[source.m_angle].y * source.m_size);
+				Vector3 up = g_particleViewX * -(g_particleTurns[source.m_angle].y * source.m_size);
+				up.AddScaled(g_particleViewY, g_particleTurns[source.m_angle].x * source.m_size);
 				Vector3 sum = right + up;
 				Vector3 difference = right - up;
 				vertices[0].m_position = source.m_position;
@@ -2320,36 +2321,39 @@ void DrawStripVertices(const ParticleStrip *strips, int count, const CameraView 
 		{
 			for (int i = 0; i < number; i++)
 			{
-				const ParticleStrip &strip = *strips++;
 				SpriteVertex pair[2];
-				float left = g_particleTexturePlaces[strip.m_unk2C & 31];
-				float right = g_particleTexturePlaces[(strip.m_unk2C >> 16) & 31];
-				pair[0].m_v = g_particleTexturePlaces[(strip.m_unk2C >> 8) & 31];
-				pair[1].m_v = g_particleTexturePlaces[(strip.m_unk2C >> 24) & 31];
-				pair[0].m_color = strip.m_color;
-				pair[1].m_color = strip.m_color;
-				float size = strip.m_size;
-				Vector3 position = strip.m_position;
-				Vector3 velocity = strip.m_velocity;
-				Vector3 fall = strip.m_gravity * 0.5f;
-				Vector3 current;
-				TransformPoint(current, position, matrices[0]);
+				float left = g_particleTexturePlaces[strips->m_unk2C & 31];
+				float right = g_particleTexturePlaces[(strips->m_unk2C >> 16) & 31];
+				pair[0].m_v = g_particleTexturePlaces[(strips->m_unk2C >> 8) & 31];
+				pair[1].m_v = g_particleTexturePlaces[(strips->m_unk2C >> 24) & 31];
+				pair[0].m_color = strips->m_color;
+				pair[1].m_color = strips->m_color;
+				float size = strips->m_size;
+				Vector3 position = strips->m_position;
+				Vector3 velocity = strips->m_velocity;
+				Vector3 gravity = strips->m_gravity;
+				Vector3 start;
+				TransformPoint(start, position, matrices[0]);
+				Vector3 current = start;
 				float age = 0.01f;
-				Vector3 before = position - velocity * age + fall * (age * age);
+				Vector3 before = position - velocity * age + gravity * 0.5f * (age * age);
 				for (int j = 0; j < 6; j++)
 				{
 					Vector3 next;
 					TransformPoint(next, before, matrices[j + 1]);
-					Vector3 side(current.y - next.y, -(current.x - next.x), 0.0f);
+					Vector3 difference = current - next;
+					Vector3 side(difference.y, -difference.x, 0.0f);
 					float length = side.x * side.x + side.y * side.y;
 					if (length > 0.0001f)
 						side *= 1.0f / sqrtf(length);
 					else
 						side = Vector3(0.0f, 1.0f, 0.0f);
 					side *= size;
-					pair[0].m_position = current + side;
-					pair[1].m_position = current - side;
-					pair[0].m_u = j * (1.0f / 6.0f) * (right - left) + left;
+					pair[0].m_position = current;
+					pair[0].m_position += side;
+					pair[1].m_position = current;
+					pair[1].m_position -= side;
+					pair[0].m_u = (j * (1.0f / 6.0f)) * (right - left) + left;
 					pair[1].m_u = pair[0].m_u;
 					if (j == 0)
 						*target++ = pair[0];
@@ -2357,7 +2361,7 @@ void DrawStripVertices(const ParticleStrip *strips, int count, const CameraView 
 					target += 2;
 					if (j == 5)
 						*target++ = pair[1];
-					if (age >= strip.m_age)
+					if (age >= strips->m_age)
 					{
 						if (j < 5)
 						{
@@ -2372,8 +2376,9 @@ void DrawStripVertices(const ParticleStrip *strips, int count, const CameraView 
 					}
 					age += 0.01f;
 					current = next;
-					before = position - velocity * age + fall * (age * age);
+					before = position - velocity * age + gravity * 0.5f * (age * age);
 				}
+				strips++;
 			}
 			g_unk694C38.m_numVertices = number * 14;
 			g_unk694C38.m_numPrimitives = number * 8 - 2;	// evidence: 0x4778aa, although the strips have 14 vertices each
@@ -2779,7 +2784,7 @@ void DirtParticleSystem::AddFromWheel(Car *car, int type, CarWheel *wheel)
 	particle.m_size = (1.0f - g_particleRenderer.m_unk24) * particle.m_grow + size;
 	particle.m_position = velocity * g_particleRenderer.m_unk20 + position;
 	particle.m_velocity = velocity * g_particleRenderer.m_stepTime;
-	m_particles.Add(particle);
+	memcpy(m_particles.Add(), &particle, sizeof(particle));
 }
 
 // FUNCTION: FLATOUT 0x00479f50

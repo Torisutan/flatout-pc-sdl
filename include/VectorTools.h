@@ -5,6 +5,9 @@
 
 #include "VectorMath.h"
 
+// name: inferred - the part of a vector along the surface with this normal, expanded three times in 0x46b370
+inline Vector3 GetAlong(Vector3 v, Vector3 normal) { return v - normal * v.Dot(normal); }
+
 // name: inferred - expanded three times in 0x4b9250
 inline void Normalize(Vector3 &v)
 {
@@ -168,6 +171,18 @@ __forceinline void RotateInverse(Vector3 &result, const Matrix &matrix, const Ve
 	result.x = x;
 	result.y = y;
 	result.z = z;
+}
+
+// name: inferred - the largest of three numbers. Expanded in 0x4adb40, 0x4bf450 and 0x4c52e0
+// evidence: inline assembly - fcomi and fcmovb, which the compiler does not make for this processor setting, the same eight instructions in 0x004adb40, 0x004bf450 and 0x004c52e0, and the result is stored in the frame and read back at once
+__forceinline float GetLargest(float a, float b, float c)
+{
+	float largest;
+	// port: was assembly
+	largest = c < b ? b : c;
+	if (largest < a)
+		largest = a;
+	return largest;
 }
 
 // name: inferred - clears the three signs in place, expanded three times in 0x4b45e0, where the bits are masked with 0x7fffffff

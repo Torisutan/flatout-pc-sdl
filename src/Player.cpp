@@ -151,8 +151,8 @@ void Player::Free()
 // The original has inline assembly for the turned vector, written in C++, stays OPEN
 void Player::Unk447ba0()
 {
-	const float *place = m_car->m_body.m_matrix.m[3];
-	m_motion.m_position = Vector3(place[0], 0.0f, place[2]);
+	m_motion.m_position = *(const Vector3 *)m_car->m_body.m_matrix.m[3];
+	m_motion.m_position.y = 0.0f;
 
 	const Matrix &matrix = m_car->m_body.m_matrix;
 	float x = matrix.m[2][0];
@@ -173,18 +173,21 @@ void Player::Unk447ba0()
 		}
 	}
 	float scale = 1.0f / sqrtf(x * x + z * z);
-	m_motion.m_unkC = Vector3(x * scale, 0.0f * scale, z * scale);
+	m_motion.m_unkC.x = x * scale;
+	m_motion.m_unkC.y = 0.0f * scale;
+	m_motion.m_unkC.z = z * scale;
 	m_motion.m_unk18 = Vector3(m_motion.m_unkC.z, 0.0f, -m_motion.m_unkC.x);
 
-	const Vector3 &speed = m_car->m_body.m_speed;
+	Vector3 speed = m_car->m_body.m_speed;
 	Vector3 change = (speed - m_motion.m_unk3C) * 75.0f;
 	m_motion.m_unk48 *= 0.25f;
 	m_motion.m_unk48 += change;
 	m_motion.m_unk3C = speed;
-	m_motion.m_unk54 = Vector3(speed.x, 0.0f, speed.z).Length();
+	speed.y = 0.0f;
+	m_motion.m_unk54 = speed.Length();
 	if (m_motion.m_unk54 > 1.0f)
 	{
-		m_motion.m_unk24 = Vector3(speed.x, 0.0f, speed.z);
+		m_motion.m_unk24 = speed;
 		Normalize(m_motion.m_unk24);
 	}
 	else
@@ -196,9 +199,12 @@ void Player::Unk447ba0()
 	{
 		const Matrix &left = m_car->m_wheels[0].m_matrix;
 		const Matrix &right = m_car->m_wheels[1].m_matrix;
-		Vector3 sum(left.m[2][0] + right.m[2][0], 0.0f, left.m[2][2] + right.m[2][2]);
+		Vector3 sum;
+		sum.x = right.m[2][0] + left.m[2][0];
+		sum.y = 0.0f;
+		sum.z = right.m[2][2] + left.m[2][2];
 		Vector3 front;
-		Rotate(front, sum, m_car->m_body.m_matrix);
+		Rotate(front, sum, matrix);
 		scale = 1.0f / sqrtf(front.x * front.x + front.z * front.z);
 		m_motion.m_unk30 = Vector3(front.x * scale, 0.0f * scale, front.z * scale);
 	}
@@ -246,10 +252,11 @@ void Player::Unk448050()
 		m_trackPosition.m_unk30 = m_unk444;
 		if (!m_trackPosition.m_section)
 		{
+			int numCheckpoints = track->m_numCheckpoints;
 			int checkpoint = m_unk444 - 1;
 			if (checkpoint < 0)
-				checkpoint = track->m_numCheckpoints - 1;
-			TrackSection *last = g_driverList->GetSection(track->m_checkpoints[checkpoint % track->m_numCheckpoints].m_unk38);
+				checkpoint = numCheckpoints - 1;
+			TrackSection *last = g_driverList->GetSection(track->m_checkpoints[checkpoint % numCheckpoints].m_unk38);
 			while (!last->m_canReset)
 				last = last->m_previous;
 			m_trackPosition.m_unk8 = last;
@@ -298,16 +305,19 @@ void Player::Unk448050()
 		m_unk3E8 = distance + length;
 	m_unk3E8 += m_unk448 * length;
 
-	const Matrix &matrix = m_car->m_body.m_matrix;
-	const CenterBox &box = m_car->m_body.m_box;
+	const Car *car = m_car;
+	const Matrix &matrix = car->m_body.m_matrix;
+	const CenterBox &box = car->m_body.m_box;
 	Vector3 center;
 	TransformPoint(center, box.m_center, matrix);
 
 	// the end of the car at the left border
 	float extent = -(fabsf(section->m_unk8.Dot(*(const Vector3 *)matrix.m[2])) * box.m_halfSize.z + fabsf(section->m_unk8.Dot(*(const Vector3 *)matrix.m[0])) * box.m_halfSize.x);
 	Vector3 end(extent * section->m_unk8.x + center.x, 0.0f, extent * section->m_unk8.z + center.z);
-	a = end - section->m_left;
-	b = end - section->m_next->m_right;
+	a = end;
+	a -= section->m_left;
+	b = end;
+	b -= section->m_next->m_right;
 	left = a.Dot(section->m_unk8);
 	if (left > 0.0f)
 	{
@@ -320,8 +330,10 @@ void Player::Unk448050()
 	// and the one at the right border
 	extent = -(fabsf(section->m_unk14.Dot(*(const Vector3 *)matrix.m[2])) * box.m_halfSize.z + fabsf(section->m_unk14.Dot(*(const Vector3 *)matrix.m[0])) * box.m_halfSize.x);
 	end = Vector3(extent * section->m_unk14.x + center.x, 0.0f, extent * section->m_unk14.z + center.z);
-	a = end - section->m_left;
-	b = end - section->m_next->m_right;
+	a = end;
+	a -= section->m_left;
+	b = end;
+	b -= section->m_next->m_right;
 	right = b.Dot(section->m_unk14);
 	if (right > 0.0f)
 	{
@@ -338,8 +350,8 @@ void Player::Unk448050()
 		along = section->m_length;
 	Vector3 line = section->GetLinePoint(along / section->m_length);
 	m_trackPosition.m_unk34 = (position - line).Dot(section->m_unk5C);
-	m_unk3E0 = m_car->m_body.m_speed.Dot(section->m_unk50);
-	m_unk3E4 = m_car->m_body.m_speed.Dot(section->m_unk5C);
+	m_unk3E0 = section->m_unk50.Dot(m_car->m_body.m_speed);
+	m_unk3E4 = section->m_unk5C.Dot(m_car->m_body.m_speed);
 	m_trackPosition.m_unk1C = (position - section->m_left).Dot(section->m_unk8);
 	m_trackPosition.m_unk20 = (position - section->m_right).Dot(section->m_unk14);
 }
@@ -698,12 +710,12 @@ void Player::Unk28()
 
 // FUNCTION: FLATOUT 0x00449280
 // name: inferred - slot 13 of the vtable: puts the car back on the track, 40 m away from the others and where nothing is in the way, or to its start place.
-// The original has inline assembly for the cross products, written in C++, stays OPEN. It also reads Game::m_gameMode and does not use it
+// The game mode that the exe reads and does not use comes from GetNumPlayers: the event is no stunt here, so half of its question falls away
 int Player::Unk34(int a)
 {
+	TrackSection *section = m_trackPosition.m_unk8;
 	if (g_game->m_eventType == EVENTTYPE_STUNT)
 		return 1;
-	TrackSection *section = m_trackPosition.m_unk8;
 	if (m_unk34C)
 		section = g_driverList->FindSectionNear(m_unk360, NULL);
 	if (section)
@@ -711,10 +723,11 @@ int Player::Unk34(int a)
 		Player *others[8];
 		float distances[8];
 		int numOthers = 0;
-		int i;
-		for (i = 0; i < g_race->m_players.GetCount(); i++)
+		Race *race = g_race;
+		int numPlayers = race->GetNumPlayers();
+		for (int i = 0; i < numPlayers; i++)
 		{
-			Player *player = g_race->m_players[i];
+			Player *player = race->GetPlayer(i);
 			if (player != this && player->m_trackPosition.m_section)
 			{
 				others[numOthers] = player;
@@ -724,16 +737,22 @@ int Player::Unk34(int a)
 		}
 		float length = g_driverList->m_length;
 		float halfLength = length * 0.5f;
+		Vector3 halfSize = m_car->m_body.m_box.m_halfSize;
+		Vector3 center = m_car->m_body.m_box.m_center;
+		halfSize.x += 0.75f;
+		halfSize.y += 3.5f;
+		halfSize.z += 0.75f;
 		CenterBox box;
-		box.m_center = m_car->m_body.m_box.m_center;
-		box.m_halfSize = m_car->m_body.m_box.m_halfSize + Vector3(0.75f, 3.5f, 0.75f);
+		box.m_center = center;
+		box.m_halfSize = halfSize;
 		int numTries = 5;
 		for (;;)
 		{
 			while (!section->m_canReset)
 				section = section->m_previous;
 			float start = section->m_distance;
-			for (i = 0; i < numOthers; i++)
+			int other = -1;
+			for (int i = 0; i < numOthers; i++)
 			{
 				float distance = start - distances[i];
 				if (distance > halfLength)
@@ -741,50 +760,61 @@ int Player::Unk34(int a)
 				if (distance < -halfLength)
 					distance += length;
 				if (distance < 40.0f && distance > -10.0f)
-					break;
-			}
-			if (i < numOthers)
-			{
-				section = others[i]->m_trackPosition.m_section->m_previous;
-				if (i != numOthers - 1)
 				{
-					others[i] = others[numOthers - 1];
-					distances[i] = distances[numOthers - 1];
+					other = i;
+					break;
+				}
+			}
+			if (other != -1)
+			{
+				section = others[other]->m_trackPosition.m_section->m_previous;
+				if (other != numOthers - 1)
+				{
+					others[other] = others[numOthers - 1];
+					distances[other] = distances[numOthers - 1];
 				}
 				numOthers--;
 				continue;
 			}
-			if (numTries == 0)
-				break;
-			Vector3 place = section->m_unk50 * 0.2f + section->m_unk44;
-			place.y = GetGroundHeight(place) + 0.4f;
-			Matrix matrix;
-			matrix.SetIdentity();
-			*(Vector3 *)matrix.m[2] = section->m_unk50;
-			*(Vector3 *)matrix.m[0] = Vector3(section->m_unk50.z, 0.0f, -section->m_unk50.x);
-			SetCross(*(Vector3 *)matrix.m[1], *(const Vector3 *)matrix.m[2], *(const Vector3 *)matrix.m[0]);
-			*(Vector3 *)matrix.m[3] = place;
-			int isOccupied = g_scene->m_physics->IsOccupied(box, matrix, 29, m_car->m_body.m_shape.m_group);
-			numTries--;
-			if (!isOccupied)
+			int occupied = 0;
+			if (numTries)
+			{
+				Vector3 place;
+				place.SetScaledSum(section->m_unk50, 0.2f, section->m_unk44);
+				Vector3 point = place;
+				place.y = GetGroundHeight(point) + 0.4f;
+				Matrix matrix;
+				matrix.SetIdentity();
+				*(Vector3 *)matrix.m[2] = section->m_unk50;
+				matrix.m[0][0] = matrix.m[2][2];
+				matrix.m[0][2] = -matrix.m[2][0];
+				SetCross(*(Vector3 *)matrix.m[1], *(const Vector3 *)matrix.m[2], *(const Vector3 *)matrix.m[0]);
+				matrix.SetPosition(place);
+				if (g_scene->m_physics->IsOccupied(box, matrix, 29, m_car->m_body.m_shape.m_group))
+					occupied = 1;
+				numTries--;
+			}
+			if (!occupied)
 				break;
 			section = section->m_previous;
 		}
 
-		Vector3 position = section->m_unk50 * 0.2f + section->m_unk44;
-		position.y = GetGroundHeight(position) + 0.5f;
+		Vector3 position;
+		position.SetScaledSum(section->m_unk50, 0.2f, section->m_unk44);
+		Vector3 point = position;
+		position.y = GetGroundHeight(point) + 0.5f;
 		Matrix matrix;
 		matrix.SetIdentity();
 		*(Vector3 *)matrix.m[2] = section->m_unk50;
-		*(Vector3 *)matrix.m[0] = Vector3(section->m_unk50.z, 0.0f, -section->m_unk50.x);
+		matrix.m[0][0] = matrix.m[2][2];
+		matrix.m[0][2] = -matrix.m[2][0];
 		SetCross(*(Vector3 *)matrix.m[1], *(const Vector3 *)matrix.m[2], *(const Vector3 *)matrix.m[0]);
 		m_car->Unk41ab90(position, matrix);
 		m_trackPosition.m_section = section;
 	}
 	else
 	{
-		const StartPlace &start = m_car->m_track->m_startPlaces[m_unk32C - 1];
-		m_car->Unk41ab90(start.m_position, start.m_matrix);
+		m_car->Unk41ab90(m_car->m_track->m_startPlaces[m_unk32C - 1].m_position, m_car->m_track->m_startPlaces[m_unk32C - 1].m_matrix);
 	}
 	m_unk388 = 0;
 	m_unk384 = 0;

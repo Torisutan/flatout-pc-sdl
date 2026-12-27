@@ -188,26 +188,24 @@ void CarShadow::UpdateTexture()
 	ground -= 0.35f;
 
 	const ObjectNode *node = m_node;
-	const Matrix &matrix = node->m_worldMatrix;
 	const Vector3 &direction = *(const Vector3 *)m_light.m[2];
-	const Vector3 &position = *(const Vector3 *)matrix.m[3];
 	Plane planes[3];
-	const Vector3 &axisZ = *(const Vector3 *)matrix.m[2];
+	const Vector3 &axisZ = *(const Vector3 *)node->m_worldMatrix.m[2];
 	if (direction.Dot(axisZ) <= 0.0f)
 	{
 		planes[0].m_normal = axisZ;
-		planes[0].m_distance = planes[0].m_normal.Dot(axisZ * (node->m_boxMax.z - 0.01f) + position);
+		planes[0].m_distance = planes[0].m_normal.Dot(axisZ * (node->m_boxMax.z - 0.01f) + Vector3(node->m_worldMatrix.m[3]));
 	}
 	else
 	{
 		planes[0].m_normal = Vector3(-axisZ.x, -axisZ.y, -axisZ.z);
-		planes[0].m_distance = planes[0].m_normal.Dot(axisZ * (node->m_boxMin.z + 0.01f) + position);
+		planes[0].m_distance = planes[0].m_normal.Dot(axisZ * (node->m_boxMin.z + 0.01f) + Vector3(node->m_worldMatrix.m[3]));
 	}
-	const Vector3 &axisY = *(const Vector3 *)matrix.m[1];
+	const Vector3 &axisY = *(const Vector3 *)node->m_worldMatrix.m[1];
 	if (direction.Dot(axisY) <= 0.0f)
 	{
 		planes[1].m_normal = axisY;
-		planes[1].m_distance = planes[1].m_normal.Dot(axisY * (node->m_boxMax.y - 0.01f) + position);
+		planes[1].m_distance = planes[1].m_normal.Dot(axisY * (node->m_boxMax.y - 0.01f) + Vector3(node->m_worldMatrix.m[3]));
 	}
 	else
 	{
@@ -215,18 +213,18 @@ void CarShadow::UpdateTexture()
 		if (ground < low)
 			low = ground;
 		planes[1].m_normal = Vector3(-axisY.x, -axisY.y, -axisY.z);
-		planes[1].m_distance = planes[1].m_normal.Dot(axisY * (low + 0.01f) + position);
+		planes[1].m_distance = planes[1].m_normal.Dot(axisY * (low + 0.01f) + Vector3(node->m_worldMatrix.m[3]));
 	}
-	const Vector3 &axisX = *(const Vector3 *)matrix.m[0];
+	const Vector3 &axisX = *(const Vector3 *)node->m_worldMatrix.m[0];
 	if (direction.Dot(axisX) <= 0.0f)
 	{
 		planes[2].m_normal = axisX;
-		planes[2].m_distance = planes[2].m_normal.Dot(axisX * (node->m_boxMax.x - 0.01f) + position);
+		planes[2].m_distance = planes[2].m_normal.Dot(axisX * (node->m_boxMax.x - 0.01f) + Vector3(node->m_worldMatrix.m[3]));
 	}
 	else
 	{
 		planes[2].m_normal = Vector3(-axisX.x, -axisX.y, -axisX.z);
-		planes[2].m_distance = planes[2].m_normal.Dot(axisX * (node->m_boxMin.x + 0.01f) + position);
+		planes[2].m_distance = planes[2].m_normal.Dot(axisX * (node->m_boxMin.x + 0.01f) + Vector3(node->m_worldMatrix.m[3]));
 	}
 
 	Vector3 min = node->m_boxMin;
@@ -236,7 +234,7 @@ void CarShadow::UpdateTexture()
 	min.x -= 0.1f;
 	max.x += 0.1f;
 	Vector3 center = (max + min) * 0.5f;
-	TransformPoint(g_shadowCenter, center, matrix);
+	TransformPoint(g_shadowCenter, center, node->m_worldMatrix);
 
 	Matrix light = m_light;
 	light.SetPosition(g_shadowCenter);
@@ -246,7 +244,7 @@ void CarShadow::UpdateTexture()
 	view.SetInverseColumn(2, light);
 	view.SetLastColumn();
 	Matrix toLight;
-	toLight.SetProduct(matrix, view);
+	toLight.SetProduct(m_node->m_worldMatrix, view);
 	Vector3 corners[8];
 	corners[0] = Vector3(min.x, min.y, min.z);
 	corners[1] = Vector3(min.x, min.y, max.z);
@@ -293,13 +291,14 @@ void CarShadow::UpdateTexture()
 		return;
 	ShadowVertex *vertex = (ShadowVertex *)m_textureCall.m_memory;
 	int numTriangles = 0;
+	Vector3 firstPoints[8];
+	Vector3 secondPoints[8];
+	Vector3 *polygon = firstPoints;
+	Vector3 *clipped = secondPoints;
 	for (i = 0; i < count; i++)
 	{
 		const TrackVertex *points[3];
 		triangles[i]->GetPoints(track->m_vertices, points);
-		Vector3 polygons[2][8];
-		Vector3 *polygon = polygons[0];
-		Vector3 *clipped = polygons[1];
 		polygon[0] = points[0]->m_position;
 		polygon[1] = points[1]->m_position;
 		polygon[2] = points[2]->m_position;
@@ -307,15 +306,38 @@ void CarShadow::UpdateTexture()
 		int j;
 		for (j = 0; j < 3; j++)
 		{
-			numPoints = ClipPolygon(polygon, numPoints, planes[j], clipped);
+			const Plane &plane = planes[j];
+			int numClipped = 0;
+			float limit = plane.m_distance;
+			float distance = plane.m_normal.Dot(polygon[0]);
+			int isInside = distance < limit;
+			for (int k = 0; k < numPoints; k++)
+			{
+				if (isInside)
+					clipped[numClipped++] = polygon[k];
+				int nextPoint = k + 1;
+				if (nextPoint == numPoints)
+					nextPoint = 0;
+				const Vector3 &next = polygon[nextPoint];
+				float nextDistance = plane.m_normal.Dot(next);
+				int isNextInside = nextDistance < limit;
+				if (isInside != isNextInside)
+				{
+					float part = (limit - distance) / (nextDistance - distance);
+					clipped[numClipped++] = (next - polygon[k]) * part + polygon[k];
+				}
+				distance = nextDistance;
+				isInside = isNextInside;
+			}
+			numPoints = numClipped;
 			if (numPoints < 3)
 			{
 				numPoints = 0;
 				break;
 			}
-			Vector3 *next = clipped;
+			Vector3 *swap = clipped;
 			clipped = polygon;
-			polygon = next;
+			polygon = swap;
 		}
 		for (j = 0; j < numPoints - 2; j++)
 		{
@@ -345,8 +367,7 @@ void CarShadow::UpdateTexture()
 }
 
 // FUNCTION: FLATOUT 0x00474ea0
-// name: inferred - the ground below the car without a picture of it: finds the size of its box seen from above and the triangles in it.
-// The original has inline assembly for the cross products and the center, written in C++, stays OPEN
+// name: inferred - the ground below the car without a picture of it: finds the size of its box seen from above and the triangles in it
 void CarShadow::UpdateSimple()
 {
 	Vector3 up(0.0f, 1.0f, 0.0f);
@@ -358,7 +379,8 @@ void CarShadow::UpdateSimple()
 	float square = x * x + z * z;
 	if (square > back.x * back.x + back.z * back.z)
 	{
-		side = Vector3(x, 0.0f, z) * (1.0f / sqrtf(square));
+		side = Vector3(x, 0.0f, z);
+		side *= 1.0f / sqrtf(square);
 		SetCross(forward, up, side);
 	}
 	else
@@ -368,32 +390,32 @@ void CarShadow::UpdateSimple()
 		SetCross(side, forward, up);
 	}
 
-	const Matrix &matrix = m_node->m_worldMatrix;
-	Vector3 halfSize = (m_node->m_boxMax - m_node->m_boxMin) * 0.5f;
-	Vector3 axisX(matrix.m[0][0], matrix.m[0][1], matrix.m[0][2]);
-	Vector3 axisY(matrix.m[1][0], matrix.m[1][1], matrix.m[1][2]);
-	Vector3 axisZ(matrix.m[2][0], matrix.m[2][1], matrix.m[2][2]);
-	m_halfWidth = fabsf(side.Dot(axisX) * halfSize.x);
-	m_halfHeight = fabsf(forward.Dot(axisX) * halfSize.x);
-	float width = fabsf(side.Dot(axisY) * halfSize.y);
+	Vector3 halfSize;
+	halfSize.SetDifference(m_node->m_boxMax, m_node->m_boxMin);
+	halfSize *= 0.5f;
+	m_halfWidth = fabsf(side.Dot(*(const Vector3 *)m_node->m_worldMatrix.m[0]) * halfSize.x);
+	m_halfHeight = fabsf(forward.Dot(*(const Vector3 *)m_node->m_worldMatrix.m[0]) * halfSize.x);
+	float width = fabsf(side.Dot(*(const Vector3 *)m_node->m_worldMatrix.m[1]) * halfSize.y);
 	if (width > m_halfWidth)
 		m_halfWidth = width;
-	float height = fabsf(forward.Dot(axisY) * halfSize.y);
+	float height = fabsf(forward.Dot(*(const Vector3 *)m_node->m_worldMatrix.m[1]) * halfSize.y);
 	if (height > m_halfHeight)
 		m_halfHeight = height;
-	width = fabsf(side.Dot(axisZ) * halfSize.z);
+	width = fabsf(side.Dot(*(const Vector3 *)m_node->m_worldMatrix.m[2]) * halfSize.z);
 	if (width > m_halfWidth)
 		m_halfWidth = width;
-	height = fabsf(forward.Dot(axisZ) * halfSize.z);
+	height = fabsf(forward.Dot(*(const Vector3 *)m_node->m_worldMatrix.m[2]) * halfSize.z);
 	if (height > m_halfHeight)
 		m_halfHeight = height;
 
 	g_shadowScaleU = side * (1.0f / (m_halfWidth * 2.0f));
 	g_shadowScaleV = forward * (1.0f / (m_halfHeight * 2.0f));
-	Vector3 center = (m_node->m_boxMin + m_node->m_boxMax) * 0.5f;
-	TransformPoint(g_shadowCenter, center, matrix);
+	Vector3 center;
+	center.SetSum(m_node->m_boxMin, m_node->m_boxMax);
+	center *= 0.5f;
+	TransformPoint(g_shadowCenter, center, m_node->m_worldMatrix);
 	g_shadowFadeScale = 1.0f / 3.0f;
-	g_shadowFadeHeight = g_shadowCenter.y - (fabsf(matrix.m[2][1]) * halfSize.z + fabsf(matrix.m[1][1]) * halfSize.y + fabsf(matrix.m[0][1]) * halfSize.x) - 3.0f;
+	g_shadowFadeHeight = g_shadowCenter.y - (fabsf(m_node->m_worldMatrix.m[0][1]) * halfSize.x + fabsf(m_node->m_worldMatrix.m[1][1]) * halfSize.y + fabsf(m_node->m_worldMatrix.m[2][1]) * halfSize.z) - 3.0f;
 
 	const Scene *scene = g_scene;
 	const TrackCollision *track = scene->m_collision;
@@ -401,9 +423,13 @@ void CarShadow::UpdateSimple()
 	box.m_center.x = g_shadowCenter.x;
 	box.m_center.y = g_shadowCenter.y - 5.0f;
 	box.m_center.z = g_shadowCenter.z;
-	box.m_halfSize.x = (fabsf(side.x) + fabsf(forward.x)) * m_halfWidth + 2.5f;
-	box.m_halfSize.y = 5.0f;
-	box.m_halfSize.z = (fabsf(side.z) + fabsf(forward.z)) * m_halfHeight + 2.5f;
+	Vector3 size;
+	size.x = (fabsf(side.x) + fabsf(forward.x)) * m_halfWidth;
+	size.y = 5.0f;
+	size.z = (fabsf(side.z) + fabsf(forward.z)) * m_halfHeight;
+	size.x += 2.5f;
+	size.z += 2.5f;
+	box.m_halfSize = size;
 	CollisionQuery query;
 	const TrackTriangle *triangles[MAX_SHADOW_VERTICES / 3];
 	int count = query.FindTriangles(track, NULL, box, triangles, scene->m_surfaces, m_unk38, MAX_SHADOW_VERTICES / 3);
