@@ -1278,8 +1278,12 @@ struct GeDevice : NullDevice
 	}
 	HRESULT SetVertexShaderConstantF(UINT first, const float *values, UINT count)
 	{
-		if (first < NUM_CONSTANTS)
-			memcpy(m_constants[first], values, min(count, NUM_CONSTANTS - first) * 16);
+		if (first >= NUM_CONSTANTS)
+			return D3D_OK;
+		const UINT size = min(count, NUM_CONSTANTS - first) * 16;
+		if (first < 4 && memcmp(m_constants[first], values, min(size, (4 - first) * 16)))
+			m_matrixChanged = true;
+		memcpy(m_constants[first], values, size);
 		return D3D_OK;
 	}
 	HRESULT SetPixelShaderConstantF(UINT first, const float *values, UINT count)
@@ -1330,6 +1334,11 @@ struct GeDevice : NullDevice
 	// The matrix of the shader has the rows as constants, and a depth from 0 to 1. The chip wants the columns, and -1 to 1
 	void UseMatrix()
 	{
+		const MatrixSource source = { m_vertices->m_isShort, { m_vertices->m_start[0], m_vertices->m_start[1], m_vertices->m_start[2] }, m_vertices->m_scale, m_viewport.Width, m_viewport.Height };
+		if (!m_matrixChanged && source.IsSame(m_matrixSource))
+			return;
+		m_matrixChanged = false;
+		m_matrixSource = source;
 		const float (&c)[NUM_CONSTANTS][4] = m_constants;
 		ScePspFMatrix4 matrix;
 		float *to = &matrix.x.x;
@@ -1358,6 +1367,17 @@ struct GeDevice : NullDevice
 		sceGuSetMatrix(GU_PROJECTION, &matrix);
 		m_matrix = matrix;
 	}
+	// What the matrix is made of, besides the constants
+	struct MatrixSource
+	{
+		bool m_isShort;
+		float m_start[3], m_scale;
+		DWORD m_width, m_height;
+		bool IsSame(const MatrixSource &other) const
+		{
+			return m_isShort == other.m_isShort && m_width == other.m_width && m_height == other.m_height && (!m_isShort || (m_scale == other.m_scale && m_start[0] == other.m_start[0] && m_start[1] == other.m_start[1] && m_start[2] == other.m_start[2]));
+		}
+	};
 	// A direction of the world as the object sees it, so that the normals can stay as they are
 	void UseLight(int number, const float *direction, const float *color)
 	{
@@ -1622,38 +1642,69 @@ struct GeDevice : NullDevice
 	{
 		if (!m_matrix.x.w && !m_matrix.y.w && !m_matrix.z.w)
 			return PLACE_INSIDE;
-		// The distance of the middle of the box from each plane, against how far the box reaches towards it
-		const float *m = &m_matrix.x.x;
-		float middle[3], half[3];
-		for (int k = 0; k < 3; k++)
+		// The distance of the middle of the box from each plane, against how far the box reaches towards it: the sum of the sizes of its sides times those
+		// of the parts of the plane. The planes are the sum or the difference of w and another row of the matrix, for the limit of w times 7.
+		// M400: left and right, top and bottom of the picture, C500 and C510: far and near, M600: where the chip leaves triangles out
+		const float __attribute__((aligned(16))) places[8] =
 		{
-			middle[k] = (box.m_most[k] + box.m_least[k]) * 0.5f;
-			half[k] = (box.m_most[k] - box.m_least[k]) * 0.5f;
-		}
-		bool isInside = true;
-		for (int axis = 0; axis < 3; axis++)
-		{
-			float x = m[axis] * middle[0] + m[4 + axis] * middle[1] + m[8 + axis] * middle[2] + m[12 + axis];
-			float w = m[3] * middle[0] + m[7] * middle[1] + m[11] * middle[2] + m[15];
-			for (float side = -1.0f; side <= 1.0f; side += 2.0f)
-			{
-				float reach = 0.0f;
-				for (int k = 0; k < 3; k++)
-					reach += fabsf(m[k * 4 + 3] + side * m[k * 4 + axis]) * half[k];
-				float distance = w + side * x;
-				if (distance + reach < 0.0f)
-					return PLACE_OUTSIDE;
-				if (axis < 2)
-				{
-					reach = 0.0f;
-					for (int k = 0; k < 3; k++)
-						reach += fabsf(m[k * 4 + 3] * LIMIT + side * m[k * 4 + axis]) * half[k];
-					distance = w * LIMIT + side * x;
-				}
-				if (distance - reach < 0.0f && (axis < 2 || side > 0.0f))
-					isInside = false;
-			}
-		}
+			(box.m_most[0] + box.m_least[0]) * 0.5f, (box.m_most[1] + box.m_least[1]) * 0.5f, (box.m_most[2] + box.m_least[2]) * 0.5f, 1.0f,
+			(box.m_most[0] - box.m_least[0]) * 0.5f, (box.m_most[1] - box.m_least[1]) * 0.5f, (box.m_most[2] - box.m_least[2]) * 0.5f, 0.0f
+		};
+		const float limit = LIMIT;
+		float outside, inside;		// the least of the distances
+		__asm__ volatile (
+			"lv.q	C200, 0(%2)\n"
+			"lv.q	C210, 16(%2)\n"
+			"lv.q	C220, 32(%2)\n"
+			"lv.q	C230, 48(%2)\n"
+			"lv.q	C300, 0(%3)\n"
+			"lv.q	C310, 16(%3)\n"
+			"mtv	%4, S320\n"
+			"vsub.q	C400, R203, R200\n"
+			"vadd.q	C410, R203, R200\n"
+			"vsub.q	C420, R203, R201\n"
+			"vadd.q	C430, R203, R201\n"
+			"vsub.q	C500, R203, R202\n"
+			"vadd.q	C510, R203, R202\n"
+			"vscl.q	R203, R203, S320\n"
+			"vsub.q	C600, R203, R200\n"
+			"vadd.q	C610, R203, R200\n"
+			"vsub.q	C620, R203, R201\n"
+			"vadd.q	C630, R203, R201\n"
+			"vtfm4.q	C700, M400, C300\n"
+			"vabs.q	C400, C400\n"
+			"vabs.q	C410, C410\n"
+			"vabs.q	C420, C420\n"
+			"vabs.q	C430, C430\n"
+			"vtfm4.q	C710, M400, C310\n"
+			"vadd.q	C730, C700, C710\n"
+			"vdot.q	S720, C500, C300\n"
+			"vdot.q	S721, C510, C300\n"
+			"vabs.q	C500, C500\n"
+			"vabs.q	C510, C510\n"
+			"vdot.q	S722, C500, C310\n"
+			"vdot.q	S723, C510, C310\n"
+			"vadd.p	C700, C720, C722\n"
+			"vmin.p	C730, C730, C732\n"
+			"vmin.p	C730, C730, C700\n"
+			"vmin.s	S730, S730, S731\n"
+			"mfv	%0, S730\n"
+			"vsub.s	S731, S721, S723\n"
+			"vtfm4.q	C700, M600, C300\n"
+			"vabs.q	C600, C600\n"
+			"vabs.q	C610, C610\n"
+			"vabs.q	C620, C620\n"
+			"vabs.q	C630, C630\n"
+			"vtfm4.q	C710, M600, C310\n"
+			"vsub.q	C700, C700, C710\n"
+			"vmin.p	C700, C700, C702\n"
+			"vmin.s	S700, S700, S701\n"
+			"vmin.s	S700, S700, S731\n"
+			"mfv	%1, S700\n"
+			: "=&r"(outside), "=&r"(inside) : "r"(&m_matrix), "r"(places), "r"(limit), "m"(m_matrix), "m"(places));
+		if (outside < 0.0f)
+			return PLACE_OUTSIDE;
+		const bool isInside = inside >= 0.0f;
 		return isInside || !box.m_numLarge ? PLACE_INSIDE : PLACE_EDGE;
 	}
 	typedef VertexBuffer::Group Group;
@@ -2068,6 +2119,8 @@ struct GeDevice : NullDevice
 	IndexBuffer *m_indices = NULL;
 	IDirect3DBaseTexture9 *m_texture = NULL, *m_second = NULL;
 	UINT m_offset = 0, m_stride = 0;
+	MatrixSource m_matrixSource = {};
+	bool m_matrixChanged = true;
 	ScePspFMatrix4 m_matrix = {};	// that of the last draw, for the numbers in the buffer
 };
 }

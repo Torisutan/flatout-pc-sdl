@@ -4,14 +4,73 @@
 #include <string.h>
 #include "RadixSort.h"
 
+#ifdef __PSP__
+// port: the same order in less time. Most lists have a few entries, and most keys differ in one or two bytes, so four tables of 256 numbers are the larger
+// part of the work. There is only one order that keeps equal keys as they were
+static void SortEntries(RadixSortEntry *entries, RadixSortEntry *sorted, void **values, unsigned int count)
+{
+	unsigned int i;
+	if (count <= 32)
+	{
+		for (i = 1; i < count; i++)
+		{
+			RadixSortEntry entry = entries[i];
+			unsigned int place = i;
+			for (; place && entries[place - 1].m_key > entry.m_key; place--)
+				entries[place] = entries[place - 1];
+			entries[place] = entry;
+		}
+	}
+	else
+	{
+		unsigned int different = 0;
+		for (i = 1; i < count; i++)
+			different |= entries[i].m_key ^ entries[0].m_key;
+		for (int shift = 0; shift < 32; shift += 8)
+		{
+			if (!(different >> shift & 0xFF))
+				continue;
+			unsigned int positions[256];
+			memset(positions, 0, sizeof(positions));
+			for (i = 0; i < count; i++)
+				positions[entries[i].m_key >> shift & 0xFF]++;
+			unsigned int sum = 0;
+			for (i = 0; i < 256; i++)
+			{
+				unsigned int number = positions[i];
+				positions[i] = sum;
+				sum += number;
+			}
+			for (i = 0; i < count; i++)
+				sorted[positions[entries[i].m_key >> shift & 0xFF]++] = entries[i];
+			RadixSortEntry *other = entries;
+			entries = sorted;
+			sorted = other;
+		}
+	}
+	for (i = 0; i < count; i++)
+		values[i] = entries[i].m_value;
+}
+#endif
+
 // FUNCTION: FLATOUT 0x004d9100
 // name: inferred - sorts the values by their keys, one pass for each byte of the key
 void RadixSort(const float *keys, void **values, unsigned int count, int descending)
 {
 	RadixSortEntry *entries = (RadixSortEntry *)_alloca(count * sizeof(RadixSortEntry));
 	RadixSortEntry *sorted = (RadixSortEntry *)_alloca(count * sizeof(RadixSortEntry));
-	int positions[4][256];
 	unsigned int i;
+#ifdef __PSP__
+	for (i = 0; i < count; i++)	// port: see above
+	{
+		unsigned int bits = *(const unsigned int *)&keys[i];
+		entries[i].m_value = values[i];
+		entries[i].m_key = descending ? bits ^ (((bits >> 31) - 1) & 0x7FFFFFFF) : bits ^ (((int)bits >> 31) | 0x80000000);
+	}
+	SortEntries(entries, sorted, values, count);
+	return;
+#endif
+	int positions[4][256];
 	memset(positions, 0, sizeof(positions));
 	if (descending)
 	{
@@ -102,8 +161,17 @@ void RadixSort(const unsigned int *keys, void **values, unsigned int count, int 
 {
 	RadixSortEntry *entries = (RadixSortEntry *)_alloca(count * sizeof(RadixSortEntry));
 	RadixSortEntry *sorted = (RadixSortEntry *)_alloca(count * sizeof(RadixSortEntry));
-	int positions[4][256];
 	unsigned int i;
+#ifdef __PSP__
+	for (i = 0; i < count; i++)	// port: see above
+	{
+		entries[i].m_value = values[i];
+		entries[i].m_key = descending ? ~keys[i] : keys[i];
+	}
+	SortEntries(entries, sorted, values, count);
+	return;
+#endif
+	int positions[4][256];
 	memset(positions, 0, sizeof(positions));
 	if (descending)
 	{

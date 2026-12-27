@@ -245,6 +245,7 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
   - [x] The game goes on with the next step while the chip draws the rest of a picture. There are three pictures now: before, the chip drew into the one on the screen
   - [ ] The chip is still waited for three times within a picture, when the room for leaves and particles is full
   - [ ] `tools/psptest` measures on a real PSP what the emulator does not tell (graphics chip, textures, memory stick, sound hardware). The results decide what comes next
+  - [x] The test whether an object is in the picture is on the vector unit, short lists are sorted in fewer steps, and a matrix is only sent when it changed: 1.2 to 2 ms less
   - [x] The simpler models of the cars are for 5 and 10 m now, with about 6400 and 2900 triangles instead of 12100. 13 percent fewer triangles in a picture
   - [x] Sounds are unpacked with a table, and what is known about a corner of a triangle is kept for the next ones: a tenth less time for the processor in the emulator
   - [ ] The second processor (Media Engine) for the sound mixer first, then perhaps for the preparation of a picture, with https://github.com/mcidclan/psp-media-engine-custom-core (MIT, its author has to be
