@@ -8,6 +8,7 @@
 enum { NUM_VERTEX_CONSTANTS = 168, NUM_PIXEL_CONSTANTS = 8, NUM_SAMPLERS = 4 };
 
 // The highest constant that the shader reads and one more
+bool PassesNormals(const ShaderCode &code);		// a vertex shader without normals gives those of normals.h to coordinate 3
 int CountConstants(const ShaderCode &code);
 // The instructions alone, one a line
 std::string WriteShaderBody(const ShaderCode &code, unsigned int cubes);

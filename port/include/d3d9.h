@@ -315,6 +315,7 @@ struct IDirect3DVertexBuffer9 : IDirect3DResource9
 {
 	virtual HRESULT Lock(UINT offset, UINT size, void **data, DWORD flags) = 0;
 	virtual HRESULT Unlock() = 0;
+	virtual void SetNormals(UINT offset) = 0;	// not of Direct3D: where in each vertex a normal is that no declaration tells of, see normals.h
 };
 struct IDirect3DIndexBuffer9 : IDirect3DResource9
 {

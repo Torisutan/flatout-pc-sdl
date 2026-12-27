@@ -1585,6 +1585,8 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 			if (input < NUM_INPUTS)
 				m_key.m_inputs[input] = PackInput(element.Type, element.Offset);
 		}
+		m_hasNormals = m_key.m_inputs[INPUT_NORMAL] != 0;
+		FindNormals();
 		m_pipelineChanged = true;
 		return D3D_OK;
 	}
@@ -1629,7 +1631,18 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 		SetReference(m_vertices, buffer);
 		m_streamOffset = offset;
 		m_key.m_stride = stride;
+		FindNormals();
 		return D3D_OK;
+	}
+	// Those that no declaration tells of, see normals.h
+	void FindNormals()
+	{
+		if (m_hasNormals)
+			return;
+		UINT normals = m_vertices ? static_cast<GpuVertexBuffer *>(m_vertices)->m_normals : 0;
+		DWORD input = normals ? PackInput(D3DDECLTYPE_FLOAT3, normals) : 0;
+		m_pipelineChanged |= m_key.m_inputs[INPUT_NORMAL] != input;
+		m_key.m_inputs[INPUT_NORMAL] = input;
 	}
 	HRESULT SetIndices(IDirect3DIndexBuffer9 *buffer) { SetReference(m_indices, buffer); return D3D_OK; }
 
@@ -1968,6 +1981,7 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 	bool m_pipelineChanged = true, m_viewportChanged = true, m_vertexPushed = false, m_pixelPushed = false;
 	bool m_onScreen = false;
 	int m_numPushed = 0, m_numSamplers = 0;
+	bool m_hasNormals = false;		// the declaration tells of them
 	unsigned int m_cubes = 0, m_boundVertices = 0, m_boundIndices = 0, m_boundTextures[SURROUNDINGS_SAMPLER + 1] = {};
 	int m_material = 0;
 	GpuTexture *m_surroundings = NULL;

@@ -289,6 +289,7 @@ struct Writer
 				for (int k = 0; k < instruction.m_numSources; k++)
 					used |= instruction.m_sources[k].m_file == FILE_INPUT && instruction.m_sources[k].m_index == i;
 			}
+			used |= code && i == INPUT_NORMAL && PassesNormals(*code);
 			if (!used)
 				continue;
 			m_result.m_inputs |= 1u << i;
@@ -460,6 +461,8 @@ SpirvShader WriteSpirvVertexShader(const ShaderCode &code)
 	Writer writer(false, CountConstants(code), 0);
 	writer.ReadVertex(&code);
 	writer.WriteBody(code);
+	if (PassesNormals(code))
+		writer.Register(FILE_COORDINATE, 3) = writer.Register(FILE_INPUT, INPUT_NORMAL);
 	writer.WriteVertex();
 	return writer.Finish();
 }

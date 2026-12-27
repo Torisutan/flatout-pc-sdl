@@ -47,10 +47,12 @@ TEXTURE(5) sampler2D sunMap;
 FROM(3) vec4 c1t;
 TEXTURE(1) samplerCube s1;
 #endif
+#if !defined(THING)
+FROM(5) vec4 c3t;			// the normal. That of the track is 0 where it has none (normals.h)
+#endif
 #ifdef PAINT
 FROM(1) vec4 d1;
 FROM(4) vec4 c2t;
-FROM(5) vec4 c3t;
 TEXTURE(2) sampler2D s2;
 TEXTURE(3) samplerCube s3;
 #endif
@@ -202,7 +204,7 @@ vec3 AddLamps(vec3 lit, vec3 albedo, vec3 normal, Pixel here)
 	return LINEAR != 0 ? ToNumbers(ToLight(lit) + ToLight(albedo) * sum) : lit + albedo * sum;
 }
 
-// ---- Bumps: the brighter a place of the texture, the higher. The meshes have no normals, so everything comes from the places of the pixels ----
+// ---- Bumps: the brighter a place of the texture, the higher. The meshes have no directions of their textures, so these come from the places of the pixels ----
 struct Bumps
 {
 	vec3 m_flat, m_rough;	// the normal of the surface and that with the bumps
@@ -211,8 +213,8 @@ struct Bumps
 	float m_sky;			// the same for the sky
 };
 float GetHeight(sampler2D image, vec2 at, float level) { return dot(textureLod(image, at, level).xyz, vec3(0.299, 0.587, 0.114)); }
-// at: the coordinate, is moved to what is seen there
-Bumps GetBumps(sampler2D image, inout vec2 at, Pixel here)
+// at: the coordinate, is moved to what is seen there. smoothed: the normal between those of the vertices, or 0
+Bumps GetBumps(sampler2D image, inout vec2 at, vec3 smoothed, Pixel here)
 {
 	Bumps bumps;
 	// Seen from the camera, as places in the world are too coarse for differences between two pixels
@@ -232,6 +234,9 @@ Bumps GetBumps(sampler2D image, inout vec2 at, Pixel here)
 	at += vec2(dot(toU, along), dot(toV, along)) * (GetHeight(image, at, level) - 0.5);
 	float slopeU = GetHeight(image, at + vec2(next.x, 0.0), level) - GetHeight(image, at - vec2(next.x, 0.0), level);
 	float slopeV = GetHeight(image, at + vec2(0.0, next.y), level) - GetHeight(image, at - vec2(0.0, next.y), level);
+	float known = length(smoothed);
+	if (known > 0.1)
+		normal = smoothed * ((dot(smoothed, normal) < 0.0 ? -1.0 : 1.0) / known);
 	bumps.m_flat = normal;
 	bumps.m_rough = normalize(normal - (toU * (slopeU / next.x) + toV * (slopeV / next.y)) * (BUMPS * 0.5 * share));
 	vec3 toSun = GetSunDirection();
@@ -271,7 +276,7 @@ void main()
 	Bumps bumps = GetNoBumps();
 	vec2 at = c1t.xy;
 	if (HAS_BUMPS != 0)
-		bumps = GetBumps(s1, at, here);
+		bumps = GetBumps(s1, at, c3t.xyz, here);
 	vec4 painted = texture(s0, c0t.xy), seen = texture(s1, at), lit = painted * seen;
 	if (GLARE != 0)
 		lit.xyz = Limit(d0.xyz * lit.w + lit.xyz);
@@ -295,7 +300,7 @@ void main()
 	Bumps bumps = GetNoBumps();
 	vec2 at = c0t.xy;
 	if (HAS_BUMPS != 0)
-		bumps = GetBumps(s0, at, here);
+		bumps = GetBumps(s0, at, c3t.xyz, here);
 	vec4 seen = texture(s0, at), lit = vec4(Limit((seen.xyz * d0.xyz) * 2.0), seen.w * d0.w);
 	float still = GetSun(here.m_place, 0, 3, 1.0), moving = GetSun(here.m_place, 3, 2, 1.0), sunlit = mix(min(still, moving), 1.0, here.m_far);
 	still *= 1.0 - here.m_far;

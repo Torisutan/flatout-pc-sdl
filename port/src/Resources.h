@@ -48,8 +48,10 @@ template <class T> struct MemoryBuffer : Counted<T>
 		return D3D_OK;
 	}
 	HRESULT Unlock() { return D3D_OK; }
+	void SetNormals(UINT offset) { m_normals = offset; }
 
 	std::vector<char> m_memory;
+	UINT m_normals = 0;		// 0: none
 	UINT m_changedFrom = ~0u, m_changedTo = 0;	// what the graphics card does not have yet
 	bool m_discarded = false;					// the old content is not needed any more
 	bool m_overwritten = false;					// a part may have changed that the graphics card still reads

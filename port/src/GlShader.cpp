@@ -114,6 +114,21 @@ std::string WriteShaderBody(const ShaderCode &code, unsigned int cubes)
 	return text;
 }
 
+bool PassesNormals(const ShaderCode &code)
+{
+	for (const ShaderInstruction &instruction : code.m_instructions)
+	{
+		if (instruction.m_file == FILE_COORDINATE && instruction.m_index == 3)
+			return false;
+		for (int i = 0; i < instruction.m_numSources; i++)
+		{
+			if (instruction.m_sources[i].m_file == FILE_INPUT && instruction.m_sources[i].m_index == INPUT_NORMAL)
+				return false;
+		}
+	}
+	return true;
+}
+
 int CountConstants(const ShaderCode &code)
 {
 	int count = 1;
@@ -149,7 +164,7 @@ std::string WriteVertexShader(const ShaderCode &code)
 	text += s_outputs;
 	for (int i = 0; i < 12; i++)
 		text += "	vec4 r" + std::to_string(i) + " = vec4(0.0);\n";
-	return text + WriteShaderBody(code, 0) + s_vertexEnd;
+	return text + WriteShaderBody(code, 0) + (PassesNormals(code) ? "	oT3 = vec4(v1.xyz, 0.0);\n" : "") + s_vertexEnd;
 }
 
 std::string WriteScreenVertexShader()

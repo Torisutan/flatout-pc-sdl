@@ -13,6 +13,7 @@
 #include "Scoring.h"
 #include "TrackNodes.h"
 #include "Tree.h"
+#include "normals.h"	// port
 
 // functions the compiler made for the arrays of the loader, not optimized like the loader itself
 // INSTANCE: FLATOUT 0x004cd650 ??_ETrackPart@@UAEPAXI@Z
@@ -382,6 +383,7 @@ void TrackObjects::Load(ActiveNodes *nodes, const char *stage, const char *objec
 		part.m_halfSize = bounds[header[0] * 2 + 1];
 		nodes->SetSector(header[2], &part);
 	}
+	PortAddNormals(this, m_buffers, numBuffers);	// port
 	if (screen)
 		screen->AddProgress(progress * 0.1f);
 

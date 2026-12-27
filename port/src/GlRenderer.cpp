@@ -1665,6 +1665,12 @@ struct GlDevice : Counted<IDirect3DDevice9>
 			gl.VertexAttribPointer(input, color ? 4 : element.Type + 1, color ? GL_UNSIGNED_BYTE : GL_FLOAT, color, m_stride,
 				(const void *)(size_t)(m_streamOffset + firstVertex * (int)m_stride + element.Offset));
 		}
+		UINT normals = static_cast<GlVertexBuffer *>(m_vertices)->m_normals;		// that no declaration tells of, see normals.h
+		if (normals && !(inputs & 1 << INPUT_NORMAL))
+		{
+			inputs |= 1 << INPUT_NORMAL;
+			gl.VertexAttribPointer(INPUT_NORMAL, 3, GL_FLOAT, false, m_stride, (const void *)(size_t)(m_streamOffset + firstVertex * (int)m_stride + normals));
+		}
 		for (int i = 0; i < NUM_INPUTS; i++)
 		{
 			if ((inputs ^ m_inputs) & 1 << i)
