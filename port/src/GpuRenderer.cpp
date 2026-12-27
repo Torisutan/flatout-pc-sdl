@@ -907,13 +907,24 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 		m_list.Add(Command::DRAW, NULL, 0, 3);
 		return true;
 	}
-	void DrawOcclusion(const OcclusionValues &wanted)
+	OcclusionValues FillValues(OcclusionValues values) const
 	{
-		OcclusionValues values = wanted;
 		const float area[4] = { (float)m_viewport.X, (float)m_viewport.Y, (float)m_viewport.Width, (float)m_viewport.Height };
 		memcpy(values.m_area, area, sizeof(area));
-		DWORD scale = m_target == m_screen ? m_scale : 1;
-		values.m_scale[0] = (float)scale;
+		values.m_scale[0] = m_target == m_screen ? (float)m_scale : 1.0f;
+		values.m_scale[2] = 1.0f / (values.m_scale[0] * m_depthWidth);
+		values.m_scale[3] = 1.0f / (values.m_scale[0] * m_depthHeight);
+		return values;
+	}
+	void SetDepthValues(const OcclusionValues &wanted)
+	{
+		OcclusionValues values = FillValues(wanted);
+		m_list.AddData(Command::SHADOW_DATA, &values, sizeof(values));
+	}
+	void DrawOcclusion(const OcclusionValues &wanted)
+	{
+		OcclusionValues values = FillValues(wanted);
+		DWORD scale = (DWORD)values.m_scale[0];
 		EndPass();
 		SDL_GPUColorTargetInfo target = {};
 		target.texture = m_hiddenMap;
@@ -1644,6 +1655,8 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 		{
 			int function = m_states[D3DRS_ALPHATESTENABLE] ? min(m_states[D3DRS_ALPHAFUNC], (DWORD)D3DCMP_ALWAYS) : (int)D3DCMP_ALWAYS;
 			int reference = m_states[D3DRS_ALPHAREF] & 255, receiver = m_shadowMaps && m_sunMap ? (int)m_states[D3DRS_PORT_SHADOWS] : (int)SHADOWS_NONE;
+			if (m_states[D3DRS_PORT_SHADOWS] == SHADOWS_EDGES)
+				receiver = m_depthMap ? (int)SHADOWS_EDGES : (int)SHADOWS_NONE;
 			if (m_inShadowMap)
 			{
 				// As in GlRenderer: with holes where the texture has them
@@ -1699,7 +1712,12 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 			m_list.Add(Command::VERTICES, vertices->m_buffer, m_streamOffset, 0, 0, m_noInput->m_buffer);
 			m_boundVertices = vertices->m_version;
 		}
-		if (m_numSamplers > SHADOW_SAMPLER && (m_boundTextures[SHADOW_SAMPLER] != m_shadowVersion || m_boundTextures[SHADOW_SAMPLER + 1] != m_sunVersion))
+		if (m_numSamplers == SHADOW_SAMPLER + 1)		// SHADOWS_EDGES
+		{
+			m_list.Add(Command::TEXTURE, m_depthMap, SHADOW_SAMPLER, 0, 0, m_pointSampler);
+			m_boundTextures[SHADOW_SAMPLER] = 0;
+		}
+		else if (m_numSamplers > SHADOW_SAMPLER && (m_boundTextures[SHADOW_SAMPLER] != m_shadowVersion || m_boundTextures[SHADOW_SAMPLER + 1] != m_sunVersion))
 		{
 			m_list.Add(Command::TEXTURE, m_shadowMaps, SHADOW_SAMPLER, 0, 0, m_mapSampler);
 			m_list.Add(Command::TEXTURE, m_sunMap, SHADOW_SAMPLER + 1, 0, 0, m_sunSampler);

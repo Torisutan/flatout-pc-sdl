@@ -133,7 +133,9 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
   - [ ] Physically based materials (PBR), at the wish of the owner: roughness and metal for paint, chrome, glass, rubber, asphalt, snow. Needs the reflections and the wider range of light in this list
         first, and a table that says what each texture of the game is made of. The light in the light maps and vertices stays as it was painted
   - [ ] Bright light that glows, with more range than 8 bits a colour
-  - [ ] Smoke and dust without hard edges where they touch the ground
+  - [x] Smoke and dust without hard edges where they touch the ground ("Smoke and dust", soft by default but on small ARM boards): over the last half meter to what is behind them they fade, with the
+        depth of the darker corners. Checked: the start of a race with the smoke of the wheels, zoomed in; OpenGL 3.3, 4.6 and Vulkan; all 1449 variants of the shaders with `spirv-val`; 15 of 15
+        recordings equal, the simulation the same with it on and off, also in splitscreen; ASan and UBSan clean; Windows build 15 of 15 under Wine
 - **OpenGL 4.6**
   - [x] Used by itself where it is there, or off with the option "Renderer": the constants of all draws in memory that stays mapped, and draws between which only constants change in one call.
         220 to 670 calls instead of 850 to 2470 in a picture, a tenth fewer instructions of the processor. Checked on a Radeon only: 13 pictures of 6 tracks differ from those of 3.3

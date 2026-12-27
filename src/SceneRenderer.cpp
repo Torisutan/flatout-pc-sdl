@@ -412,6 +412,7 @@ void SceneRenderer::DrawRace(CameraView **views, int drawArrows, const float *fo
 	{
 		CameraView *view = views[i];
 		SetViewport(i, view);
+		PortSetDepthView(this, view, i);	// port
 		if (g_smoothing || g_sideWidth || PortMovesParticles())	// port
 		{
 			g_particleRenderer.DrawUncounted(view, &scene->m_unkE80, view->m_nearClipping, m_insideCars[i]);
@@ -421,6 +422,7 @@ void SceneRenderer::DrawRace(CameraView **views, int drawArrows, const float *fo
 		else
 			g_particleRenderer.Draw(view, &scene->m_unkE80, view->m_nearClipping, m_insideCars[i]);
 	}
+	PortSetDepthView(this, NULL, 0);	// port
 	if (!g_isBetweenSteps)	// port
 		g_particleRenderer.ChooseDetail();
 	for (i = 0; i < numViewports; i++)

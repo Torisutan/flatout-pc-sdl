@@ -17,6 +17,7 @@
 #include "VectorTools.h"
 #include <malloc.h>
 #include "pieces.h"	// port
+#include "occlusion.h"	// port
 #include "shadows.h"	// port
 
 const char *g_effectParameterFile = "data/particle/effectparams.txt";
@@ -1984,6 +1985,8 @@ void ParticleRenderer::Draw(const CameraView *view, Material *material, float ne
 	g_displayAdapter->ResetWorldMatrix();
 	DrawGlass(view);
 	PortDrawPieces(view, m_unk24);	// port
+	if (!g_drawsShadowMap)	// port
+		PortFadeParticles(true);
 	DrawSprites(view);
 	if (g_drawsShadowMap)	// port: the others give light themselves
 		return;
@@ -1991,6 +1994,7 @@ void ParticleRenderer::Draw(const CameraView *view, Material *material, float ne
 	g_particleDrawCall.m_indexBuffer = g_displayAdapter->GetQuadIndices();
 	g_particleDrawCall.m_material->m_unk14 = 3;
 	DrawSpecial();
+	PortFadeParticles(false);	// port
 	g_unk694C38.m_material = material;
 	g_unk694C38.m_vertexBuffer = g_displayAdapter->GetDynamicVertexBuffer(g_unk694C38.m_format, g_unk694C38.m_vertexSize);
 	g_unk694C38.m_indexBuffer = NULL;

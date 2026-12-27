@@ -408,6 +408,7 @@ struct IDirect3DDevice9 : IUnknown
 	virtual bool BeginDepthMap() { return false; }
 	virtual void EndDepthMap() {}
 	virtual void DrawOcclusion(const OcclusionValues &) {}
+	virtual void SetDepthValues(const OcclusionValues &) {}		// for SHADOWS_EDGES
 	virtual void MakeSmallerLevels(IDirect3DBaseTexture9 *) {}		// from the largest one, after something was drawn into it
 	virtual HRESULT GetSamplerState(DWORD sampler, D3DSAMPLERSTATETYPE type, DWORD *value) = 0;
 	virtual HRESULT SetVertexShaderConstantF(UINT start, const float *data, UINT count) = 0;

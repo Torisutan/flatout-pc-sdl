@@ -204,10 +204,13 @@ std::string WritePixelShader(const ShaderCode &code, unsigned int cubes, bool al
 	std::string text = "in vec4 d0;\nin vec4 d1;\nin vec4 c0t;\nin vec4 c1t;\nin vec4 c2t;\nin vec4 c3t;\nout vec4 color;\nuniform vec4 pc[8];\nuniform int alphaFunction;\nuniform float alphaReference;\n";
 	for (int i = 0; i < NUM_SAMPLERS; i++)
 		text += std::string("uniform ") + (cubes & 1 << i ? "samplerCube" : "sampler2D") + " s" + std::to_string(i) + ";\n";
+	bool readsMaps = receiver && receiver < SHADOWS_EDGES;
 	if (receiver)
 		text += s_order;
-	if (receiver && receiver != SHADOWS_SOFT)
+	if (readsMaps)
 		text += s_shadowFunctions;
+	if (receiver == SHADOWS_EDGES)
+		text += "layout(std140) uniform Occlusion\n{\n	vec4 volume;\n	vec4 area;\n	vec4 look;\n	vec4 scale;\n};\nuniform sampler2D depths;\n";
 	text += "void main()\n{\n	vec4 v0 = d0, v1 = d1, t0 = c0t, t1 = c1t, t2 = c2t, t3 = c3t;\n	vec4 r0 = vec4(0.0), r1 = vec4(0.0), pairA, pairB;\n";
 	std::string body = WriteBody(code, cubes);
 	if (receiver == SHADOWS_LIT)
@@ -227,7 +230,9 @@ std::string WritePixelShader(const ShaderCode &code, unsigned int cubes, bool al
 	// Pictures that face the sun are equally deep everywhere, so each one gets a pattern of its own and several behind each other let less through than one
 	if (receiver == SHADOWS_SOFT)
 		text += "	if (r0.w <= fract(GetOrder() + fract(gl_FragCoord.z * 7919.0)))\n		discard;\n";
-	else if (receiver && receiver != SHADOWS_LIT)
+	else if (receiver == SHADOWS_EDGES)
+		text += "	r0.w *= clamp((volume.w / (texture(depths, gl_FragCoord.xy * scale.zw).x - volume.z) - 1.0 / gl_FragCoord.w) * scale.y, 0.0, 1.0);\n";
+	else if (readsMaps && receiver != SHADOWS_LIT)
 		text += std::string("	float painted = ") + (receiver == SHADOWS_GROUND ? "t0.w" : "1.0") + ";\n" + GetShadowStart(receiver);
 	if (receiver == SHADOWS_GROUND)
 		text += "	vec3 strength = texture(sunMap, c0t.xy).xyz;\n	r0.xyz *= (GetSky(place) + strength * mix(min(still, moving), t0.w, far)) / (1.0 + strength * t0.w);\n";

@@ -416,10 +416,10 @@ struct Writer
 		Add(m_decorations, OpDecorate, { sampler, Binding, (Id)index });
 		return sampler;
 	}
-	void StartShadows()
+	void AddRows(Id number)
 	{
 		Id count = NewId();
-		Add(m_globals, OpConstant, { Type(OpTypeInt, { 32, 0 }), count, NUM_ROWS });
+		Add(m_globals, OpConstant, { Type(OpTypeInt, { 32, 0 }), count, number });
 		Id array = Type(OpTypeArray, { m_vector[4], count }), block = Type(OpTypeStruct, { array });
 		Add(m_decorations, OpDecorate, { array, ArrayStride, 16 });
 		Add(m_decorations, OpDecorate, { block, Block });
@@ -427,10 +427,14 @@ struct Writer
 		m_shadowBlock = Variable(block, Uniform);
 		Add(m_decorations, OpDecorate, { m_shadowBlock, DescriptorSet, 3 });
 		Add(m_decorations, OpDecorate, { m_shadowBlock, Binding, 1 });
+		m_result.m_numBlocks = 2;
+	}
+	void StartShadows()
+	{
+		AddRows(NUM_ROWS);
 		m_maps = Sampler(SHADOW_SAMPLER, 1, m_mapsType);
 		m_strengths = Sampler(SHADOW_SAMPLER + 1, 0, m_strengthsType);
 		m_result.m_numSamplers = NUM_RECEIVER_SAMPLERS;
-		m_result.m_numBlocks = 2;
 	}
 	Id GetScreenPlace()
 	{
@@ -488,6 +492,20 @@ struct Writer
 		ReadShadows(SHADOWS_PAINTED, Float(1), still, moving, far);
 		still = Single(OpFMul, still, Single(OpFSub, Float(1), far));
 		Relight(Shadow(SUN), Smaller(still, moving), still);
+	}
+	// SHADOWS_EDGES, with OcclusionValues in the block
+	void FadeEdges()
+	{
+		AddRows(4);
+		Id type, depths = Sampler(SHADOW_SAMPLER, 0, type), place = GetScreenPlace(), volume = Shadow(0), scale = Shadow(3);
+		Id at = Value(OpCompositeConstruct, m_vector[2], { Single(OpFMul, Part(place, 0), Part(scale, 2)), Single(OpFMul, Part(place, 1), Part(scale, 3)) });
+		Id depth = Part(Value(OpImageSampleExplicitLod, m_vector[4], { Load(type, depths), at, 2, Float(0) }), 0);
+		Id behind = Single(OpFDiv, Part(volume, 3), Single(OpFSub, depth, Part(volume, 2)));
+		Id share = Single(OpFMul, Single(OpFSub, behind, Single(OpFDiv, Float(1), Part(place, 3))), Part(scale, 1));
+		share = Call(FClamp, m_float, { share, Float(0), Float(1) });
+		Id &color = Register(FILE_TEMP, 0), old = color;
+		color = KeepAlpha(old, Math(OpFMul, old, Repeat(share)));
+		m_result.m_numSamplers = SHADOW_SAMPLER + 1;
 	}
 	void KillUnless(Id passes)
 	{
@@ -576,13 +594,15 @@ SpirvShader WriteSpirvPixelShader(const ShaderCode &code, unsigned int cubes, in
 	for (int i = 0; i < 6; i++)
 		writer.Register(i < 2 ? FILE_INPUT : FILE_TEXTURE, i < 2 ? i : i - 2) = writer.Load(writer.m_vector[4], writer.Interface(writer.m_vector[4], Input, Location, i));
 	Id coordinate = writer.Register(FILE_TEXTURE, 0);
-	if (receiver && receiver != SHADOWS_SOFT)
+	if (receiver && receiver < SHADOWS_EDGES)
 		writer.StartShadows();
 	if (receiver == SHADOWS_LIT)
 		writer.LightSun();
 	writer.WriteBody(code);
 	if (receiver == SHADOWS_SOFT)
 		writer.LeaveHoles();
+	else if (receiver == SHADOWS_EDGES)
+		writer.FadeEdges();
 	else if (receiver == SHADOWS_GROUND)
 		writer.ShadeGround(coordinate);
 	else if (receiver == SHADOWS_PAINTED)

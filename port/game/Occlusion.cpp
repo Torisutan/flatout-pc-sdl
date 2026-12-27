@@ -6,12 +6,14 @@
 #include "TrackObject.h"
 #include "occlusion.h"
 #include "options.h"
+#include "shadows.h"
 
 namespace
 {
 
 const float REACH = 0.9f, STRENGTH = 0.8f, FADE_START = 60.0f, FADE = 40.0f;		// meters but the second
-bool s_drawn;
+const float SMOKE_FADE = 0.5f;
+bool s_drawn, s_fades;
 
 // Drawing empties a list, but its entries are still there
 struct KeptList
@@ -24,11 +26,19 @@ private:
 	KeptList &operator=(const KeptList &);
 };
 
+OcclusionValues GetValues(const ViewVolume &volume)
+{
+	OcclusionValues values = {
+		{ volume.m_right / volume.m_near, volume.m_top / volume.m_near, volume.m_far / (volume.m_far - volume.m_near), volume.m_far * volume.m_near / (volume.m_near - volume.m_far) },
+		{ 0.0f, 0.0f, 0.0f, 0.0f }, { REACH, STRENGTH, FADE_START, 1.0f / FADE }, { 0.0f, 1.0f / SMOKE_FADE, 0.0f, 0.0f } };
+	return values;
+}
+
 }
 
 void PortDrawDepth(SceneRenderer *renderer, CameraView **views, int numViews)
 {
-	s_drawn = GetPortOption(OPTION_OCCLUSION) > 0.0f && g_direct3DDevice->BeginDepthMap();
+	s_drawn = (GetPortOption(OPTION_OCCLUSION) > 0.0f || GetPortOption(OPTION_EDGES) > 0.0f) && g_direct3DDevice->BeginDepthMap();
 	if (!s_drawn)
 		return;
 	static const int layers[] = { 3, 0, 2, 1 };
@@ -54,15 +64,26 @@ void PortDrawDepth(SceneRenderer *renderer, CameraView **views, int numViews)
 
 void PortDrawOcclusion(SceneRenderer *renderer, CameraView **views, int numViews)
 {
-	if (!s_drawn)
+	if (!s_drawn || GetPortOption(OPTION_OCCLUSION) <= 0.0f)
 		return;
 	for (int i = 0; i < numViews; i++)
 	{
 		renderer->SetViewport(i, views[i]);
-		const ViewVolume &volume = views[i]->m_volume;
-		OcclusionValues values = {
-			{ volume.m_right / volume.m_near, volume.m_top / volume.m_near, volume.m_far / (volume.m_far - volume.m_near), volume.m_far * volume.m_near / (volume.m_near - volume.m_far) },
-			{ 0.0f, 0.0f, 0.0f, 0.0f }, { REACH, STRENGTH, FADE_START, 1.0f / FADE }, { 0.0f, 0.0f, 0.0f, 0.0f } };
-		g_direct3DDevice->DrawOcclusion(values);
+		g_direct3DDevice->DrawOcclusion(GetValues(views[i]->m_volume));
 	}
+}
+
+void PortSetDepthView(SceneRenderer *renderer, CameraView *view, int index)
+{
+	s_fades = s_drawn && view && GetPortOption(OPTION_EDGES) > 0.0f;
+	if (!s_fades)
+		return;
+	renderer->SetViewport(index, view);
+	g_direct3DDevice->SetDepthValues(GetValues(view->m_volume));
+}
+
+void PortFadeParticles(bool on)
+{
+	if (s_fades)
+		g_direct3DDevice->SetRenderState(D3DRS_PORT_SHADOWS, on ? SHADOWS_EDGES : SHADOWS_NONE);
 }

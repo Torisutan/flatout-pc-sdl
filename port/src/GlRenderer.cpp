@@ -1136,15 +1136,23 @@ struct GlDevice : Counted<IDirect3DDevice9>
 			UseCull();
 		}
 	}
-	void DrawOcclusion(const OcclusionValues &wanted)
+	void SetDepthValues(const OcclusionValues &wanted)
 	{
+		if (!m_occlusionBuffer)
+			return;
 		FlushDraws();
 		OcclusionValues values = wanted;
 		const float area[4] = { (float)m_viewport.X, (float)m_viewport.Y, (float)m_viewport.Width, (float)m_viewport.Height };
 		memcpy(values.m_area, area, sizeof(area));
 		values.m_scale[0] = (float)(m_target == m_screen ? m_scale : 1);
+		values.m_scale[2] = 1.0f / (values.m_scale[0] * m_depthWidth);
+		values.m_scale[3] = 1.0f / (values.m_scale[0] * m_depthHeight);
 		gl.BindBufferBase(GL_UNIFORM_BUFFER, OCCLUSION_BLOCK, m_occlusionBuffer);
 		gl.BufferData(GL_UNIFORM_BUFFER, sizeof(values), &values, GL_STREAM_DRAW);
+	}
+	void DrawOcclusion(const OcclusionValues &wanted)
+	{
+		SetDepthValues(wanted);
 		gl.BindVertexArray(m_noVertices);
 		gl.Disable(GL_DEPTH_TEST);
 		gl.Disable(GL_CULL_FACE);
@@ -1369,7 +1377,12 @@ struct GlDevice : Counted<IDirect3DDevice9>
 			char name[3] = { 's', (char)('0' + i), 0 };
 			gl.Uniform1i(gl.GetUniformLocation(made, name), i);
 		}
-		if (cubes >= RECEIVER && cubes / RECEIVER != SHADOWS_SOFT)
+		if (cubes / RECEIVER == SHADOWS_EDGES)
+		{
+			gl.Uniform1i(gl.GetUniformLocation(made, "depths"), DEPTH_UNIT);
+			gl.UniformBlockBinding(made, gl.GetUniformBlockIndex(made, "Occlusion"), OCCLUSION_BLOCK);
+		}
+		else if (cubes >= RECEIVER && cubes / RECEIVER != SHADOWS_SOFT)
 		{
 			gl.Uniform1i(gl.GetUniformLocation(made, "shadowMaps"), SHADOW_UNIT);
 			gl.Uniform1i(gl.GetUniformLocation(made, "sunMap"), SUN_UNIT);
@@ -1448,7 +1461,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		m_boundCubes = cubes;
 		if (GetAlphaFunction() != D3DCMP_ALWAYS)
 			cubes |= ALPHA_TEST;
-		if (!m_inShadowMap && m_shadowBuffer)
+		if (!m_inShadowMap && (m_states[D3DRS_PORT_SHADOWS] == SHADOWS_EDGES ? m_occlusionBuffer : m_shadowBuffer))
 			cubes |= m_states[D3DRS_PORT_SHADOWS] * RECEIVER;
 		else if (m_inShadowMap && m_states[D3DRS_PORT_SHADOWS] == SHADOWS_SOFT)
 			cubes = (cubes & ~ALPHA_TEST) | SHADOWS_SOFT * RECEIVER;
