@@ -35,9 +35,40 @@ enum { SPARE_SIZE = 192 << 10 };
 char __attribute__((aligned(64))) s_spare[SPARE_SIZE];
 UINT s_spareUsed;
 
+// Three pictures: one is on the screen until the next blank, one waits for that blank, and the chip draws the third. With two it would draw what can be seen
+enum { NUM_PICTURES = 3 };
+int s_picture;						// the one that is drawn
+int s_shown = NUM_PICTURES - 1;		// the one that was handed to the screen last
+unsigned int s_shownAt[2];			// the number of the blank when the last one and the one before were handed over
+volatile bool s_isPending;			// a whole picture is with the chip and nobody has waited for it
+volatile bool s_isShown;
+void Show()
+{
+	if (s_isShown)
+		return;
+	s_isShown = true;
+	s_shownAt[1] = s_shownAt[0];
+	s_shownAt[0] = sceDisplayGetVcount();
+	s_shown = s_picture;
+	sceDisplaySetFrameBuf((char *)sceGeEdramGetAddr() + s_picture * SCREEN_SIZE, ROW, PSP_DISPLAY_PIXEL_FORMAT_8888, PSP_DISPLAY_SETBUF_NEXTFRAME);
+}
+// From the interrupt when the chip is done with a list
+void ListDone(int)
+{
+	if (s_isPending)
+		Show();
+}
+// The game goes on while the chip draws the rest of a picture. Whatever touches memory that the chip may read, or draws again, comes here first
+void FinishPicture();
+
 // Hands over what is in the list, and waits until it is drawn
 void Flush()
 {
+	if (s_isPending)
+	{
+		FinishPicture();
+		return;
+	}
 	s_spareUsed = 0;
 	unsigned long long start = GetMachineClock();
 	sceGuFinish();
@@ -271,6 +302,27 @@ private:
 } s_pages;
 char PageFile::s_room[ROOM];
 
+void FinishPicture()
+{
+	if (!s_isPending)
+		return;
+	unsigned long long start = GetMachineClock();
+	sceGuSync(GU_SYNC_FINISH, GU_SYNC_WHAT_DONE);
+	Show();
+	s_isPending = false;
+	// The next one goes to where the one before the last was, which is on the screen until there was a blank after the last but one
+	if (sceDisplayGetVcount() == s_shownAt[1])
+		sceDisplayWaitVblankStart();
+	s_picture = (s_picture + 1) % NUM_PICTURES;
+	s_spareUsed = 0;
+	s_pages.PictureDone();
+	PictureDrawn();
+	sceGuStart(GU_DIRECT, s_list);
+	sceGuDrawBuffer(GU_PSM_8888, (void *)(s_picture * SCREEN_SIZE), ROW);
+	s_counts.m_flushes++;
+	s_counts.m_waited += GetMachineClock() - start;
+}
+
 SceUID s_thread = -1;		// the one that draws
 
 template <class T> struct Buffer : MemoryBuffer<T>
@@ -288,6 +340,7 @@ template <class T> struct Buffer : MemoryBuffer<T>
 	{
 		if (m_place != PageFile::NOWHERE)
 			return D3DERR_INVALIDCALL;
+		FinishPicture();
 		if ((flags & D3DLOCK_DISCARD) && m_used)
 		{
 			Flush();		// the chip may still read the old content
@@ -1107,8 +1160,8 @@ struct GeDevice : NullDevice
 		sceGuInit();
 		sceGuStart(GU_DIRECT, s_list);
 		sceGuDrawBuffer(GU_PSM_8888, (void *)0, ROW);
-		sceGuDispBuffer(WIDTH, HEIGHT, (void *)SCREEN_SIZE, ROW);
-		sceGuDepthBuffer((void *)(SCREEN_SIZE * 2), ROW);
+		sceGuDispBuffer(WIDTH, HEIGHT, (void *)(s_shown * SCREEN_SIZE), ROW);
+		sceGuDepthBuffer((void *)(SCREEN_SIZE * NUM_PICTURES), ROW);
 		sceGuOffset(2048 - WIDTH / 2, 2048 - HEIGHT / 2);
 		sceGuDepthRange(0, 65535);
 		sceGuEnable(GU_SCISSOR_TEST);
@@ -1123,9 +1176,11 @@ struct GeDevice : NullDevice
 		sceGuSetMatrix(GU_TEXTURE, &identity);
 		Flush();
 		sceGuDisplay(GU_TRUE);
+		sceGuSetCallback(GU_CALLBACK_FINISH, ListDone);
 	}
 	~GeDevice()
 	{
+		FinishPicture();
 		sceGuFinish();
 		sceGuSync(GU_SYNC_FINISH, GU_SYNC_WHAT_DONE);
 		sceGuTerm();
@@ -1134,10 +1189,10 @@ struct GeDevice : NullDevice
 
 	HRESULT Present(const RECT *, const RECT *, HWND, const RGNDATA *)
 	{
-		Flush();
-		s_pages.PictureDone();
-		PictureDrawn();
-		m_drawn = sceGuSwapBuffers();
+		FinishPicture();		// nothing was drawn since the last one
+		s_isShown = false;
+		s_isPending = true;
+		sceGuFinish();
 		static const bool isWanted = getenv("FLATOUT_STATS") != NULL;
 		Counts &c = s_counts;
 		if (++c.m_pictures == 50)
@@ -1159,7 +1214,7 @@ struct GeDevice : NullDevice
 			return D3DERR_INVALIDCALL;
 		Flush();
 		// Behind 0x40000000 is the same memory without cache
-		const unsigned int *from = (const unsigned int *)((char *)sceGeEdramGetAddr() + (m_drawn ? 0 : SCREEN_SIZE) + 0x40000000);
+		const unsigned int *from = (const unsigned int *)((char *)sceGeEdramGetAddr() + s_shown * SCREEN_SIZE + 0x40000000);
 		for (UINT y = 0; y < desc.Height; y++)
 		{
 			unsigned int *to = (unsigned int *)((char *)locked.pBits + y * locked.Pitch);
@@ -1245,6 +1300,7 @@ struct GeDevice : NullDevice
 	{
 		if (m_target != m_screen)
 			return D3D_OK;
+		FinishPicture();
 		UseViewport();
 		sceGuClearColor(SwapColor(color));
 		sceGuClearDepth((int)(z * 65535.0f));
@@ -1856,6 +1912,7 @@ struct GeDevice : NullDevice
 
 	HRESULT Draw(D3DPRIMITIVETYPE type, int firstVertex, UINT firstIndex, UINT count, bool isIndexed)
 	{
+		FinishPicture();
 		s_counts.m_draws++;
 		if (m_target != m_screen || !m_declaration || !m_vertices || !m_vertexShader || !m_pixelShader || m_vertexShader->m_isSkinned || (isIndexed && !m_indices))
 		{
@@ -2012,13 +2069,12 @@ struct GeDevice : NullDevice
 	IDirect3DBaseTexture9 *m_texture = NULL, *m_second = NULL;
 	UINT m_offset = 0, m_stride = 0;
 	ScePspFMatrix4 m_matrix = {};	// that of the last draw, for the numbers in the buffer
-	void *m_drawn = NULL;		// where the next picture goes, the one before is shown
 };
 }
 
 // When there is no memory left, what was drawn before can be read from the file again
 bool FreeOldSound();	// see SoundData.cpp
-bool FreeOldPiece() { return s_thread >= 0 && sceKernelGetThreadId() == s_thread && (s_pages.DropOldest() || FreeOldSound()); }
+bool FreeOldPiece() { return s_thread >= 0 && sceKernelGetThreadId() == s_thread && (FinishPicture(), s_pages.DropOldest() || FreeOldSound()); }
 
 // The vertices of a part that gets dents, see port/include/pspvertices.h
 void *KeepVertices(IDirect3DVertexBuffer9 *source, DWORD format, UINT offset, const void *vertices, UINT size)
@@ -2033,6 +2089,7 @@ void *KeepVertices(IDirect3DVertexBuffer9 *source, DWORD format, UINT offset, co
 	if (!buffer.m_isShort || !buffer.m_canBeKept || buffer.m_place != PageFile::NOWHERE || (first + count) * shortSize > buffer.m_memory.size())
 		return NULL;
 	char *kept = &buffer.m_memory[first * shortSize];
+	FinishPicture();
 	for (UINT i = 0; i < count; i++)
 		PackVertex(buffer, layout, (const char *)vertices + i * layout.m_size, kept + i * shortSize);
 	buffer.m_isKept = true;

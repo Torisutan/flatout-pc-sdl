@@ -242,6 +242,8 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
   - [x] Leaves and plants get to the chip on a shorter way. With the cutting above, a picture takes 25 to 29 instead of 27 to 33 ms in the emulator, and is the same to the pixel
   - [x] Locks and random numbers no longer look for the running thread by its name: another 1.5 ms less for a picture in the emulator
   - [x] At the edge of the picture, groups of 16 triangles are drawn or left out as a whole: another 1.5 ms less, and the chip gets fewer triangles
+  - [x] The game goes on with the next step while the chip draws the rest of a picture. There are three pictures now: before, the chip drew into the one on the screen
+  - [ ] The chip is still waited for three times within a picture, when the room for leaves and particles is full
   - [ ] `tools/psptest` measures on a real PSP what the emulator does not tell (graphics chip, textures, memory stick, sound hardware). The results decide what comes next
   - [x] The simpler models of the cars are for 5 and 10 m now, with about 6400 and 2900 triangles instead of 12100. 13 percent fewer triangles in a picture
   - [x] Sounds are unpacked with a table, and what is known about a corner of a triangle is kept for the next ones: a tenth less time for the processor in the emulator
