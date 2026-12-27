@@ -13,6 +13,7 @@
 #include "Race.h"
 #include "RenderDevice.h"
 #include "SceneRenderer.h"
+#include "Shader.h"
 #include "TrackNodes.h"
 #include "TrackObject.h"
 #include "VectorTools.h"
@@ -273,6 +274,7 @@ void PortDrawShadowMaps(SceneRenderer *renderer, const CameraView *view)
 	memcpy(s_values.m_camera, view->m_worldMatrix.m, sizeof(s_values.m_camera));
 	s_values.m_volume[0] = view->m_volume.m_right / view->m_volume.m_near;
 	s_values.m_volume[1] = view->m_volume.m_top / view->m_volume.m_near;
+	memcpy(s_values.m_light, &g_unk6C49A0, sizeof(s_values.m_light));
 	s_values.m_viewport[2] = SHADOW_END - SHADOW_FADE;
 	s_values.m_viewport[3] = 1.0f / SHADOW_FADE;
 	s_drawn = true;

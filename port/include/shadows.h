@@ -14,6 +14,7 @@ enum ShadowReceiver
 {
 	SHADOWS_NONE,
 	SHADOWS_GROUND,				// texture 0 is the light map: its alpha says how much of the sun got there, that goes and the new one comes
+	SHADOWS_LIT,				// lit when it is drawn, with the light of the sun in the pixel constant 2: 0.2 of it are always there, as in the original
 	SHADOWS_PAINTED				// the light is in the colours: only what moves takes something of it away, and only where the sun gets to
 };
 
@@ -25,6 +26,7 @@ struct ShadowValues
 	float m_volume[4];							// half of the width and the height that the view sees at a distance of 1, then the viewport in pixels: 1 / width and 1 / height
 	float m_viewport[4];						// its corner in pixels, then the distance from which the shadows go over into the painted ones, and 1 / the length of that
 	float m_sun[4];								// how much brighter it is in the sun than in the shade, where there is no map of that: 0 the same, 1 twice as bright
+	float m_light[4];							// the pixel constant 2 for something wholly in the sun
 };
 
 class CameraView;

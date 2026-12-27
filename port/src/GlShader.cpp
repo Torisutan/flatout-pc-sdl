@@ -160,7 +160,7 @@ std::string WriteScreenVertexShader()
 
 // The place of a pixel comes from where it is on the screen and how deep, so the vertex shaders stay as they are. y goes down as in Direct3D
 static const char *s_shadowFunctions =
-	"layout(std140) uniform Shadows\n{\n	mat4 camera;\n	mat4 toLight[5];\n	vec4 volume;\n	vec4 viewport;\n	vec4 sunlight;\n};\nuniform sampler2DArrayShadow shadowMaps;\nuniform sampler2D sunMap;\n"
+	"layout(std140) uniform Shadows\n{\n	mat4 camera;\n	mat4 toLight[5];\n	vec4 volume;\n	vec4 viewport;\n	vec4 sunlight;\n	vec4 light;\n};\nuniform sampler2DArrayShadow shadowMaps;\nuniform sampler2D sunMap;\n"
 	"float GetSun(vec3 place, int first, int count, float outside)\n{\n"
 	"	for (int i = first; i < first + count; i++)\n	{\n"
 	"		vec3 p = (toLight[i] * vec4(place, 1.0)).xyz;\n"
@@ -185,13 +185,22 @@ std::string WritePixelShader(const ShaderCode &code, unsigned int cubes, bool al
 	if (receiver)
 		text += s_shadowFunctions;
 	text += "void main()\n{\n	vec4 v0 = d0, v1 = d1, t0 = c0t, t1 = c1t, t2 = c2t, t3 = c3t;\n	vec4 r0 = vec4(0.0), r1 = vec4(0.0), pairA, pairB;\n";
-	text += WriteBody(code, cubes);
+	std::string body = WriteBody(code, cubes);
+	if (receiver == SHADOWS_LIT)
+	{
+		text += "	float painted = clamp((pc[2].y / max(light.y, 0.001) - 0.2) / 0.8, 0.0, 1.0);\n";
+		text += s_shadowStart;
+		text += "	vec4 sun = vec4(light.xyz * (0.2 + 0.8 * mix(min(still, moving), painted, far)), pc[2].w);\n";
+		for (size_t at; (at = body.find("pc[2]")) != std::string::npos; )
+			body.replace(at, 5, "sun");
+	}
+	text += body;
 	// The alpha test compares the 8 bits that the picture gets
 	if (alphaTest)
 		text += "	float a = floor(clamp(r0.w, 0.0, 1.0) * 255.0 + 0.5);\n"
 			"	if (alphaFunction != 8 && !(alphaFunction == 5 ? a > alphaReference : alphaFunction == 7 ? a >= alphaReference : alphaFunction == 2 ? a < alphaReference\n"
 			"		: alphaFunction == 4 ? a <= alphaReference : alphaFunction == 3 ? a == alphaReference : alphaFunction == 6 ? a != alphaReference : false))\n		discard;\n";
-	if (receiver)
+	if (receiver && receiver != SHADOWS_LIT)
 		text += std::string("	float painted = ") + (receiver == SHADOWS_GROUND ? "t0.w" : "1.0") + ";\n" + s_shadowStart;
 	if (receiver == SHADOWS_GROUND)
 		text += "	vec3 strength = texture(sunMap, c0t.xy).xyz;\n	r0.xyz *= (1.0 + strength * mix(min(still, moving), t0.w, far)) / (1.0 + strength * t0.w);\n";
