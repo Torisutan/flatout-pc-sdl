@@ -84,6 +84,23 @@ void Matrix::SetFromQuaternion(const Quaternion &q)
 // The original has inline assembly here. The order of the sums is that of its instructions, and a row is stored before the next one is read
 Matrix &Matrix::operator*=(const Matrix &other)
 {
+#ifdef __PSP__
+	// port: the same sums, but the other matrix is only read once
+	if (this != &other)
+	{
+		const float a0 = other.m[0][0], a1 = other.m[0][1], a2 = other.m[0][2], a3 = other.m[0][3], b0 = other.m[1][0], b1 = other.m[1][1], b2 = other.m[1][2], b3 = other.m[1][3];
+		const float c0 = other.m[2][0], c1 = other.m[2][1], c2 = other.m[2][2], c3 = other.m[2][3], d0 = other.m[3][0], d1 = other.m[3][1], d2 = other.m[3][2], d3 = other.m[3][3];
+		for (float *row = m[0], *end = row + 16; row != end; row += 4)
+		{
+			const float x = row[0], y = row[1], z = row[2], w = row[3];
+			row[0] = x * a0 + y * b0 + z * c0 + w * d0;
+			row[1] = x * a1 + y * b1 + z * c1 + w * d1;
+			row[2] = x * a2 + y * b2 + z * c2 + w * d2;
+			row[3] = x * a3 + y * b3 + z * c3 + w * d3;
+		}
+		return *this;
+	}
+#endif
 	for (int i = 0; i < 4; i++)
 	{
 		float x = m[i][0], y = m[i][1], z = m[i][2], w = m[i][3];
@@ -299,6 +316,27 @@ void Matrix::Multiply(const Matrix &other)
 // The original has inline assembly here. The order of the sums is that of its instructions, and a row is stored before the next one is read
 void Matrix::SetProduct(const Matrix &a, const Matrix &b)
 {
+#ifdef __PSP__
+	// port: as above
+	if (this != &b)
+	{
+		const float a0 = b.m[0][0], a1 = b.m[0][1], a2 = b.m[0][2], b0 = b.m[1][0], b1 = b.m[1][1], b2 = b.m[1][2], c0 = b.m[2][0], c1 = b.m[2][1], c2 = b.m[2][2];
+		const float *from = a.m[0];
+		for (float *row = m[0], *end = row + 16; row != end; row += 4, from += 4)
+		{
+			const float x = from[0], y = from[1], z = from[2];
+			row[0] = x * a0 + y * b0 + z * c0;
+			row[1] = x * a1 + y * b1 + z * c1;
+			row[2] = x * a2 + y * b2 + z * c2;
+			row[3] = 0.0f;
+		}
+		m[3][0] += b.m[3][0];
+		m[3][1] += b.m[3][1];
+		m[3][2] += b.m[3][2];
+		m[3][3] = 1.0f;
+		return;
+	}
+#endif
 	for (int i = 0; i < 4; i++)
 	{
 		float x = a.m[i][0], y = a.m[i][1], z = a.m[i][2];

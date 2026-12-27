@@ -52,10 +52,15 @@ int g_unk6C5074;
 int g_worldIsIdentity = 1;
 Vector4 g_light[2];
 Matrix g_identity;
-Matrix g_worldMatrix;
+#ifdef __PSP__
+#define FOR_VECTORS __attribute__((aligned(16)))	// port: the vector unit reads them
+#else
+#define FOR_VECTORS
+#endif
+Matrix g_worldMatrix FOR_VECTORS;
 Matrix g_unk6C5130;
-Matrix g_unk6C5170;
-Matrix g_projection;
+Matrix g_unk6C5170 FOR_VECTORS;
+Matrix g_projection FOR_VECTORS;
 float g_unk6BFD7C;
 float g_projection32;
 float g_projection22;
@@ -1317,6 +1322,34 @@ void Shader::SetTransform()
 	{
 		g_transformChanged = 0;
 		g_unk6C5074 = 0;
+#ifdef __PSP__
+		// port: the same on the vector unit. The columns of M000, M100 and M200 are the rows of the three matrices, the rows of a result are the constants
+		float __attribute__((aligned(16))) constants[10][4];
+		__asm__ volatile (
+			"lv.q	C000, 0(%1)\n"
+			"lv.q	C010, 16(%1)\n"
+			"lv.q	C020, 32(%1)\n"
+			"lv.q	C030, 48(%1)\n"
+			"lv.q	C100, 0(%2)\n"
+			"lv.q	C110, 16(%2)\n"
+			"lv.q	C120, 32(%2)\n"
+			"lv.q	C130, 48(%2)\n"
+			"lv.q	C200, 0(%3)\n"
+			"lv.q	C210, 16(%3)\n"
+			"lv.q	C220, 32(%3)\n"
+			"lv.q	C230, 48(%3)\n"
+			"vmmul.q	M300, M100, M000\n"
+			"vmmul.q	M400, M200, M300\n"
+			"sv.q	R400, 0(%0)\n"
+			"sv.q	R401, 16(%0)\n"
+			"sv.q	R402, 32(%0)\n"
+			"sv.q	R403, 48(%0)\n"
+			"sv.q	R000, 64(%0)\n"
+			"sv.q	R001, 80(%0)\n"
+			"sv.q	R002, 96(%0)\n"
+			"sv.q	R003, 112(%0)\n"
+			: : "r"(constants), "r"(&g_worldMatrix), "r"(&g_unk6C5170), "r"(&g_projection) : "memory");
+#else
 		float constants[10][4];
 		Matrix &screen = *(Matrix *)constants;
 		screen.SetProduct(g_worldMatrix, g_unk6C5170);
@@ -1338,6 +1371,7 @@ void Shader::SetTransform()
 		constants[7][1] = g_worldMatrix.m[1][3];
 		constants[7][2] = g_worldMatrix.m[2][3];
 		constants[7][3] = g_worldMatrix.m[3][3];
+#endif
 		constants[8][0] = g_unk6C5130.m[3][0];
 		constants[8][1] = g_unk6C5130.m[3][1];
 		constants[8][2] = g_unk6C5130.m[3][2];

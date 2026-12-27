@@ -552,6 +552,109 @@ struct Frustum
 		return true;
 	}
 
+#ifdef __PSP__
+	// port: the same tests on the vector unit, for all planes at once. Only for what is drawn, the simulation does not ask here. Nothing else may use the
+	// unit after LoadPlanes. M000, C100, C110: the planes, M200, C300, C310: those with positive numbers
+	void LoadPlanes() const
+	{
+		float __attribute__((aligned(16))) planes[12][4];
+		for (int i = 0; i < 12; i++)
+		{
+			const Plane &plane = i < 6 ? m_planes[i] : m_absolutePlanes[i - 6];
+			planes[i][0] = plane.m_normal.x;
+			planes[i][1] = plane.m_normal.y;
+			planes[i][2] = plane.m_normal.z;
+			planes[i][3] = i < 6 ? plane.m_distance : 0.0f;
+		}
+		__asm__ volatile (
+			"lv.q	C000, 0(%0)\n"
+			"lv.q	C010, 16(%0)\n"
+			"lv.q	C020, 32(%0)\n"
+			"lv.q	C030, 48(%0)\n"
+			"lv.q	C100, 64(%0)\n"
+			"lv.q	C110, 80(%0)\n"
+			"lv.q	C200, 96(%0)\n"
+			"lv.q	C210, 112(%0)\n"
+			"lv.q	C220, 128(%0)\n"
+			"lv.q	C230, 144(%0)\n"
+			"lv.q	C300, 160(%0)\n"
+			"lv.q	C310, 176(%0)\n"
+			"vone.s	S403\n"
+			"vzero.s	S413\n"
+			: : "r"(planes), "m"(planes));
+	}
+	static unsigned int ReadCrossed(unsigned int planes)
+	{
+		// The planes that are not farther away than the size have a positive number
+		int sides, fifth, sixth;
+		__asm__ volatile (
+			"vi2c.q	S530, C510\n"
+			"mfv	%1, S520\n"
+			"mfv	%2, S521\n"
+			"mfv	%0, S530\n"
+			: "=r"(sides), "=r"(fifth), "=r"(sixth));
+		const unsigned int far = (sides >> 7 & 1) | (sides >> 14 & 2) | (sides >> 21 & 4) | (sides >> 28 & 8) | (fifth >> 27 & 16) | (sixth >> 26 & 32);
+		return planes & ~far;
+	}
+	static __forceinline bool TestLoadedBox(const Vector3 &center, const Vector3 &halfSize, unsigned int planes, unsigned int &crossed)
+	{
+		float least;
+		__asm__ volatile (
+			"lv.s	S400, 0(%1)\n"
+			"lv.s	S401, 4(%1)\n"
+			"lv.s	S402, 8(%1)\n"
+			"lv.s	S410, 0(%2)\n"
+			"lv.s	S411, 4(%2)\n"
+			"lv.s	S412, 8(%2)\n"
+			"vtfm4.q	C420, M000, C400\n"
+			"vtfm4.q	C430, M200, C410\n"
+			"vdot.q	S500, C100, C400\n"
+			"vdot.q	S501, C110, C400\n"
+			"vdot.q	S502, C300, C410\n"
+			"vdot.q	S503, C310, C410\n"
+			"vadd.q	C510, C420, C430\n"
+			"vadd.p	C520, C500, C502\n"
+			"vmin.p	C510, C510, C512\n"
+			"vmin.p	C510, C510, C520\n"
+			"vmin.s	S510, S510, S511\n"
+			"mfv	%0, S510\n"
+			"vsub.q	C510, C430, C420\n"
+			"vsub.p	C520, C502, C500\n"
+			: "=r"(least) : "r"(&center), "r"(&halfSize), "m"(center), "m"(halfSize));
+		if (least < 0.0f)
+			return false;
+		crossed = ReadCrossed(planes);
+		return true;
+	}
+	// distance: from the first plane
+	static __forceinline bool TestLoadedSphere(const Vector3 &center, float radius, unsigned int planes, unsigned int &crossed, float &distance)
+	{
+		float least;
+		__asm__ volatile (
+			"lv.s	S400, 0(%2)\n"
+			"lv.s	S401, 4(%2)\n"
+			"lv.s	S402, 8(%2)\n"
+			"mtv	%3, S500\n"
+			"vtfm4.q	C420, M000, C400\n"
+			"vdot.q	S502, C100, C400\n"
+			"vdot.q	S503, C110, C400\n"
+			"vadd.q	C510, C420, C500[x,x,x,x]\n"
+			"vadd.p	C520, C502, C500[x,x]\n"
+			"mfv	%1, S420\n"
+			"vmin.p	C510, C510, C512\n"
+			"vmin.p	C510, C510, C520\n"
+			"vmin.s	S510, S510, S511\n"
+			"mfv	%0, S510\n"
+			"vsub.q	C510, C500[x,x,x,x], C420\n"
+			"vsub.p	C520, C500[x,x], C502\n"
+			: "=&r"(least), "=&r"(distance) : "r"(&center), "r"(radius), "m"(center));
+		if (least < 0.0f)
+			return false;
+		crossed = ReadCrossed(planes);
+		return true;
+	}
+#endif
+
 	Plane m_planes[6];			// +0x00
 	Plane m_absolutePlanes[6];	// +0x60, the same with positive numbers
 };

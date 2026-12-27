@@ -103,6 +103,9 @@ Skeleton::~Skeleton()
 // name: inferred - places all bones as one frame of the animation has them; the mode says what the position means
 void Skeleton::Animate(int mode, const Dummy *node, float position, Matrix *matrices)
 {
+#ifdef __PSP__
+	return;		// port: only drivers and wipers have bones, and the renderer does not draw them
+#endif
 	unsigned int frame = 0;
 	unsigned int count = m_endFrame - m_firstFrame;
 	switch (mode)

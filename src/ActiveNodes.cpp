@@ -11,6 +11,12 @@
 void ForgetNodes();		// see SectorTree.cpp
 #endif
 
+#ifdef __PSP__
+#define TEST_BOX Frustum::TestLoadedBox		// port: see Frustum::LoadPlanes
+#else
+#define TEST_BOX m_frustum.TestBox
+#endif
+
 VisibleSector **g_visibleSectors;
 
 // FUNCTION: FLATOUT 0x004c0d70
@@ -190,6 +196,9 @@ void ActiveNodes::FindVisibleSectors()
 	static Entry stack[8192];		// port: 1024 and 2048 on the stack in the original, for a longer view
 	static Leaf leaves[16384];
 #endif
+#ifdef __PSP__
+	m_frustum.LoadPlanes();		// port
+#endif
 	Leaf *leaf = leaves;
 	Entry *top = stack;
 	Leaf *end = leaves;
@@ -202,7 +211,7 @@ void ActiveNodes::FindVisibleSectors()
 		SectorGroup *group = entry->m_group;
 		unsigned int planes = entry->m_planes;
 		unsigned int crossed;
-		if (m_frustum.TestBox(group->m_center, group->m_halfSize, planes, crossed))
+		if (TEST_BOX(group->m_center, group->m_halfSize, planes, crossed))
 		{
 			if (group->m_numSectors)
 			{
@@ -234,7 +243,7 @@ void ActiveNodes::FindVisibleSectors()
 			if (IsSectorOn(box->m_index) || g_drawsShadowMap)	// port: what the camera cannot see throws shadows too
 			{
 				unsigned int crossed;
-				if (m_frustum.TestBox(box->m_center, box->m_halfSize, planes, crossed))
+				if (TEST_BOX(box->m_center, box->m_halfSize, planes, crossed))
 				{
 					VisibleSector *&visible = *g_visibleSectors;
 					visible->m_sector = box->m_sector;
@@ -269,6 +278,9 @@ void ActiveNodes::FindVisibleInTree(const CameraView *view, VisibleSector **list
 	g_visibleSectors = list;
 	Vector3 boxMin = m_plantTree.m_min;
 	Vector3 boxMax = m_plantTree.m_max;
+#ifdef __PSP__
+	m_frustum.LoadPlanes();		// port
+#endif
 	FindVisible(boxMin, boxMax, 1, ALL_PLANES);
 }
 
@@ -285,7 +297,7 @@ void ActiveNodes::FindVisible(const Vector3 &boxMin, const Vector3 &boxMax, int 
 		SectorBox *box = &m_plantTree.m_boxes[bits / 32];		// port: the file counts bytes, 32 for each box
 		if (!IsSectorOn(box->m_index))
 			return;
-		if (!m_frustum.TestBox(box->m_center, box->m_halfSize, planes, crossed))
+		if (!TEST_BOX(box->m_center, box->m_halfSize, planes, crossed))
 			return;
 		Sector *sector = box->m_sector;
 		float distance = m_frustum.m_planes[0].GetDistance(box->m_center);
@@ -302,7 +314,7 @@ void ActiveNodes::FindVisible(const Vector3 &boxMin, const Vector3 &boxMax, int 
 		Vector3 halfSize = boxMax - boxMin;
 		halfSize *= 0.5f;
 		Vector3 center = boxMin + halfSize;
-		if (!m_frustum.TestBox(center, halfSize, planes, crossed))
+		if (!TEST_BOX(center, halfSize, planes, crossed))
 			return;
 	}
 
@@ -382,6 +394,9 @@ void ActiveNodes::FindVisibleNodes(float distanceScale)
 #endif
 
 	m_list.UpdateBoxes();
+#ifdef __PSP__
+	m_frustum.LoadPlanes();		// port
+#endif
 	const VisibleLeaf *leaf = leaves;
 	VisibleBox *top = boxes;
 	top->m_box = m_list.m_boxes;
@@ -400,7 +415,7 @@ void ActiveNodes::FindVisibleNodes(float distanceScale)
 			if (nodes)
 			{
 				unsigned int crossed;
-				if (m_frustum.TestBox(box->m_center, box->m_halfSize, planes, crossed))
+				if (TEST_BOX(box->m_center, box->m_halfSize, planes, crossed))
 				{
 					leavesEnd->m_places = (const NodePlace *)nodes;
 					leavesEnd->m_planes = crossed;
@@ -411,7 +426,7 @@ void ActiveNodes::FindVisibleNodes(float distanceScale)
 		else
 		{
 			unsigned int crossed;
-			if (m_frustum.TestBox(box->m_center, box->m_halfSize, planes, crossed))
+			if (TEST_BOX(box->m_center, box->m_halfSize, planes, crossed))
 			{
 				const NodeBox *children = (const NodeBox *)(nodes & ~(uintptr_t)3);
 				entry[0].m_box = &children[3];
@@ -436,8 +451,13 @@ void ActiveNodes::FindVisibleNodes(float distanceScale)
 		do
 		{
 			unsigned int crossed;
+#ifdef __PSP__
+			float distance;		// port
+			if (Frustum::TestLoadedSphere(place->m_center, place->m_radius, planes, crossed, distance) && distance - g_shadowMapDepth < distanceScale * place->m_maxDistance)
+#else
 			if (m_frustum.TestSphere(place->m_center, place->m_radius, planes, crossed)
 				&& m_frustum.m_planes[0].GetDistance(place->m_center) - g_shadowMapDepth < distanceScale * place->m_maxDistance)	// port: g_shadowMapDepth
+#endif
 			{
 				VisibleSector *&visible = *g_visibleSectors;
 				visible->m_node = place->m_node;
