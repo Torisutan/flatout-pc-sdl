@@ -32,7 +32,10 @@ for size in 16 32 128 256 512; do
 	rsvg-convert -w $((size * 2)) -h $((size * 2)) "$SOURCE/port/linux/flatout-sdl.svg" -o flatout-sdl.iconset/icon_${size}x$size@2x.png
 done
 iconutil -c icns -o "$APP/Contents/Resources/flatout-sdl.icns" flatout-sdl.iconset
-cp "$SOURCE/LICENSE" "$SOURCE/THIRD_PARTY.md" "$SOURCE/recomplauncher.json" "$NAME/"
+cp "$SOURCE/LICENSE" "$SOURCE/THIRD_PARTY.md" "$NAME/"
+# RecompLauncher wants the exact name of the AppImage in the release, with the version
+sed "s/flatout-sdl-linux-x64\.AppImage/flatout-sdl-$VERSION-linux-x64.AppImage/" "$SOURCE/recomplauncher.json" > "$NAME/recomplauncher.json"
+grep -q "\"flatout-sdl-$VERSION-linux-x64.AppImage\"" "$NAME/recomplauncher.json"
 cp "$SOURCE/docs/PLAYERS.md" "$NAME/README.md"
 cp "SDL3-$SDL_VERSION/LICENSE.txt" "$NAME/licenses/SDL3.txt"
 cp "$SOURCE/third_party/lua-5.0.2/COPYRIGHT" "$NAME/licenses/Lua.txt"
@@ -40,9 +43,10 @@ cp "$SOURCE/third_party/zlib-1.1.4/README" "$NAME/licenses/zlib.txt"
 cat "$SOURCE/third_party/theora/COPYING" "$SOURCE/third_party/theora/LICENSE" > "$NAME/licenses/theora.txt"
 codesign --force --sign - "$APP"
 codesign --verify --strict --verbose=2 "$APP"
-rm -f "$OUTPUT/$NAME.zip" "$OUTPUT/$NAME.dSYM.zip"
+rm -f "$OUTPUT/$NAME.zip" "$OUTPUT/$NAME.debug.zip"
 ditto -c -k --keepParent "$NAME" "$OUTPUT/$NAME.zip"
-ditto -c -k --keepParent "$NAME.dSYM" "$OUTPUT/$NAME.dSYM.zip"
+# RecompLauncher takes a file for the game unless its name has "debug" in it
+ditto -c -k --keepParent "$NAME.dSYM" "$OUTPUT/$NAME.debug.zip"
 
 echo "== what the program needs from the system"
 PROGRAM="$APP/Contents/MacOS/flatout-sdl"

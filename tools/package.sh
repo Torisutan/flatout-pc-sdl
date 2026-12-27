@@ -28,7 +28,10 @@ NAME=flatout-sdl-$VERSION-linux-$ARCH
 rm -rf "$NAME"; mkdir "$NAME"
 objcopy --only-keep-debug flatout/flatout "$NAME.debug"
 strip -o "$NAME/flatout-sdl" flatout/flatout
-cp "$SOURCE"/LICENSE "$SOURCE"/THIRD_PARTY.md "$SOURCE"/recomplauncher.json "$NAME/"
+cp "$SOURCE"/LICENSE "$SOURCE"/THIRD_PARTY.md "$NAME/"
+# RecompLauncher wants the exact name of the AppImage in the release, with the version
+sed "s/flatout-sdl-linux-x64\.AppImage/flatout-sdl-$VERSION-linux-$ARCH.AppImage/" "$SOURCE/recomplauncher.json" > "$NAME/recomplauncher.json"
+grep -q "\"flatout-sdl-$VERSION-linux-$ARCH.AppImage\"" "$NAME/recomplauncher.json"
 cp "$SOURCE/docs/PLAYERS.md" "$NAME/README.md"
 mkdir "$NAME/licenses"
 cp "SDL3-$SDL_VERSION/LICENSE.txt" "$NAME/licenses/SDL3.txt"
@@ -51,7 +54,7 @@ cp "$NAME/flatout-sdl" AppDir/usr/bin/
 cp -r "$NAME"/LICENSE "$NAME"/THIRD_PARTY.md "$NAME"/README.md "$NAME"/licenses AppDir/usr/share/doc/flatout-sdl/
 echo "The start of the AppImage is https://github.com/AppImage/type2-runtime, release 20251108, under the MIT License. It contains libfuse (LGPL 2.1), squashfuse (BSD), zlib and zstd (BSD), musl (MIT)." \
 	> AppDir/usr/share/doc/flatout-sdl/licenses/AppImage.txt
-cp "$SOURCE"/recomplauncher.json "$SOURCE"/port/linux/flatout-sdl.desktop "$SOURCE"/port/linux/flatout-sdl.svg AppDir/
+cp "$NAME"/recomplauncher.json "$SOURCE"/port/linux/flatout-sdl.desktop "$SOURCE"/port/linux/flatout-sdl.svg AppDir/
 ln -s flatout-sdl.svg AppDir/.DirIcon
 ln -s usr/bin/flatout-sdl AppDir/AppRun
 mksquashfs AppDir appdir.squashfs -root-owned -noappend -comp zstd -quiet > /dev/null
