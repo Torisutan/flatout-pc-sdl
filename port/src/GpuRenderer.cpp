@@ -11,6 +11,7 @@
 #include "Pictures.h"
 #include "Resources.h"
 #include "SpirvShader.h"
+#include "Surfaces.h"
 #include "occlusion.h"
 #include "OcclusionShaders.h"
 #include "glow.h"
@@ -704,7 +705,8 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 		m_scale = max(width, height) * GetScreenScale() <= 16384 ? GetScreenScale() : 1;		// every card with Vulkan of today has that size
 		s_relief = GetPortOption(OPTION_RELIEF) > 0.0f;
 		s_materials = GetPortOption(OPTION_MATERIALS) > 0.0f;
-		m_wide = GetPortOption(OPTION_GLOW) > 0.0f && SDL_GPUTextureSupportsFormat(s_gpu, GetColorFormat(true), SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER);
+		m_wide = (GetPortOption(OPTION_LIGHT) > 0.0f || GetPortOption(OPTION_GLOW) > 0.0f) && SDL_GPUTextureSupportsFormat(s_gpu, GetColorFormat(true), SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER);
+		g_linearLight = m_wide && GetPortOption(OPTION_LIGHT) > 0.0f;
 		SDL_GPUSampleCount samples = GetSamples((D3DMULTISAMPLE_TYPE)LimitSamples(m_parameters.MultiSampleType, width * m_scale, height * m_scale));
 		m_screen = new GpuSurface(width, height, m_parameters.BackBufferFormat, D3DUSAGE_RENDERTARGET, samples, m_scale, m_wide);
 		GpuSurface *depth = new GpuSurface(width, height, m_parameters.AutoDepthStencilFormat, D3DUSAGE_DEPTHSTENCIL, samples, m_scale);
@@ -1029,6 +1031,7 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 		view.Width *= m_scale;
 		view.Height *= m_scale;
 		GlowValues values = wanted;
+		values.m_look[3] = g_linearLight;
 		values.m_area[0] = (float)view.X / width;
 		values.m_area[1] = (float)view.Y / height;
 		values.m_area[2] = (float)(view.X + view.Width) / width;

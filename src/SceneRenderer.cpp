@@ -447,7 +447,11 @@ void SceneRenderer::DrawRace(CameraView **views, int drawArrows, const float *fo
 	device->ResetWorldMatrix();
 	for (i = 0; i < numViewports; i++)	// port
 	{
-		static const GlowValues glow = { { 0.0f, 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f, 0.0f }, { 0.9f, 0.6f, 0.9f, 0.0f } };
+		GlowValues glow = { { 0.0f, 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f, 0.0f }, { 0.9f, 0.6f, 0.9f, 0.0f } };
+		if (GetPortOption(OPTION_GLOW) <= 0.0f)
+			glow.m_look[1] = 0.0f;		// only for OPTION_LIGHT
+		if (GetPortOption(OPTION_LIGHT) > 0.0f)
+			glow.m_look[0] = 1.5f;		// shine glows, white in the sun does not
 		SetViewport(i, views[i]);
 		g_direct3DDevice->DrawGlow(glow);
 	}

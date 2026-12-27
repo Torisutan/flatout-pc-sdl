@@ -12,7 +12,7 @@ struct SurfaceSettings
 {
 	int m_glare, m_hasBumps, m_shines;
 	float m_bumps, m_shift, m_roughness, m_reflectance, m_edge, m_mirror;
-	int m_doubled;
+	int m_doubled, m_linear;
 	int m_alphaFunction;		// these two only for Vulkan, OpenGL has them as uniforms
 	float m_alphaReference;
 };
@@ -23,6 +23,7 @@ struct Surface
 	bool m_hasHoles;	// the alpha test, never together with the first
 	SurfaceSettings m_settings;
 };
+extern bool g_linearLight;	// OPTION_LIGHT when the window opened
 // False: the translated shader is needed. The arguments are those of WritePixelShader
 bool FindSurface(const ShaderCode &code, unsigned int cubes, bool alphaTest, int receiver, bool relief, int material, bool mirror, Surface &surface);
 std::string WriteSurfaceShader(const Surface &surface);

@@ -12,8 +12,9 @@ layout(constant_id = 6) const float REFLECTANCE = 0.0;
 layout(constant_id = 7) const float EDGE = 0.0;
 layout(constant_id = 8) const float MIRROR = 0.0;
 layout(constant_id = 9) const int DOUBLED = 0;			// the light may be twice as bright as white
-layout(constant_id = 10) const int alphaFunction = 8;	// D3DCMPFUNC
-layout(constant_id = 11) const float alphaReference = 0.0;
+layout(constant_id = 10) const int LINEAR = 0;			// light is added up as light and not as the numbers of a picture, and may be brighter than white
+layout(constant_id = 11) const int alphaFunction = 8;	// D3DCMPFUNC
+layout(constant_id = 12) const float alphaReference = 0.0;
 #define FROM(number) layout(location = number) in
 #define TEXTURE(number) layout(set = 2, binding = number) uniform
 #define BLOCK(number) layout(std140, set = 3, binding = number) uniform
@@ -32,7 +33,7 @@ uniform vec4 pc[8];
 uniform int alphaFunction;
 uniform float alphaReference;
 #endif
-const float BUMPS_END = 60.0, MOST_SHINE = 8.0, MIRROR_BLUR = 5.0, PAINT_BLUR = 4.0, PAINT_COAT = 0.05;
+const float BUMPS_END = 60.0, MOST_SHINE = 8.0, MIRROR_BLUR = 5.0, PAINT_BLUR = 4.0, PAINT_COAT = 0.05, SUN_BOOST = 1.3;
 
 FROM(0) vec4 d0;
 FROM(2) vec4 c0t;
@@ -84,6 +85,20 @@ float GetOrder()
 	p = mod(p, 2.0);
 	return (4.0 * (2.0 * abs(p.x - p.y) + p.y) + 2.0 * abs(q.x - q.y) + q.y + 0.5) / 16.0;
 }
+
+// ---- Light (LINEAR). To multiply is the same in the numbers of a picture and in light, but for a constant that is in the light of the game already. To add is not ----
+vec3 ToLight(vec3 numbers) { return pow(max(numbers, 0.0), vec3(2.2)); }
+vec3 ToNumbers(vec3 light) { return pow(max(light, 0.0), vec3(1.0 / 2.2)); }
+// lit: with the light of the painters. strength: how much brighter the sun makes it, less one. painted, sunlit: how much sun it had and gets
+vec3 ChangeSun(vec3 lit, vec3 strength, float painted, float sunlit, float sun, float sky)
+{
+	if (LINEAR == 0)
+		return lit * ((sky + strength * sun * sunlit) / (1.0 + strength * painted));
+	strength = ToLight(1.0 + strength) - 1.0;
+	return lit * ToNumbers((pow(sky, 2.2) + strength * (SUN_BOOST * pow(sun, 2.2) * sunlit)) / (1.0 + strength * painted));
+}
+// The numbers of the game stop at white. A sign in the sun is a little brighter than that at most, otherwise it would glow as a lamp does
+vec3 Limit(vec3 lit) { return LINEAR != 0 ? min(lit, 0.75 + 0.25 * lit) : clamp(lit, 0.0, 1.0); }
 
 // ---- Shadows. y goes down in the maps ----
 #ifdef VULKAN
@@ -201,12 +216,14 @@ vec3 AddShine(vec3 lit, vec3 normal, vec3 view, float sunlit)
 	float a2 = ROUGHNESS * ROUGHNESS * ROUGHNESS * ROUGHNESS, straight = max(dot(normal, between), 0.0), low = max(dot(view, between), 0.0);
 	float spread = straight * straight * (a2 - 1.0) + 1.0;
 	float shine = a2 / (spread * spread * max(low * low, 0.1) * (ROUGHNESS * 4.0 + 2.0)) * (REFLECTANCE + EDGE * pow(1.0 - low, 5.0));
-	lit += light.xyz * (min(shine, MOST_SHINE) * max(dot(normal, toSun), 0.0) * sunlit);
+	lit = LINEAR != 0 ? ToLight(lit) : lit;
+	lit += (LINEAR != 0 ? ToLight(light.xyz) * SUN_BOOST : light.xyz) * (min(shine, MOST_SHINE) * max(dot(normal, toSun), 0.0) * sunlit);
 #ifdef MIRRORS
 	float edge = pow(1.0 - clamp(dot(normal, view), 0.0, 1.0), 5.0);
-	lit = mix(lit, textureLod(surroundings, reflect(-view, normal), ROUGHNESS * MIRROR_BLUR).xyz, (REFLECTANCE + EDGE * edge) * MIRROR);
+	vec3 seen = textureLod(surroundings, reflect(-view, normal), ROUGHNESS * MIRROR_BLUR).xyz;
+	lit = mix(lit, LINEAR != 0 ? ToLight(seen) : seen, (REFLECTANCE + EDGE * edge) * MIRROR);
 #endif
-	return lit;
+	return LINEAR != 0 ? ToNumbers(lit) : lit;
 }
 
 // Without them the surface is flat, and nothing asks for the directions
@@ -225,11 +242,11 @@ void main()
 		bumps = GetBumps(s1, at, here);
 	vec4 painted = texture(s0, c0t.xy), lit = painted * texture(s1, at);
 	if (GLARE != 0)
-		lit.xyz = clamp(d0.xyz * lit.w + lit.xyz, 0.0, 1.0);
+		lit.xyz = Limit(d0.xyz * lit.w + lit.xyz);
 	float still = GetSun(here.m_place, 0, 3, painted.w), moving = GetMovingSun(here.m_place);
 	float sunlit = mix(min(still, moving), painted.w, here.m_far);
 	vec3 strength = textureLod(sunMap, c0t.xy, 0.0).xyz;
-	lit.xyz *= (GetSky(here.m_place) * bumps.m_sky + strength * bumps.m_sun * sunlit) / (1.0 + strength * painted.w);
+	lit.xyz = ChangeSun(lit.xyz, strength, painted.w, sunlit, bumps.m_sun, GetSky(here.m_place) * bumps.m_sky);
 	if (SHINES != 0)
 		lit.xyz = AddShine(lit.xyz, bumps.m_rough, bumps.m_view, sunlit);
 	color = Finish(lit);
@@ -245,10 +262,10 @@ void main()
 	vec2 at = c0t.xy;
 	if (HAS_BUMPS != 0)
 		bumps = GetBumps(s0, at, here);
-	vec4 seen = texture(s0, at), lit = vec4(clamp((seen.xyz * d0.xyz) * 2.0, 0.0, 1.0), seen.w * d0.w);
+	vec4 seen = texture(s0, at), lit = vec4(Limit((seen.xyz * d0.xyz) * 2.0), seen.w * d0.w);
 	float still = GetSun(here.m_place, 0, 3, 1.0), moving = GetSun(here.m_place, 3, 2, 1.0), sunlit = mix(min(still, moving), 1.0, here.m_far);
 	still *= 1.0 - here.m_far;
-	lit.xyz *= (GetSky(here.m_place) * bumps.m_sky + sunlight.xyz * bumps.m_sun * min(still, moving)) / (1.0 + sunlight.xyz * still);
+	lit.xyz = ChangeSun(lit.xyz, sunlight.xyz, still, min(still, moving), bumps.m_sun, GetSky(here.m_place) * bumps.m_sky);
 	if (SHINES != 0)
 		lit.xyz = AddShine(lit.xyz, bumps.m_rough, bumps.m_view, sunlit);
 	color = Finish(lit);
@@ -261,6 +278,14 @@ float GetSunOnThing(Pixel here)
 {
 	float painted = clamp((pc[2].y / max(light.y, 0.001) - 0.2) / 0.8, 0.0, 1.0);
 	return mix(min(GetSun(here.m_place, 0, 3, painted), GetMovingSun(here.m_place)), painted, here.m_far);
+}
+// The light on it, from that of the sky and the whole sun. In the shade 0.2 of the sun are left
+vec3 GetThingLight(vec3 sky, vec3 sun, float sunlit)
+{
+	if (LINEAR == 0)
+		return sun * (0.2 + 0.8 * sunlit) + sky;
+	vec3 shade = ToLight(sky + sun * 0.2);
+	return ToNumbers(shade + (ToLight(sky + sun) - shade) * (sunlit * SUN_BOOST));
 }
 // Vulkan always mixes the pixels at the edges of a cube with those of the next side, Direct3D 9 never. So nothing is read closer to an edge than half a pixel
 vec3 StayOnSide(samplerCube picture, vec3 at)
@@ -290,8 +315,8 @@ void main()
 #endif
 	Pixel here = GetPixel();
 	float sunlit = GetSunOnThing(here);
-	vec3 sun = light.xyz * (0.2 + 0.8 * sunlit);
-	vec4 lit = vec4(DOUBLED != 0 ? clamp(((facing * sun + d0.xyz) * 0.5 * seen.xyz) * 2.0, 0.0, 1.0) : clamp(facing * sun + d0.xyz, 0.0, 1.0) * seen.xyz, seen.w);
+	vec3 all = GetThingLight(d0.xyz, facing * light.xyz, sunlit);
+	vec4 lit = vec4(DOUBLED != 0 ? Limit((all * 0.5 * seen.xyz) * 2.0) : Limit(all) * seen.xyz, seen.w);
 	if (SHINES != 0)
 		lit.xyz = AddShine(lit.xyz, normalize(c1t.xyz), normalize(camera[3].xyz - here.m_place), sunlit);
 	color = Finish(lit);
@@ -314,8 +339,18 @@ void main()
 	vec4 fresh = texture(s0, c0t.xy), damaged = texture(s2, c2t.xy), seen = d1.w * (damaged - fresh) + fresh;
 	vec4 mirrored = SHINES != 0 ? GetPaint(clamp(fresh.w, 0.0, 1.0), c1t.xyz) : texture(s1, StayOnSide(s1, c1t.xyz));
 	float facing = texture(s3, StayOnSide(s3, c3t.xyz)).w;
-	vec3 sun = light.xyz * (0.2 + 0.8 * GetSunOnThing(GetPixel()));
-	vec3 lit = clamp((seen.xyz * ((facing * sun + d0.xyz) * 0.5) + sun * (seen.w * mirrored.w) * 0.5) * 2.0, 0.0, 1.0);
-	color = Finish(vec4(clamp(seen.w * d0.w, 0.0, 1.0) * (mirrored.xyz - lit) + lit, seen.w));
+	float sunlit = GetSunOnThing(GetPixel()), mirrors = clamp(seen.w * d0.w, 0.0, 1.0);
+	vec3 sun = light.xyz * (0.2 + 0.8 * sunlit), all = GetThingLight(d0.xyz, facing * light.xyz, sunlit), lit;
+	if (LINEAR != 0)
+	{
+		lit = ToLight(Limit(seen.xyz * all)) + min(ToLight(sun * (seen.w * mirrored.w)), vec3(MOST_SHINE));		// wide, so it would make dark paint milky as light
+		lit = ToNumbers(mix(lit, ToLight(mirrored.xyz), mirrors));
+	}
+	else
+	{
+		lit = clamp((seen.xyz * (all * 0.5) + sun * (seen.w * mirrored.w) * 0.5) * 2.0, 0.0, 1.0);
+		lit = mirrors * (mirrored.xyz - lit) + lit;
+	}
+	color = Finish(vec4(lit, seen.w));
 }
 #endif

@@ -32,15 +32,16 @@ const std::vector<Row> s_settings =
 	{ MORE, MORE, BUTTON, 362 }, { 1, 1, BUTTON, 396 }, { 2, 2, BUTTON, 424 }
 };
 // The second page has the options of the port, which the game does not know
-const std::vector<Row> s_portSettings =
+std::vector<Row> MakePortRows()
 {
-	{ 0, MORE, TITLE, 74 }, { FIRST_OPTION, FIRST_OPTION_LABEL, CHOICE, 96 }, { FIRST_OPTION + 1, FIRST_OPTION_LABEL + 1, CHOICE, 117 }, { FIRST_OPTION + 2, FIRST_OPTION_LABEL + 2, CHOICE, 138 },
-	{ FIRST_OPTION + 3, FIRST_OPTION_LABEL + 3, CHOICE, 159 }, { FIRST_OPTION + 4, FIRST_OPTION_LABEL + 4, CHOICE, 180 }, { FIRST_OPTION + 5, FIRST_OPTION_LABEL + 5, CHOICE, 201 },
-	{ FIRST_OPTION + 6, FIRST_OPTION_LABEL + 6, CHOICE, 222 }, { FIRST_OPTION + 7, FIRST_OPTION_LABEL + 7, CHOICE, 243 }, { FIRST_OPTION + 8, FIRST_OPTION_LABEL + 8, CHOICE, 264 },
-	{ FIRST_OPTION + 9, FIRST_OPTION_LABEL + 9, CHOICE, 285 }, { FIRST_OPTION + 10, FIRST_OPTION_LABEL + 10, CHOICE, 306 }, { FIRST_OPTION + 11, FIRST_OPTION_LABEL + 11, CHOICE, 327 },
-	{ FIRST_OPTION + 12, FIRST_OPTION_LABEL + 12, CHOICE, 348 }, { FIRST_OPTION + 13, FIRST_OPTION_LABEL + 13, CHOICE, 369 }, { FIRST_OPTION + 14, FIRST_OPTION_LABEL + 14, CHOICE, 390 },
-	{ BACK, BACK, BUTTON, 414 }
-};
+	std::vector<Row> rows = { { 0, MORE, TITLE, 74 } };
+	const int first = 96, step = std::min(21, 320 / NUM_PORT_OPTIONS);
+	for (int i = 0; i < NUM_PORT_OPTIONS; i++)
+		rows.push_back({ FIRST_OPTION + i, FIRST_OPTION_LABEL + i, CHOICE, first + i * step });
+	rows.push_back({ BACK, BACK, BUTTON, first + NUM_PORT_OPTIONS * step + 3 });
+	return rows;
+}
+const std::vector<Row> s_portSettings = MakePortRows();
 const int ROW_HEIGHT = 24, WIDTH = 640, HEIGHT = 480, LEFT = 40, VALUE = 300, RIGHT = WIDTH - 40;
 
 struct Entry

@@ -69,11 +69,12 @@ picture of the original. If it is too slow, start with `-setup`: a smaller size 
 | Bright light | Glowing: the sun, sparks and light on chrome shine beyond their edges. Changes with the next start |
 | Rough surfaces | With depth: gravel, asphalt, ice and walls have bumps that the sun lights from its side. Needs the dynamic shadows, changes with the next start |
 | Materials | Realistic: ice, wet road and metal mirror the surroundings, the low sun shines on tarmac and snow, and dull paint has blurred reflections. Needs the dynamic shadows, changes with the next start |
+| Light | Realistic: the sun is stronger against the shade, bright places such as clouds, snow and chrome keep their shape instead of ending in white, and contrast is that of film. Shows most with the dynamic shadows, changes with the next start |
 
 On a slow machine, half the distance and no shadows help most: a Raspberry Pi 4 shows about 34 instead of 25 pictures per second at 1280 x 720.
 
 None of this changes the driving, which is calculated in the same steps as in the original. The choices are in `Savegame/port.cfg`. For one start they can also be given in the environment, such as
-`FLATOUT_DISTANCE=2`, `FLATOUT_SHADOWS=512`, `FLATOUT_SMOOTH=0`, `FLATOUT_LIMIT=60`, `FLATOUT_VSYNC=0`, `FLATOUT_SCALE=2`, `FLATOUT_PIECES=600`, `FLATOUT_DYNAMIC=1`, `FLATOUT_REFLECTIONS=1`, `FLATOUT_OCCLUSION=1`, `FLATOUT_EDGES=1`, `FLATOUT_GLOW=1`, `FLATOUT_RELIEF=1`, `FLATOUT_MATERIALS=1` and `FLATOUT_RENDERER=3.3` (1 is Vulkan).
+`FLATOUT_DISTANCE=2`, `FLATOUT_SHADOWS=512`, `FLATOUT_SMOOTH=0`, `FLATOUT_LIMIT=60`, `FLATOUT_VSYNC=0`, `FLATOUT_SCALE=2`, `FLATOUT_PIECES=600`, `FLATOUT_DYNAMIC=1`, `FLATOUT_REFLECTIONS=1`, `FLATOUT_OCCLUSION=1`, `FLATOUT_EDGES=1`, `FLATOUT_GLOW=1`, `FLATOUT_RELIEF=1`, `FLATOUT_MATERIALS=1`, `FLATOUT_LIGHT=1` and `FLATOUT_RENDERER=3.3` (1 is Vulkan).
 `--size 1920x1080` (or `--size desktop`) and `--antialiasing 4` do the same for the size and the edges, `--settings` shows the window with the settings before the game.
 
 ## Widescreen

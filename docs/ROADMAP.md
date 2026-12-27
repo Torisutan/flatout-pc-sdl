@@ -154,6 +154,9 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
         bumps; with it off no pixel changes; 15 of 15 recordings equal, the simulation the same with it on and off; all variants of the shaders with `spirv-val` (18153, 1666 of them different);
         ASan and UBSan clean; Windows build 15 of 15 under Wine
     - [x] Wet road and metal looked at: for a test all tarmac was wet and all signs and cones were metal, on a race track and in a derby. Both look right, the real ones are few and were not seen yet
+  - [x] Light that is added up as light ("Light", on by default but on small ARM boards). The numbers of a picture are not amounts of light: to multiply them comes to the same but for a constant, to add
+        them does not. So sun and sky, shine, reflections and glow are added as light (`LINEAR` in `port/src/surfaces.glsl`), may be brighter than white, and come into the picture with a curve like that of
+        film (`port/src/glow.glsl`). The picture itself keeps the numbers of the game while it is drawn, so smoke, glass and leaves mix as before. The curve is the same for every track; it does not adapt to the brightness
   - [x] Bright light that glows, with more range than 8 bits a colour ("Bright light", on by default but on small ARM boards). The picture has 16 bits a colour and keeps what is brighter than white;
         before the instruments are drawn that goes through five smaller pictures and back over it, each view of a splitscreen for itself (`port/src/glow.glsl`). How bright something is counts as the eye
         sees it, otherwise a blue sky glows as well. Checked: forest, racing, winter, derby, stunt and splitscreen; OpenGL and Vulkan the same but for single pixels, with and without

@@ -11,6 +11,7 @@
 #include "Pictures.h"
 #include "Resources.h"
 #include "shadows.h"
+#include "Surfaces.h"
 #include "occlusion.h"
 #include "OcclusionShaders.h"
 #include "glow.h"
@@ -697,7 +698,8 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		GLint largest = 0;
 		gl.GetIntegerv(GL_MAX_RENDERBUFFER_SIZE, &largest);
 		m_scale = (GLint)max(width, height) * GetScreenScale() <= largest ? GetScreenScale() : 1;
-		m_wide = GetPortOption(OPTION_GLOW) > 0.0f;
+		g_linearLight = GetPortOption(OPTION_LIGHT) > 0.0f;
+		m_wide = g_linearLight || GetPortOption(OPTION_GLOW) > 0.0f;
 		m_relief = GetPortOption(OPTION_RELIEF) > 0.0f;
 		m_materials = GetPortOption(OPTION_MATERIALS) > 0.0f;
 		int samples = LimitSamples(GetSamples(m_parameters.MultiSampleType), width * m_scale, height * m_scale);
@@ -1281,6 +1283,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		view.Width *= m_scale;
 		view.Height *= m_scale;
 		GlowValues values = wanted;
+		values.m_look[3] = g_linearLight;
 		values.m_area[0] = (float)view.X / width;
 		values.m_area[1] = (float)view.Y / height;
 		values.m_area[2] = (float)(view.X + view.Width) / width;
