@@ -38,6 +38,7 @@ JoystickController::JoystickController(ForceFeedback *forceFeedback, int joystic
 	m_forcesEnabled = 0;
 	m_unk8E4 = 0;
 	m_ignoreKeyboard = false;	// port
+	m_useCross = false;
 	const char *name = forceFeedback->m_joysticks.m_names[joystick];
 	if (strstr(name, "Microsoft") && strstr(name, "SideWinder") && strstr(name, "Force"))
 		m_unk8E4 = 1;
@@ -172,6 +173,8 @@ int JoystickController::IsActionDown(int action)
 	int key = keyboard->m_actionMap[action].m_code;
 	if (!IsKeyBound(key))
 		down = keyboard->IsActionDown(action);
+	if (m_useCross)		// port
+		down |= IsCrossDown(m_forceFeedback->m_joysticks.m_state[m_joystick], action);
 	const ActionBinding &binding = m_actionMap[action];
 	switch (binding.m_type)
 	{
@@ -197,6 +200,8 @@ unsigned char JoystickController::IsActionPressed(int action)
 	int key = keyboard->m_actionMap[action].m_code;
 	if (!IsKeyBound(key))
 		pressed = keyboard->IsActionPressed(action);
+	if (m_useCross)		// port
+		pressed |= IsCrossDown(m_forceFeedback->m_joysticks.m_state[m_joystick], action) && !IsCrossDown(m_forceFeedback->m_joysticks.m_unk2460[m_joystick], action);
 	const ActionBinding &binding = m_actionMap[action];
 	switch (binding.m_type)
 	{

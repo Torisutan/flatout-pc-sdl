@@ -33,7 +33,7 @@ With [RecompLauncher](https://recomplauncher.com) choose the folder of the game 
 
 ## Gamepad
 
-The same for every gamepad and for both players in splitscreen, by the names on an Xbox gamepad. On others it is the button in the same place. The options can change it.
+The same for every gamepad and for all players in splitscreen, by the names on an Xbox gamepad. On others it is the button in the same place. The options can change it.
 
 | | |
 |---|---|
@@ -43,7 +43,7 @@ The same for every gamepad and for both players in splitscreen, by the names on 
 | X, Y | look back, camera |
 | Right and left shoulder | gear up, gear down |
 | Back, Start | back to the track, pause |
-| Cross | menus |
+| Cross | menus, steers as well |
 
 ## Picture
 
@@ -80,8 +80,8 @@ Choose 1440 x 1080 or another size of 4:3 for the picture of the original.
 
 ## Splitscreen
 
-The original has it in its files, but not in the menu of the PC. Here it is under Multiplayer. Each player drives with the device that chooses their car. When both use
-the keyboard, the first one keeps the keys of the options and the second one has:
+The original has it in its files, but not in the menu of the PC. Here it is under Multiplayer, for two to four players: two can share the keyboard, and each
+gamepad is for one more. It has to be connected when the game starts. Each player drives with the device that chooses their car. When two use the keyboard, the first one keeps the keys of the options and the second one has:
 
 | | Usual | If the first player drives with W, A, S, D |
 |---|---|---|
@@ -112,7 +112,7 @@ Games in the local network work, also together with the original version 1.1 (te
 - More options for the graphics are planned for later versions.
 - On a gamepad the prompts still show Enter and Esc.
 - The version for Windows is new. All recorded races are the same there, but sound, gamepads and network games were only tried with Wine or not at all.
-- Not tested yet: two real gamepads in splitscreen, more than two players in a network game, more than one screen, a real steering wheel.
+- Not tested yet: several real gamepads in splitscreen, more than two players in a network game, more than one screen, a real steering wheel.
 - On a Raspberry Pi 4 a race has about 30 pictures per second at 1280 x 720. At 640 x 480 it is about 40, and 55 with Vulkan.
 
 If something goes wrong, start the program in a terminal and add what it writes to the bug report.

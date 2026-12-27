@@ -180,7 +180,10 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
 - **Button symbols that follow the input**: Xbox or PlayStation symbols as soon as a button of such a gamepad is pressed, Enter and Esc again with the keyboard.
   SDL knows the kind of gamepad, and the game knows which controller was used last. What is still in the game files and what has to be drawn:
   [HIDDEN_FEATURES.md](HIDDEN_FEATURES.md)
-- **Splitscreen for four players**: the original has four views, on the Xbox. The displays have to move out of the way of the map, and the menu needs the entry
+- **Splitscreen for four players**
+  - [x] Three and four players, in the menu as soon as there are enough devices, with up to four gamepads. With three the map has the last quarter. Checked with four gamepads made by a program: from the
+        menu into a race, each gamepad and each cross drives only its own car; three players with a keyboard and one gamepad; pictures at 4:3 and 16:9, with all effects in OpenGL and Vulkan; the simulation
+        with four players as before; 15 of 15 recordings equal on Linux and with the Windows build under Wine; ASan and UBSan clean. Not checked: real gamepads, the results after a whole race
 - **macOS**
   - [x] Builds on macOS 26 with an Apple chip, starts and says that the game is missing (GitHub's machine)
   - [x] What could make the simulation different: 15 of 15 recordings equal with clang and libc++ on Linux, sorting as in the original instead of that of the system

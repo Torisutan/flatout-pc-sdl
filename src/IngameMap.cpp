@@ -43,12 +43,23 @@ void IngameMap::Draw(Race *race)
 	else
 		position = m_screenPos;
 	Vector2 size = m_screenSize;
+	// port: with three players it has the last quarter for itself
+	bool hasQuarter = g_game->m_gameMode == GAMEMODE_SPLITSCREEN && race->m_numViewports == 3;
+	if (hasQuarter)
+	{
+		size.x *= 2.0f;
+		size.y *= 2.0f;
+		position.x = 480.0f - size.x * 0.5f;
+		position.y = 360.0f - size.y * 0.5f;
+	}
 	position.x *= scale.x;
 	position.y *= scale.y;
 	size.x *= scale.x;
 	size.y *= scale.y;
 	// port: at the edge of a wider screen
-	if (position.x + size.x * 0.5f < device->m_width * 0.4f)
+	if (hasQuarter)
+		position.x += g_sideWidth * 0.5f;
+	else if (position.x + size.x * 0.5f < device->m_width * 0.4f)
 		position.x -= g_sideWidth;
 	else if (position.x + size.x * 0.5f > device->m_width * 0.6f)
 		position.x += g_sideWidth;

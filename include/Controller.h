@@ -32,7 +32,11 @@ enum
 	MAX_MENU_BUTTONS = 12,		// name: inferred - bytes copied in 0x4f2eb0
 	NUM_KEYS = 256,				// name: inferred - size of the key arrays cleared in 0x4fae10
 	MAX_LAYOUTS = 1,			// name: inferred - only layout 0 passes the test in 0x4f2eb0
+#ifdef PORT_ORIGINAL_LAYOUT
 	MAX_INPUT_DEVICES = 3		// name: inferred - keyboard and two joysticks, 0x4f1360
+#else
+	MAX_INPUT_DEVICES = 5		// port: four joysticks, see MAX_JOYSTICKS
+#endif
 };
 
 // name: inferred - what an action is bound to, tested in 0x4f2af0

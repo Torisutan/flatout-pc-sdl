@@ -638,7 +638,7 @@ void LocalScoring::DrawRace(Player *player)
 		font->m_scaleY = scaleY;
 		font->m_color.m_value = g_palette[2];
 		int manyPlayers = g_game->m_numSplitScreenPlayers > 2;
-		int left = area.m_x < 0 && manyPlayers;
+		int left = area.m_x <= 0 && manyPlayers;	// port: < in the original, never true as GetScreenArea cuts at 0
 		int top = area.m_y < 0;
 		const wchar_t *positionText = GetPhrase(0x30C);
 		const wchar_t *lapText = GetPhrase(0x30E);

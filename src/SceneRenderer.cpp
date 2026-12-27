@@ -206,7 +206,7 @@ void SceneRenderer::DrawRace(CameraView **views, int drawArrows, const float *fo
 	if (g_scene->m_flares)
 		g_scene->m_flares->Unk4c7500(views[0], m_drawLists, &m_visible);
 	device->RestoreRenderTarget();
-	g_displayAdapter->Clear(0, 1.0f, CLEAR_DEPTH);
+	g_displayAdapter->Clear(0, 1.0f, numViewports == 3 ? CLEAR_COLOR | CLEAR_DEPTH : CLEAR_DEPTH);	// port: nothing is drawn in the last quarter
 	device->SetState(2, 1);
 	device->SetState(3, 4);
 	device->ResetWorldMatrix();

@@ -76,6 +76,7 @@ void Race::SetNumViewports(int count)
 		m_viewports[0].m_width = width;
 		m_viewports[0].m_height = height;
 		break;
+	case 3:		// port: the original has no case for it. The last quarter belongs to the map
 	case 4:
 		m_viewports[0].m_width = width / 2;
 		m_viewports[0].m_height = height / 2;

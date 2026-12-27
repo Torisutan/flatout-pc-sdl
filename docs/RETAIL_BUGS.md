@@ -157,3 +157,11 @@ Bugs of the retail game (v1.1) that came up while porting. Each one gets an entr
   it reads as the time is mostly the order of the message among those of its machine. When that is equal, the address in memory decides, so chance.
 - **Seen:** in the code. With 64 bits the wrong bytes would be others, and the messages of one machine could change their order.
 - **Fix:** the order comes first, as it does in the original by its mistake. For equal ones the time and the player decide, as it was meant.
+
+## 18. With four players the displays of the left views are at the wrong edge
+
+- **Where:** `LocalScoring` 0x454d40 and the displays of `Player`, such as `Player::DrawGauges` 0x450ef0.
+- **What happens:** they ask whether the view starts left of 0, to put position, laps and gauges at the outer edge. `GetScreenArea` 0x4519c0 has cut the view at 0 before, so this is never true. The
+  displays of the left views are in the middle of the screen, where the map covers them. Nobody sees it in the version for the PC, which has no entry for four players.
+- **Seen:** in the port with four views at 4:3.
+- **Fix:** a view that starts at 0 counts as a left one.

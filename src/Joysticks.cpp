@@ -53,25 +53,14 @@ HRESULT Joysticks::OpenDevices()
 		m_unk244A[i] = g_unk6BF358[i];
 		m_unk244C[i] = g_unk6BF354[i];
 	}
-	if (g_foundDevices[0])
+	// port: a loop, the original has two devices one after the other. It also asks the first one for its capabilities and does not use them
+	for (int i = 0; i < MAX_JOYSTICKS && g_foundDevices[i]; i++)
 	{
-		m_devices[0] = g_foundDevices[0];
-		hr = m_devices[0]->EnumObjects(EnumForceAxesCallback, &g_numForceAxes[0], DIDFT_AXIS);
+		m_devices[i] = g_foundDevices[i];
+		hr = m_devices[i]->EnumObjects(EnumForceAxesCallback, &g_numForceAxes[i], DIDFT_AXIS);
 		if (FAILED(hr))
 			return hr;
-		m_numForceAxes[0] = g_numForceAxes[0];
-		DIDEVCAPS caps;
-		ZeroMemory(&caps, sizeof(caps));
-		caps.dwSize = sizeof(DIDEVCAPS);
-		g_foundDevices[0]->GetCapabilities(&caps);
-		if (g_foundDevices[1])
-		{
-			m_devices[1] = g_foundDevices[1];
-			hr = m_devices[1]->EnumObjects(EnumForceAxesCallback, &g_numForceAxes[1], DIDFT_AXIS);
-			if (FAILED(hr))
-				return hr;
-			m_numForceAxes[1] = g_numForceAxes[1];
-		}
+		m_numForceAxes[i] = g_numForceAxes[i];
 	}
 	return DI_OK;
 }

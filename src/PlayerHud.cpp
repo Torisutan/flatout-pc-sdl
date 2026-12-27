@@ -284,7 +284,7 @@ void Player::Unk44fef0()
 		int alpha = (int)(Rounded)(((cosf((g_race->m_unk1E24C & 0x3FF) * (6.2831853f / 1024.0f) - 1.5707964f) + 1.0f) * 0.25f + 0.5f) * 255.0f);
 		font->m_color.m_value = (alpha << 24) | (g_palette[6] & 0xFFFFFF);
 		int manyPlayers = g_game->m_numSplitScreenPlayers > 2;
-		int left = area.m_x < 0 && manyPlayers;	// not used here
+		int left = area.m_x <= 0 && manyPlayers;	// port: < in the original, never true as GetScreenArea cuts at 0	// not used here
 		float y;
 		if (area.m_y >= 0 && !manyPlayers)
 			y = scaleY * 22.0f + area.m_y;
@@ -359,7 +359,7 @@ void Player::Unk450260()
 		font->m_scaleY = scaleY;
 		font->m_color.m_value = g_palette[1];
 		int manyPlayers = g_game->m_numSplitScreenPlayers > 2;
-		int left = area.m_x < 0 && manyPlayers;
+		int left = area.m_x <= 0 && manyPlayers;	// port: < in the original, never true as GetScreenArea cuts at 0
 		float x;
 		float y;
 		if (area.m_y >= 0 && !manyPlayers)
@@ -471,7 +471,7 @@ void Player::Unk4505b0()
 		font->m_scaleY = scaleY;
 		font->m_color.m_value = g_palette[1];
 		int manyPlayers = g_game->m_numSplitScreenPlayers > 2;
-		int left = area.m_x < 0 && manyPlayers;
+		int left = area.m_x <= 0 && manyPlayers;	// port: < in the original, never true as GetScreenArea cuts at 0
 		float x;
 		float y;
 		if (area.m_y >= 0 && !manyPlayers)
@@ -654,7 +654,7 @@ void Player::DrawGauges()
 	if (g_game->m_gameMode == GAMEMODE_SPLITSCREEN && g_game->m_eventType != EVENTTYPE_STUNT)
 	{
 		int manyPlayers = g_game->m_numSplitScreenPlayers > 2;
-		int left = area.m_x < 0 && manyPlayers;
+		int left = area.m_x <= 0 && manyPlayers;	// port: < in the original, never true as GetScreenArea cuts at 0
 		int top = area.m_y < 0;
 		if (left)
 			x = scaleX * -11.0f + area.m_x;

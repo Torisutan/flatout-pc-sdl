@@ -32,7 +32,11 @@ extern "C" const DIDATAFORMAT c_dfDIJoystick2;	// 0x00657254
 // name: inferred - array sizes come from the loops in 0x500620 and 0x4ffed0
 enum
 {
+#ifdef PORT_ORIGINAL_LAYOUT
 	MAX_JOYSTICKS = 2,
+#else
+	MAX_JOYSTICKS = 4,	// port: one for each player of a divided screen, 2 in the original
+#endif
 	MAX_EFFECTS = 8
 };
 
@@ -430,6 +434,22 @@ public:
 	bool m_axisPressed[MAX_ACTIONS];	// +0x8D0, the same, only until ClearPressed
 	int m_unk8E4;						// +0x8E4
 	bool m_ignoreKeyboard;				// port: see SplitScreen.h
+	bool m_useCross;					// port: the cross drives only the car of this device. Otherwise it works as the arrow keys
+	// port: whether the cross of a state points to an action
+	static bool IsCrossDown(const DIJOYSTATE2 &state, int action)
+	{
+		DWORD angle = state.rgdwPOV[0];		// clockwise from the top, in hundredths of a degree
+		if (angle > 36000)
+			return false;
+		switch (action)
+		{
+		case CONTROLLER_BUTTON_UP: return angle < 9000 || angle > 27000;
+		case CONTROLLER_BUTTON_RIGHT: return angle > 0 && angle < 18000;
+		case CONTROLLER_BUTTON_DOWN: return angle > 9000 && angle < 27000;
+		case CONTROLLER_BUTTON_LEFT: return angle > 18000 && angle < 36000;
+		}
+		return false;
+	}
 };
 
 #endif

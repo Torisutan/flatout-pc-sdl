@@ -23,7 +23,12 @@ Found by reading the scripts of the menus (entries that are comments or belong t
   | Back to the track | T | Home |
   | Gears down, up | 1, 2 | Numpad 1, 2 |
 
-- **Four players** (only on the Xbox in the scripts): a race with four views runs, but the map covers a part of the display of two of them. Three get only one view. Not in the menu, see [ROADMAP.md](ROADMAP.md).
+- **Four players** (only on the Xbox in the scripts): the port adds the entry, and reads four gamepads instead of two. At 4:3 the displays of the left views went to the inner edge, see number 18 in
+  [RETAIL_BUGS.md](RETAIL_BUGS.md).
+- **Three players:** in `splitscreen.bed` the entry is a comment that sets two players, and the program divides the screen only for two and four. The port gives them three quarters and puts the map
+  into the last one.
+- The menu only offers as many players as there are devices for: two at the keyboard and one for each gamepad.
+- **The cross of a gamepad** works as the arrow keys, for the menus. While players share the screen it steers only the car of its own player.
 
 ## Button symbols of consoles: later
 

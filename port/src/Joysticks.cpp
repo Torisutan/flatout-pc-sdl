@@ -10,6 +10,7 @@
 #include <vector>
 #include <dinput.h>
 #include "Port.h"
+#include "SplitScreen.h"
 
 namespace		// the game and the renderer have classes with these names
 {
@@ -216,6 +217,22 @@ public:
 		size = size >= m_saturation ? RANGE : (size - m_deadZone) * RANGE / (m_saturation - m_deadZone);
 		return (LONG)(part < 0 ? -size : size);
 	}
+	// Of the cross, clockwise from the top in hundredths of a degree
+	static DWORD GetAngle(int hat)
+	{
+		switch (hat)
+		{
+		case SDL_HAT_UP: return 0;
+		case SDL_HAT_RIGHTUP: return 4500;
+		case SDL_HAT_RIGHT: return 9000;
+		case SDL_HAT_RIGHTDOWN: return 13500;
+		case SDL_HAT_DOWN: return 18000;
+		case SDL_HAT_LEFTDOWN: return 22500;
+		case SDL_HAT_LEFT: return 27000;
+		case SDL_HAT_LEFTUP: return 31500;
+		}
+		return 0xFFFFFFFF;
+	}
 	HRESULT GetDeviceState(DWORD, LPVOID data) override
 	{
 		DIJOYSTATE2 &state = *(DIJOYSTATE2 *)data;
@@ -232,6 +249,8 @@ public:
 			axes[5] = RANGE - SDL_GetGamepadAxis(m_gamepad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) * 2 * RANGE / 32767;
 			for (int i = 0; i < m_numButtons; i++)
 				state.rgbButtons[i] = SDL_GetGamepadButton(m_gamepad, s_buttons[i]) ? 0x80 : 0;
+			state.rgdwPOV[0] = GetAngle((SDL_GetGamepadButton(m_gamepad, SDL_GAMEPAD_BUTTON_DPAD_UP) ? SDL_HAT_UP : 0) | (SDL_GetGamepadButton(m_gamepad, SDL_GAMEPAD_BUTTON_DPAD_RIGHT) ? SDL_HAT_RIGHT : 0)
+				| (SDL_GetGamepadButton(m_gamepad, SDL_GAMEPAD_BUTTON_DPAD_DOWN) ? SDL_HAT_DOWN : 0) | (SDL_GetGamepadButton(m_gamepad, SDL_GAMEPAD_BUTTON_DPAD_LEFT) ? SDL_HAT_LEFT : 0));
 		}
 		else if (m_joystick)
 		{
@@ -239,6 +258,8 @@ public:
 				axes[i] = GetAxis(SDL_GetJoystickAxis(m_joystick, i));
 			for (int i = 0; i < m_numButtons; i++)
 				state.rgbButtons[i] = SDL_GetJoystickButton(m_joystick, i) ? 0x80 : 0;
+			if (SDL_GetNumJoystickHats(m_joystick) > 0)
+				state.rgdwPOV[0] = GetAngle(SDL_GetJoystickHat(m_joystick, 0));
 		}
 		else if (m_type != DI8DEVTYPE_JOYSTICK)
 			axes[2] = axes[5] = RANGE;		// pulled out: no pedal is pressed
@@ -468,7 +489,7 @@ public:
 			else if (callback(&instance, context) == DIENUM_STOP)
 				count = 0;
 			else if (m_next)
-				device->Release();		// the game has two places
+				device->Release();		// the game has no place left
 			m_next = NULL;
 		}
 		SDL_free(ids);
@@ -493,7 +514,7 @@ void HandleGamepadButton(int button, bool down)
 {
 	int key = button == SDL_GAMEPAD_BUTTON_DPAD_LEFT ? VK_LEFT : button == SDL_GAMEPAD_BUTTON_DPAD_RIGHT ? VK_RIGHT : button == SDL_GAMEPAD_BUTTON_DPAD_UP ? VK_UP
 		: button == SDL_GAMEPAD_BUTTON_DPAD_DOWN ? VK_DOWN : 0;
-	if (key)
+	if (key && (!down || IsCrossForKeys()))
 		SendKey(key, down);
 }
 
@@ -506,7 +527,10 @@ void HandleHat(unsigned joystick, int position)
 		return;		// sends buttons
 	for (const int *key : s_keys)
 		if ((position ^ s_last) & key[0])
-			SendKey(key[1], position & key[0]);
+		{
+			if (!(position & key[0]) || IsCrossForKeys())
+				SendKey(key[1], position & key[0]);
+		}
 	s_last = position;
 }
 

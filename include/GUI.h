@@ -18,7 +18,11 @@
 enum
 {
 	MUSIC_INFO_DURATION = 5000,	// name: inferred - milliseconds, 0x462930
+#ifdef PORT_ORIGINAL_LAYOUT
 	MAX_CONTROLLERS = 4		// name: inferred - number of flags cleared in 0x4641d0
+#else
+	MAX_CONTROLLERS = 5		// port: the keyboard and four joysticks
+#endif
 };
 
 class LoadingScreen;

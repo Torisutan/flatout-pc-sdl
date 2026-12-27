@@ -9,6 +9,8 @@ class LuaState;
 Controller *GetPlayerController(int player);
 // Keyboards act on gamepads too in the original. This gives them back what splitscreen took away
 void ResetPlayerControllers();
+// Whether the cross of a gamepad works as the arrow keys. Not while players share the screen, where each cross drives the car of its own player
+bool IsCrossForKeys();
 // Called after a script was run. Adds the entry of splitscreen to the menu "Multiplayer"
 void ExtendScript(LuaState &state, const char *fileName);
 

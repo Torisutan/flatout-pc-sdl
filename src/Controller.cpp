@@ -142,21 +142,15 @@ int ControllerManager::Init()
 	m_numControllers = 1;
 
 	m_forceFeedback = new ForceFeedback(g_window);
-	if (m_forceFeedback->m_joysticks.m_devices[0] && !g_unk6BF350[0])
+	// port: a loop, the original has two joysticks one after the other
+	for (int next = 0; next < MAX_JOYSTICKS && m_forceFeedback->m_joysticks.m_devices[next] && !g_unk6BF350[next]; next++)
 	{
-		JoystickController *joystick = new JoystickController(m_forceFeedback, 0);
-		joystick->Init(1);
-		m_controllers[1] = joystick;
-		m_numControllers = 2;
-		if (m_forceFeedback->m_joysticks.m_devices[1] && !g_unk6BF350[1])
-		{
-			joystick = new JoystickController(m_forceFeedback, 1);
-			joystick->Init(2);
-			m_controllers[2] = joystick;
-			m_numControllers = 3;
-		}
+		JoystickController *joystick = new JoystickController(m_forceFeedback, next);
+		joystick->Init(next + 1);
+		m_controllers[next + 1] = joystick;
+		m_numControllers = next + 2;
 	}
-	else
+	if (m_numControllers == 1)
 	{
 		delete m_forceFeedback;
 		m_forceFeedback = NULL;

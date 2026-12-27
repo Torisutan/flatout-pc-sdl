@@ -26,7 +26,7 @@ You need your own copy of the game. There are no game files in this repo.
 - [x] Gamepads with vibration, wheels with force feedback
 - [x] Videos
 - [x] A choice of language, resolution, antialiasing and sound device at the first start or with `-setup`
-- [x] Splitscreen, which the original has in its files but never finished
+- [x] Splitscreen for two to four players, which the original has in its files but never finished
 - [x] 64-bit Linux, also on ARM
 - [x] 64-bit Windows
 - [ ] macOS: builds, starts and has a package, a race on a Mac was not tried yet

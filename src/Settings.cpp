@@ -20,7 +20,7 @@ SettingEntry g_settingEntries[] =
 	{ "Game", "DefaultPlayerName", g_settings.m_defaultPlayerName, SETTING_STRING, 0.0f, 0.0f },
 	{ "Game", "Camera", &g_settings.m_camera, SETTING_INT, 0.0f, 9.0f },
 	{ "Control", "ControllerGuid", g_selectedController.m_guidText, SETTING_STRING, 0.0f, 0.0f },
-	{ "Control", "Controller", &g_selectedController.m_index, SETTING_INT, 0.0f, 2.0f },
+	{ "Control", "Controller", &g_selectedController.m_index, SETTING_INT, 0.0f, 4.0f },
 	{ "Control", "ForceFeedback", &g_selectedController.m_forceFeedback, SETTING_BOOL, 0.0f, 0.0f },
 	{ "Control", "ForceMagnitude", &g_selectedController.m_forceMagnitude, SETTING_INT, 0.0f, 100.0f },
 	{ "Control", "ControllerSensitivity", &g_selectedController.m_sensitivity, SETTING_INT, 0.0f, 100.0f },

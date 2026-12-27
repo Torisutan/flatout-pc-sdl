@@ -104,30 +104,29 @@ static int GetDevice(int player)
 {
 	const int numDevices = g_controllerManager->m_numControllers;
 	int devices[4] = { 0, 0, 0, 0 };
+	int numKeyboards = 0;
 	for (int i = 0; i <= player && i < 4; i++)
 	{
 		int device = g_game->m_splitScreenPlayers[i].m_controller - 1;
 		if (device < 0 || device >= numDevices)
 			device = i == 0 ? g_selectedController.m_index : 0;
+		// A gamepad belongs to one player, the keyboard to two
+		bool isTaken = !device && numKeyboards == 2;
 		for (int j = 0; j < i; j++)
+			isTaken = isTaken || (device && devices[j] == device);
+		if (isTaken)
 		{
-			if (device && devices[j] == device)
+			device = 0;
+			for (int other = 1; other < numDevices && !device; other++)
 			{
-				device = 0;
-				for (int other = 1; other < numDevices; other++)
-				{
-					bool isFree = true;
-					for (int k = 0; k < i; k++)
-						isFree = isFree && devices[k] != other;
-					if (isFree)
-					{
-						device = other;
-						break;
-					}
-				}
-				break;
+				bool isFree = true;
+				for (int k = 0; k < i; k++)
+					isFree = isFree && devices[k] != other;
+				if (isFree)
+					device = other;
 			}
 		}
+		numKeyboards += !device;
 		devices[i] = device;
 	}
 	return devices[player];
@@ -143,6 +142,7 @@ Controller *GetPlayerController(int player)
 	{
 		JoystickController *joystick = static_cast<JoystickController *>(g_controllerManager->m_controllers[device]);
 		joystick->m_ignoreKeyboard = numKeyboards != 0 || player != 0;
+		joystick->m_useCross = true;
 		return joystick;
 	}
 	if (numKeyboards < 2)
@@ -158,7 +158,23 @@ Controller *GetPlayerController(int player)
 void ResetPlayerControllers()
 {
 	for (unsigned int i = 1; i < g_controllerManager->m_numControllers; i++)
-		static_cast<JoystickController *>(g_controllerManager->m_controllers[i])->m_ignoreKeyboard = false;
+	{
+		JoystickController *joystick = static_cast<JoystickController *>(g_controllerManager->m_controllers[i]);
+		joystick->m_ignoreKeyboard = false;
+		joystick->m_useCross = false;
+	}
+}
+
+bool IsCrossForKeys()
+{
+	if (!g_controllerManager || !g_controllerManager->m_unk14)		// set while somebody drives and no menu is open
+		return true;
+	for (unsigned int i = 1; i < g_controllerManager->m_numControllers; i++)
+	{
+		if (static_cast<JoystickController *>(g_controllerManager->m_controllers[i])->m_useCross)
+			return false;
+	}
+	return true;
 }
 
 void ExtendScript(LuaState &state, const char *fileName)
@@ -182,6 +198,20 @@ void ExtendScript(LuaState &state, const char *fileName)
 		"		table.insert(menu_multiplayer.items, 1, { MULTIPLAYER_SPLIT, noimage(), function()\n"
 		"			GameFlow.SetGameMode(\"SPLITSCREEN\")\n"
 		"			GameFlow.SetSubEventType(\"RACE_NORMAL\")\n"
+		// The script has the entry for four players only on the Xbox and that for three as a comment. The keyboard is enough for two players, each gamepad for one more
+		"			local items = menu_multiplayer_splitscreen.items\n"
+		"			while table.getn(items) > 1 do table.remove(items) end\n"
+		"			local texts = { [3] = SPLIT_P3, [4] = SPLIT_P4 }\n"
+		"			for count = 3, 4 do\n"
+		"				local players = count\n"
+		"				if texts[count] and Input.GetNumControllers() + 1 >= count then\n"
+		"					table.insert(items, { texts[count], noimage(), function()\n"
+		"						GameFlow.SetNumSplitScreenPlayers(players)\n"
+		"						GameFlow.SetGameMode(\"SPLITSCREEN\")\n"
+		"						EnterMenu(\"menu_multiplayer_splitscreen_carselect\")\n"
+		"					end })\n"
+		"				end\n"
+		"			end\n"
 		"			EnterMenu(\"menu_multiplayer_splitscreen\")\n"
 		"		end })\n"
 		"	end\n"
