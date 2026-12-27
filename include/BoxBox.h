@@ -40,10 +40,10 @@ struct PolygonPoint : public Vector4
 			bound = overlap / length; \
 			best = bound; \
 			faceNormal = NULL; \
-			edgeLength = length; \
 			edgeNormal.x = (n1); \
 			edgeNormal.y = (n2); \
 			edgeNormal.z = (n3); \
+			edgeLength = length; \
 			isInverted = distance < 0.0f; \
 			code = (number); \
 		} \
@@ -55,20 +55,23 @@ inline void FlipSign(float &value)
 	*(unsigned int *)&value ^= 0x80000000;
 }
 
-// name: inferred - both take a row of a matrix, macro dDOT of ODE 0.5
+// name: inferred - all take a row of a matrix, macro dDOT of ODE 0.5
 inline float Dot(const Vector4 &v, const float *row)
 {
 	return v.x * row[0] + v.y * row[1] + v.z * row[2];
 }
-inline float Dot(const float *a, const float *b)
+
+inline float Dot(const Vector3 &v, const float *row)
 {
-	return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+	return v.x * row[0] + v.y * row[1] + v.z * row[2];
 }
 
-// name: sdk - ODE 0.5 "dLineClosestApproach", expanded in 0x4aea90
-// origin: ODE 0.5 ode/src/collision_util.cpp dLineClosestApproach, changed: vectors of four floats
 // port: the same with x or y added last, see Vector3::DotLastX
 inline float DotLastX(const Vector4 &v, const float *row)
+{
+	return v.z * row[2] + v.y * row[1] + v.x * row[0];
+}
+inline float DotLastX(const Vector3 &v, const float *row)
 {
 	return v.z * row[2] + v.y * row[1] + v.x * row[0];
 }
@@ -81,27 +84,9 @@ inline float DotLastY(const Vector4 &v, const float *row)
 	return v.x * row[0] + v.z * row[2] + v.y * row[1];
 }
 
-inline void GetClosestPoints(const Vector4 &pa, const float *ua, const Vector4 &pb, const float *ub, float *alpha, float *beta)
+inline float Dot(const float *a, const float *b)
 {
-	Vector4 p;
-	p.x = pb.x - pa.x;
-	p.y = pb.y - pa.y;
-	p.z = pb.z - pa.z;
-	float uaub = Dot(ua, ub);
-	float q1 = DotLastY(p, ua);
-	float q2 = -Dot(p, ub);
-	float d = 1.0f - uaub * uaub;
-	if (d <= 0.0001f)
-	{
-		*alpha = 0.0f;
-		*beta = 0.0f;
-	}
-	else
-	{
-		d = 1.0f / d;
-		*alpha = (q1 + uaub * q2) * d;
-		*beta = (uaub * q1 + q2) * d;
-	}
+	return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 }
 
 int IntersectRectQuad(float h[2], float p[8], float ret[16]);	// 0x004ae4b0

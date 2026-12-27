@@ -556,8 +556,8 @@ void ContactJoint::GetRows(JointRows *rows)
 			rows->m_J2l[2 * JointRows::ROW_SIZE + 2] = -t2.z;
 			SetCross(*(Vector3 *)&rows->m_J2a[2 * JointRows::ROW_SIZE], c2, *(const Vector3 *)&rows->m_J2l[2 * JointRows::ROW_SIZE]);
 		}
-		rows->m_lo[1] = -m_friction;
-		rows->m_lo[2] = -m_friction;
+		SetNegative(rows->m_lo[1], m_friction);
+		SetNegative(rows->m_lo[2], m_friction);
 		rows->m_hi[1] = m_friction;
 		rows->m_hi[2] = m_friction;
 		rows->m_findex[1] = 0;
@@ -626,6 +626,13 @@ void UniversalJoint::Unk8()
 	m_type = 3;
 }
 
+// FOLDED: FLATOUT 0x004acc00 ?SetAnchor@UniversalJoint@@QAEXABUVector3@@@Z
+// name: inferred - the point both bodies share. 0x4d5480 calls the copy of HingeJoint with a UniversalJoint, the linker joined the two
+void UniversalJoint::SetAnchor(const Vector3 &position)
+{
+	SetAnchors(position, m_anchors);
+}
+
 // FUNCTION: FLATOUT 0x00503d50
 // name: sdk - ODE 0.5 "dJointSetUniversalAxis1"
 // origin: ODE 0.5 ode/src/joint.cpp dJointSetUniversalAxis1, changed: the axis is a vector, no reversed joints, 0x503d70 is called once for all by the caller
@@ -669,7 +676,12 @@ void UniversalJoint::SetStartRotations()
 			m_secondStartRotation.w = body->m_rotation.w * cross2.w + body->m_rotation.x * cross2.x + body->m_rotation.y * cross2.y + body->m_rotation.z * cross2.z;
 		}
 		else
-			m_secondStartRotation = cross2;
+		{
+			m_secondStartRotation.x = cross2.x;
+			m_secondStartRotation.y = cross2.y;
+			m_secondStartRotation.z = cross2.z;
+			m_secondStartRotation.w = cross2.w;
+		}
 	}
 }
 

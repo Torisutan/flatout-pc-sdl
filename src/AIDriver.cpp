@@ -215,7 +215,6 @@ void AIDriver::Unk38(RaceLoop *loop)
 // FUNCTION: FLATOUT 0x00407030
 // name: inferred - puts the car back on the track where no other car is near. With 0 as argument it returns 0 while the car is from 30 behind to 200 ahead
 // of the first local player, or would come between 10 behind and 150 ahead.
-// The original has inline assembly for the products, written in C++, stays OPEN
 int AIDriver::Unk34(int a)
 {
 	float lead = m_trackPosition.m_unk28 - g_race->GetLocalPlayer(0)->m_trackPosition.m_unk28;
@@ -296,11 +295,13 @@ int AIDriver::Unk34(int a)
 			{
 				Vector3 position;
 				position.SetScaledSum(section->m_unk50, 0.2f, section->m_unk44);
-				position.y = GetGroundHeight(position) + 0.4f;
+				Vector3 point = position;
+				position.y = GetGroundHeight(point) + 0.4f;
 				Matrix matrix;
 				matrix.SetIdentity();
 				*(Vector3 *)matrix.m[2] = section->m_unk50;
-				*(Vector3 *)matrix.m[0] = Vector3(matrix.m[2][2], 0.0f, -matrix.m[2][0]);
+				matrix.m[0][0] = matrix.m[2][2];
+				matrix.m[0][2] = -matrix.m[2][0];
 				SetCross(*(Vector3 *)matrix.m[1], *(const Vector3 *)matrix.m[2], *(const Vector3 *)matrix.m[0]);
 				matrix.SetPosition(position);
 				if (g_scene->m_physics->IsOccupied(box, matrix, 29, m_car->m_body.m_shape.m_group))
@@ -315,11 +316,13 @@ int AIDriver::Unk34(int a)
 			return 0;
 		Vector3 position;
 		position.SetScaledSum(section->m_unk50, 0.2f, section->m_unk44);
-		position.y = GetGroundHeight(position) + 0.5f;
+		Vector3 point = position;
+		position.y = GetGroundHeight(point) + 0.5f;
 		Matrix matrix;
 		matrix.SetIdentity();
 		*(Vector3 *)matrix.m[2] = section->m_unk50;
-		*(Vector3 *)matrix.m[0] = Vector3(matrix.m[2][2], 0.0f, -matrix.m[2][0]);
+		matrix.m[0][0] = matrix.m[2][2];
+		matrix.m[0][2] = -matrix.m[2][0];
 		SetCross(*(Vector3 *)matrix.m[1], *(const Vector3 *)matrix.m[2], *(const Vector3 *)matrix.m[0]);
 		m_car->Unk41ab90(position, matrix);
 		m_trackPosition.m_section = section;
@@ -517,16 +520,19 @@ void AIDriver::UpdateMode4()
 		SetMode(2);
 		return;
 	}
+	bool onWheels = false;
 	for (int i = 0; i < 4; i++)
 	{
 		if (m_car->m_wheels[i].m_unk170)
 		{
-			if (m_trackPosition.m_section)
-				SetMode(2);
-			return;
+			onWheels = true;
+			break;
 		}
 	}
-	SetMode(3);
+	if (!onWheels)
+		SetMode(3);
+	else if (m_trackPosition.m_section)
+		SetMode(2);
 }
 
 // FUNCTION: FLATOUT 0x00408310
@@ -559,7 +565,6 @@ void AIDriver::StartTurn()
 
 // FUNCTION: FLATOUT 0x00408450
 // name: inferred - gets the car free: for two seconds to one side, then along the track.
-// The original has inline assembly for the cross product, written in C++, stays OPEN
 void AIDriver::UpdateMode5()
 {
 	if (m_modeTime > 2000)
@@ -572,7 +577,16 @@ void AIDriver::UpdateMode5()
 			m_unk4D8 = m_manoeuvre.m_unk54;
 		}
 		if (m_behaviour.m_unk0 && !m_unk4F4)
-			SteerTo(GetTargetDirection());
+		{
+			Vector3 direction = m_unk4D8 - m_motion.m_position;
+			direction.y = 0.0f;
+			direction *= 1.0f / direction.Length();
+			Vector3 turn;
+			SetCross(turn, m_motion.m_unkC, direction);
+			m_behaviour.m_unk4 = turn.LengthLastY() * 3.0f;
+			if (turn.y < 0.0f)
+				m_behaviour.m_unk4 = -m_behaviour.m_unk4;
+		}
 		else
 			Unk408b80();
 		Unk4092d0();
@@ -685,12 +699,13 @@ int AIDriver::IsStuck(int time)
 
 // FUNCTION: FLATOUT 0x00408b80
 // name: inferred - steers to the target or past the obstacles that Steering found on one or both sides.
-// The original has inline assembly for the cross products, written in C++, stays OPEN
 void AIDriver::Unk408b80()
 {
 	if (m_behaviour.m_unk0)
 		return;
-	Vector3 direction = GetTargetDirection();
+	Vector3 direction = m_unk4D8 - m_motion.m_position;
+	direction.y = 0.0f;
+	Normalize(direction);
 	int count = 0;
 	if (m_steering.m_unk3A0)
 	{
@@ -716,10 +731,14 @@ void AIDriver::Unk408b80()
 	}
 	if (count == 2)
 	{
-		direction = m_steering.m_unk3B0 + m_steering.m_unk3BC;
+		direction = m_steering.m_unk3BC + m_steering.m_unk3B0;
 		NormalizeLastY(direction);
 	}
-	SteerTo(direction);
+	Vector3 turn;
+	SetCross(turn, m_motion.m_unkC, direction);
+	m_behaviour.m_unk4 = turn.LengthLastY() * 3.0f;
+	if (turn.y < 0.0f)
+		m_behaviour.m_unk4 = -m_behaviour.m_unk4;
 	if (m_steering.m_unk3A0)
 		m_behaviour.m_unk4 += m_steering.m_unk3A8 * 0.1f;
 	if (m_steering.m_unk3A4)
@@ -735,17 +754,18 @@ void AIDriver::Unk408b80()
 
 // FUNCTION: FLATOUT 0x00408eb0
 // name: inferred - steers against sliding: compares how fast the front and the rear axle move sideways.
-// The original has inline assembly for the products, written in C++, stays OPEN
 void AIDriver::Unk408eb0()
 {
 	if (m_behaviour.m_unk0)
 		return;
 	const Car *car = m_car;
 	const RigidBody &body = car->m_body;
-	Vector3 front(0.0f, 0.0f, car->m_wheels[0].m_unk130.z);
-	Vector3 rear(0.0f, 0.0f, car->m_wheels[3].m_unk130.z);
-	Vector3 up(0.0f, 1.0f, 0.0f);
 	Vector3 frontSide;
+	Vector3 front(0.0f, 0.0f, 0.0f);
+	Vector3 rear(0.0f, 0.0f, 0.0f);
+	Vector3 up(0.0f, 1.0f, 0.0f);
+	front.z = car->m_wheels[0].m_unk130.z;
+	rear.z = car->m_wheels[3].m_unk130.z;
 	SetCross(frontSide, up, m_motion.m_unk30);
 	Vector3 rearSide = m_motion.m_unk18;
 
@@ -757,25 +777,28 @@ void AIDriver::Unk408eb0()
 	float rearSlide = speed.Dot(rearSide);
 	float rearSpeed = speed.Dot(m_motion.m_unkC);
 
-	const AIDriverEntry &entry = m_unk500[m_unk66C];
-	if (fabsf(frontSpeed * entry.m_neutralSlide) > fabsf(frontSlide) && fabsf(rearSpeed * entry.m_neutralSlide) > fabsf(rearSlide))
+	float neutralSlide = m_unk500[m_unk66C].m_neutralSlide;
+	if (fabsf(frontSpeed * neutralSlide) > fabsf(frontSlide) && fabsf(rearSlide) < fabsf(rearSpeed * neutralSlide))
 		return;
+	float underSteerRange = m_unk500[m_unk66C].m_underSteerRange;
+	float overSteerRange = m_unk500[m_unk66C].m_overSteerRange;
+	float spinOutRange = m_unk500[m_unk66C].m_spinOutRange;
 	float correction;
 	if (IsNegative(frontSlide) == IsNegative(rearSlide))
 	{
 		if (fabsf(rearSlide) > fabsf(frontSlide))
 		{
 			// the rear slides more
-			correction = (fabsf(rearSlide) - fabsf(frontSlide)) / entry.m_overSteerRange;
+			correction = (fabsf(rearSlide) - fabsf(frontSlide)) / overSteerRange;
 			if (IsNegative(frontSlide))
 				correction = -correction;
 			m_behaviour.m_unk4 += correction;
 			return;
 		}
-		correction = fabsf(frontSlide - rearSlide) / entry.m_underSteerRange;
+		correction = fabsf(frontSlide - rearSlide) / underSteerRange;
 	}
 	else
-		correction = fabsf(frontSlide - rearSlide) / entry.m_spinOutRange;
+		correction = fabsf(frontSlide - rearSlide) / spinOutRange;
 	if (!IsNegative(frontSlide))
 		correction = -correction;
 	m_behaviour.m_unk4 += correction;

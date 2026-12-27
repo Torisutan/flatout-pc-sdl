@@ -220,7 +220,7 @@ void TrackObject::Init(const char *name, LuaState *lua, const LuaValue &script, 
 			float width = size.x * 2.0f;
 			float depth = size.z * 2.0f;
 			float radius = (width + depth) * 0.25f;
-			float moment = radius * radius * mass * 0.4f;
+			float moment = (radius * radius) * mass * 0.4f;
 			inertia = Vector3(moment, moment, moment);
 		}
 		break;
@@ -232,9 +232,7 @@ void TrackObject::Init(const char *name, LuaState *lua, const LuaValue &script, 
 		break;
 	}
 	// no moment is less than a tenth of the largest one
-	float lowest = inertia.z >= inertia.y ? inertia.z : inertia.y;
-	lowest = lowest >= inertia.x ? lowest : inertia.x;
-	lowest *= 0.1f;
+	float lowest = GetLargest(inertia.x, inertia.y, inertia.z) * 0.1f;
 	if (lowest > inertia.x)
 		inertia.x = lowest;
 	if (lowest > inertia.y)
@@ -610,7 +608,6 @@ void HingeTrackObject::Reset()
 // FUNCTION: FLATOUT 0x004d4eb0
 // name: inferred - first virtual function, reads the table "Hinge" of the script and connects the object with the level. The dummy with its name
 // gives the place and the axis, without one it turns around the vertical line at the side of the box.
-// The original has inline assembly for the transformation of this point, written in C++, stays OPEN
 void HingeTrackObject::Init(const char *name, LuaState *lua, const LuaValue &script, TrackModel *node, const char *dummyName, const Matrix &matrix, const Dummy *dummies, int dummyCount)
 {
 	TrackObject::Init(name, lua, script, node, dummyName, matrix, dummies, dummyCount);
@@ -654,17 +651,17 @@ void HingeTrackObject::Init(const char *name, LuaState *lua, const LuaValue &scr
 			break;
 		}
 	}
-	if (dummy)
-	{
-		anchor = Vector3(dummy->m_matrix.m[3]);
-		axis = Vector3(dummy->m_matrix.m[1]);
-	}
-	else
+	if (!dummy)
 	{
 		Vector3 side = m_body.m_box.m_center;
 		side.x -= m_body.m_box.m_halfSize.x;
 		TransformPoint(anchor, side, m_body.m_matrix);
 		axis = Vector3(0.0f, 1.0f, 0.0f);
+	}
+	else
+	{
+		anchor = *(const Vector3 *)dummy->m_matrix.m[3];
+		axis = *(const Vector3 *)dummy->m_matrix.m[1];
 	}
 	m_joint.SetAnchor(anchor);
 	m_joint.SetAxis(axis);
@@ -708,7 +705,6 @@ void JointTrackObject::Reset()
 // FUNCTION: FLATOUT 0x004d5480
 // name: inferred - first virtual function, reads the table "Joint" of the script and connects the object with the level. The dummy with its name
 // gives the place and the axes, without one the joint sits at the lower end of the box.
-// The original has inline assembly for the transformation of this point, written in C++, stays OPEN
 void JointTrackObject::Init(const char *name, LuaState *lua, const LuaValue &script, TrackModel *node, const char *dummyName, const Matrix &matrix, const Dummy *dummies, int dummyCount)
 {
 	m_name = dummyName;
@@ -722,14 +718,14 @@ void JointTrackObject::Init(const char *name, LuaState *lua, const LuaValue &scr
 	Vector2 restitution = settings.GetVector2("Restitution");
 	m_joint.m_motors[0].m_low = xLimits.x * (3.14159265f / 180.0f);
 	m_joint.m_motors[0].m_high = xLimits.y * (3.14159265f / 180.0f);
-	m_joint.m_motors[0].m_unk10 = restitution.x;
-	m_joint.m_motors[0].m_unk14 = restitution.x;
-	m_joint.m_motors[0].m_unk20 = 0.5f;
 	m_joint.m_motors[1].m_low = zLimits.x * (3.14159265f / 180.0f);
 	m_joint.m_motors[1].m_high = zLimits.y * (3.14159265f / 180.0f);
+	m_joint.m_motors[0].m_unk20 = 0.5f;
+	m_joint.m_motors[1].m_unk20 = 0.5f;
+	m_joint.m_motors[0].m_unk10 = restitution.x;
+	m_joint.m_motors[0].m_unk14 = restitution.x;
 	m_joint.m_motors[1].m_unk10 = restitution.y;
 	m_joint.m_motors[1].m_unk14 = restitution.y;
-	m_joint.m_motors[1].m_unk20 = 0.5f;
 	float velocity = settings.GetFloat("Velocity");
 	float maxForce = settings.GetFloat("MaxForce");
 	m_joint.m_motors[0].m_unk8 = velocity;
@@ -765,19 +761,19 @@ void JointTrackObject::Init(const char *name, LuaState *lua, const LuaValue &scr
 			break;
 		}
 	}
-	if (dummy)
-	{
-		firstAxis = Vector3(dummy->m_matrix.m[0]);
-		secondAxis = Vector3(dummy->m_matrix.m[2]);
-		anchor = Vector3(dummy->m_matrix.m[3]);
-	}
-	else
+	if (!dummy)
 	{
 		Vector3 bottom = m_body.m_box.m_center;
 		bottom.y -= m_body.m_box.m_halfSize.y;
 		TransformPoint(anchor, bottom, m_body.m_matrix);
-		firstAxis = Vector3(matrix.m[0]);
-		secondAxis = Vector3(matrix.m[2]);
+		firstAxis = *(const Vector3 *)matrix.m[0];
+		secondAxis = *(const Vector3 *)matrix.m[2];
+	}
+	else
+	{
+		firstAxis = *(const Vector3 *)dummy->m_matrix.m[0];
+		secondAxis = *(const Vector3 *)dummy->m_matrix.m[2];
+		anchor = *(const Vector3 *)dummy->m_matrix.m[3];
 	}
 	m_joint.SetAnchor(anchor);
 	m_joint.SetFirstAxis(firstAxis);
@@ -814,13 +810,14 @@ int CompareNodeNames(const void *a, const void *b)
 }
 
 // FUNCTION: FLATOUT 0x004d1ae0
-// name: inferred - hangs the wire between two bodies. The original has inline assembly where it turns the ends into the space of the bodies,
-// written in C++, stays OPEN
+// name: inferred - hangs the wire between two bodies.
 void Wire::Init(const Vector3 &start, const Vector3 &end, const RigidBody *startBody, const RigidBody *endBody)
 {
 	m_bodies[0] = startBody;
 	m_bodies[1] = endBody;
-	m_center = start + end;
+	m_center.x = start.x + end.x;
+	m_center.y = start.y + end.y;
+	m_center.z = start.z + end.z;
 	m_center *= 0.5f;
 	m_radius = (start - end).Length() + 5.0f;
 	Vector3 startOffset = start - *(const Vector3 *)startBody->m_matrix.m[3];
@@ -899,9 +896,7 @@ void Wire::Update(float time)
 		Vector3 step(point.x - previous.x, point.y - previous.y, point.z - previous.z);
 		step *= 0.99f;
 		step.y += gravity;
-		m_points[i].x += step.x;
-		m_points[i].y += step.y;
-		m_points[i].z += step.z;
+		*(Vector3 *)&m_points[i] += step;
 		m_previous[i] = point;
 	}
 
@@ -918,12 +913,13 @@ void Wire::Update(float time)
 	Vector4 end;
 	TransformPoint(start, m_ends[0], m_bodies[0]->m_matrix);
 	TransformPoint(end, m_ends[1], m_bodies[1]->m_matrix);
-	float square = m_segmentLength * m_segmentLength;
+	float segmentLength = m_segmentLength;
+	float square = segmentLength * segmentLength;
 	for (int i = 0; i < 16; i++)
 	{
 		Vector3 d(m_points[0].x - start.x, m_points[0].y - start.y, m_points[0].z - start.z);
 		float length = d.LengthLastX();
-		float factor = -((length - m_segmentLength) / length);
+		float factor = -((length - segmentLength) / length);
 		m_points[0].x += d.x * factor;
 		m_points[0].y += d.y * factor;
 		m_points[0].z += d.z * factor;
@@ -942,7 +938,7 @@ void Wire::Update(float time)
 		}
 		d = Vector3(m_points[15].x - end.x, m_points[15].y - end.y, m_points[15].z - end.z);
 		length = d.LengthLastX();
-		factor = -((length - m_segmentLength) / length);
+		factor = -((length - segmentLength) / length);
 		m_points[15].x += d.x * factor;
 		m_points[15].y += d.y * factor;
 		m_points[15].z += d.z * factor;

@@ -158,23 +158,35 @@ void AIManoeuvre::UpdateState1()
 
 // FUNCTION: FLATOUT 0x00403b60
 // name: inferred - walks along the track until the distance is used up or the next section cannot be seen between the borders any more, and
-// keeps the free way between them. The original has inline assembly for the cross products, written in C++, stays OPEN
+// keeps the free way between them. The cross products are the assembly helper
 TrackSection *AIManoeuvre::Unk403b60(float distance, float *width, float *t)
 {
 	const AIDriver *driver = m_driver;
 	const Vector3 &position = driver->m_motion.m_position;
-	Vector3 right = driver->m_trackPosition.m_section->m_next->m_right - position;
-	Vector3 left = driver->m_trackPosition.m_section->m_next->m_left - position;
+	const Vector3 &lastRight = driver->m_trackPosition.m_section->m_next->m_right;
+	Vector3 right;
+	right.x = lastRight.x - position.x;
+	right.y = lastRight.y - position.y;
+	right.z = lastRight.z - position.z;
+	const Vector3 &lastLeft = driver->m_trackPosition.m_section->m_next->m_left;
+	Vector3 left;
+	left.x = lastLeft.x - position.x;
+	left.y = lastLeft.y - position.y;
+	left.z = lastLeft.z - position.z;
 	TrackSection *section = driver->m_trackPosition.m_section;
 	float smallest = section->m_unk78;
-	distance += driver->m_trackPosition.m_unk24;
+	float rest = distance + driver->m_trackPosition.m_unk24;
 	Vector3 speed = driver->m_motion.m_unk3C;
 	speed.y = 0.0f;
-	while (distance > section->m_length)
+	while (rest > section->m_length)
 	{
 		if (section->m_unk78 < smallest)
 			smallest = section->m_unk78;
-		Vector3 point = section->m_next->m_unk44 - position;
+		const Vector3 &place = section->m_next->m_unk44;
+		Vector3 point;
+		point.x = place.x - position.x;
+		point.y = place.y - position.y;
+		point.z = place.z - position.z;
 		Vector3 normal;
 		Vector3 rightNormal;
 		SetCross(normal, left, point);
@@ -188,28 +200,37 @@ TrackSection *AIManoeuvre::Unk403b60(float distance, float *width, float *t)
 				direction = right;
 			NormalizeLastX(direction);
 			// the place on the ground where this direction crosses the line of the track
-			const Vector3 &start = section->m_unk44;
-			Vector3 edge = section->m_next->m_unk44 - start;
+			Vector3 edge = section->m_next->m_unk44 - section->m_unk44;
+			Vector3 start = section->m_unk44;
+			Vector3 origin = position;
 			float square = edge.x * edge.x + edge.z * edge.z;
 			float mixed = direction.x * edge.x + direction.z * edge.z;
 			float determinant = mixed * mixed - square;
-			distance = 0.0f;
+			rest = 0.0f;
 			if (fabsf(determinant) > 1e-9f)
 			{
-				float x = start.x - position.x;
-				float z = start.z - position.z;
+				float x = start.x - origin.x;
+				float z = start.z - origin.z;
 				float part = ((x * edge.x + z * edge.z) * mixed - (x * direction.x + z * direction.z) * square) / determinant;
 				if (part >= 0.0f && part <= 1000000.0f)
 				{
-					Vector3 point = position + direction * part;
-					float along = (point.x - start.x) * edge.x + (point.z - start.z) * edge.z;
+					origin.x += direction.x * part;
+					origin.z += direction.z * part;
+					float along = (origin.x - start.x) * edge.x + (origin.z - start.z) * edge.z;
 					if (along >= 0.0f && along <= square)
-						distance = (point - start).LengthLastX();
+					{
+						Vector3 crossing = position + direction * part;
+						crossing -= section->m_unk44;
+						rest = crossing.LengthLastX();
+					}
 				}
 			}
 			break;
 		}
-		point = section->m_next->m_left - position;
+		const Vector3 &leftPlace = section->m_next->m_left;
+		point.x = leftPlace.x - position.x;
+		point.y = leftPlace.y - position.y;
+		point.z = leftPlace.z - position.z;
 		SetCross(normal, left, point);
 		if (normal.y > 0.0f)
 		{
@@ -218,7 +239,10 @@ TrackSection *AIManoeuvre::Unk403b60(float distance, float *width, float *t)
 			if (side.y < 0.0f || (section->m_unk88 == -1 && section->m_unk84 < 40.0f))
 				left = point;
 		}
-		point = section->m_next->m_right - position;
+		const Vector3 &rightPlace = section->m_next->m_right;
+		point.x = rightPlace.x - position.x;
+		point.y = rightPlace.y - position.y;
+		point.z = rightPlace.z - position.z;
 		SetCross(normal, point, right);
 		if (normal.y > 0.0f)
 		{
@@ -227,13 +251,17 @@ TrackSection *AIManoeuvre::Unk403b60(float distance, float *width, float *t)
 			if (side.y > 0.0f || (section->m_unk88 == 1 && section->m_unk84 < 40.0f))
 				right = point;
 		}
-		distance -= section->m_length;
+		rest -= section->m_length;
 		section = section->m_next;
 	}
 	*width = smallest;
-	*t = distance / section->m_length;
-	m_unk0 = left + position;
-	m_unkC = right + position;
+	*t = rest / section->m_length;
+	m_unk0.x = left.x + position.x;
+	m_unk0.y = left.y + position.y;
+	m_unk0.z = left.z + position.z;
+	m_unkC.x = right.x + position.x;
+	m_unkC.y = right.y + position.y;
+	m_unkC.z = right.z + position.z;
 	return section;
 }
 
@@ -532,12 +560,12 @@ void AIManoeuvre::UpdateState4()
 }
 
 // FUNCTION: FLATOUT 0x00405400
-// name: inferred - aims 5 metres ahead at the point of the manoeuvre and leads around the other cars on the way. The original has inline assembly for the
-// cross products, written in C++, stays OPEN
+// name: inferred - aims 5 metres ahead at the point of the manoeuvre and leads around the other cars on the way
 void AIManoeuvre::Unk405400()
 {
 	const Vector3 &position = m_driver->m_motion.m_position;
-	Vector3 direction = m_unk60[0].m_position - position;
+	Vector3 direction;
+	direction.SetDifference(m_unk60[0].m_position, position);
 	float distance = direction.Length();
 	if (distance < 1.0f)
 		return;
@@ -546,24 +574,26 @@ void AIManoeuvre::Unk405400()
 	away.Clear();
 	Vector3 around;
 	around.Clear();
-	distance = Minimum(distance, 20.0f);
-	int count = g_race->GetNumPlayers();
+	float range = Minimum(distance, 20.0f);
+	Race *race = g_race;
+	int count = race->GetNumPlayers();
 	for (int i = 0; i < count; i++)
 	{
-		const Player *other = g_race->GetPlayer(i);
+		const Player *other = race->GetPlayer(i);
 		if (other == m_driver || other == m_unk50)
 			continue;
-		Vector3 d = position - other->m_motion.m_position;
+		Vector3 d;
+		d.SetDifference(position, other->m_motion.m_position);
 		if (d.Dot(direction) >= 1.0f)
 			continue;
 		float length = d.Length();
-		if (length < 1.0f || length > distance)
+		if (length < 1.0f || length > range)
 			continue;
 		d *= 1.0f / length;
 		Vector3 side;
 		side.Clear();
 		length -= 2.5f;
-		if (length < 0.1f)
+		if (0.1f > length)
 			length = 0.1f;
 		float cosine = d.Dot(direction);
 		if (-cosine >= 0.95f)
@@ -579,12 +609,12 @@ void AIManoeuvre::Unk405400()
 			else
 				SetCross(side, Vector3(0.0f, 1.0f, 0.0f), d);
 		}
-		float weight = Minimum(1.0f / length - 1.0f / distance, 1.0f);
-		away += d * weight;
-		around += side * weight;
+		float weight = Minimum(1.0f / length - 1.0f / range, 1.0f);
+		away.SetScaledSum(d, weight, away);
+		around.SetScaledSum(side, weight, around);
 	}
-	direction += away;
-	direction += around;
+	direction.SetSum(direction, away);
+	direction.SetSum(direction, around);
 	m_unk54.SetScaledSum(direction, 5.0f, position);
 }
 

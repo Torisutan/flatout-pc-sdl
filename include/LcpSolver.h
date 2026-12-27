@@ -14,11 +14,27 @@ inline float GetElement(const float *A, int i, int j)
 	return A[row * SOLVER_ROW + column];
 }
 
+// name: inferred - stores the turned sign as a whole number, 0x4b7405 to 0x4b7bea in 0x4b71e0 never load the value into the FPU
+inline void SetNegative(float &result, const float &value) { *(int *)&result = *(const int *)&value ^ 0x80000000; }
+
 // name: inferred - these four look at the bits of a float as a whole number, expanded in 0x4b7c00
 inline bool IsZero(const float &value) { return (*(const int *)&value & 0x7FFFFFFF) == 0; }
+// name: inferred - both at once, 0x4b8178 joins the bits of the two limits with or
+inline bool AreZero(const float &a, const float &b) { return ((*(const int *)&a | *(const int *)&b) & 0x7FFFFFFF) == 0; }
 inline bool IsBelowZero(const float &value) { return *(const unsigned int *)&value > 0x80000000; }
 inline bool IsAboveZero(const float &value) { return *(const int *)&value > 0; }
 inline bool IsInfinite(const float &value) { return *(const int *)&value >= 0x7F800000; }
+
+// name: inferred - the sum of the products of two rows, two at a time. Expanded four times in 0x4b71e0 and once in 0x4b85f0
+// evidence: inline assembly - the same instructions in the same registers at the five places of 0x004b71e0 and 0x004b85f0, an odd count jumps into the loop, the jump back uses the flags of the count from in front of the last faddp, and the pointers are stored in the frame and read back at once
+__forceinline float GetDotProduct(const float *a, const float *b, int count)
+{
+	float sum;
+	sum = 0.0f;	// port: was assembly, two at a time, one product after the other is added
+	for (int i = 0; i < count; i++)
+		sum += a[i] * b[i];
+	return sum;
+}
 
 // name: inferred - does the job of dLCP of ODE 0.5: A x = b + w with lo <= x <= hi, the rows are sorted into the sets C (solved) and N (at a limit).
 // 0x4b7c00 fills the members, every array lies in a buffer of its caller.

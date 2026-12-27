@@ -27,7 +27,7 @@ struct VisibleSector
 	union
 	{
 		Sector *m_sector;	// +0x0
-		SceneNode *m_node;	// +0x0, port: was ObjectNode, see NodePlace
+		SceneNode *m_node;	// +0x0
 	};
 	unsigned int m_planes;	// +0x4, one bit for each plane that cuts it
 };

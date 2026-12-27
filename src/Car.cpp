@@ -1050,96 +1050,105 @@ void Car::Unk419780()
 
 // FUNCTION: FLATOUT 0x00417bd0
 // name: inferred - turns the axes of the wheels: the front ones by the steering and the camber, the rear ones by the camber or with their axle.
-// The original has inline assembly for the cross products, written in C++, stays OPEN
 void Car::UpdateWheelAxes(float time)
 {
-	const AxleSuspension &front = m_axleSuspension[0];
-	const AxleSuspension &rear = m_axleSuspension[1];
+	float camber0 = m_axleSuspension[0].m_camberAngle;
 	float steering = m_steering;
 	float health0 = m_wheels[0].m_unk178;
 	float health1 = m_wheels[1].m_unk178;
-	float camber0 = front.m_camberAngle;
-	float camber1 = front.m_camberAngle;
-	float angle0 = (health0 + 1.0f) * 0.5f * steering - (1.0f - health0) * 0.25f;
-	float angle1 = (health1 + 1.0f) * 0.5f * steering + (1.0f - health1) * 0.25f;
+	float camber1 = m_axleSuspension[0].m_camberAngle;
+	float angle0 = ((health0 + 1.0f) * 0.5f) * steering - (1.0f - health0) * 0.25f;
+	float angle1 = ((health1 + 1.0f) * 0.5f) * steering + (1.0f - health1) * 0.25f;
 	if (IsNegative(steering))
 	{
 		angle0 *= m_unk78;
 		angle1 *= m_unk74;
-		camber0 += angle0 * front.m_camberChangeOut;
-		camber1 += angle1 * front.m_camberChangeIn;
+		camber0 += angle0 * m_axleSuspension[0].m_camberChangeOut;
+		camber1 += angle1 * m_axleSuspension[0].m_camberChangeIn;
 	}
 	else
 	{
 		angle0 *= m_unk74;
 		angle1 *= m_unk78;
-		camber0 += angle0 * front.m_camberChangeIn;
-		camber1 += angle1 * front.m_camberChangeOut;
+		camber0 += angle0 * m_axleSuspension[0].m_camberChangeIn;
+		camber1 += angle1 * m_axleSuspension[0].m_camberChangeOut;
 	}
-	float up0 = front.m_unk40 - m_wheelSuspension[0].m_length;
-	float up1 = front.m_unk40 - m_wheelSuspension[1].m_length;
+	float up0 = m_axleSuspension[0].m_unk40 - m_wheelSuspension[0].m_length;
+	float up1 = m_axleSuspension[0].m_unk40 - m_wheelSuspension[1].m_length;
 	if (IsNegative(up0))
-		camber0 -= up0 * front.m_camberChangeDown;
+		camber0 -= up0 * m_axleSuspension[0].m_camberChangeDown;
 	else
-		camber0 += up0 * front.m_camberChangeUp;
+		camber0 += up0 * m_axleSuspension[0].m_camberChangeUp;
 	if (IsNegative(up1))
-		camber1 -= up1 * front.m_camberChangeDown;
+		camber1 -= up1 * m_axleSuspension[0].m_camberChangeDown;
 	else
-		camber1 += up1 * front.m_camberChangeUp;
+		camber1 += up1 * m_axleSuspension[0].m_camberChangeUp;
 
-	Matrix &matrix0 = m_wheels[0].m_matrix;
 	// port: Extended, as the products take both from the registers of the x87
 	Extended sine = cosf(angle0 - 1.57079637f);
 	Extended cosine = cosf(angle0);
-	*(Vector3 *)matrix0.m[2] = Vector3(sine, 0.0f, cosine);
+	m_wheels[0].m_matrix.m[2][0] = sine;
+	m_wheels[0].m_matrix.m[2][1] = 0.0f;
+	m_wheels[0].m_matrix.m[2][2] = cosine;
 	float tilt = cosf(camber0 - 1.57079637f);
-	*(Vector3 *)matrix0.m[1] = Vector3(tilt * cosine, cosf(camber0), -(tilt * sine));
-	SetCross(*(Vector3 *)matrix0.m[0], *(Vector3 *)matrix0.m[1], *(Vector3 *)matrix0.m[2]);
+	m_wheels[0].m_matrix.m[1][1] = cosf(camber0);
+	m_wheels[0].m_matrix.m[1][0] = tilt * cosine;
+	m_wheels[0].m_matrix.m[1][2] = -(tilt * sine);
+	SetCross(*(Vector3 *)m_wheels[0].m_matrix.m[0], *(Vector3 *)m_wheels[0].m_matrix.m[1], *(Vector3 *)m_wheels[0].m_matrix.m[2]);
 
-	Matrix &matrix1 = m_wheels[1].m_matrix;
 	sine = cosf(angle1 - 1.57079637f);
 	cosine = cosf(angle1);
-	*(Vector3 *)matrix1.m[2] = Vector3(sine, 0.0f, cosine);
+	m_wheels[1].m_matrix.m[2][0] = sine;
+	m_wheels[1].m_matrix.m[2][1] = 0.0f;
+	m_wheels[1].m_matrix.m[2][2] = cosine;
 	camber1 = -camber1;
 	tilt = cosf(camber1 - 1.57079637f);
-	*(Vector3 *)matrix1.m[1] = Vector3(tilt * cosine, cosf(camber1), -(tilt * sine));
-	SetCross(*(Vector3 *)matrix1.m[0], *(Vector3 *)matrix1.m[1], *(Vector3 *)matrix1.m[2]);
+	m_wheels[1].m_matrix.m[1][1] = cosf(camber1);
+	m_wheels[1].m_matrix.m[1][0] = tilt * cosine;
+	m_wheels[1].m_matrix.m[1][2] = -(tilt * sine);
+	SetCross(*(Vector3 *)m_wheels[1].m_matrix.m[0], *(Vector3 *)m_wheels[1].m_matrix.m[1], *(Vector3 *)m_wheels[1].m_matrix.m[2]);
 
-	Matrix &matrix2 = m_wheels[2].m_matrix;
-	Matrix &matrix3 = m_wheels[3].m_matrix;
 	// 0x42b920 fills all members of the suspension except this one, it holds what was in the memory before
-	if (rear.m_unk0 == 0)
+	if (m_axleSuspension[1].m_unk0 == 0)
 	{
 		// both wheels sit on one axle
-		Extended roll = atanf((matrix2.m[3][1] - matrix3.m[3][1]) / (matrix2.m[3][0] - matrix3.m[3][0]));
-		matrix2.m[0][0] = cosf(roll - rear.m_camberAngle);
-		matrix2.m[0][1] = cosf(roll - rear.m_camberAngle - 1.57079637f);
-		matrix3.m[0][0] = cosf(roll + rear.m_camberAngle);
-		matrix3.m[0][1] = cosf(roll + rear.m_camberAngle - 1.57079637f);
-		SetCross(*(Vector3 *)matrix2.m[1], *(Vector3 *)matrix2.m[2], *(Vector3 *)matrix2.m[0]);
-		SetCross(*(Vector3 *)matrix3.m[1], *(Vector3 *)matrix3.m[2], *(Vector3 *)matrix3.m[0]);
+		Extended roll = atanf((m_wheels[2].m_matrix.m[3][1] - m_wheels[3].m_matrix.m[3][1]) / (m_wheels[2].m_matrix.m[3][0] - m_wheels[3].m_matrix.m[3][0]));
+		m_wheels[2].m_matrix.m[0][0] = cosf(roll - m_axleSuspension[1].m_camberAngle);
+		m_wheels[2].m_matrix.m[0][1] = cosf(roll - m_axleSuspension[1].m_camberAngle - 1.57079637f);
+		m_wheels[3].m_matrix.m[0][0] = cosf(roll + m_axleSuspension[1].m_camberAngle);
+		m_wheels[3].m_matrix.m[0][1] = cosf(roll + m_axleSuspension[1].m_camberAngle - 1.57079637f);
+		SetCross(*(Vector3 *)m_wheels[2].m_matrix.m[1], *(Vector3 *)m_wheels[2].m_matrix.m[2], *(Vector3 *)m_wheels[2].m_matrix.m[0]);
+		SetCross(*(Vector3 *)m_wheels[3].m_matrix.m[1], *(Vector3 *)m_wheels[3].m_matrix.m[2], *(Vector3 *)m_wheels[3].m_matrix.m[0]);
 		return;
 	}
 
-	float camber3 = rear.m_camberAngle;
-	float camber2 = rear.m_camberAngle;
-	float up3 = rear.m_unk40 - m_wheelSuspension[3].m_length;
-	float up2 = rear.m_unk40 - m_wheelSuspension[2].m_length;
+	float camber3 = m_axleSuspension[1].m_camberAngle;
+	float camber2 = m_axleSuspension[1].m_camberAngle;
+	float up3 = m_axleSuspension[1].m_unk40 - m_wheelSuspension[3].m_length;
+	float up2 = m_axleSuspension[1].m_unk40 - m_wheelSuspension[2].m_length;
 	if (IsNegative(up3))
-		camber3 -= up3 * rear.m_camberChangeDown;
+		camber3 -= up3 * m_axleSuspension[1].m_camberChangeDown;
 	else
-		camber3 += up3 * rear.m_camberChangeUp;
+		camber3 += up3 * m_axleSuspension[1].m_camberChangeUp;
 	if (IsNegative(up2))
-		camber2 -= up2 * rear.m_camberChangeDown;
+		camber2 -= up2 * m_axleSuspension[1].m_camberChangeDown;
 	else
-		camber2 += up2 * rear.m_camberChangeUp;
-	*(Vector3 *)matrix3.m[2] = Vector3(0.0f, 0.0f, 1.0f);
-	*(Vector3 *)matrix3.m[1] = Vector3(cosf(camber3 - 1.57079637f), cosf(camber3), 0.0f);
-	SetCross(*(Vector3 *)matrix3.m[0], *(Vector3 *)matrix3.m[1], *(Vector3 *)matrix3.m[2]);
+		camber2 += up2 * m_axleSuspension[1].m_camberChangeUp;
+	m_wheels[3].m_matrix.m[2][0] = 0.0f;
+	m_wheels[3].m_matrix.m[2][1] = 0.0f;
+	m_wheels[3].m_matrix.m[2][2] = 1.0f;
+	m_wheels[3].m_matrix.m[1][1] = cosf(camber3);
+	m_wheels[3].m_matrix.m[1][0] = cosf(camber3 - 1.57079637f);
+	m_wheels[3].m_matrix.m[1][2] = 0.0f;
+	SetCross(*(Vector3 *)m_wheels[3].m_matrix.m[0], *(Vector3 *)m_wheels[3].m_matrix.m[1], *(Vector3 *)m_wheels[3].m_matrix.m[2]);
 	camber2 = -camber2;
-	*(Vector3 *)matrix2.m[2] = Vector3(0.0f, 0.0f, 1.0f);
-	*(Vector3 *)matrix2.m[1] = Vector3(cosf(camber2 - 1.57079637f), cosf(camber2), 0.0f);
-	SetCross(*(Vector3 *)matrix2.m[0], *(Vector3 *)matrix2.m[1], *(Vector3 *)matrix2.m[2]);
+	m_wheels[2].m_matrix.m[2][0] = 0.0f;
+	m_wheels[2].m_matrix.m[2][1] = 0.0f;
+	m_wheels[2].m_matrix.m[2][2] = 1.0f;
+	m_wheels[2].m_matrix.m[1][1] = cosf(camber2);
+	m_wheels[2].m_matrix.m[1][0] = cosf(camber2 - 1.57079637f);
+	m_wheels[2].m_matrix.m[1][2] = 0.0f;
+	SetCross(*(Vector3 *)m_wheels[2].m_matrix.m[0], *(Vector3 *)m_wheels[2].m_matrix.m[1], *(Vector3 *)m_wheels[2].m_matrix.m[2]);
 }
 
 // FUNCTION: FLATOUT 0x00419810
@@ -1377,7 +1386,7 @@ void Car::Unk4189d0()
 		if (lengthSquared >= 0.001f)
 		{
 			Vector3 right = Vector3(x, 0.0f, z) * (1.0f / sqrtf(lengthSquared));
-			float force = -(right.Dot(m_body.m_speed) * (slideControl / count)) * m_mass * onGround;
+			float force = -(right.Dot(m_body.m_speed) * (slideControl / count) * m_mass) * onGround;
 			m_body.m_force += right * force;
 		}
 
@@ -1387,20 +1396,20 @@ void Car::Unk4189d0()
 		{
 			float turn = m_body.m_unk120.Dot(*(const Vector3 *)m_body.m_matrix.m[1]);
 			float angle = m_steering * m_unk78;
-			float part = 1.0f / ((underSteer / count * m_steerBalanceRate.y + speed * m_steerBalanceRate.z) * speed + m_steerBalanceRate.x);
+			float part = 1.0f / (((underSteer / count) * m_steerBalanceRate.y + speed * m_steerBalanceRate.z) * speed + m_steerBalanceRate.x);
 			if (part > 1.0f)
 				part = 1.0f;
 			Vector3 up = *(const Vector3 *)m_body.m_matrix.m[1];
 			float faster = speed - m_steerBalanceFactor.x;
 			float factor = (faster * m_steerBalanceFactor.z + m_steerBalanceFactor.y) * faster;
-			float torque = factor * (part * angle * forwardSpeed - turn) * front * grip * m_unk12C0 * m_body.m_inertia.y;
-			m_body.AddTorque(up * torque);
+			float torque = factor * (part * angle * forwardSpeed - turn) * front * grip;
+			m_body.AddTorque(up * (torque * m_unk12C0 * m_body.m_inertia.y));
 		}
-		m_body.m_force += m_body.m_speed * -(slowDown * m_mass / count);
+		m_body.m_force += m_body.m_speed * -((slowDown * m_mass) / count);
 		if (m_brake > 0.05f && m_body.m_speed.LengthSquared() > 1.0f)
 		{
 			Vector3 direction = m_body.m_speed;
-			NormalizeLastX(direction);
+			direction *= 1.0f / direction.LengthLastX();
 			m_body.m_force += direction * (m_brakePower * m_brake * onGround * m_mass * -9.81f);
 		}
 	}
@@ -1595,7 +1604,8 @@ void Car::Unk41a040()
 		if (suspension.m_length < suspension.m_bumperStart)
 			force += (suspension.m_bumperStart - suspension.m_length) * suspension.m_bumperConst;
 		float inverseMass = 1.0f / wheel.m_mass;
-		float change = (weight - force) * inverseMass * m_unk12BC;
+		float acceleration = (weight - force) * inverseMass;
+		float change = acceleration * m_unk12BC;
 		float newSpeed = (change + speed) / (inverseMass * damp * m_unk12BC + 1.0f);
 		float newY = (change * 0.5f + speed) * m_unk12BC + y;
 		float ground = wheel.m_unk130.y - length;
@@ -2018,8 +2028,11 @@ void Car::LoadTextures(const String &directory)
 	m_litTexture = textures->Load("lights_glowlit.tga", 2, 0x100);
 	Texture *damagedWindows = textures->Load("windows_damaged.tga", 2, 0x41);
 	CarWindow *window = m_windows;
-	for (int i = 0; i < 4; i++, window++)
+	for (int i = 4; i != 0; i--)
+	{
 		window->m_brokenTexture = damagedWindows;
+		window++;
+	}
 	m_shadowMaterial.m_texture = textures->Load("shadow.tga", 2, 0x46);
 	m_shadowMaterial.m_unk14 = 6;
 	m_shadowMaterial.m_flags = 0x4E;
@@ -2084,8 +2097,9 @@ void Car::Unk41e540(RaceTrack *track)
 	{
 		for (int i = 0; i < (int)m_unk36B4.GetCount(); i++)
 		{
-			m_unk36B4[i]->m_flags |= 0x30;
-			m_unk36B4[i]->m_unk4 = scene->m_unk4;
+			Material *material = m_unk36B4[i];
+			material->m_flags |= 0x30;
+			material->m_unk4 = scene->m_unk4;
 		}
 	}
 	const Vector4 &color = scene->m_skidMarkColor;
@@ -2386,8 +2400,8 @@ void Car::ReadState(const CarState *state)
 void Car::CheckReset(float time)
 {
 	int numContacts = m_contacts.GetCount();
-	int numWheels = 0;
 	int numForbidden = 0;
+	int numWheels = 0;
 	for (int i = 0; i < 4; i++)
 	{
 		if (m_wheels[i].m_unk170)

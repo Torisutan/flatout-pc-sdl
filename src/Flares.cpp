@@ -194,9 +194,9 @@ void Flares::Unk4c7500(const CameraView *view, DrawLists *lists, VisibleList *vi
 	Vector3 &forward = *(Vector3 *)matrix.m[2];
 	forward = m_direction;
 	Vector3 vertical(0.0f, 1.0f, 0.0f);
-	Normalize(forward);
+	forward *= 1.0f / forward.Length();
 	SetCross(side, vertical, forward);
-	Normalize(side);
+	side *= 1.0f / side.Length();
 	SetCross(up, forward, side);
 	*(Vector3 *)matrix.m[3] = *(const Vector3 *)view->m_worldMatrix.m[3];
 	m_view.m_worldMatrix = matrix;
@@ -294,7 +294,7 @@ void Flares::DrawSun(const CameraView *view)
 	float pixelsPerRadian = PI / 2 / view->m_fov;
 	float size = pixelsPerRadian * width;
 	float halfWidth = size * m_size * 0.5f;
-	float halfHeight = aspectWidth / aspectHeight / screenWidth * screenHeight * size * m_size * 0.5f;
+	float halfHeight = (aspectWidth / aspectHeight / screenWidth * screenHeight * size) * m_size * 0.5f;
 	float left = centerX - halfWidth;
 	float right = centerX + halfWidth;
 	float top = centerY - halfHeight;
