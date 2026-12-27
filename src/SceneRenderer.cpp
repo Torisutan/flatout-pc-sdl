@@ -23,6 +23,7 @@
 #include "Tree.h"
 #include "Settings.h"
 #include "pieces.h"	// port
+#include "reflections.h"	// port
 #include "shadows.h"	// port
 
 int SceneRenderer::s_count;
@@ -193,6 +194,13 @@ void SceneRenderer::DrawRace(CameraView **views, int drawArrows, const float *fo
 	for (CarShadow **shadow = GetFirstShadow(true); shadow != g_carShadows.End(); shadow++)
 		(*shadow)->DrawTexture();
 	PortDrawShadowMaps(this, views, numViewports);	// port
+	Car *followed[4];	// port
+	for (i = 0; i < numViewports; i++)
+	{
+		Player *player = g_raceScreens->m_screens[i]->m_unk340->m_player;
+		followed[i] = player && !player->m_unk33C ? player->m_car : NULL;
+	}
+	PortDrawReflections(this, views, followed, numViewports);
 	if (g_scene->m_flares)
 		g_scene->m_flares->Unk4c7500(views[0], m_drawLists, &m_visible);
 	device->RestoreRenderTarget();

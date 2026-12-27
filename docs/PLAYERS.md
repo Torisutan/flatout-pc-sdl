@@ -61,11 +61,12 @@ picture of the original. If it is too slow, start with `-setup`: a smaller size 
 | Supersampling | 2x2: drawn with twice the width and height and scaled down. The finest picture, for fast graphics cards only |
 | Flying pieces | splinters, sparks, glass, dirt, water and smoke hit the track and the cars, and more pieces stay on the track for a while. Off: as in the original |
 | Dynamic shadows | everything throws a shadow on everything: cars, trees, buildings, loose things, pieces and smoke. Costs about as much as the whole rest of the picture. Off: the painted shadows of the track and one for each car, as in the original |
+| Reflections | Surroundings: paint and windows of the cars show what is really around them. Original: a picture of a landscape, the same all over a track |
 
 On a slow machine, half the distance and no shadows help most: a Raspberry Pi 4 shows about 34 instead of 25 pictures per second at 1280 x 720.
 
 None of this changes the driving, which is calculated in the same steps as in the original. The choices are in `Savegame/port.cfg`. For one start they can also be given in the environment, such as
-`FLATOUT_DISTANCE=2`, `FLATOUT_SHADOWS=512`, `FLATOUT_SMOOTH=0`, `FLATOUT_LIMIT=60`, `FLATOUT_VSYNC=0`, `FLATOUT_SCALE=2`, `FLATOUT_PIECES=600`, `FLATOUT_DYNAMIC=1` and `FLATOUT_RENDERER=3.3` (1 is Vulkan).
+`FLATOUT_DISTANCE=2`, `FLATOUT_SHADOWS=512`, `FLATOUT_SMOOTH=0`, `FLATOUT_LIMIT=60`, `FLATOUT_VSYNC=0`, `FLATOUT_SCALE=2`, `FLATOUT_PIECES=600`, `FLATOUT_DYNAMIC=1`, `FLATOUT_REFLECTIONS=1` and `FLATOUT_RENDERER=3.3` (1 is Vulkan).
 
 ## Widescreen
 

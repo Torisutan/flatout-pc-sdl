@@ -18,6 +18,7 @@
 #include "VectorTools.h"
 #include "Water.h"
 
+#include "reflections.h"	// port
 Scene *g_scene;
 
 // FUNCTION: FLATOUT 0x004b8a10
@@ -76,6 +77,7 @@ SceneContents::~SceneContents()
 // name: inferred - see Scene
 Scene::~Scene()
 {
+	PortFreeReflections(this);	// port
 	if (m_unk0)
 		m_unk0->Release();
 	if (m_unk4)

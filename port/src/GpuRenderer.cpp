@@ -480,7 +480,7 @@ struct PipelineKey
 // The draws of a picture until it is handed over
 struct Command
 {
-	enum Type { PASS, END, PIPELINE, VIEWPORT, VERTICES, INDICES, TEXTURE, VERTEX_DATA, PIXEL_DATA, SHADOW_DATA, DRAW, DRAW_INDEXED } m_type;
+	enum Type { PASS, END, PIPELINE, VIEWPORT, VERTICES, INDICES, TEXTURE, VERTEX_DATA, PIXEL_DATA, SHADOW_DATA, SMALLER_LEVELS, DRAW, DRAW_INDEXED } m_type;
 	Uint32 m_a, m_b;
 	Sint32 m_c;
 	const void *m_object, *m_other;
@@ -546,6 +546,7 @@ struct CommandList
 			}
 			case Command::VERTEX_DATA: SDL_PushGPUVertexUniformData(commands, 0, &m_data[command.m_a], command.m_b); break;
 			case Command::PIXEL_DATA: SDL_PushGPUFragmentUniformData(commands, 0, &m_data[command.m_a], command.m_b); break;
+			case Command::SMALLER_LEVELS: SDL_GenerateMipmapsForGPUTexture(commands, (SDL_GPUTexture *)command.m_object); break;
 			case Command::SHADOW_DATA: SDL_PushGPUFragmentUniformData(commands, 1, &m_data[command.m_a], command.m_b); break;
 			case Command::DRAW: SDL_DrawGPUPrimitives(pass, command.m_b, 1, command.m_a, 0); break;
 			case Command::DRAW_INDEXED: SDL_DrawGPUIndexedPrimitives(pass, command.m_b, 1, command.m_a, command.m_c, 0); break;
@@ -576,6 +577,7 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 		fprintf(stderr, "SDL GPU with %s, %s\n", SDL_GetGPUDeviceDriver(s_gpu), card);
 		s_opened = true;
 		m_states[D3DRS_ZENABLE] = 1;
+		m_states[D3DRS_COLORWRITEENABLE] = 15;
 		m_states[D3DRS_ZWRITEENABLE] = 1;
 		m_states[D3DRS_ZFUNC] = D3DCMP_LESSEQUAL;
 		m_states[D3DRS_CULLMODE] = D3DCULL_CCW;
@@ -1202,6 +1204,12 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 		return D3D_OK;
 	}
 
+	void MakeSmallerLevels(IDirect3DBaseTexture9 *texture)
+	{
+		EndPass();
+		GetGpuTexture(texture)->Use();
+		m_list.Add(Command::SMALLER_LEVELS, GetGpuTexture(texture)->m_texture);
+	}
 	HRESULT SetViewport(const D3DVIEWPORT9 *viewport) { m_viewport = *viewport; m_viewportChanged = true; return D3D_OK; }
 	HRESULT GetViewport(D3DVIEWPORT9 *viewport) { *viewport = m_viewport; return D3D_OK; }
 	HRESULT SetRenderState(D3DRENDERSTATETYPE state, DWORD value)
@@ -1545,7 +1553,9 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 				m_key.m_source = D3DBLEND_ONE;
 				m_key.m_destination = D3DBLEND_ZERO;
 			}
-			SDL_GPUGraphicsPipeline *pipeline = GetPipeline(m_key, vertexShader->m_inputs);
+			PipelineKey key = m_key;
+			key.m_mask &= m_states[D3DRS_COLORWRITEENABLE];
+			SDL_GPUGraphicsPipeline *pipeline = GetPipeline(key, vertexShader->m_inputs);
 			if (!pipeline)
 				return false;
 			if (m_pipeline != pipeline)

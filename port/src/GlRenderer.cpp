@@ -36,7 +36,7 @@
 	F(PFNGLDELETEPROGRAMPROC, DeleteProgram) F(PFNGLGETUNIFORMLOCATIONPROC, GetUniformLocation) F(PFNGLUNIFORM1IPROC, Uniform1i) \
 	F(PFNGLUNIFORM1FPROC, Uniform1f) F(PFNGLUNIFORM2FPROC, Uniform2f) F(PFNGLUNIFORM4FVPROC, Uniform4fv) \
 	F(PFNGLGENFRAMEBUFFERSPROC, GenFramebuffers) F(PFNGLDELETEFRAMEBUFFERSPROC, DeleteFramebuffers) F(PFNGLBINDFRAMEBUFFERPROC, BindFramebuffer) \
-	F(PFNGLFRAMEBUFFERTEXTURE2DPROC, FramebufferTexture2D) F(PFNGLFRAMEBUFFERRENDERBUFFERPROC, FramebufferRenderbuffer) \
+	F(PFNGLGENERATEMIPMAPPROC, GenerateMipmap) F(PFNGLFRAMEBUFFERTEXTURE2DPROC, FramebufferTexture2D) F(PFNGLFRAMEBUFFERRENDERBUFFERPROC, FramebufferRenderbuffer) \
 	F(PFNGLCHECKFRAMEBUFFERSTATUSPROC, CheckFramebufferStatus) F(PFNGLBLITFRAMEBUFFERPROC, BlitFramebuffer) F(PFNGLGENRENDERBUFFERSPROC, GenRenderbuffers) \
 	F(PFNGLDELETERENDERBUFFERSPROC, DeleteRenderbuffers) F(PFNGLBINDRENDERBUFFERPROC, BindRenderbuffer) F(PFNGLRENDERBUFFERSTORAGEMULTISAMPLEPROC, RenderbufferStorageMultisample) \
 	F(PFNGLGENSAMPLERSPROC, GenSamplers) F(PFNGLDELETESAMPLERSPROC, DeleteSamplers) F(PFNGLBINDSAMPLERPROC, BindSampler) \
@@ -45,7 +45,7 @@
 	F(PFNGLBINDBUFFERBASEPROC, BindBufferBase) F(PFNGLGETUNIFORMBLOCKINDEXPROC, GetUniformBlockIndex) F(PFNGLUNIFORMBLOCKBINDINGPROC, UniformBlockBinding) \
 	/* of OpenGL 1.1 */ \
 	F(decltype(&glEnable), Enable) F(decltype(&glDisable), Disable) F(decltype(&glBlendFunc), BlendFunc) F(decltype(&glDepthFunc), DepthFunc) \
-	F(decltype(&glDepthMask), DepthMask) F(decltype(&glCullFace), CullFace) F(decltype(&glFrontFace), FrontFace) \
+	F(decltype(&glDepthMask), DepthMask) F(decltype(&glColorMask), ColorMask) F(decltype(&glCullFace), CullFace) F(decltype(&glFrontFace), FrontFace) \
 	F(decltype(&glPolygonOffset), PolygonOffset) F(decltype(&glViewport), Viewport) \
 	F(decltype(&glScissor), Scissor) F(decltype(&glClear), Clear) \
 	F(decltype(&glClearColor), ClearColor) F(decltype(&glClearStencil), ClearStencil) \
@@ -499,6 +499,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		gl.FrontFace(GL_CW);
 
 		m_states[D3DRS_ZENABLE] = 1;
+		m_states[D3DRS_COLORWRITEENABLE] = 15;
 		m_states[D3DRS_ZWRITEENABLE] = 1;
 		m_states[D3DRS_ZFUNC] = D3DCMP_LESSEQUAL;
 		m_states[D3DRS_CULLMODE] = D3DCULL_CCW;
@@ -800,6 +801,8 @@ struct GlDevice : Counted<IDirect3DDevice9>
 			m_usedStates[0] = ~0u;
 			bits |= GL_DEPTH_BUFFER_BIT;
 		}
+		if (flags & D3DCLEAR_TARGET)
+			UseColorMask();
 		if (flags & D3DCLEAR_STENCIL && m_depth)
 		{
 			gl.ClearStencil(stencil);
@@ -809,6 +812,13 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		return D3D_OK;
 	}
 
+	void MakeSmallerLevels(IDirect3DBaseTexture9 *texture)
+	{
+		FlushDraws();
+		SelectUnit(0);
+		GetGlTexture(texture)->Use();
+		gl.GenerateMipmap(GetGlTexture(texture)->m_target);
+	}
 	HRESULT SetViewport(const D3DVIEWPORT9 *viewport) { m_viewport = *viewport; m_viewportChanged = true; return D3D_OK; }
 	HRESULT GetViewport(D3DVIEWPORT9 *viewport) { *viewport = m_viewport; return D3D_OK; }
 	HRESULT SetRenderState(D3DRENDERSTATETYPE state, DWORD value)
@@ -1106,6 +1116,11 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		return blends[blend < 11 ? blend : 0];
 	}
 	static void Enable(GLenum what, bool enable) { enable ? gl.Enable(what) : gl.Disable(what); }
+	void UseColorMask()
+	{
+		DWORD mask = m_states[D3DRS_COLORWRITEENABLE];
+		gl.ColorMask((mask & 1) != 0, (mask & 2) != 0, (mask & 4) != 0, (mask & 8) != 0);
+	}
 	void UseStates()
 	{
 		if (!m_statesChanged)
@@ -1113,13 +1128,14 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		m_statesChanged = false;
 		// The game often sets a state and takes it back before it draws
 		const DWORD states[NUM_USED_STATES] = { m_states[D3DRS_ZENABLE] && m_depth, m_states[D3DRS_ZWRITEENABLE], m_states[D3DRS_ZFUNC], m_states[D3DRS_ALPHABLENDENABLE], m_states[D3DRS_SRCBLEND],
-			m_states[D3DRS_DESTBLEND], m_states[D3DRS_CULLMODE], m_states[D3DRS_DEPTHBIAS], m_states[D3DRS_SLOPESCALEDEPTHBIAS] };
+			m_states[D3DRS_DESTBLEND], m_states[D3DRS_CULLMODE], m_states[D3DRS_DEPTHBIAS], m_states[D3DRS_SLOPESCALEDEPTHBIAS], m_states[D3DRS_COLORWRITEENABLE] };
 		if (!memcmp(states, m_usedStates, sizeof(states)))
 			return;
 		memcpy(m_usedStates, states, sizeof(states));
 		FlushDraws();
 		Enable(GL_DEPTH_TEST, m_states[D3DRS_ZENABLE] && m_depth);
 		gl.DepthMask(m_states[D3DRS_ZWRITEENABLE] != 0);
+		UseColorMask();
 		gl.DepthFunc(GetFunction(m_states[D3DRS_ZFUNC]));
 		Enable(GL_BLEND, m_states[D3DRS_ALPHABLENDENABLE]);
 		gl.BlendFunc(GetBlend(m_states[D3DRS_SRCBLEND]), GetBlend(m_states[D3DRS_DESTBLEND]));
@@ -1337,7 +1353,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 	PFNGLDRAWELEMENTSBASEVERTEXPROC m_drawFromVertex = NULL;
 	unsigned int m_samplersChanged = ~0u, m_inputs = 0;
 	DWORD m_states[NUM_RENDER_STATES] = {}, m_samplerStates[NUM_SAMPLERS][NUM_SAMPLER_STATES] = {};
-	enum { NUM_USED_STATES = 9 };
+	enum { NUM_USED_STATES = 10 };
 	unsigned int m_boundCubes = 0;
 	DWORD m_usedStates[NUM_USED_STATES] = { ~0u }, m_usedSamplerStates[NUM_SAMPLERS][NUM_SAMPLER_STATES] = { { ~0u }, { ~0u }, { ~0u }, { ~0u } };	// what OpenGL has
 	IDirect3DBaseTexture9 *m_textures[NUM_SAMPLERS] = {};

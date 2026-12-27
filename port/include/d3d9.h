@@ -104,6 +104,7 @@ enum D3DRENDERSTATETYPE
 	D3DRS_SPECULARMATERIALSOURCE = 146,
 	D3DRS_AMBIENTMATERIALSOURCE = 147,
 	D3DRS_EMISSIVEMATERIALSOURCE = 148,
+	D3DRS_COLORWRITEENABLE = 168,
 	D3DRS_SLOPESCALEDEPTHBIAS = 175,
 	D3DRS_DEPTHBIAS = 195,
 	D3DRS_PORT_SHADOWS = 209,	// not of Direct3D, see shadows.h
@@ -402,6 +403,7 @@ struct IDirect3DDevice9 : IUnknown
 	virtual void EndShadowMaps() {}
 	virtual void SetShadowValues(const ShadowValues &) {}
 	virtual void SetSunMap(const float *) {}
+	virtual void MakeSmallerLevels(IDirect3DBaseTexture9 *) {}		// from the largest one, after something was drawn into it
 	virtual HRESULT GetSamplerState(DWORD sampler, D3DSAMPLERSTATETYPE type, DWORD *value) = 0;
 	virtual HRESULT SetVertexShaderConstantF(UINT start, const float *data, UINT count) = 0;
 	virtual HRESULT SetPixelShaderConstantF(UINT start, const float *data, UINT count) = 0;
