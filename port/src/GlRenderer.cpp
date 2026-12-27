@@ -1716,10 +1716,10 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		if (!m_inShadowMap && (HasSoftEdges(m_states[D3DRS_PORT_SHADOWS]) ? m_occlusionBuffer : m_shadowBuffer))
 		{
 			cubes |= m_states[D3DRS_PORT_SHADOWS] * RECEIVER;
-			if (m_materials && m_states[D3DRS_PORT_SHADOWS] < SHADOWS_EDGES && m_states[D3DRS_PORT_SHADOWS])
+			if (m_states[D3DRS_PORT_SHADOWS] < SHADOWS_EDGES && m_states[D3DRS_PORT_SHADOWS])
 			{
 				const IDirect3DBaseTexture9 *surface = m_textures[GetMaterialTexture(m_states[D3DRS_PORT_SHADOWS])];
-				cubes |= (1 + (surface ? surface->m_material : 0)) * MATERIAL | (m_surroundings ? MIRROR : 0);
+				cubes |= (m_materials ? 1 + (surface ? surface->m_material : 0) : 0) * MATERIAL | (m_surroundings ? MIRROR : 0);
 			}
 		}
 		else if (m_inShadowMap && m_states[D3DRS_PORT_SHADOWS] == SHADOWS_SOFT)

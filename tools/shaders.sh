@@ -32,7 +32,7 @@ printf '#version 450\nvoid main()\n{\n\tgl_Position = vec4(gl_VertexIndex == 1 ?
 make occlusion.glsl s_occlusionText s_screenVertexCode.vert s_findCode:FIND s_useCode:USE > "$work/occlusion.h"
 make glow.glsl s_glowText s_glowFirstCode:FIRST s_glowDownCode:DOWN s_glowUpCode:UP s_glowLastCode:LAST > "$work/glow.h"
 make surfaces.glsl s_surfacesText s_groundCode:GROUND $'s_groundMirrorCode:GROUND\n#define MIRRORS' s_paintedCode:PAINTED $'s_paintedMirrorCode:PAINTED\n#define MIRRORS' \
-	s_thingCode:THING $'s_thingMirrorCode:THING\n#define MIRRORS' $'s_thingHolesCode:THING\n#define HOLES' s_paintCode:PAINT > "$work/surfaces.h"
+	s_thingCode:THING $'s_thingMirrorCode:THING\n#define MIRRORS' $'s_thingHolesCode:THING\n#define HOLES' s_paintCode:PAINT $'s_paintMirrorCode:PAINT\n#define MIRRORS' > "$work/surfaces.h"
 mv "$work/occlusion.h" OcclusionShaders.h
 mv "$work/glow.h" GlowShaders.h
 mv "$work/surfaces.h" SurfaceShaders.h

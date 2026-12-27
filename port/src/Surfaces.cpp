@@ -67,6 +67,7 @@ bool FindSurface(const ShaderCode &code, unsigned int cubes, bool alphaTest, int
 	if (surface.m_kind == SURFACE_PAINT)
 	{
 		settings.m_shines = material != 0;
+		surface.m_mirrors = mirror && g_linearLight;
 		return true;
 	}
 	if (relief)
@@ -84,6 +85,8 @@ bool FindSurface(const ShaderCode &code, unsigned int cubes, bool alphaTest, int
 		settings.m_mirror = values.m_mirror;
 		surface.m_mirrors = mirror && values.m_mirror > 0.0f;
 	}
+	if (surface.m_kind == SURFACE_THING && !alphaTest)		// the light of the sky
+		surface.m_mirrors |= mirror && g_linearLight;
 	settings.m_hasBumps = relief || settings.m_shines;
 	return true;
 }
@@ -111,7 +114,7 @@ std::vector<unsigned int> MakeSpirvSurface(const Surface &surface)
 		{ { s_groundCode, sizeof(s_groundCode) }, { s_groundMirrorCode, sizeof(s_groundMirrorCode) } },
 		{ { s_paintedCode, sizeof(s_paintedCode) }, { s_paintedMirrorCode, sizeof(s_paintedMirrorCode) } },
 		{ { s_thingCode, sizeof(s_thingCode) }, { s_thingMirrorCode, sizeof(s_thingMirrorCode) }, { s_thingHolesCode, sizeof(s_thingHolesCode) } },
-		{ { s_paintCode, sizeof(s_paintCode) } }
+		{ { s_paintCode, sizeof(s_paintCode) }, { s_paintMirrorCode, sizeof(s_paintMirrorCode) } }
 	};
 	const auto &code = codes[surface.m_kind][surface.m_hasHoles ? 2 : surface.m_mirrors];
 	std::vector<unsigned int> words(code.m_words, code.m_words + code.m_size / 4), numbers(words[3], ~0u);		// the setting for each result
