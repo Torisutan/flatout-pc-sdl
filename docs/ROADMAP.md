@@ -41,7 +41,8 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
         The pictures are the same to the last bit
   - [x] Are threads worth it? Not for the simulation, whose order decides the bits, and hardly for a pool of threads: all of the game together is a fifth of the time. Only one thread for the calls of
         OpenGL would help, and only where the processor is the limit: at 640x480 a third less time at best, at 1280x720 nothing. The one of Mesa does not work with the chip of the Pi.
-  - [ ] Such a thread, best together with Vulkan, where the calls are made anew anyway
+  - [x] Such a thread is not built, as Vulkan brings the third without one (see there)
+  - [x] Pixels of materials without an alpha test have shaders without one, so that the chip of the Pi leaves out hidden ones early: about 14 instead of 16 ms for a picture at 640x480 (single runs)
   - [x] Measured on the Pi and not taken over, as nothing was faster (two races each at 640x480, 40 to 42 pictures a second in all of them): the constants in a uniform buffer that stays
         mapped, a vertex array for each layout, constants that did not change not sent again
   - [x] Less work for the graphics chip: with the graphics options, no shadows and half the distance make 34 instead of 25 pictures a second on the Pi at 1280x720 (one race each)
@@ -70,7 +71,9 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
   - [x] The renderer (`GpuRenderer`), as a choice in the settings. Checked on a Radeon: 12 pictures of 4 tracks, 2 to 6 of 100 pixels differ from OpenGL, in the one that was counted nearly all
         by one level and the others at edges, where OpenGL decides ties the other way as it draws upside down. Also antialiasing, clearing a part, a live race, the checks of SDL, ASan and UBSan,
         and OpenGL when there is no Vulkan. Not checked with the validation layers of Vulkan, with other cards and on Windows
-  - [ ] Whether it is faster on the Raspberry Pi
+  - [x] Faster on the Raspberry Pi 4: 55 instead of 41 pictures a second at 640x480 (three races each, the same 9 seconds, in turn), 33 instead of 31 at 1280x720 (two each), and 15 instead of
+        24 ms of work for the processor. Without a screen. Copies are joined, as each is a job of its own for this chip, and stand in the same list as the draws: in one of their own the newest
+        vertices came too late there
 - **Button symbols that follow the input**: Xbox or PlayStation symbols as soon as a button of such a gamepad is pressed, Enter and Esc again with the keyboard.
   SDL knows the kind of gamepad, and the game knows which controller was used last. What is still in the game files and what has to be drawn:
   [HIDDEN_FEATURES.md](HIDDEN_FEATURES.md)

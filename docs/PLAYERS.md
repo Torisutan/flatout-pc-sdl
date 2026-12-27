@@ -42,7 +42,7 @@ Start with `-setup` and choose "Picture". The value of the original is always am
 | Motion | Smooth: a race is drawn as often as the screen can show it, also with more than 100 Hz. Original: only after a step of the game, with the shortest delay |
 | Pictures per second | a limit saves power |
 | Vertical sync | off: the picture may tear |
-| Renderer | OpenGL 3.3: for a graphics driver that shows wrong pictures with OpenGL 4.6, which is used where it is there. Vulkan: new, and little tested yet |
+| Renderer | OpenGL 3.3: for a graphics driver that shows wrong pictures with OpenGL 4.6, which is used where it is there. Vulkan: new, and little tested yet, but faster on a Raspberry Pi 4 |
 
 On a slow machine, half the distance and no shadows help most: a Raspberry Pi 4 shows about 34 instead of 25 pictures per second at 1280 x 720.
 
@@ -79,7 +79,7 @@ Games in the local network work, also together with the original version 1.1 (te
 - On a gamepad the prompts still show Enter and Esc.
 - The version for Windows is new. All recorded races are the same there, but sound, gamepads and network games were only tried with Wine or not at all.
 - Not tested yet: two real gamepads in splitscreen, more than two players in a network game, more than one screen, a real steering wheel.
-- On a Raspberry Pi 4 a race has about 25 frames per second.
+- On a Raspberry Pi 4 a race has about 30 pictures per second at 1280 x 720. At 640 x 480 it is about 40, and 55 with Vulkan.
 
 If something goes wrong, start the program in a terminal and add what it writes to the bug report.
 
