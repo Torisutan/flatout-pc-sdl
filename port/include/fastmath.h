@@ -1,0 +1,9 @@
+// Doubles for processors that only have floats, port/psp/Trigonometry.cpp
+#ifndef FASTMATH_H
+#define FASTMATH_H
+double FastSin(float x);
+double FastCos(float x);
+double FastAtan(float x);
+int FastRound(double x);				// to the nearest, for less than 2 ^ 31
+float FastMultiply(double a, float b);	// rounded once
+#endif

@@ -10,13 +10,13 @@ static MixFunction s_mix;
 
 static void SDLCALL Fill(void *, SDL_AudioStream *stream, int needed, int)
 {
-	static std::vector<float> &buffer = *new std::vector<float>;	// this thread also runs while the program ends
-	int count = needed / (2 * (int)sizeof(float));
+	static std::vector<MixSample> &buffer = *new std::vector<MixSample>;	// this thread also runs while the program ends
+	int count = needed / (2 * (int)sizeof(MixSample));
 	if (count <= 0)
 		return;
 	buffer.resize(count * 2);
 	s_mix(&buffer[0], count);
-	SDL_PutAudioStreamData(stream, &buffer[0], count * 2 * sizeof(float));
+	SDL_PutAudioStreamData(stream, &buffer[0], count * 2 * sizeof(MixSample));
 }
 
 static std::vector<std::string> s_names;
@@ -44,7 +44,7 @@ const char *GetSoundDeviceName(int device) { return device >= 0 && device < Coun
 
 bool OpenSoundDevice(int frequency, MixFunction mix, int device)
 {
-	SDL_AudioSpec format = { SDL_AUDIO_F32, 2, frequency };
+	SDL_AudioSpec format = { sizeof(MixSample) == 2 ? SDL_AUDIO_S16 : SDL_AUDIO_F32, 2, frequency };
 	s_mix = mix;
 	if (SDL_InitSubSystem(SDL_INIT_AUDIO))
 		s_stream = SDL_OpenAudioDeviceStream(device > 0 && device < CountSoundDevices() ? s_devices[device] : SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &format, Fill, NULL);

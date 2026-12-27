@@ -4,6 +4,9 @@
 #ifndef EXACT_H
 #define EXACT_H
 #include <math.h>
+#ifdef __PSP__
+#include "fastmath.h"
+#endif
 
 struct Extended
 {
@@ -17,8 +20,6 @@ struct Extended
 // One rounding for each operation. Products of 53 and 24 bits are rounded to 53 bits first, this changes about one result in 2^29
 #define EXTENDED_OPERATOR(op) \
 	inline float operator op(const Extended &a, const Extended &b) { return (float)(a.m_value op b.m_value); } \
-	inline float operator op(const Extended &a, float b) { return (float)(a.m_value op (double)b); } \
-	inline float operator op(float a, const Extended &b) { return (float)((double)a op b.m_value); } \
 	inline float operator op(const Extended &a, double b) { return (float)(a.m_value op b); } \
 	inline float operator op(double a, const Extended &b) { return (float)(a op b.m_value); } \
 	inline float operator op(const Extended &a, int b) { return (float)(a.m_value op (double)b); } \
@@ -28,9 +29,27 @@ EXTENDED_OPERATOR(-)
 EXTENDED_OPERATOR(*)
 EXTENDED_OPERATOR(/)
 #undef EXTENDED_OPERATOR
+#define EXTENDED_OPERATOR(op) \
+	inline float operator op(const Extended &a, float b) { return (float)(a.m_value op (double)b); } \
+	inline float operator op(float a, const Extended &b) { return (float)((double)a op b.m_value); }
+EXTENDED_OPERATOR(+)
+EXTENDED_OPERATOR(-)
+EXTENDED_OPERATOR(/)
+#ifdef __PSP__
+inline float operator*(const Extended &a, float b) { return FastMultiply(a.m_value, b); }
+inline float operator*(float a, const Extended &b) { return FastMultiply(b.m_value, a); }
+#else
+EXTENDED_OPERATOR(*)
+#endif
+#undef EXTENDED_OPERATOR
 
 inline Extended PortSin(double x) { return Extended(sin(x)); }
 inline Extended PortCos(double x) { return Extended(cos(x)); }
+#ifdef __PSP__
+inline Extended PortSin(float x) { return Extended(FastSin(x)); }
+inline Extended PortCos(float x) { return Extended(FastCos(x)); }
+inline Extended PortAtan(float x) { return Extended(FastAtan(x)); }
+#endif
 inline Extended PortTan(double x) { return Extended(tan(x)); }
 inline Extended PortAtan(double x) { return Extended(atan(x)); }
 inline Extended PortAtan2(double y, double x) { return Extended(atan2(y, x)); }
@@ -42,6 +61,31 @@ inline Extended PortLog(double x) { return Extended(log(x)); }
 // The game was built with /QIfist: a cast from float to an integer rounds to the nearest one (to the even one in the middle) and does not cut off.
 // It stores 64 bits and takes the lower ones. Every such cast in the game code goes through this type: (int)(Rounded)value. tools/rounded.py finds
 // casts that miss it, for instance after a sync with the decompilation
+#ifdef __PSP__
+struct Rounded
+{
+	explicit Rounded(float value) : m_value(value), m_isFloat(true) {}
+	explicit Rounded(double value) : m_double(value), m_isFloat(false) {}
+	template <class T> operator T() const
+	{
+		if (m_isFloat && m_value > -2147483648.0f && m_value < 2147483648.0f)
+		{
+			float bits;
+			int result;
+			__asm__("cvt.w.s %0, %1" : "=f"(bits) : "f"(m_value));
+			__asm__("mfc1 %0, %1" : "=r"(result) : "f"(bits));
+			return (T)result;
+		}
+		double value = m_isFloat ? (double)m_value : m_double;
+		if (value > -2147483648.0 && value < 2147483647.0)
+			return (T)FastRound(value);
+		return value >= -9223372036854775808.0 && value < 9223372036854775808.0 ? (T)llrint(value) : (T)(-9223372036854775807LL - 1);
+	}
+	float m_value;
+	double m_double;
+	bool m_isFloat;
+};
+#else
 struct Rounded
 {
 	explicit Rounded(double value) : m_value(value) {}
@@ -54,6 +98,7 @@ struct Rounded
 	}
 	double m_value;
 };
+#endif
 
 #define LUA_ROUNDED (Rounded)
 #define sinf(x) PortSin(x)

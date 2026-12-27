@@ -68,7 +68,16 @@ void ShowPictureAgain();		// the last one, when the game stands still
 bool PortIsNetworkGame();
 
 // The sound card asks from its own thread for samples: two sides, -1 to 1. False when there is none
-typedef void (*MixFunction)(float *samples, int count);
+// INTEGER_SOUND, for processors without power to spare: a mixer with integers at 22050 Hz
+#ifdef __PSP__
+#define INTEGER_SOUND
+#endif
+#ifdef INTEGER_SOUND
+typedef short MixSample;	// -32768 to 32767
+#else
+typedef float MixSample;
+#endif
+typedef void (*MixFunction)(MixSample *samples, int count);
 bool OpenSoundDevice(int frequency, MixFunction mix, int device);
 // Device 0 is the one that the desktop uses
 int CountSoundDevices();

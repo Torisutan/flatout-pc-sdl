@@ -23,6 +23,16 @@ public:
 		left = m_samples[position * m_channels];
 		right = m_channels == 2 ? m_samples[position * 2 + 1] : left;
 	}
+	unsigned int GetRun(unsigned int position, const short *&left, const short *&right, int &step) override
+	{
+		unsigned int count = m_samples.size() / m_channels;
+		if (position >= count)
+			return 0;
+		left = &m_samples[position * m_channels];
+		right = left + m_channels - 1;
+		step = m_channels;
+		return count - position;
+	}
 
 	std::vector<short> m_samples;
 };
@@ -81,6 +91,16 @@ public:
 			Decode(block, number);
 		left = block.m_samples[0][position % BLOCK_SAMPLES];
 		right = block.m_samples[m_channels - 1][position % BLOCK_SAMPLES];
+	}
+	unsigned int GetRun(unsigned int position, const short *&left, const short *&right, int &step) override
+	{
+		int a, b;
+		Get(position, a, b);
+		const Block &block = m_blocks[position / BLOCK_SAMPLES & 1];
+		left = block.m_samples[0] + position % BLOCK_SAMPLES;
+		right = block.m_samples[m_channels - 1] + position % BLOCK_SAMPLES;
+		step = 1;
+		return BLOCK_SAMPLES - position % BLOCK_SAMPLES;
 	}
 
 	const unsigned char *m_data;
@@ -165,6 +185,15 @@ public:
 		const short *sample = m_samples[number & 1] + position % PIECE * 2;
 		left = sample[0];
 		right = sample[1];
+	}
+	unsigned int GetRun(unsigned int position, const short *&left, const short *&right, int &step) override
+	{
+		int a, b;
+		Get(position, a, b);
+		left = m_samples[position / PIECE & 1] + position % PIECE * 2;
+		right = left + 1;
+		step = 2;
+		return PIECE - position % PIECE;
 	}
 
 	stb_vorbis *m_file;

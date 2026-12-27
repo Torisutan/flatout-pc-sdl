@@ -196,4 +196,14 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
   - [x] A package (`tools/package-macos.sh`), built by GitHub for every commit: `FlatOut SDL.app` for the chips of Apple and of Intel, from macOS 11 on, with SDL3 inside. Checked on GitHub's Mac: it starts
         on both kinds of chips (Intel through Rosetta), says when the game is missing, looks for it next to itself and needs nothing but the libraries of the system. Without a paid signature of Apple,
         macOS warns when it is opened. Not seen: its window
-- **Other systems**: more ARM machines, then consoles such as Wii and PSP, which need other renderers and, for the Wii, the other byte order
+- **PSP**, with 64 MB of memory (PSP-2000 and later), 60 pictures a second as the goal. `port/psp`, on the branch `psp`. All numbers are from the emulator PPSSPP, which does not count what
+  waiting for memory costs, so a real PSP is slower
+  - [x] The whole game runs there without a picture: 15 of 15 recordings equal to the last step
+  - [x] A step of the simulation takes 2 instead of 10 ms. The PSP has no unit for doubles, so sine, cosine, arc tangent, rounding and the product of a double and a float are done with
+        integers (`Trigonometry.cpp`). Compared with glibc on a PC for 230 million floats: at most one unit away as a double, no difference as a float
+  - [x] A sound mixer with integers (`INTEGER_SOUND`). It also runs on a PC: the difference to the other one in a whole race is 63 dB below the sound
+  - [ ] What a picture needs besides the steps: 32 ms without drawing anything, about 10 are the goal
+  - [ ] Memory: 34 MB are in use without textures, vertices and sound effects, and about 48 are there. Small textures, short vertices, packed sounds
+  - [ ] A renderer for its graphics chip, first with the menu, then a race
+  - [ ] Controls, saved games, `EBOOT.PBP`, a test on a real PSP
+- **Other systems**: more ARM machines, then consoles such as the Wii, which needs another renderer and the other byte order
