@@ -7,6 +7,7 @@
 #include "Camera.h"
 #include "Car.h"
 #include "DebrisParticles.h"
+#include "DeviceTexture.h"
 #include "DynamicObject.h"
 #include "Material.h"
 #include "ObjectParts.h"
@@ -16,6 +17,7 @@
 #include "RenderDevice.h"
 #include "Setup.h"
 #include "TrackCollision.h"
+#include "TrackObject.h"
 #include "VectorTools.h"
 #include "options.h"
 #include "pieces.h"
@@ -38,6 +40,8 @@ struct Piece : PhysicalPlace
 	float m_age, m_life;
 	DWORD m_color;
 	bool m_rests;
+	const RigidBody *m_support;			// what it lies on when that is not the track
+	Vector3 m_onSupport;				// its place there, along the axes of the body
 };
 
 std::vector<Piece> s_pieces;
@@ -88,6 +92,7 @@ void Add(const Vector3 &position, const Vector3 &velocity, const Vector3 &shape,
 	piece.m_life = life;
 	piece.m_color = color;
 	piece.m_rests = false;
+	piece.m_support = NULL;
 	if (s_pieces.size() < most)
 		s_pieces.push_back(piece);
 	else
@@ -103,7 +108,7 @@ DWORD GetGrey(float brightness, float red, float blue)
 }
 
 // Only what comes from outside: many particles start within a car. Without the turn of the car, which hardly matters for a kick
-bool HitBox(PhysicalPlace &place, const CenterBox &box, const Matrix &matrix, const Vector3 &speed, float time, float bounce, float keep)
+bool HitBox(PhysicalPlace &place, const CenterBox &box, const Matrix &matrix, const Vector3 &speed, float time, float bounce, float keep, Vector3 *side = NULL)
 {
 	const Vector3 middle = *(const Vector3 *)matrix.m[3];
 	Vector3 distance = place.m_position - middle, start = place.m_before + speed * time - middle;
@@ -128,13 +133,81 @@ bool HitBox(PhysicalPlace &place, const CenterBox &box, const Matrix &matrix, co
 	if (wasInside)
 		return false;
 	Vector3 normal = *(const Vector3 *)matrix.m[nearest] * (inside[nearest] < 0.0f ? -1.0f : 1.0f);
-	place.m_position += normal * least;
+	place.m_position += normal * (least + 0.005f);
+	if (side)
+		*side = normal;
 	Vector3 relative = place.m_velocity - speed;
 	float towards = relative.Dot(normal);
 	if (towards < 0.0f)
 		place.m_velocity = speed + (relative - normal * (towards * (1.0f + bounce))) * keep;
 	place.m_sinceHit = 0.0f;
 	return true;
+}
+
+// Pylons, tyres, barrels and the like that are close enough to a car. Pieces fly nowhere else
+struct NearObject
+{
+	const RigidBody *m_body;
+	float m_reach;		// square of the largest distance at which something can touch it
+};
+std::vector<NearObject> s_objects;
+// Which of them reach into a square of the ground. The squares repeat, so a few are looked at in vain
+enum { GRID = 32 };
+const float SQUARE = 4.0f;
+std::vector<unsigned short> s_grid[GRID][GRID];
+int GetSquare(float place) { return (int)floorf(place * (1.0f / SQUARE)); }
+
+void FindObjects()
+{
+	s_objects.clear();
+	for (int cell = 0; cell < GRID * GRID; cell++)
+		s_grid[cell / GRID][cell % GRID].clear();
+	const TrackObjects *objects = g_scene ? g_scene->m_objects : NULL;
+	int numCars = g_race ? g_race->GetNumPlayers() : 0;
+	if (!objects || !numCars)
+		return;
+	for (TrackObject **next = objects->m_objects.Begin(); next != objects->m_objects.End(); next++)
+	{
+		const RigidBody &body = (*next)->m_body;
+		if (!body.m_shape.m_category)
+			continue;
+		for (int i = 0; i < numCars; i++)
+		{
+			const Car *car = g_race->GetPlayer(i)->m_car;
+			if (!car || (*(const Vector3 *)body.m_matrix.m[3] - *(const Vector3 *)car->m_body.m_matrix.m[3]).LengthSquared() > 900.0f)
+				continue;
+			NearObject object;
+			object.m_body = &body;
+			float reach = body.m_box.m_center.Length() + body.m_box.m_halfSize.Length() + 0.5f;
+			object.m_reach = reach * reach;
+			s_objects.push_back(object);
+			const Vector3 &place = *(const Vector3 *)body.m_matrix.m[3];
+			int firstX = GetSquare(place.x - reach), lastX = GetSquare(place.x + reach), firstZ = GetSquare(place.z - reach), lastZ = GetSquare(place.z + reach);
+			for (int x = firstX; x <= lastX && x < firstX + GRID; x++)
+			{
+				for (int z = firstZ; z <= lastZ && z < firstZ + GRID; z++)
+					s_grid[x & (GRID - 1)][z & (GRID - 1)].push_back((unsigned short)(s_objects.size() - 1));
+			}
+			break;
+		}
+	}
+}
+
+const RigidBody *HitObjects(PhysicalPlace &place, float time, float bounce, float keep, Vector3 *side)
+{
+	if (s_objects.empty() || !(fabsf(place.m_position.x) + fabsf(place.m_position.z) < 100000.0f))
+		return NULL;
+	const std::vector<unsigned short> &close = s_grid[GetSquare(place.m_position.x) & (GRID - 1)][GetSquare(place.m_position.z) & (GRID - 1)];
+	for (unsigned int i = 0; i < close.size(); i++)
+	{
+		const NearObject &object = s_objects[close[i]];
+		const RigidBody &body = *object.m_body;
+		if ((place.m_position - *(const Vector3 *)body.m_matrix.m[3]).LengthSquared() > object.m_reach)
+			continue;
+		if (HitBox(place, body.m_box, body.m_matrix, body.m_speed, time, bounce, keep, side))
+			return &body;
+	}
+	return NULL;
 }
 
 // One step with what is in the way
@@ -193,10 +266,35 @@ void HitCar(Piece &piece, const Car &car, float time)
 		piece.m_velocity.y = strength * RandomIn(0.03f, 0.15f);
 		piece.m_spin = RandomIn(-25.0f, 25.0f);
 		piece.m_rests = false;
+		piece.m_support = NULL;
 		return;
 	}
 	if (HitBox(piece, car.m_startBoxes[0], matrix, speed, time, 0.4f, 0.8f) || HitBox(piece, car.m_startBoxes[1], matrix, speed, time, 0.4f, 0.8f))
 		piece.m_rests = false;
+}
+
+void Rest(Piece &piece)
+{
+	piece.m_rests = true;
+	piece.m_velocity = Vector3(0.0f, 0.0f, 0.0f);
+	piece.m_spin = piece.m_turned = 0.0f;
+}
+
+// What lies on something that can be moved goes with it, and falls when that is hit or tips over
+void Follow(Piece &piece)
+{
+	const RigidBody &body = *piece.m_support;
+	Vector3 place;
+	TransformPoint(place, piece.m_onSupport, body.m_matrix);
+	if (body.m_speed.LengthSquared() < 1.0f && (place - piece.m_position).LengthSquared() < 0.01f)
+	{
+		piece.m_position = place;
+		return;
+	}
+	piece.m_support = NULL;
+	piece.m_rests = false;
+	piece.m_velocity = body.m_speed.LengthSquared() < 2500.0f ? body.m_speed * RandomIn(0.3f, 0.9f) : Vector3(0.0f, 0.0f, 0.0f);
+	piece.m_spin = RandomIn(-15.0f, 15.0f);
 }
 
 void Fly(Piece &piece, float time)
@@ -206,15 +304,24 @@ void Fly(Piece &piece, float time)
 	piece.m_turned = piece.m_spin * time;
 	piece.m_angle += piece.m_turned;
 	Vector3 normal;
-	if (!Move(piece, time, 0.35f, 0.65f, &normal))
+	bool hit = Move(piece, time, 0.35f, 0.65f, &normal);
+	if (const RigidBody *body = HitObjects(piece, time, 0.35f, 0.65f, &normal))
+	{
+		piece.m_spin *= 0.6f;
+		if (normal.y > 0.6f && (piece.m_velocity - body->m_speed).LengthSquared() < 0.2f && body->m_speed.LengthSquared() < 1.0f)
+		{
+			Rest(piece);
+			piece.m_support = body;
+			Vector3 distance = piece.m_position - *(const Vector3 *)body->m_matrix.m[3];
+			piece.m_onSupport = Vector3(distance.Dot(*(const Vector3 *)body->m_matrix.m[0]), distance.Dot(*(const Vector3 *)body->m_matrix.m[1]), distance.Dot(*(const Vector3 *)body->m_matrix.m[2]));
+		}
+		return;
+	}
+	if (!hit)
 		return;
 	piece.m_spin *= 0.6f;
 	if (normal.y > 0.6f && piece.m_velocity.LengthSquared() < 0.2f)
-	{
-		piece.m_rests = true;
-		piece.m_velocity = Vector3(0.0f, 0.0f, 0.0f);
-		piece.m_spin = piece.m_turned = 0.0f;
-	}
+		Rest(piece);
 }
 
 // Bounces off everything, for the particles of the game
@@ -231,6 +338,7 @@ bool MoveAmongCars(PhysicalPlace &place, float time, float bounce, float keep)
 		for (int j = 0; j < 2; j++)
 			hit |= HitBox(place, car->m_startBoxes[j], car->m_body.m_matrix, car->m_body.m_speed, time, bounce, keep);
 	}
+	hit |= HitObjects(place, time, bounce, keep, NULL) != NULL;
 	return hit;
 }
 
@@ -331,6 +439,72 @@ void Write(PieceVertex *vertices, const Piece &piece, float back)
 	}
 }
 
+// The colour of a texture at a place, from its largest picture. 0 when it cannot be read
+DWORD ReadTexture(const Texture *texture, float u, float v)
+{
+	const DeviceTexture *image = (const DeviceTexture *)texture;
+	if (!image || image->m_unk8 != TEXTURE_2D || !image->m_texture || !image->m_width || !image->m_height)
+		return 0;
+	unsigned int x = (unsigned int)((u - floorf(u)) * image->m_width), y = (unsigned int)((v - floorf(v)) * image->m_height);
+	x = x < image->m_width ? x : image->m_width - 1;
+	y = y < image->m_height ? y : image->m_height - 1;
+	int blockSize = image->m_format == FORMAT_DXT1 ? 8 : image->m_format >= FORMAT_DXT2 && image->m_format <= FORMAT_DXT5 ? 16 : 0;
+	if (!blockSize && image->m_format != FORMAT_A8R8G8B8 && image->m_format != FORMAT_X8R8G8B8)
+		return 0;
+	D3DLOCKED_RECT locked;
+	IDirect3DTexture9 *data = (IDirect3DTexture9 *)image->m_texture;
+	if (FAILED(data->LockRect(0, &locked, NULL, D3DLOCK_READONLY)))
+		return 0;
+	const unsigned char *bytes = (const unsigned char *)locked.pBits + (blockSize ? y / 4 : y) * locked.Pitch;
+	int red, green, blue;
+	if (blockSize)
+	{
+		// One of the two colours that the block of 4 x 4 pixels is mixed from. Those of DXT3 and DXT5 come after the alpha
+		bytes += x / 4 * blockSize + blockSize - 8 + (Random() < 0.5f ? 0 : 2);
+		int color = bytes[0] | bytes[1] << 8;
+		red = (color >> 11) * 255 / 31;
+		green = (color >> 5 & 63) * 255 / 63;
+		blue = (color & 31) * 255 / 31;
+	}
+	else
+	{
+		bytes += x * 4;
+		blue = bytes[0];
+		green = bytes[1];
+		red = bytes[2];
+	}
+	data->UnlockRect(0);
+	return 0xFF000000 | red << 16 | green << 8 | blue;
+}
+
+// Of the paint next to a place on the body, 0 without. The points that get the dents are in the order of the vertices that are drawn
+DWORD GetPaint(const Car *car, const Vector3 &place)
+{
+	const ObjectPart *nearest = NULL;
+	const PartPoint *point = NULL;
+	float distance = 1.0f;
+	if (!car->m_unk10D8)
+		return 0;
+	for (ObjectPart **next = car->m_unk10D8->m_parts.Begin(); next != car->m_unk10D8->m_parts.End(); next++)
+	{
+		const ObjectPart *part = *next;
+		if (!part->m_shape->m_material || part->m_shape->m_material->m_unk8C != 5 || !part->m_shape->m_memory)
+			continue;
+		float before = distance;
+		part->FindNearestPoint(place, &point, &distance);
+		if (distance < before)
+			nearest = part;
+	}
+	if (!nearest)
+		return 0;
+	const DrawCall &shape = *nearest->m_shape;
+	int offset = shape.m_format & D3DFVF_DIFFUSE ? 28 : 24;
+	if ((int)shape.m_vertexSize < offset + 8)
+		return 0;
+	const float *coordinate = (const float *)(shape.m_memory + (point - nearest->m_points) * shape.m_vertexSize + offset);
+	return ReadTexture(shape.m_material->m_texture, coordinate[0], coordinate[1]);
+}
+
 }
 
 void PortThrowPieces(const Car *car, const Contact &contact)
@@ -343,6 +517,7 @@ void PortThrowPieces(const Car *car, const Contact &contact)
 	TransformPoint(place, contact.m_position, car->m_body.m_matrix);
 	GetSpeedAt(speed, car->m_body, place);
 	int count = (int)((strength < 12.0f ? strength : 12.0f) * most * (1.0f / 600.0f) + Random());
+	const Vector3 onBody = contact.m_position + car->m_centerOfMass;
 	for (int i = 0; i < count; i++)
 	{
 		Vector3 velocity = speed * RandomIn(0.5f, 0.95f) + RandomDirection() * (RandomIn(0.2f, 0.6f) * strength + 0.5f);
@@ -350,7 +525,10 @@ void PortThrowPieces(const Car *car, const Contact &contact)
 		float size = Random();
 		size = 0.012f + size * size * 0.06f;
 		Vector3 shape(size, size * RandomIn(0.4f, 0.9f), size * RandomIn(0.1f, 0.4f));
-		Add(place + RandomDirection() * 0.15f, velocity, shape, RandomIn(15.0f, 40.0f), GetGrey(RandomIn(0.08f, 0.55f), 1.0f, 1.0f));
+		// Two of three have paint on them, the others are bare metal and plastic
+		DWORD color = Random() < 0.67f ? GetPaint(car, onBody + RandomDirection() * 0.3f) : 0;
+		color = color ? Shade(color, RandomIn(0.7f, 1.0f), 1.0f) : GetGrey(RandomIn(0.08f, 0.55f), 1.0f, 1.0f);
+		Add(place + RandomDirection() * 0.15f, velocity, shape, RandomIn(15.0f, 40.0f), color);
 	}
 }
 
@@ -392,6 +570,7 @@ void PortMoveParticles(float time)
 	s_track = g_scene ? g_scene->m_collision : NULL;
 	if (!GetMost() || !s_track)
 		return;
+	FindObjects();
 	int i;
 	for (ParticleSystem **next = g_particleRenderer.m_unk4.Begin(); next != g_particleRenderer.m_unk4.End(); next++)
 	{
@@ -518,6 +697,7 @@ void PortMovePieces(float time)
 	last = s_track = track;
 	if (!track || s_pieces.empty())
 		return;
+	FindObjects();
 	int numCars = g_race ? g_race->GetNumPlayers() : 0;
 	for (unsigned int i = 0; i < s_pieces.size();)
 	{
@@ -530,7 +710,9 @@ void PortMovePieces(float time)
 			continue;
 		}
 		piece.m_before = piece.m_position;
-		if (!piece.m_rests)
+		if (piece.m_support)
+			Follow(piece);
+		else if (!piece.m_rests)
 			Fly(piece, time);
 		for (int j = 0; j < numCars; j++)
 		{

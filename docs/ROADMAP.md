@@ -76,7 +76,10 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
         whirled by other cars, flames lean with the wind. The places of the original stay beside the physical ones, because they decide which cars get new particles, and that takes random numbers
         which the computer drivers use too. Checked: 15 of 15 recordings equal with it on, off, and on with smooth motion; at most 0.28 ms of work in a step of 40 ms on a fast PC (derby and race);
         ASan and UBSan clean; pictures of a derby with OpenGL and Vulkan. On by default except on ARM with Linux. Not looked at closely: flames, smoke against a car. Not measured on the Raspberry Pi
-  - [ ] Splinters in the colour of the car, pieces that land on objects that can be moved
+  - [x] Splinters in the colour of the car, pieces that land on objects that can be moved. Two of three splinters have the colour that the paint has where the car was hit, the others are bare metal. All
+        pieces and particles bounce off pylons, tyres, barrels and the like, and what comes to rest on one goes with it until it is hit. Checked in a derby: 430 painted splinters, 136 bounces, one that
+        lay on something in 16 seconds; the simulation the same with the pieces on and off; 0.07 ms in a step for all of it on a PC, thanks to a grid (0.21 ms without); 15 of 15 recordings equal;
+        ASan and UBSan clean in two derbies and a race; Windows build 15 of 15 under Wine. Loose parts of cars, such as a bonnet that fell off, are still flown through
   - [x] Wholly dynamic shadows, at the wish of the owner: one system for everything instead of a picture for each car. A choice of its own beside the shadows of the original, first in OpenGL
     - [x] Where the painted shadows are: `lighting/lightmap1_w2.dds` has the light of the ground in its colours and in the alpha how much of the sun gets there. All 45 light maps have it. So the
           painted shadow can be taken out: light * (shade + sun * new) / (shade + sun * alpha). Ground in the sun is 1.2 to 2 times as bright as in the shade, 2.2 to 4.4 in two of the derbies,

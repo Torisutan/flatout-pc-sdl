@@ -59,7 +59,7 @@ picture of the original. If it is too slow, start with `-setup`: a smaller size 
 | Vertical sync | off: the picture may tear |
 | Renderer | OpenGL 3.3: for a graphics driver that shows wrong pictures with OpenGL 4.6, which is used where it is there. Vulkan: new, and little tested yet, but faster on a Raspberry Pi 4 |
 | Supersampling | 2x2: drawn with twice the width and height and scaled down. The finest picture, for fast graphics cards only |
-| Flying pieces | splinters, sparks, glass, dirt, water and smoke hit the track and the cars, and more pieces stay on the track for a while. Off: as in the original |
+| Flying pieces | splinters in the colour of the car, sparks, glass, dirt, water and smoke hit the track, the cars and what stands around, and more pieces stay on the track for a while. Off: as in the original |
 | Dynamic shadows | everything throws a shadow on everything: cars, trees, buildings, loose things, pieces and smoke. Costs about as much as the whole rest of the picture. Off: the painted shadows of the track and one for each car, as in the original |
 | Reflections | Surroundings: paint and windows of the cars show what is really around them. Original: a picture of a landscape, the same all over a track |
 | Darker corners | On: corners, wheel arches and places where things stand on the ground get less light |
