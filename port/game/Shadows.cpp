@@ -142,15 +142,53 @@ void ReadBlock(const unsigned char *block, unsigned char *pixels, int width)
 	}
 }
 
+// The logarithms for each colour and their number, of all cells above and to the left, so that those of any rectangle take four of them
+struct SunSums
+{
+	enum { CELLS = SUN_MAP_SIZE };
+	double m_sums[CELLS + 1][CELLS + 1][4];
+
+	void Add(int x, int y, int color, float value) { m_sums[y + 1][x + 1][color] += value; }
+	void Finish()
+	{
+		for (int y = 1; y <= CELLS; y++)
+		{
+			for (int x = 1; x <= CELLS; x++)
+			{
+				for (int i = 0; i < 4; i++)
+					m_sums[y][x][i] += m_sums[y - 1][x][i] + m_sums[y][x - 1][i] - m_sums[y - 1][x - 1][i];
+			}
+		}
+	}
+	// The means as far around a cell as it takes to find enough. false: there are not so many
+	bool GetMeans(int x, int y, int enough, float *means) const
+	{
+		for (int reach = 1; reach < CELLS; reach++)
+		{
+			int left = max(0, x - reach), top = max(0, y - reach), right = min((int)CELLS, x + reach + 1), bottom = min((int)CELLS, y + reach + 1), i;
+			double sum[4];
+			for (i = 0; i < 4; i++)
+				sum[i] = m_sums[bottom][right][i] - m_sums[top][right][i] - m_sums[bottom][left][i] + m_sums[top][left][i];
+			if (sum[3] < enough)
+				continue;
+			for (i = 0; i < 3; i++)
+				means[i] = (float)(sum[i] / sum[3]);
+			return true;
+		}
+		return false;
+	}
+};
+
 // How much brighter than in the shade the ground is in the sun: the mean of the places in the light map where one lies beside the other, as a small picture over the
-// light map, because the derbies have twice as much in the arena and five times as much around it
+// light map, because the derbies have twice as much in the arena and five times as much around it.
+// The colour comes from many more places than the brightness: it is the same nearly everywhere, but where the ground beside a shadow has another one, a few places gave
+// blue or green shadows
 void MeasureSun(IDirect3DTexture9 *texture)
 {
-	const int DISTANCE = 6, CELLS = SUN_MAP_SIZE, ENOUGH = 100;		// pixels, cells in a row, places for a mean that counts
-	static float sums[CELLS * CELLS][3], result[CELLS * CELLS][4];
-	static int counts[CELLS * CELLS];
-	memset(sums, 0, sizeof(sums));
-	memset(counts, 0, sizeof(counts));
+	const int DISTANCE = 6, CELLS = SUN_MAP_SIZE, ENOUGH = 100, MANY = 10000;		// pixels, cells in a row, places for a mean that counts
+	static float result[CELLS * CELLS][4];
+	static SunSums sums;
+	memset(&sums, 0, sizeof(sums));
 	D3DSURFACE_DESC desc;
 	D3DLOCKED_RECT locked;
 	int i, x, y;
@@ -178,40 +216,29 @@ void MeasureSun(IDirect3DTexture9 *texture)
 					const unsigned char *other = here + (side ? width : 1) * DISTANCE * 4;
 					if (other[3] != 255 - here[3])
 						continue;
-					int cell = y * CELLS / height * CELLS + x * CELLS / width;
-					counts[cell]++;
+					int column = x * CELLS / width, row = y * CELLS / height;
+					sums.Add(column, row, 3, 1.0f);
 					for (i = 0; i < 3; i++)
-						sums[cell][i] += here[3] ? logs[here[i]] - logs[other[i]] : logs[other[i]] - logs[here[i]];
+						sums.Add(column, row, i, here[3] ? logs[here[i]] - logs[other[i]] : logs[other[i]] - logs[here[i]]);
 				}
 			}
 		}
 		texture->UnlockRect(0);
 	}
+	sums.Finish();
 	float middle[3] = { 0.0f, 0.0f, 0.0f };
 	for (y = 0; y < CELLS; y++)
 	{
 		for (x = 0; x < CELLS; x++)
 		{
-			// As wide around the cell as it takes to find enough
-			float sum[3] = { 0.0f, 0.0f, 0.0f };
-			int count = 0;
-			for (int reach = 1; count < ENOUGH && reach < CELLS; reach++)
-			{
-				sum[0] = sum[1] = sum[2] = 0.0f;
-				count = 0;
-				for (int v = max(0, y - reach); v <= min(CELLS - 1, y + reach); v++)
-				{
-					for (int u = max(0, x - reach); u <= min(CELLS - 1, x + reach); u++)
-					{
-						count += counts[v * CELLS + u];
-						for (i = 0; i < 3; i++)
-							sum[i] += sums[v * CELLS + u][i];
-					}
-				}
-			}
+			float close[3], wide[3] = { 1.0f, 1.0f, 1.0f };
+			bool found = sums.GetMeans(x, y, ENOUGH, close);
+			sums.GetMeans(x, y, MANY, wide);
 			for (i = 0; i < 3; i++)
 			{
-				float value = count < ENOUGH ? 0.6f : expf(sum[i] / count) - 1.0f;		// about that of most tracks
+				float value = 0.6f;		// about that of most tracks
+				if (found)
+					value = expf((close[0] + close[1] + close[2]) * max(0.0f, wide[i]) / max(0.05f, wide[0] + wide[1] + wide[2])) - 1.0f;
 				value = max(0.0f, min(6.0f, value));
 				result[y * CELLS + x][i] = value;
 				middle[i] += value / (CELLS * CELLS);

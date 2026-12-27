@@ -88,7 +88,10 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
           OpenGL 3.3 and 4.6 give the same picture. The menu keeps the shadows of the original
     - [x] The floor of the forest got more sun than in the painted shadows: the branches of near trees were missing in the maps, and trees between near and far. Now as dark as painted (seen at two
           places in the forest, new and painted sun beside each other as colours)
-    - [ ] (written, not looked at closely) Buildings and everything with colours in its vertices: these have their shade in them already, without a part of its own for the sun. Only things that move may darken them
+    - [x] Buildings and everything with colours in its vertices: these have their shade in them already, without a part of its own for the sun. Only things that move may darken them. Seen on eleven
+          tracks of all kinds beside the shadows of the original: as bright as there
+    - [x] Blue and green shadows on a racing track (10): where the ground beside a shadow had another colour, the sun got it. Now its colour comes from 10000 places around and only the brightness from
+          near ones. In the light maps of 45 tracks the blue of the sun is mostly 0.6 to 0.8 of its red, but in single cells anything from less than 0 to 1.6
     - [x] Cars and loose things: shadows of everything, instead of one value from `shadowmap_w2.dat` for the whole thing. Their shaders have the sun as a constant of its own, so only that gets less,
           with its highlights; a fifth of it stays, as in the original. Checked: 15 of 15 recordings equal; the simulation of a derby with pictures the same with it on and off; OpenGL 3.3 and 4.6
           differ by one pixel of two pictures; no spots on cars seen from near
