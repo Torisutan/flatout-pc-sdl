@@ -19,6 +19,7 @@ const PortOption g_portOptions[NUM_PORT_OPTIONS] =
 		{ 165, "165" }, { 240, "240" }, { -1, "No limit" } } },
 	{ "vsync", "Vertical sync", 1, 1, { { 1, "On" }, { 0, "Off" } } },
 	{ "renderer", "Renderer", 0, 0, { { 0, "Automatic" }, { 3.3f, "OpenGL 3.3" }, { 1, "Vulkan" } } },
+	{ "scale", "Supersampling", 1, 1, { { 1, "Off" }, { 2, "2x2" } } },
 };
 // English, French, German, Italian, Spanish, Czech, Polish and Hungarian. The font of the dialog has the letters of western Europe, others are without their accents
 static const char *const s_texts[][8] =

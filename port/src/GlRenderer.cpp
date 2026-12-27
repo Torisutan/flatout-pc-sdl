@@ -375,11 +375,11 @@ GlTexture *GetGlTexture(IDirect3DBaseTexture9 *texture)
 // A picture or a depth buffer that is no texture
 struct GlSurface : MemorySurface
 {
-	GlSurface(UINT width, UINT height, D3DFORMAT format, DWORD usage, int samples = 0) : MemorySurface(width, height, format, usage)
+	GlSurface(UINT width, UINT height, D3DFORMAT format, DWORD usage, int samples = 0, int scale = 1) : MemorySurface(width, height, format, usage)
 	{
 		gl.GenRenderbuffers(1, &m_buffer);
 		gl.BindRenderbuffer(GL_RENDERBUFFER, m_buffer);
-		gl.RenderbufferStorageMultisample(GL_RENDERBUFFER, samples, usage & D3DUSAGE_DEPTHSTENCIL ? GL_DEPTH24_STENCIL8 : GL_RGBA8, width, height);
+		gl.RenderbufferStorageMultisample(GL_RENDERBUFFER, samples, usage & D3DUSAGE_DEPTHSTENCIL ? GL_DEPTH24_STENCIL8 : GL_RGBA8, width * scale, height * scale);
 	}
 	~GlSurface()
 	{
@@ -528,6 +528,8 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		m_screen->Release();
 		if (m_mixed)
 			m_mixed->Release();
+		if (m_small)
+			m_small->Release();
 		for (auto &entry : m_programs)
 			gl.DeleteProgram(entry.second.m_program);
 		gl.DeleteSamplers(NUM_SAMPLERS, m_samplers);
@@ -547,7 +549,8 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		gl.Disable(GL_SCISSOR_TEST);
 		gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, m_mixedFrame);
 		gl.BindFramebuffer(GL_READ_FRAMEBUFFER, m_screenFrame);
-		gl.BlitFramebuffer(0, 0, m_parameters.BackBufferWidth, m_parameters.BackBufferHeight, 0, 0, m_parameters.BackBufferWidth, m_parameters.BackBufferHeight, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+		int width = m_parameters.BackBufferWidth * m_scale, height = m_parameters.BackBufferHeight * m_scale;
+		gl.BlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
 		gl.Enable(GL_SCISSOR_TEST);
 	}
 	int GetSamples(D3DMULTISAMPLE_TYPE wanted)
@@ -558,9 +561,13 @@ struct GlDevice : Counted<IDirect3DDevice9>
 	}
 	void MakeScreen()
 	{
-		int samples = GetSamples(m_parameters.MultiSampleType);
-		m_screen = new GlSurface(m_parameters.BackBufferWidth, m_parameters.BackBufferHeight, m_parameters.BackBufferFormat, D3DUSAGE_RENDERTARGET, samples);
-		GlSurface *depth = new GlSurface(m_parameters.BackBufferWidth, m_parameters.BackBufferHeight, m_parameters.AutoDepthStencilFormat, D3DUSAGE_DEPTHSTENCIL, samples);
+		UINT width = m_parameters.BackBufferWidth, height = m_parameters.BackBufferHeight;
+		GLint largest = 0;
+		gl.GetIntegerv(GL_MAX_RENDERBUFFER_SIZE, &largest);
+		m_scale = (GLint)max(width, height) * GetScreenScale() <= largest ? GetScreenScale() : 1;
+		int samples = LimitSamples(GetSamples(m_parameters.MultiSampleType), width * m_scale, height * m_scale);
+		m_screen = new GlSurface(width, height, m_parameters.BackBufferFormat, D3DUSAGE_RENDERTARGET, samples, m_scale);
+		GlSurface *depth = new GlSurface(width, height, m_parameters.AutoDepthStencilFormat, D3DUSAGE_DEPTHSTENCIL, samples, m_scale);
 		SetReference(m_target, (IDirect3DSurface9 *)m_screen);
 		SetReference(m_depth, (IDirect3DSurface9 *)depth);
 		depth->Release();
@@ -568,11 +575,21 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		gl.FramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, m_screen->m_buffer);
 		if (m_mixed)
 			m_mixed->Release();
-		m_mixed = samples > 1 ? new GlSurface(m_parameters.BackBufferWidth, m_parameters.BackBufferHeight, m_parameters.BackBufferFormat, D3DUSAGE_RENDERTARGET) : NULL;
+		m_mixed = samples > 1 ? new GlSurface(width, height, m_parameters.BackBufferFormat, D3DUSAGE_RENDERTARGET, 0, m_scale) : NULL;
 		if (m_mixed)
 		{
 			gl.BindFramebuffer(GL_FRAMEBUFFER, m_mixedFrame);
 			gl.FramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, m_mixed->m_buffer);
+		}
+		if (m_small)
+			m_small->Release();
+		m_small = m_scale > 1 ? new GlSurface(width, height, m_parameters.BackBufferFormat, D3DUSAGE_RENDERTARGET) : NULL;
+		if (m_small)
+		{
+			if (!m_smallFrame)
+				gl.GenFramebuffers(1, &m_smallFrame);
+			gl.BindFramebuffer(GL_FRAMEBUFFER, m_smallFrame);
+			gl.FramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, m_small->m_buffer);
 		}
 		m_viewport.X = m_viewport.Y = 0;
 		m_viewport.Width = m_parameters.BackBufferWidth;
@@ -649,7 +666,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		gl.ClearColor(0, 0, 0, 1);
 		gl.Clear(GL_COLOR_BUFFER_BIT);
 		gl.BindFramebuffer(GL_READ_FRAMEBUFFER, m_mixed ? m_mixedFrame : m_screenFrame);
-		gl.BlitFramebuffer(0, 0, from[0], from[1], left, bottom + shownHeight, left + shownWidth, bottom, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+		gl.BlitFramebuffer(0, 0, from[0] * m_scale, from[1] * m_scale, left, bottom + shownHeight, left + shownWidth, bottom, GL_COLOR_BUFFER_BIT, GL_LINEAR);
 		gl.Enable(GL_SCISSOR_TEST);
 		SwapWindow();
 		LimitQueue();
@@ -673,6 +690,14 @@ struct GlDevice : Counted<IDirect3DDevice9>
 			return D3DERR_INVALIDCALL;
 		Resolve();
 		gl.BindFramebuffer(GL_READ_FRAMEBUFFER, m_mixed ? m_mixedFrame : m_screenFrame);
+		if (m_small)
+		{
+			gl.Disable(GL_SCISSOR_TEST);
+			gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, m_smallFrame);
+			gl.BlitFramebuffer(0, 0, desc.Width * m_scale, desc.Height * m_scale, 0, 0, desc.Width, desc.Height, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+			gl.Enable(GL_SCISSOR_TEST);
+			gl.BindFramebuffer(GL_READ_FRAMEBUFFER, m_smallFrame);
+		}
 		gl.PixelStorei(GL_PACK_ALIGNMENT, 1);
 		gl.ReadPixels(0, 0, desc.Width, desc.Height, GL_RGBA, GL_UNSIGNED_BYTE, locked.pBits);
 		unsigned char *pixel = (unsigned char *)locked.pBits;
@@ -960,8 +985,9 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		if (m_viewportChanged)
 		{
 			FlushDraws();
-			gl.Viewport(m_viewport.X, m_viewport.Y, m_viewport.Width, m_viewport.Height);
-			gl.Scissor(m_viewport.X, m_viewport.Y, m_viewport.Width, m_viewport.Height);
+			int scale = m_target == m_screen ? m_scale : 1;
+			gl.Viewport(m_viewport.X * scale, m_viewport.Y * scale, m_viewport.Width * scale, m_viewport.Height * scale);
+			gl.Scissor(m_viewport.X * scale, m_viewport.Y * scale, m_viewport.Width * scale, m_viewport.Height * scale);
 			m_viewportChanged = false;
 		}
 	}
@@ -1173,7 +1199,9 @@ struct GlDevice : Counted<IDirect3DDevice9>
 
 	static const int NUM_RENDER_STATES = 210, NUM_SAMPLER_STATES = 14;
 	D3DPRESENT_PARAMETERS m_parameters;
-	GlSurface *m_screen = NULL, *m_mixed = NULL;
+	GlSurface *m_screen = NULL, *m_mixed = NULL, *m_small = NULL;	// the last one to read a picture that was drawn larger
+	GLuint m_smallFrame = 0;
+	int m_scale = 1;
 	GLuint m_vertexArray = 0, m_drawFrame = 0, m_screenFrame = 0, m_mixedFrame = 0, m_samplers[NUM_SAMPLERS];
 	IDirect3DSurface9 *m_target = NULL, *m_depth = NULL;
 	D3DVIEWPORT9 m_viewport = {};

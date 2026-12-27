@@ -47,7 +47,7 @@ The same for every gamepad and for both players in splitscreen, by the names on 
 
 ## Picture
 
-The first start chooses the best: the size of the desktop, all antialiasing and filtering, the longest draw distance and the sharpest shadows. On a Raspberry Pi and other small ARM boards it is the
+The first start chooses the best but for supersampling: the size of the desktop, all antialiasing and filtering, the longest draw distance and the sharpest shadows. On a Raspberry Pi and other small ARM boards it is the
 picture of the original. If it is too slow, start with `-setup`: a smaller size and less antialiasing help first, then the choices under "Picture". The value of the original is always among them.
 
 | | |
@@ -58,11 +58,12 @@ picture of the original. If it is too slow, start with `-setup`: a smaller size 
 | Pictures per second | a limit saves power |
 | Vertical sync | off: the picture may tear |
 | Renderer | OpenGL 3.3: for a graphics driver that shows wrong pictures with OpenGL 4.6, which is used where it is there. Vulkan: new, and little tested yet, but faster on a Raspberry Pi 4 |
+| Supersampling | 2x2: drawn with twice the width and height and scaled down. The finest picture, for fast graphics cards only |
 
 On a slow machine, half the distance and no shadows help most: a Raspberry Pi 4 shows about 34 instead of 25 pictures per second at 1280 x 720.
 
 None of this changes the driving, which is calculated in the same steps as in the original. The choices are in `Savegame/port.cfg`. For one start they can also be given in the environment, such as
-`FLATOUT_DISTANCE=2`, `FLATOUT_SHADOWS=512`, `FLATOUT_SMOOTH=0`, `FLATOUT_LIMIT=60`, `FLATOUT_VSYNC=0` and `FLATOUT_RENDERER=3.3` (1 is Vulkan).
+`FLATOUT_DISTANCE=2`, `FLATOUT_SHADOWS=512`, `FLATOUT_SMOOTH=0`, `FLATOUT_LIMIT=60`, `FLATOUT_VSYNC=0`, `FLATOUT_SCALE=2` and `FLATOUT_RENDERER=3.3` (1 is Vulkan).
 
 ## Widescreen
 

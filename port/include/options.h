@@ -10,6 +10,7 @@ enum
 	OPTION_LIMIT,		// pictures per second, 0 as many as the screen shows, -1 without limit
 	OPTION_VSYNC,
 	OPTION_RENDERER,	// 1 is Vulkan, all others OpenGL. 3.3 does not use what OpenGL 4.6 has, 0 and 4.6 do when it is there
+	OPTION_SCALE,		// 2: the picture is drawn with twice the width and height and scaled down, 1 as in the original
 	NUM_PORT_OPTIONS
 };
 float GetPortOption(int option);

@@ -68,7 +68,11 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
 - **New graphics**, which the original does not have. Each one a choice of its own, none may touch the simulation, first in OpenGL and then in Vulkan
   - [x] Not built: smooth edges of leaves, fences and grass by the samples of the antialiasing. The game draws them twice, the solid part with a hard edge and the soft one over it, so they are smooth
         already. Tried with 8 samples: 0.4 to 1.6 % of the pixels change, and are 2 to 6 % closer to a picture of twice the size (four pictures of two tracks)
-  - [ ] Drawing larger than the screen and scaling down, for cards with time to spare
+  - [x] Drawing with twice the width and height and scaling down ("Supersampling"), in OpenGL and Vulkan. Pictures of both are closer to one of twice the size than without, and without it the same as
+        before. Positions stay those of the original. Splitscreen seen, ASan and UBSan clean in both. Off by default: at 2560x1440 it leaves 263 of 493 pictures a second on a Radeon RX 9060 XT
+        (one race each), so half the speed. The antialiasing is limited to 512 MB with it
+  - [ ] Physical particles, at the wish of the owner: gravel, splinters, sparks and debris that fall, bounce off the ground and the cars and stay for a while. Only to be seen: they read the
+        simulation and never write to it, with random numbers of their own
   - [ ] Shadows of trees, buildings and things on the track that move with the light of the level. In the original only cars have such, the others are painted into the track
   - [ ] Darker corners and contacts with the ground (ambient occlusion)
   - [ ] Reflections of the surroundings on the cars, instead of a fixed picture

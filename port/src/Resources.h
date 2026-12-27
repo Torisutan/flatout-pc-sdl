@@ -123,6 +123,10 @@ struct VertexDeclaration : Counted<IDirect3DVertexDeclaration9>
 	std::vector<D3DVERTEXELEMENT9> m_elements;
 };
 
+// How much larger than the game knows the screen is drawn (OPTION_SCALE), and how many of the wanted samples fit into 512 MB then
+int GetScreenScale();
+int LimitSamples(int samples, UINT width, UINT height);
+
 // The adapter with what all renderers have in common: display modes, abilities of the card and formats
 struct Adapter : Counted<IDirect3D9>
 {

@@ -168,6 +168,18 @@ HRESULT Adapter::CreateDevice(UINT, D3DDEVTYPE, HWND window, DWORD, D3DPRESENT_P
 	return *device ? D3D_OK : D3DERR_NOTAVAILABLE;
 }
 
+int GetScreenScale() { return GetPortOption(OPTION_SCALE) >= 2.0f ? 2 : 1; }
+
+int LimitSamples(int samples, UINT width, UINT height)
+{
+	if (GetScreenScale() == 1)
+		return samples;
+	// 4 bytes for the colour and 4 for the depth. Four samples in each of four pixels are plenty
+	while (samples > 1 && (double)width * height * samples * 8 > 512.0 * 1024 * 1024)
+		samples /= 2;
+	return samples;
+}
+
 // A card with shaders 2.0, for which the game takes its effects of the best quality
 void Adapter::GetCaps(D3DCAPS9 *caps)
 {

@@ -393,7 +393,7 @@ SDL_GPUTextureFormat GetDepthFormat()
 // A picture or a depth buffer that is no texture
 struct GpuSurface : MemorySurface
 {
-	GpuSurface(UINT width, UINT height, D3DFORMAT format, DWORD usage, SDL_GPUSampleCount samples = SDL_GPU_SAMPLECOUNT_1) : MemorySurface(width, height, format, usage), m_samples(samples)
+	GpuSurface(UINT width, UINT height, D3DFORMAT format, DWORD usage, SDL_GPUSampleCount samples = SDL_GPU_SAMPLECOUNT_1, int scale = 1) : MemorySurface(width, height, format, usage), m_samples(samples)
 	{
 		bool depth = (usage & D3DUSAGE_DEPTHSTENCIL) != 0;
 		SDL_GPUTextureCreateInfo info = {};
@@ -402,8 +402,8 @@ struct GpuSurface : MemorySurface
 		info.usage = depth ? SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET : SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
 		if (!depth && samples == SDL_GPU_SAMPLECOUNT_1)
 			info.usage |= SDL_GPU_TEXTUREUSAGE_SAMPLER;		// to scale it to the window
-		info.width = width;
-		info.height = height;
+		info.width = width * scale;
+		info.height = height * scale;
 		info.layer_count_or_depth = 1;
 		info.num_levels = 1;
 		info.sample_count = samples;
@@ -656,15 +656,16 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 	void MakeScreen()
 	{
 		UINT width = m_parameters.BackBufferWidth, height = m_parameters.BackBufferHeight;
-		SDL_GPUSampleCount samples = GetSamples(m_parameters.MultiSampleType);
-		m_screen = new GpuSurface(width, height, m_parameters.BackBufferFormat, D3DUSAGE_RENDERTARGET, samples);
-		GpuSurface *depth = new GpuSurface(width, height, m_parameters.AutoDepthStencilFormat, D3DUSAGE_DEPTHSTENCIL, samples);
+		m_scale = max(width, height) * GetScreenScale() <= 16384 ? GetScreenScale() : 1;		// every card with Vulkan of today has that size
+		SDL_GPUSampleCount samples = GetSamples((D3DMULTISAMPLE_TYPE)LimitSamples(m_parameters.MultiSampleType, width * m_scale, height * m_scale));
+		m_screen = new GpuSurface(width, height, m_parameters.BackBufferFormat, D3DUSAGE_RENDERTARGET, samples, m_scale);
+		GpuSurface *depth = new GpuSurface(width, height, m_parameters.AutoDepthStencilFormat, D3DUSAGE_DEPTHSTENCIL, samples, m_scale);
 		SetReference(m_target, (IDirect3DSurface9 *)m_screen);
 		SetReference(m_depth, (IDirect3DSurface9 *)depth);
 		depth->Release();
 		if (m_mixed)
 			m_mixed->Release();
-		m_mixed = samples != SDL_GPU_SAMPLECOUNT_1 ? new GpuSurface(width, height, m_parameters.BackBufferFormat, D3DUSAGE_RENDERTARGET) : NULL;
+		m_mixed = samples != SDL_GPU_SAMPLECOUNT_1 ? new GpuSurface(width, height, m_parameters.BackBufferFormat, D3DUSAGE_RENDERTARGET, SDL_GPU_SAMPLECOUNT_1, m_scale) : NULL;
 		m_viewport.X = m_viewport.Y = 0;
 		m_viewport.Width = width;
 		m_viewport.Height = height;
@@ -802,8 +803,8 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 				shape[0] = from[0], shape[1] = from[1];
 			SDL_GPUBlitInfo blit = {};
 			blit.source.texture = (m_mixed ? m_mixed : m_screen)->m_texture;
-			blit.source.w = from[0];
-			blit.source.h = from[1];
+			blit.source.w = from[0] * m_scale;
+			blit.source.h = from[1] * m_scale;
 			blit.destination.texture = window;
 			blit.destination.w = min(width, height * shape[0] / shape[1]);
 			blit.destination.h = min(height, width * shape[1] / shape[0]);
@@ -867,6 +868,22 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 		SDL_GPUTextureRegion from = {};
 		SDL_GPUTextureTransferInfo to = {};
 		from.texture = (m_mixed ? m_mixed : m_screen)->m_texture;
+		GpuSurface *small = NULL;
+		if (m_scale > 1)
+		{
+			small = new GpuSurface(desc.Width, desc.Height, m_parameters.BackBufferFormat, D3DUSAGE_RENDERTARGET);
+			SDL_GPUBlitInfo blit = {};
+			blit.source.texture = from.texture;
+			blit.source.w = desc.Width * m_scale;
+			blit.source.h = desc.Height * m_scale;
+			blit.destination.texture = small->m_texture;
+			blit.destination.w = desc.Width;
+			blit.destination.h = desc.Height;
+			blit.load_op = SDL_GPU_LOADOP_DONT_CARE;
+			blit.filter = SDL_GPU_FILTER_LINEAR;
+			SDL_BlitGPUTexture(commands, &blit);
+			from.texture = small->m_texture;
+		}
 		from.w = desc.Width;
 		from.h = desc.Height;
 		from.d = 1;
@@ -883,6 +900,8 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 			((unsigned char *)locked.pBits)[i] = pixels[(i & 1) ? i : i ^ 2];	// red and blue change places
 		SDL_UnmapGPUTransferBuffer(s_gpu, to.transfer_buffer);
 		SDL_ReleaseGPUTransferBuffer(s_gpu, to.transfer_buffer);
+		if (small)
+			small->Release();
 		surface->UnlockRect();
 		return pixels ? D3D_OK : D3DERR_INVALIDCALL;
 	}
@@ -1287,7 +1306,15 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 
 	void UseViewport()
 	{
-		m_list.AddData(Command::VIEWPORT, &m_viewport, sizeof(m_viewport));
+		D3DVIEWPORT9 place = m_viewport;
+		if (m_target == m_screen)
+		{
+			place.X *= m_scale;
+			place.Y *= m_scale;
+			place.Width *= m_scale;
+			place.Height *= m_scale;
+		}
+		m_list.AddData(Command::VIEWPORT, &place, sizeof(place));
 		float pixel[2] = { 1.0f / m_viewport.Width, 1.0f / m_viewport.Height };
 		if (memcmp(m_vertexData[0], pixel, sizeof(pixel)))
 		{
@@ -1388,6 +1415,7 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 	bool m_inPass = false;
 	SDL_GPUFence *m_shown = NULL;		// only without a window
 	GpuSurface *m_screen = NULL, *m_mixed = NULL, *m_noWindow = NULL;
+	int m_scale = 1;
 	IDirect3DSurface9 *m_target = NULL, *m_depth = NULL;
 	D3DVIEWPORT9 m_viewport = {};
 	DWORD m_states[NUM_RENDER_STATES] = {}, m_samplerStates[NUM_SAMPLERS][NUM_SAMPLER_STATES] = {};
