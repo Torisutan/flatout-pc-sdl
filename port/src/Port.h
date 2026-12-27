@@ -40,6 +40,7 @@ void ReadPad();
 void StartExitThread();		// for the HOME button
 #endif
 
+void UseDevice(unsigned gamepad);		// the one that was used last, 0: the keyboard
 void HandleGamepadButton(int button, bool down);
 void HandleHat(unsigned joystick, int position);
 

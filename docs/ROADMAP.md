@@ -184,9 +184,9 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
   - [x] No more hitches of 60 to 140 ms when a race starts on the Pi: SDL takes memory in blocks of 16 or 64 MB, which cost 20 to 90 ms there. Discarded buffers are used again, and textures go to the
         card while the race is loaded. In three races no picture took more than 21 ms of work after the first second, and 60 pictures a second were shown at 640x480. The first picture
         of a race takes 140 ms, 20 to 40 ms more than before. The first race after an installation also compiles the shaders, with pictures of up to 38 ms
-- **Button symbols that follow the input**: Xbox or PlayStation symbols as soon as a button of such a gamepad is pressed, Enter and Esc again with the keyboard. Every copy of the game has these symbols in `data/menu/menucommon.dds`.
-  SDL knows the kind of gamepad, and the game knows which controller was used last. What is still in the game files and what has to be drawn:
-  [HIDDEN_FEATURES.md](HIDDEN_FEATURES.md)
+- **Button symbols that follow the input**: Xbox or PlayStation symbols as soon as a gamepad is used, Enter and Esc again with the keyboard.
+  - [x] In the menus, out of the picture `menucommon`, which every copy of the game has. Y or triangle deletes a profile. The race says START without ENTER
+  - [ ] "PRESS ENTER TO START" on the first screen, names of the buttons in the options, other places in [HIDDEN_FEATURES.md](HIDDEN_FEATURES.md)
 - **Splitscreen for four players**
   - [x] Three and four players, in the menu as soon as there are enough devices, with up to four gamepads. With three the map has the last quarter. Checked with four gamepads made by a program: from the
         menu into a race, each gamepad and each cross drives only its own car; three players with a keyboard and one gamepad; pictures at 4:3 and 16:9, with all effects in OpenGL and Vulkan; the simulation

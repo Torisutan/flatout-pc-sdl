@@ -8,6 +8,7 @@
 #include "ForceFeedback.h"
 #include "Game.h"
 #include "ScriptHost.h"
+#include "signs.h"
 
 struct KeySet
 {
@@ -203,6 +204,9 @@ void ExtendScript(LuaState &state, const char *fileName)
 			"	menucommon.del = menucommon.helpbutton\n"
 			"end\n");
 	}
+#else
+	if (strcasecmp(name, "mainmenu.bed") == 0)
+		PortLoadSigns(state);
 #endif
 	if (strcasecmp(name, "multiplayer.bed") != 0)
 		return;

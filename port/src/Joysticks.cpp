@@ -11,6 +11,7 @@
 #include <dinput.h>
 #include "Port.h"
 #include "SplitScreen.h"
+#include "signs.h"
 
 namespace		// the game and the renderer have classes with these names
 {
@@ -507,6 +508,28 @@ private:
 	Device *m_next = NULL;
 };
 
+}
+
+static SDL_JoystickID s_lastDevice;
+void UseDevice(unsigned gamepad) { s_lastDevice = gamepad; }
+
+GamepadSign GetGamepadSign(int button)
+{
+	SDL_Gamepad *gamepad = s_lastDevice ? SDL_GetGamepadFromID(s_lastDevice) : NULL;
+	if (!gamepad || button < 0 || button >= (int)SDL_arraysize(s_buttons))
+		return SIGN_NONE;
+	switch (SDL_GetGamepadButtonLabel(gamepad, s_buttons[button]))
+	{
+	case SDL_GAMEPAD_BUTTON_LABEL_A: return SIGN_A;
+	case SDL_GAMEPAD_BUTTON_LABEL_B: return SIGN_B;
+	case SDL_GAMEPAD_BUTTON_LABEL_X: return SIGN_X;
+	case SDL_GAMEPAD_BUTTON_LABEL_Y: return SIGN_Y;
+	case SDL_GAMEPAD_BUTTON_LABEL_CROSS: return SIGN_CROSS;
+	case SDL_GAMEPAD_BUTTON_LABEL_CIRCLE: return SIGN_CIRCLE;
+	case SDL_GAMEPAD_BUTTON_LABEL_SQUARE: return SIGN_SQUARE;
+	case SDL_GAMEPAD_BUTTON_LABEL_TRIANGLE: return SIGN_TRIANGLE;
+	default: return SIGN_NONE;
+	}
 }
 
 // The cross of a gamepad as keys, called with the events of the window

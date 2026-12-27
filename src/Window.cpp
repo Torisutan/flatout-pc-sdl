@@ -9,6 +9,7 @@
 #include "Texture.h"
 #include "VirtualKeyboard.h"
 #include "ScriptHost.h"
+#include "signs.h"	// port
 #include <math.h>
 #include <stdio.h>
 
@@ -1291,6 +1292,12 @@ void Resource::Draw(const WindowArea &area, const Color *color, float scaleX, fl
 	Material *image = m_image;
 	if (!image)
 		return;
+	WindowArea signArea = area;	// port
+	if (const Resource *sign = PortGetSign(*this, signArea))
+	{
+		sign->Draw(signArea, color, scaleX, scaleY);
+		return;
+	}
 	g_useCornerColors = 0;
 	if (m_hasSubCoordinates)
 	{

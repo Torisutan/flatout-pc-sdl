@@ -38,7 +38,7 @@ materials, more flying pieces, soft smoke. Each one can be switched off, and non
 - [x] Same physics as the original, tested with the recordings
 - [x] Rendering with OpenGL, menus and races with the keyboard
 - [x] Sound and music
-- [x] Gamepads with vibration, wheels with force feedback
+- [x] Gamepads with vibration and their own button symbols in the menus, wheels with force feedback
 - [x] Videos
 - [x] A choice of language, resolution, antialiasing and sound device at the first start or with `-setup`
 - [x] Splitscreen for two to four players, which the original has in its files but never finished
