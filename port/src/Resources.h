@@ -70,13 +70,19 @@ struct MemorySurface : Counted<IDirect3DSurface9>
 	MemorySurface(UINT width, UINT height, D3DFORMAT format, DWORD usage = 0, D3DPOOL pool = D3DPOOL_DEFAULT);
 	HRESULT GetDesc(D3DSURFACE_DESC *desc) { *desc = m_desc; return D3D_OK; }
 	HRESULT LockRect(D3DLOCKED_RECT *locked, const RECT *rect, DWORD flags);
-	HRESULT UnlockRect() { return D3D_OK; }
+	HRESULT UnlockRect()
+	{
+		if (m_isUnused)
+			std::vector<char>().swap(m_memory);
+		return D3D_OK;
+	}
 	UINT GetNumRows() const { return m_compressed ? (m_desc.Height + 3) / 4 : m_desc.Height; }
 
 	D3DSURFACE_DESC m_desc;
 	bool m_compressed;
 	UINT m_unitSize, m_pitch;
 	std::vector<char> m_memory;		// empty until someone needs it
+	bool m_isUnused = false;		// nobody looks at it, so it needs memory only while it is filled
 	bool m_changed = false;			// the graphics card does not have the memory yet
 	void *m_owner = NULL;			// the texture of the renderer that it is a level of
 };
@@ -116,7 +122,11 @@ struct MemoryCubeTexture : Counted<IDirect3DCubeTexture9>
 	HRESULT GetLevelDesc(UINT level, D3DSURFACE_DESC *desc) { return m_levels.GetDesc(level, desc, D3DRTYPE_CUBETEXTURE); }
 	HRESULT GetCubeMapSurface(D3DCUBEMAP_FACES face, UINT level, IDirect3DSurface9 **surface) { return m_levels.GetSurface(level, face, surface); }
 	HRESULT LockRect(D3DCUBEMAP_FACES face, UINT level, D3DLOCKED_RECT *locked, const RECT *rect, DWORD flags) { return m_levels.Lock(level, face, locked, rect, flags); }
-	HRESULT UnlockRect(D3DCUBEMAP_FACES, UINT) { return D3D_OK; }
+	HRESULT UnlockRect(D3DCUBEMAP_FACES face, UINT level)
+	{
+		MemorySurface *surface = m_levels.Get(level, face);
+		return surface ? surface->UnlockRect() : D3DERR_INVALIDCALL;
+	}
 	SurfaceLevels m_levels;
 };
 

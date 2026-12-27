@@ -25,6 +25,8 @@ add_compile_options(-ffp-contract=off -fsigned-char -fwrapv -fno-strict-aliasing
 if(PSP)
 	add_compile_definitions(_GNU_SOURCE)
 	set(LUA_OPTIONS USE_POPEN=0)
+	# What is never called takes memory there too
+	add_compile_options(-ffunction-sections -fdata-sections)
 endif()
 
 file(GLOB LUA third_party/lua-5.0.2/src/*.c)
@@ -140,4 +142,12 @@ if(PSP)
 	# After everything else, or the calls of the system go to the wrong places
 	target_link_libraries(flatout PRIVATE GL pspgu pspvram pspvfpu pspge pspdisplay pspctrl pspaudio psphprm psppower)
 	target_link_options(flatout PRIVATE -Wl,--wrap=_malloc_r)
+	# Without what is never called. The linker does not know that the tables with the calls of the system are needed
+	execute_process(COMMAND ${CMAKE_LINKER} --verbose OUTPUT_VARIABLE LINKER_SCRIPT)
+	string(REGEX REPLACE "^.*======+\n(.*)\n======+.*$" "\\1" LINKER_SCRIPT "${LINKER_SCRIPT}")
+	string(REGEX REPLACE "(\\*\\(\\.(lib\\.(ent|stub)|sceStub|rodata\\.sce)[^)]*\\))" "KEEP (\\1)" LINKER_SCRIPT "${LINKER_SCRIPT}")
+	if(LINKER_SCRIPT MATCHES "KEEP \\(\\*\\(\\.lib\\.stub\\)\\)")
+		file(WRITE ${CMAKE_BINARY_DIR}/psp.ld "${LINKER_SCRIPT}")
+		target_link_options(flatout PRIVATE -Wl,--gc-sections -Wl,-T,${CMAKE_BINARY_DIR}/psp.ld)
+	endif()
 endif()

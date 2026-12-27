@@ -78,6 +78,11 @@ struct VertexBuffer : Buffer<IDirect3DVertexBuffer9>
 		if (s_filling && s_filling != this)
 			s_filling->Pack();
 		s_filling = m_isDynamic ? NULL : this;
+		if (m_isDynamic && offset + size > m_memory.size() && !m_memory.empty())
+		{
+			Flush();		// the chip may still read the old place
+			m_memory.resize(offset + size);
+		}
 		return Buffer::Lock(offset, size, data, flags);
 	}
 	void Pack();

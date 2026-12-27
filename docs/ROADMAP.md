@@ -218,7 +218,9 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
   - [ ] More of that: simpler trees and fences, small textures already in the order of the chip, packed sounds
   - [x] Simpler models of the cars and wheels from 7.5 and 15 m on. They use the vertices of the full model with fewer triangles, so dents show on them too and they take only about 0.15 MB. A car has about
     12000, 7000 and 5000 triangles, a picture in the first seconds of a race 91000 instead of 111000, of a derby 61000 instead of 78000. A bit of the inside can show through the roof at a distance
-  - [ ] From 44 to about 24 MB for the PSP-1000. The series ran on it, but with data made for it
+  - [x] 5.4 MB less in a race, 38.7 MB instead of 44.2: draw lists, the memory of the scripts and the buffer for changing vertices start small and grow, the pictures for reflections are not kept. The program
+    is 0.65 MB smaller without the code that is never called
+  - [ ] From 39 to about 24 MB for the PSP-1000. The series ran on it, but with data made for it
   - [ ] The second processor (Media Engine) for the sound mixer first, then perhaps for the preparation of a picture, with https://github.com/mcidclan/psp-media-engine-custom-core (MIT, its author has to be
         named). It has its own cache and can't call the system. Without it, everything has to go on working on the main one
   - [ ] Fewer triangles: with a quarter of the draw distance (the standard there now) a picture of a race has about 110000 in 520 draws instead of 210000 in 1560, still too many by about five times

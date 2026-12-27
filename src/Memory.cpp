@@ -45,6 +45,8 @@ void *Heap::Alloc(unsigned int size, unsigned int *blockSize)
 		unsigned int chunkSize = m_chunkSize;
 		if (!chunkSize)
 			return NULL;
+		if (chunkSize < needed + sizeof(HeapChunk) + sizeof(HeapBlock))	// port: a block larger than a chunk
+			chunkSize = needed + sizeof(HeapChunk) + sizeof(HeapBlock);
 		HeapChunk *chunk = (HeapChunk *)malloc(chunkSize);
 		chunk->m_next = m_chunks;
 		chunk->m_size = chunkSize;

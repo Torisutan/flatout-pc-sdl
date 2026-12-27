@@ -1,7 +1,11 @@
 // File name: inferred, see LuaMemory.h.
 #include "LuaMemory.h"
 
+#ifdef __PSP__
+Heap g_luaHeap(0x80000, 0x20000);	// port: little memory, it grows
+#else
 Heap g_luaHeap(0x300000, 0);
+#endif
 
 // FUNCTION: FLATOUT 0x004d6fa0
 // name: inferred - luaM_realloc 0x4d7060 calls it for a new block

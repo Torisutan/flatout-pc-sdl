@@ -73,6 +73,9 @@ SurfaceLevels::SurfaceLevels(UINT width, UINT height, UINT count, UINT faces, DW
 		for (UINT level = 0; !count || level < count; level++)
 		{
 			m_surfaces.push_back(new MemorySurface(w, h, format, usage, pool));
+#ifdef __PSP__
+			m_surfaces.back()->m_isUnused = faces == 6;		// its renderer has no reflections
+#endif
 			if (!face)
 				m_count = level + 1;
 			if (w == 1 && h == 1)

@@ -195,7 +195,11 @@ void Tree::DrawFar(const CameraView *view, DrawList *lists) const
 DrawLists::DrawLists()
 {
 	for (int i = 0; i < NUM_DRAW_LAYERS; i++)
+#ifdef __PSP__
+		m_lists[i].Allocate(64);	// port: little memory, they grow
+#else
 		m_lists[i].Allocate(8192);
+#endif
 	m_entries.Reserve(512);
 }
 
