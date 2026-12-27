@@ -1143,6 +1143,7 @@ struct GeDevice : NullDevice
 		m_states[D3DRS_DESTBLEND] = D3DBLEND_ZERO;
 		m_states[D3DRS_ALPHAFUNC] = D3DCMP_ALWAYS;
 		m_viewport = { 0, 0, parameters.BackBufferWidth, parameters.BackBufferHeight, 0.0f, 1.0f };
+		m_viewportChanged = true;
 		sceGuInit();
 		sceGuStart(GU_DIRECT, s_list);
 		sceGuDrawBuffer(GU_PSM_8888, (void *)0, ROW);
@@ -1237,6 +1238,7 @@ struct GeDevice : NullDevice
 		SetReference(m_target, surface);
 		surface->GetDesc(&desc);
 		m_viewport = { 0, 0, desc.Width, desc.Height, 0.0f, 1.0f };
+		m_viewportChanged = true;
 		return D3D_OK;
 	}
 	HRESULT SetRenderState(D3DRENDERSTATETYPE state, DWORD value)
@@ -1281,6 +1283,9 @@ struct GeDevice : NullDevice
 
 	void UseViewport()
 	{
+		if (!m_viewportChanged)
+			return;
+		m_viewportChanged = false;
 		int x = m_viewport.X * WIDTH / m_parameters.BackBufferWidth, width = m_viewport.Width * WIDTH / m_parameters.BackBufferWidth;
 		int y = m_viewport.Y * HEIGHT / m_parameters.BackBufferHeight, height = m_viewport.Height * HEIGHT / m_parameters.BackBufferHeight;
 		sceGuViewport(2048 - WIDTH / 2 + x + width / 2, 2048 - HEIGHT / 2 + y + height / 2, width, height);
@@ -1317,41 +1322,67 @@ struct GeDevice : NullDevice
 		DWORD written = m_states[D3DRS_COLORWRITEENABLE];
 		sceGuPixelMask((written & 1 ? 0 : 0xFF) | (written & 2 ? 0 : 0xFF00) | (written & 4 ? 0 : 0xFF0000) | (written & 8 ? 0 : 0xFF000000));
 	}
-	// The matrix of the shader has the rows as constants, and a depth from 0 to 1. The chip wants the columns, and -1 to 1
-	void UseMatrix()
+	// The matrix of the shader has the rows as constants, and a depth from 0 to 1. The chip wants the columns, and -1 to 1. It is sent when something is in the
+	// picture
+	void FindMatrix()
 	{
 		const MatrixSource source = { m_vertices->m_isShort, { m_vertices->m_start[0], m_vertices->m_start[1], m_vertices->m_start[2] }, m_vertices->m_scale, m_viewport.Width, m_viewport.Height };
 		if (!m_matrixChanged && source.IsSame(m_matrixSource))
 			return;
+		if (m_viewport.Width != m_matrixSource.m_width || m_viewport.Height != m_matrixSource.m_height)
+		{
+			// Direct3D has the middle of a pixel at whole numbers, the chip half a pixel further
+			m_halfPixel[0] = 1.0f / m_viewport.Width;
+			m_halfPixel[1] = 1.0f / m_viewport.Height;
+		}
 		m_matrixChanged = false;
+		m_matrixSent = false;
 		m_matrixSource = source;
-		const float (&c)[NUM_CONSTANTS][4] = m_constants;
-		ScePspFMatrix4 matrix;
-		float *to = &matrix.x.x;
-		// Direct3D has the middle of a pixel at whole numbers, the chip half a pixel further
-		float right = 1.0f / m_viewport.Width, down = 1.0f / m_viewport.Height;
-		for (int i = 0; i < 4; i++, to += 4)
-		{
-			to[0] = c[0][i] + c[3][i] * right;
-			to[1] = c[1][i] - c[3][i] * down;
-			to[2] = c[2][i] * 2.0f - c[3][i];
-			to[3] = c[3][i];
-		}
+		// C000 to C030: the rows of the shader, R200 to R203: the columns
+		__asm__ volatile (
+			"lv.q	C000, 0(%0)\n"
+			"lv.q	C010, 16(%0)\n"
+			"lv.q	C020, 32(%0)\n"
+			"lv.q	C030, 48(%0)\n"
+			"mtv	%1, S100\n"
+			"mtv	%2, S101\n"
+			"vscl.q	C110, C030, S100\n"
+			"vscl.q	C120, C030, S101\n"
+			"vadd.q	C200, C000, C110\n"
+			"vsub.q	C210, C010, C120\n"
+			"vadd.q	C220, C020, C020\n"
+			"vsub.q	C220, C220, C030\n"
+			"vmov.q	C230, C030\n"
+			: : "r"(m_constants), "r"(m_halfPixel[0]), "r"(m_halfPixel[1]), "m"(m_constants));
 		// Short positions are from -1 to 1 for the chip
-		if (m_vertices->m_isShort)
-		{
-			float *columns = &matrix.x.x;
-			for (int i = 0; i < 4; i++)
-			{
-				for (int k = 0; k < 3; k++)
-				{
-					columns[12 + i] += columns[k * 4 + i] * m_vertices->m_start[k];
-					columns[k * 4 + i] *= m_vertices->m_scale;
-				}
-			}
-		}
-		sceGuSetMatrix(GU_PROJECTION, &matrix);
-		m_matrix = matrix;
+		if (source.m_isShort)
+			__asm__ volatile (
+				"mtv	%0, S100\n"
+				"mtv	%1, S101\n"
+				"mtv	%2, S102\n"
+				"mtv	%3, S103\n"
+				"vscl.q	R300, R200, S100\n"
+				"vscl.q	R301, R201, S101\n"
+				"vscl.q	R302, R202, S102\n"
+				"vadd.q	R203, R203, R300\n"
+				"vadd.q	R203, R203, R301\n"
+				"vadd.q	R203, R203, R302\n"
+				"vscl.q	R200, R200, S103\n"
+				"vscl.q	R201, R201, S103\n"
+				"vscl.q	R202, R202, S103\n"
+				: : "r"(source.m_start[0]), "r"(source.m_start[1]), "r"(source.m_start[2]), "r"(source.m_scale));
+		__asm__ volatile (
+			"sv.q	R200, 0(%1)\n"
+			"sv.q	R201, 16(%1)\n"
+			"sv.q	R202, 32(%1)\n"
+			"sv.q	R203, 48(%1)\n"
+			: "=m"(m_matrix) : "r"(&m_matrix));
+	}
+	void SendMatrix()
+	{
+		if (!m_matrixSent)
+			sceGuSetMatrix(GU_PROJECTION, &m_matrix);
+		m_matrixSent = true;
 	}
 	// What the matrix is made of, besides the constants
 	struct MatrixSource
@@ -1734,42 +1765,62 @@ struct GeDevice : NullDevice
 			groups.push_back(group);
 		}
 	}
-	// The planes for the groups: four a bit outside of the picture, the one in front, four where the chip leaves triangles out
-	struct GroupPlanes
+	// The planes for the groups: C200 to C230 are four a bit outside of the picture, the one in front and the four where the chip leaves triangles out are
+	// those of LoadPlanes. C400, C410 and S420: their lengths
+	void LoadGroupPlanes() const
 	{
-		enum { NUM_SEEN = 5, NUM = 9 };
-		float m_planes[NUM][5];		// the last one is the length
-
-		GroupPlanes(const float *m)
+		const float *m = &m_matrix.x.x;
+		float __attribute__((aligned(16))) planes[4][4], lengths[3][4] = {};
+		for (int i = 0; i < 9; i++)
 		{
-			for (int i = 0; i < NUM; i++)
-			{
-				const int side = i < 4 ? i : i - 5;
-				float *plane = m_planes[i];
-				for (int k = 0; k < 4; k++)
-					plane[k] = i == 4 ? m[k * 4 + 2] + m[k * 4 + 3] : m[k * 4 + 3] * (i < 4 ? SEEN : LIMIT) + (side & 1 ? 1.0f : -1.0f) * m[k * 4 + (side >> 1)];
-				plane[4] = sqrtf(plane[0] * plane[0] + plane[1] * plane[1] + plane[2] * plane[2]);
-			}
+			const int side = i < 4 ? i : i - 5;
+			float plane[4];
+			for (int k = 0; k < 4; k++)
+				plane[k] = i == 4 ? m[k * 4 + 2] + m[k * 4 + 3] : m[k * 4 + 3] * (i < 4 ? SEEN : LIMIT) + (side & 1 ? 1.0f : -1.0f) * m[k * 4 + (side >> 1)];
+			if (i < 4)
+				memcpy(planes[i], plane, sizeof(plane));
+			(i < 4 ? lengths[0][i] : i == 4 ? lengths[2][0] : lengths[1][i - 5]) = sqrtf(plane[0] * plane[0] + plane[1] * plane[1] + plane[2] * plane[2]);
 		}
-		Place Find(const Group &group) const
-		{
-			bool isInside = true;
-			for (int i = 0; i < NUM; i++)
-			{
-				const float *plane = m_planes[i];
-				const float distance = plane[0] * group.m_middle[0] + plane[1] * group.m_middle[1] + plane[2] * group.m_middle[2] + plane[3], reach = plane[4] * group.m_radius;
-				if (i < NUM_SEEN && distance < -reach)
-					return PLACE_OUTSIDE;
-				if (i >= NUM_SEEN - 1 && distance < reach)
-				{
-					isInside = false;
-					if (i >= NUM_SEEN)
-						break;
-				}
-			}
-			return isInside ? PLACE_INSIDE : PLACE_EDGE;
-		}
-	};
+		__asm__ volatile (
+			"lv.q	C200, 0(%0)\n"
+			"lv.q	C210, 16(%0)\n"
+			"lv.q	C220, 32(%0)\n"
+			"lv.q	C230, 48(%0)\n"
+			"lv.q	C400, 0(%1)\n"
+			"lv.q	C410, 16(%1)\n"
+			"lv.q	C420, 32(%1)\n"
+			"vone.s	S513\n"
+			: : "r"(planes), "r"(lengths), "m"(planes), "m"(lengths));
+	}
+	static Place FindGroupPlace(const Group &group)
+	{
+		float outside, inside;		// the least of the distances
+		__asm__ volatile (
+			"lv.s	S510, 0(%2)\n"
+			"lv.s	S511, 4(%2)\n"
+			"lv.s	S512, 8(%2)\n"
+			"lv.s	S520, 12(%2)\n"
+			"vtfm4.q	C530, M200, C510\n"
+			"vtfm4.q	C700, M000, C510\n"
+			"vscl.q	C600, C400, S520\n"
+			"vscl.q	C710, C410, S520\n"
+			"vdot.q	S620, C100, C510\n"
+			"vmul.s	S621, S420, S520\n"
+			"vadd.q	C610, C530, C600\n"
+			"vsub.q	C700, C700, C710\n"
+			"vadd.s	S622, S620, S621\n"
+			"vsub.s	S623, S620, S621\n"
+			"vmin.p	C610, C610, C612\n"
+			"vmin.p	C700, C700, C702\n"
+			"vmin.s	S610, S610, S611\n"
+			"vmin.s	S700, S700, S701\n"
+			"vmin.s	S610, S610, S622\n"
+			"vmin.s	S700, S700, S623\n"
+			"mfv	%0, S610\n"
+			"mfv	%1, S700\n"
+			: "=&r"(outside), "=&r"(inside) : "r"(&group), "m"(group));
+		return outside < 0.0f ? PLACE_OUTSIDE : inside >= 0.0f ? PLACE_INSIDE : PLACE_EDGE;
+	}
 	// Puts the triangles that can stay into a list of indices and the cut ones into new vertices. Groups that can stay as a whole are drawn from where they are
 	struct Pieces
 	{
@@ -1803,12 +1854,13 @@ struct GeDevice : NullDevice
 		const bool hasGroups = !m_vertices->m_isKept && count > GROUP_SIZE / 2 && (type == D3DPT_TRIANGLESTRIP || type == D3DPT_TRIANGLELIST);
 		if (hasGroups && box.m_firstGroup == ~0u)
 			FindGroups(box, type, vertices, size, place, indices, count);
-		const GroupPlanes planes(&m_matrix.x.x);
+		if (hasGroups)
+			LoadGroupPlanes();
 		for (UINT i = 0; i < count; i++)
 		{
 			if (hasGroups && i % GROUP_SIZE == 0)
 			{
-				const Place where = planes.Find(m_vertices->m_groups[box.m_firstGroup + i / GROUP_SIZE]);
+				const Place where = FindGroupPlace(m_vertices->m_groups[box.m_firstGroup + i / GROUP_SIZE]);
 				const UINT number = min(count - i, (UINT)GROUP_SIZE);
 				const bool follows = pieces.m_numRuns && pieces.m_runs[pieces.m_numRuns - 1].m_start + pieces.m_runs[pieces.m_numRuns - 1].m_count == i;
 				if (where == PLACE_INSIDE && (follows || pieces.m_numRuns < Pieces::MAX_RUNS))
@@ -1885,8 +1937,10 @@ struct GeDevice : NullDevice
 				continue;
 			for (int k = 0; k < 3; k++)
 			{
+				float clip[4];
+				memcpy(clip, corners[k].m_clip, sizeof(clip));
 				corners[k] = ReadCorner(vertices + numbers[k] * size, layout);
-				Transform(corners[k]);
+				memcpy(corners[k].m_clip, clip, sizeof(clip));
 				lists[0][k] = &corners[k];
 			}
 			for (int plane = 0; plane < NUM_PLANES && num; plane++)
@@ -1947,6 +2001,28 @@ struct GeDevice : NullDevice
 		return true;
 	}
 
+	// sceGuDrawArray tells the system every time how far the list is, which takes as long as the rest of it. Every eighth time is enough for the chip to have work,
+	// and the end of the list does it as well
+	void DrawArray(int type, int format, UINT count, const void *indices, const void *vertices)
+	{
+		if (++m_numSent % 8 == 0)
+		{
+			sceGuDrawArray(type, format, count, indices, vertices);
+			return;
+		}
+		enum { VERTEX_ADDRESS = 1, INDEX_ADDRESS = 2, DRAW = 4, BASE = 16, VERTEX_TYPE = 18 };
+		sceGuSendCommandi(VERTEX_TYPE, format);
+		if (indices)
+		{
+			sceGuSendCommandi(BASE, (unsigned int)indices >> 8 & 0xF0000);
+			sceGuSendCommandi(INDEX_ADDRESS, (unsigned int)indices & 0xFFFFFF);
+		}
+		sceGuSendCommandi(BASE, (unsigned int)vertices >> 8 & 0xF0000);
+		sceGuSendCommandi(VERTEX_ADDRESS, (unsigned int)vertices & 0xFFFFFF);
+		sceGuSendCommandi(DRAW, type << 16 | count);
+	}
+	unsigned int m_numSent = 0;
+
 	HRESULT Draw(D3DPRIMITIVETYPE type, int firstVertex, UINT firstIndex, UINT count, bool isIndexed)
 	{
 		FinishPicture();
@@ -1960,7 +2036,7 @@ struct GeDevice : NullDevice
 		Texture *texture = m_pixelShader->m_hasTexture && m_texture && m_texture->GetType() == D3DRTYPE_TEXTURE ? (Texture *)m_texture : NULL;
 		const bool needsAlpha = m_states[D3DRS_ALPHABLENDENABLE] || m_states[D3DRS_ALPHATESTENABLE];
 		const bool isDisplay = !m_constants[3][0] && !m_constants[3][1] && !m_constants[3][2];		// text and gauges, they have to stay sharp
-		if (layout.m_isOnScreen || (m_pixelShader->m_hasTexture && (!texture || !texture->Use(needsAlpha, isDisplay))))
+		if (layout.m_isOnScreen || (m_pixelShader->m_hasTexture && !texture))
 		{
 			s_counts.m_skipped++;
 			return D3D_OK;
@@ -1972,28 +2048,7 @@ struct GeDevice : NullDevice
 		if (!m_vertices->m_used && m_vertices->m_canBeKept && !m_vertices->m_isKept)
 			m_vertices->PutAway();
 		m_vertices->m_used = true;
-		UseViewport();
-		UseStates();
-		UseMatrix();
-		if (layout.m_second < 0)
-			UseColor(*m_vertexShader);
-		else
-		{
-			// The light is in the first texture. The color of the vertices is only the glare of the sun, which is added and left out here
-			sceGuDisable(GU_LIGHTING);
-			sceGuColor(0xFFFFFFFF);
-		}
-		Switch(GU_TEXTURE_2D, texture != NULL);
-		if (texture)
-		{
-			sceGuTexFunc(GU_TFX_MODULATE, GU_TCC_RGBA);
-			Switch(GU_FRAGMENT_2X, m_pixelShader->m_isDoubled);
-			sceGuTexWrap(m_sampler[D3DSAMP_ADDRESSU] == D3DTADDRESS_CLAMP ? GU_CLAMP : GU_REPEAT, m_sampler[D3DSAMP_ADDRESSV] == D3DTADDRESS_CLAMP ? GU_CLAMP : GU_REPEAT);
-			const float *offset = m_vertexShader->m_offset >= 0 ? m_constants[m_vertexShader->m_offset] : NULL;
-			float scale = m_vertices->m_isShort ? m_vertices->m_coordinateScale : 1.0f;
-			sceGuTexScale(scale, scale);
-			sceGuTexOffset(m_vertices->m_coordinateStart[0] + (offset ? offset[0] : 0.0f), m_vertices->m_coordinateStart[1] + (offset ? offset[1] : 0.0f));
-		}
+		FindMatrix();
 		static const int s_types[7] = { 0, GU_POINTS, GU_LINES, GU_LINE_STRIP, GU_TRIANGLES, GU_TRIANGLE_STRIP, GU_TRIANGLE_FAN };
 		static const int s_perPrimitive[7] = { 0, 1, 2, 1, 3, 1, 1 }, s_more[7] = { 0, 0, 0, 1, 0, 2, 2 };
 		UINT numVertices = count * s_perPrimitive[type] + s_more[type];
@@ -2033,12 +2088,45 @@ struct GeDevice : NullDevice
 				place = FindPlace(*box);
 			if (place == PLACE_OUTSIDE)
 				return D3D_OK;
-			if (isInFile && !FindMemory(*box, type, layout, size, numVertices, vertices, list, isIndexed, firstVertex, firstIndex))
+			indices = list;
+		}
+		// Only now: not needed for the few that are outside of the picture (4 of 100 on track 1)
+		if (texture && !texture->Use(needsAlpha, isDisplay))
+		{
+			s_counts.m_skipped++;
+			return D3D_OK;
+		}
+		if (isInFile)
+		{
+			unsigned short *list = (unsigned short *)indices;
+			if (!FindMemory(*drawBox, type, layout, size, numVertices, vertices, list, isIndexed, firstVertex, firstIndex))
 			{
 				s_counts.m_skipped++;
 				return D3D_OK;
 			}
 			indices = list;
+		}
+		UseViewport();
+		UseStates();
+		SendMatrix();
+		if (layout.m_second < 0)
+			UseColor(*m_vertexShader);
+		else
+		{
+			// The light is in the first texture. The color of the vertices is only the glare of the sun, which is added and left out here
+			sceGuDisable(GU_LIGHTING);
+			sceGuColor(0xFFFFFFFF);
+		}
+		Switch(GU_TEXTURE_2D, texture != NULL);
+		if (texture)
+		{
+			sceGuTexFunc(GU_TFX_MODULATE, GU_TCC_RGBA);
+			Switch(GU_FRAGMENT_2X, m_pixelShader->m_isDoubled);
+			sceGuTexWrap(m_sampler[D3DSAMP_ADDRESSU] == D3DTADDRESS_CLAMP ? GU_CLAMP : GU_REPEAT, m_sampler[D3DSAMP_ADDRESSV] == D3DTADDRESS_CLAMP ? GU_CLAMP : GU_REPEAT);
+			const float *offset = m_vertexShader->m_offset >= 0 ? m_constants[m_vertexShader->m_offset] : NULL;
+			float scale = m_vertices->m_isShort ? m_vertices->m_coordinateScale : 1.0f;
+			sceGuTexScale(scale, scale);
+			sceGuTexOffset(m_vertices->m_coordinateStart[0] + (offset ? offset[0] : 0.0f), m_vertices->m_coordinateStart[1] + (offset ? offset[1] : 0.0f));
 		}
 		UINT numCut = numLarge == numVertices ? count : numLarge / 3;
 		Pieces pieces;
@@ -2052,21 +2140,21 @@ struct GeDevice : NullDevice
 		{
 			if (place == PLACE_INSIDE)
 			{
-				sceGuDrawArray(s_types[type], format, numVertices, indices, vertices);
+				DrawArray(s_types[type], format, numVertices, indices, vertices);
 				return;
 			}
 			for (UINT i = 0; i < pieces.m_numRuns; i++)
 			{
 				const bool isStrip = type == D3DPT_TRIANGLESTRIP;
 				const UINT start = pieces.m_runs[i].m_start * (isStrip ? 1 : 3), number = isStrip ? pieces.m_runs[i].m_count + 2 : pieces.m_runs[i].m_count * 3;
-				sceGuDrawArray(s_types[type], format, number, indices ? (const unsigned short *)indices + start : NULL, indices ? vertices : vertices + start * size);
+				DrawArray(s_types[type], format, number, indices ? (const unsigned short *)indices + start : NULL, indices ? vertices : vertices + start * size);
 			}
 			if (pieces.m_numIndices)
-				sceGuDrawArray(GU_TRIANGLES, (format & ~GU_INDEX_BITS) | GU_INDEX_16BIT, pieces.m_numIndices, pieces.m_indices, vertices);
+				DrawArray(GU_TRIANGLES, (format & ~GU_INDEX_BITS) | GU_INDEX_16BIT, pieces.m_numIndices, pieces.m_indices, vertices);
 			if (numLarge < numVertices)
-				sceGuDrawArray(GU_TRIANGLES, format, numVertices - numLarge, (const unsigned short *)indices + numLarge, vertices);
+				DrawArray(GU_TRIANGLES, format, numVertices - numLarge, (const unsigned short *)indices + numLarge, vertices);
 			if (pieces.m_numVertices)
-				sceGuDrawArray(GU_TRIANGLES, pieces.m_format, pieces.m_numVertices, NULL, pieces.m_vertices);
+				DrawArray(GU_TRIANGLES, pieces.m_format, pieces.m_numVertices, NULL, pieces.m_vertices);
 		};
 		draw();
 		if (layout.m_second >= 0 && m_vertices->m_isShort && m_second && m_second->GetType() == D3DRTYPE_TEXTURE && ((Texture *)m_second)->Use(needsAlpha, isDisplay))
@@ -2095,8 +2183,9 @@ struct GeDevice : NullDevice
 
 	enum { NUM_STATES = 256, NUM_SAMPLER_STATES = 16, NUM_CONSTANTS = 96 };
 	DWORD m_states[NUM_STATES] = {}, m_sampler[NUM_SAMPLER_STATES] = {};
-	bool m_statesChanged = true;
-	float m_constants[NUM_CONSTANTS][4] = {}, m_pixelConstants[8][4] = {};
+	bool m_statesChanged = true, m_viewportChanged = true;
+	alignas(16) float m_constants[NUM_CONSTANTS][4] = {};		// for the vector unit
+	float m_pixelConstants[8][4] = {};
 	IDirect3DSurface9 *m_screen;
 	Declaration *m_declaration = NULL;
 	VertexShader *m_vertexShader = NULL;
@@ -2106,7 +2195,8 @@ struct GeDevice : NullDevice
 	IDirect3DBaseTexture9 *m_texture = NULL, *m_second = NULL;
 	UINT m_offset = 0, m_stride = 0;
 	MatrixSource m_matrixSource = {};
-	bool m_matrixChanged = true;
+	bool m_matrixChanged = true, m_matrixSent = false;
+	float m_halfPixel[2] = {};
 	ScePspFMatrix4 m_matrix = {};	// that of the last draw, for the numbers in the buffer
 };
 }

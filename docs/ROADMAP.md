@@ -247,7 +247,8 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
   - [ ] `tools/psptest` measures on a real PSP what the emulator does not tell (graphics chip, textures, memory stick, sound hardware). The results decide what comes next
   - [x] The test whether an object is in the picture is on the vector unit, short lists are sorted in fewer steps, and a matrix is only sent when it changed: 1.2 to 2 ms less
   - [x] The pitch of sounds is calculated without double numbers, which the PSP has to do in software: 0.8 to 1 ms less.
-  - [x] The game writes leaves, plants and particles in the order the chip reads, and sorts its lists by merging: 0.9 ms less at 60 and at 30 pictures a second. Everything together takes about 19 of the 16.7 ms at 60 in the emulator now, about 25 of 33 ms at 30, without the time of the graphics chip
+  - [x] The game writes leaves, plants and particles in the order the chip reads, and sorts its lists by merging: 0.9 ms less at 60 and at 30 pictures a second.
+  - [x] The matrices and the groups at the edge of the picture are calculated on the vector unit, and the system is only told at every eighth draw that the chip has more to do: another 0.7 ms less. Everything together takes about 18 of the 16.7 ms at 60 pictures a second in the emulator now, about 24 of 33 ms at 30, without the time of the graphics chip
   - [x] The simpler models of the cars are for 5 and 10 m now, with about 6400 and 2900 triangles instead of 12100. 13 percent fewer triangles in a picture
   - [x] Sounds are unpacked with a table, and what is known about a corner of a triangle is kept for the next ones: a tenth less time for the processor in the emulator
   - [ ] The second processor (Media Engine) for the sound mixer first, then perhaps for the preparation of a picture, with https://github.com/mcidclan/psp-media-engine-custom-core (MIT, its author has to be
