@@ -12,6 +12,19 @@ never finished, works too. The physics are bit-identical to the original in all 
 
 You need your own copy of the game. There are no game files in this repo.
 
+## Pictures
+
+The same moment of the same race. Both sides are drawn by the port: on the left with the settings of the original, in 1024x768, on the right with everything that the port adds, which is the default, in 1920x1080.
+
+| As in the original | With all options of the port |
+|---|---|
+| <img src="docs/pictures/forest-original.jpg" alt="A race in the forest, settings of the original"> | <img src="docs/pictures/forest-port.jpg" alt="A race in the forest, all options of the port"> |
+| <img src="docs/pictures/start-original.jpg" alt="The start of a race, settings of the original"> | <img src="docs/pictures/start-port.jpg" alt="The start of a race, all options of the port"> |
+| <img src="docs/pictures/derby-original.jpg" alt="A derby, settings of the original"> | <img src="docs/pictures/derby-port.jpg" alt="A derby, all options of the port"> |
+
+New on the right: wide screens, up to four times the draw distance, shadows of everything on everything, real surroundings in the paint of the cars, darker corners, glowing light, surfaces with depth and
+materials, more flying pieces, soft smoke. Each one can be switched off, and none of them changes the physics.
+
 ## Goals
 
 - Runs natively on other systems than Windows. Linux came first, on PCs and ARM, then Windows; macOS after that. Consoles like the Wii and PSP are planned for later.
