@@ -77,7 +77,9 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
         which the computer drivers use too. Checked: 15 of 15 recordings equal with it on, off, and on with smooth motion; at most 0.28 ms of work in a step of 40 ms on a fast PC (derby and race);
         ASan and UBSan clean; pictures of a derby with OpenGL and Vulkan. On by default except on ARM with Linux. Not looked at closely: flames, smoke against a car. Not measured on the Raspberry Pi
   - [ ] Splinters in the colour of the car, pieces that land on objects that can be moved
-  - [ ] Shadows of trees, buildings and things on the track that move with the light of the level. In the original only cars have such, the others are painted into the track
+  - [ ] Wholly dynamic shadows, at the wish of the owner: one system for everything instead of a picture for each car. The scene is drawn from the light into depth maps, sharp near the camera and
+        coarser far away, and cars, trees, buildings and loose things throw shadows on everything, also on each other. First to find out: where the shadows painted into the tracks are kept, and
+        whether they can be taken out, as they would be there twice otherwise. A choice of its own beside the shadows of the original
   - [ ] Darker corners and contacts with the ground (ambient occlusion)
   - [ ] Reflections of the surroundings on the cars, instead of a fixed picture
   - [ ] Bright light that glows, with more range than 8 bits a colour
