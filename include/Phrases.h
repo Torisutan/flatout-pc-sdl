@@ -3,6 +3,8 @@
 #ifndef PHRASES_H
 #define PHRASES_H
 
+#include "signs.h"	// port
+
 // name: inferred - one text of the table
 struct Phrase
 {
@@ -40,6 +42,8 @@ extern const wchar_t *g_missingPhrase;	// 0x0068bbdc
 // name: string - "GetPhrase" 0x4420a0 is this function for scripts
 inline const wchar_t *GetPhrase(unsigned int index)
 {
+	if (index == 0x332 && PortHasStartButton())	// port: the text of the consoles without ENTER, all languages have it
+		index = 0x330;
 	if (g_phrases && index < g_phrases->m_count)
 		return g_phrases->m_phrases[index].m_text;
 	return g_missingPhrase;

@@ -7,6 +7,7 @@
 #include "ForceFeedback.h"
 #include "Game.h"
 #include "ScriptHost.h"
+#include "signs.h"
 
 struct KeySet
 {
@@ -185,6 +186,10 @@ void ExtendScript(LuaState &state, const char *fileName)
 		if (*c == '/' || *c == '\\')
 			name = c + 1;
 	}
+#ifndef __PSP__
+	if (strcasecmp(name, "mainmenu.bed") == 0)
+		PortLoadSigns(state);
+#endif
 	if (strcasecmp(name, "multiplayer.bed") != 0)
 		return;
 	// As the script does it for the consoles, unless a changed file has the entry already

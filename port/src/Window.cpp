@@ -162,13 +162,19 @@ static void FetchEvents()
 			break;
 		case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
 		case SDL_EVENT_GAMEPAD_BUTTON_UP:
+			UseDevice(event.gbutton.which);
 			HandleGamepadButton(event.gbutton.button, event.gbutton.down);
+			break;
+		case SDL_EVENT_GAMEPAD_AXIS_MOTION:
+			if (abs(event.gaxis.value) > 16000)
+				UseDevice(event.gaxis.which);
 			break;
 		case SDL_EVENT_JOYSTICK_HAT_MOTION:
 			HandleHat(event.jhat.which, event.jhat.value);
 			break;
 		case SDL_EVENT_KEY_DOWN:
 		case SDL_EVENT_KEY_UP:
+			UseDevice(0);
 			if (event.key.down && event.key.scancode == SDL_SCANCODE_RETURN && event.key.mod & SDL_KMOD_ALT)
 			{
 				if (!event.key.repeat)

@@ -25,6 +25,7 @@
 #include "VideoPlayer.h"
 #include "Window.h"
 #include "options.h"	// port
+#include "signs.h"	// port
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -408,7 +409,7 @@ int GUI::HandleInput()
 		if (active)
 			g_windowManager->PostKeyEvent(0, 2, 0);
 	}
-	if (KeyboardController::IsKeyPressed(VK_DELETE) && active)
+	if ((KeyboardController::IsKeyPressed(VK_DELETE) || PortIsDeletePressed()) && active)
 		g_windowManager->PostKeyEvent(0, 3, 0);
 	if (IsMenuActionPressed(10))
 	{

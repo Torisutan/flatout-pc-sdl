@@ -34,6 +34,7 @@ void StartReplay();
 // The keyboard hook of the game with a key of Windows
 void SendKey(int virtualKey, bool down, bool repeated = false);
 
+void UseDevice(unsigned gamepad);		// the one that was used last, 0: the keyboard
 void HandleGamepadButton(int button, bool down);
 void HandleHat(unsigned joystick, int position);
 
