@@ -15,7 +15,8 @@ enum ShadowReceiver
 	SHADOWS_NONE,
 	SHADOWS_GROUND,				// texture 0 is the light map: its alpha says how much of the sun got there, that goes and the new one comes
 	SHADOWS_LIT,				// lit when it is drawn, with the light of the sun in the pixel constant 2: 0.2 of it are always there, as in the original
-	SHADOWS_PAINTED				// the light is in the colours: only what moves takes something of it away, and only where the sun gets to
+	SHADOWS_PAINTED,			// the light is in the colours: only what moves takes something of it away, and only where the sun gets to
+	SHADOWS_SOFT				// not a receiver: in a map, what is half transparent takes half of the points, spread out
 };
 
 // In the order and with the gaps that the shaders read them (std140)

@@ -19,6 +19,7 @@
 #include "VectorTools.h"
 #include "options.h"
 #include "pieces.h"
+#include "shadows.h"
 
 namespace
 {
@@ -568,7 +569,7 @@ void PortDrawPieces(const CameraView *view, float back)
 	{
 		Vector3 distance = s_pieces[i].m_position - eye;
 		float ahead = distance.Dot(forward);
-		if (ahead > 0.0f && ahead < SEEN)
+		if (g_drawsShadowMap || (ahead > 0.0f && ahead < SEEN))
 			Write(&vertices[count++ * VERTICES_OF_PIECE], s_pieces[i], back);
 		if (!count || (count < PIECES_AT_ONCE && i + 1 < s_pieces.size()))
 			continue;

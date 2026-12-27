@@ -1189,7 +1189,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 			char name[3] = { 's', (char)('0' + i), 0 };
 			gl.Uniform1i(gl.GetUniformLocation(made, name), i);
 		}
-		if (cubes >= RECEIVER)
+		if (cubes >= RECEIVER && cubes / RECEIVER != SHADOWS_SOFT)
 		{
 			gl.Uniform1i(gl.GetUniformLocation(made, "shadowMaps"), SHADOW_UNIT);
 			gl.Uniform1i(gl.GetUniformLocation(made, "sunMap"), SUN_UNIT);
@@ -1267,6 +1267,8 @@ struct GlDevice : Counted<IDirect3DDevice9>
 			cubes |= ALPHA_TEST;
 		if (!m_inShadowMap && m_shadowBuffer)
 			cubes |= m_states[D3DRS_PORT_SHADOWS] * RECEIVER;
+		else if (m_inShadowMap && m_states[D3DRS_PORT_SHADOWS] == SHADOWS_SOFT)
+			cubes = (cubes & ~ALPHA_TEST) | SHADOWS_SOFT * RECEIVER;
 
 		static_cast<GlVertexBuffer *>(m_vertices)->Use();
 		if (m_layoutChanged || m_firstVertex != firstVertex)

@@ -10,6 +10,7 @@
 #include "DeviceTexture.h"
 #include "DynamicObject.h"
 #include "Light.h"
+#include "ParticleSystem.h"
 #include "Race.h"
 #include "RenderDevice.h"
 #include "SceneRenderer.h"
@@ -257,7 +258,12 @@ void PortDrawShadowMaps(SceneRenderer *renderer, const CameraView *view)
 		if (map < NUM_STATIC_MAPS)
 			DrawStill(lists, scene->m_objects);
 		else
+		{
 			DrawMoving(lists);
+			g_direct3DDevice->SetRenderState(D3DRS_PORT_SHADOWS, SHADOWS_SOFT);
+			g_particleRenderer.DrawUncounted(&light, &scene->m_unkE80, 0.0f, NULL);
+			g_direct3DDevice->SetRenderState(D3DRS_PORT_SHADOWS, SHADOWS_NONE);
+		}
 		device->ResetWorldMatrix();
 
 		Matrix inverse, projection, product;

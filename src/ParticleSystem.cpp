@@ -17,6 +17,7 @@
 #include "VectorTools.h"
 #include <malloc.h>
 #include "pieces.h"	// port
+#include "shadows.h"	// port
 
 const char *g_effectParameterFile = "data/particle/effectparams.txt";
 ConfigRegistry *g_effectParameters;
@@ -1967,6 +1968,11 @@ void ParticleRenderer::Draw(const CameraView *view, Material *material, float ne
 	g_particleViewPlane.w = -(matrix.m[2][0] * matrix.m[3][0] + matrix.m[2][1] * matrix.m[3][1] + matrix.m[2][2] * matrix.m[3][2]);
 	g_particleNearDistance = nearDistance;
 	g_particleFarDistance = view->m_farClipping;
+	if (g_drawsShadowMap)	// port: the camera is in the middle of the map
+	{
+		g_particleNearDistance = -1.0e9f;
+		g_particleFarDistance = 1.0e9f;
+	}
 	g_particleViewX.x = matrix.m[0][0];
 	g_particleViewX.y = matrix.m[0][1];
 	g_particleViewX.z = matrix.m[0][2];
@@ -1979,6 +1985,8 @@ void ParticleRenderer::Draw(const CameraView *view, Material *material, float ne
 	DrawGlass(view);
 	PortDrawPieces(view, m_unk24);	// port
 	DrawSprites(view);
+	if (g_drawsShadowMap)	// port: the others give light themselves
+		return;
 	g_particleDrawCall.m_vertexBuffer = g_displayAdapter->GetDynamicVertexBuffer(g_particleDrawCall.m_format, g_particleDrawCall.m_vertexSize);
 	g_particleDrawCall.m_indexBuffer = g_displayAdapter->GetQuadIndices();
 	g_particleDrawCall.m_material->m_unk14 = 3;

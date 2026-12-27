@@ -158,31 +158,32 @@ std::string WriteScreenVertexShader()
 		+ "	float w = 1.0 / v0.w;\n	oPos = vec4((v0.x * pixel.x * 2.0 - 1.0) * w, (1.0 - v0.y * pixel.y * 2.0) * w, v0.z * w, w);\n	oD0 = v2bgra.zyxw;\n	oT0 = v3;\n	oT1 = v4;\n" + s_vertexEnd;
 }
 
+// Moving things are read at 4 x 4 points, because the pattern of SHADOWS_SOFT repeats after 4 and so disappears.
 // The place of a pixel comes from where it is on the screen and how deep, so the vertex shaders stay as they are. y goes down as in Direct3D
 static const char *s_shadowFunctions =
 	"layout(std140) uniform Shadows\n{\n	mat4 camera;\n	mat4 toLight[5];\n	vec4 volume;\n	vec4 viewport;\n	vec4 sunlight;\n	vec4 light;\n};\nuniform sampler2DArrayShadow shadowMaps;\nuniform sampler2D sunMap;\n"
-	"float GetSun(vec3 place, int first, int count, float outside)\n{\n"
+	"float GetSun(vec3 place, int first, int count, float outside, float reach)\n{\n"
 	"	for (int i = first; i < first + count; i++)\n	{\n"
 	"		vec3 p = (toLight[i] * vec4(place, 1.0)).xyz;\n"
 	"		if (max(abs(p.x), abs(p.y)) > 0.99 || p.z >= 1.0)\n			continue;\n"
 	"		vec2 texel = 1.0 / vec2(textureSize(shadowMaps, 0).xy);\n"
 	"		vec2 middle = vec2(0.5 + 0.5 * p.x, 0.5 - 0.5 * p.y) + 0.5 * texel;\n"
 	"		float sum = 0.0;\n"
-	"		for (int y = -1; y <= 1; y++)\n			for (int x = -1; x <= 1; x++)\n"
+	"		for (float y = -reach; y <= reach; y += 1.0)\n			for (float x = -reach; x <= reach; x += 1.0)\n"
 	"				sum += texture(shadowMaps, vec4(middle + vec2(x, y) * texel, float(i), p.z));\n"
-	"		return sum / 9.0;\n	}\n	return outside;\n}\n";
+	"		return sum / ((2.0 * reach + 1.0) * (2.0 * reach + 1.0));\n	}\n	return outside;\n}\n";
 static const char *s_shadowStart =
 	"	float depth = 1.0 / gl_FragCoord.w;\n"
 	"	vec2 onScreen = (gl_FragCoord.xy - viewport.xy) * volume.zw * 2.0 - 1.0;\n"
 	"	vec3 place = (camera * vec4(vec2(onScreen.x, -onScreen.y) * volume.xy * depth, depth, 1.0)).xyz;\n"
-	"	float still = GetSun(place, 0, 3, painted), moving = GetSun(place, 3, 2, 1.0), far = clamp((depth - viewport.z) * viewport.w, 0.0, 1.0);\n";
+	"	float still = GetSun(place, 0, 3, painted, 1.0), moving = GetSun(place, 3, 2, 1.0, 1.5), far = clamp((depth - viewport.z) * viewport.w, 0.0, 1.0);\n";
 
 std::string WritePixelShader(const ShaderCode &code, unsigned int cubes, bool alphaTest, int receiver)
 {
 	std::string text = "in vec4 d0;\nin vec4 d1;\nin vec4 c0t;\nin vec4 c1t;\nin vec4 c2t;\nin vec4 c3t;\nout vec4 color;\nuniform vec4 pc[8];\nuniform int alphaFunction;\nuniform float alphaReference;\n";
 	for (int i = 0; i < NUM_SAMPLERS; i++)
 		text += std::string("uniform ") + (cubes & 1 << i ? "samplerCube" : "sampler2D") + " s" + std::to_string(i) + ";\n";
-	if (receiver)
+	if (receiver && receiver != SHADOWS_SOFT)
 		text += s_shadowFunctions;
 	text += "void main()\n{\n	vec4 v0 = d0, v1 = d1, t0 = c0t, t1 = c1t, t2 = c2t, t3 = c3t;\n	vec4 r0 = vec4(0.0), r1 = vec4(0.0), pairA, pairB;\n";
 	std::string body = WriteBody(code, cubes);
@@ -200,7 +201,12 @@ std::string WritePixelShader(const ShaderCode &code, unsigned int cubes, bool al
 		text += "	float a = floor(clamp(r0.w, 0.0, 1.0) * 255.0 + 0.5);\n"
 			"	if (alphaFunction != 8 && !(alphaFunction == 5 ? a > alphaReference : alphaFunction == 7 ? a >= alphaReference : alphaFunction == 2 ? a < alphaReference\n"
 			"		: alphaFunction == 4 ? a <= alphaReference : alphaFunction == 3 ? a == alphaReference : alphaFunction == 6 ? a != alphaReference : false))\n		discard;\n";
-	if (receiver && receiver != SHADOWS_LIT)
+	// Pictures that face the sun are equally deep everywhere, so each one gets a pattern of its own and several behind each other let less through than one
+	if (receiver == SHADOWS_SOFT)
+		text += "	vec2 p = mod(floor(gl_FragCoord.xy), 4.0), q = floor(p * 0.5);\n	p = mod(p, 2.0);\n"
+			"	float order = 4.0 * (2.0 * abs(p.x - p.y) + p.y) + 2.0 * abs(q.x - q.y) + q.y;\n"
+			"	if (r0.w <= fract((order + 0.5) / 16.0 + fract(gl_FragCoord.z * 7919.0)))\n		discard;\n";
+	else if (receiver && receiver != SHADOWS_LIT)
 		text += std::string("	float painted = ") + (receiver == SHADOWS_GROUND ? "t0.w" : "1.0") + ";\n" + s_shadowStart;
 	if (receiver == SHADOWS_GROUND)
 		text += "	vec3 strength = texture(sunMap, c0t.xy).xyz;\n	r0.xyz *= (1.0 + strength * mix(min(still, moving), t0.w, far)) / (1.0 + strength * t0.w);\n";
