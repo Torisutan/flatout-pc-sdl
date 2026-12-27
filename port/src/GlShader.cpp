@@ -176,7 +176,7 @@ std::string WritePixelShader(const ShaderCode &code, unsigned int cubes, bool al
 		text += std::string("uniform ") + (cubes & 1 << i ? "samplerCube" : "sampler2D") + " s" + std::to_string(i) + ";\n";
 	if (receiver)
 		text += s_order;
-	if (receiver == SHADOWS_EDGES)
+	if (HasSoftEdges(receiver))
 		text += "layout(std140) uniform Occlusion\n{\n	vec4 volume;\n	vec4 area;\n	vec4 look;\n	vec4 scale;\n};\nuniform sampler2D depths;\n";
 	text += "void main()\n{\n	vec4 v0 = d0, v1 = d1, t0 = c0t, t1 = c1t, t2 = c2t, t3 = c3t;\n	vec4 r0 = vec4(0.0), r1 = vec4(0.0), pairA, pairB;\n";
 	text += WriteShaderBody(code, cubes);
@@ -188,8 +188,10 @@ std::string WritePixelShader(const ShaderCode &code, unsigned int cubes, bool al
 	// Pictures that face the sun are equally deep everywhere, so each one gets a pattern of its own and several behind each other let less through than one
 	if (receiver == SHADOWS_SOFT)
 		text += "	if (r0.w <= fract(GetOrder() + fract(gl_FragCoord.z * 7919.0)))\n		discard;\n";
-	else if (receiver == SHADOWS_EDGES)
+	else if (HasSoftEdges(receiver))
 		text += "	r0.w *= clamp((volume.w / (texture(depths, gl_FragCoord.xy * scale.zw).x - volume.z) - 1.0 / gl_FragCoord.w) * scale.y, 0.0, 1.0);\n";
+	if (receiver >= SHADOWS_SHINES)
+		text += "	r0.xyz *= " + std::to_string(SHINING) + ";\n";
 	// A picture of 8 bits a colour does the same by itself, one of 16 does not (glow.h)
 	return text + "	color = vec4(clamp(r0.xyz, 0.0, 16.0), clamp(r0.w, 0.0, 1.0));\n}\n";
 }

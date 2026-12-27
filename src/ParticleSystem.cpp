@@ -1997,12 +1997,16 @@ void ParticleRenderer::Draw(const CameraView *view, Material *material, float ne
 	g_particleDrawCall.m_vertexBuffer = g_displayAdapter->GetDynamicVertexBuffer(g_particleDrawCall.m_format, g_particleDrawCall.m_vertexSize);
 	g_particleDrawCall.m_indexBuffer = g_displayAdapter->GetQuadIndices();
 	g_particleDrawCall.m_material->m_unk14 = 3;
+	PortSetShining(true, true);	// port
 	DrawSpecial();
+	PortSetShining(false);	// port
 	PortFadeParticles(false);	// port
 	g_unk694C38.m_material = material;
 	g_unk694C38.m_vertexBuffer = g_displayAdapter->GetDynamicVertexBuffer(g_unk694C38.m_format, g_unk694C38.m_vertexSize);
 	g_unk694C38.m_indexBuffer = NULL;
+	PortSetShining(true);	// port
 	DrawStrips(view);
+	PortSetShining(false);	// port
 }
 
 // port: see DrawUncounted

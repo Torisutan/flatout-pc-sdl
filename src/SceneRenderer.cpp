@@ -397,7 +397,9 @@ void SceneRenderer::DrawRace(CameraView **views, int drawArrows, const float *fo
 	{
 		CameraView *view = views[i];
 		SetViewport(i, view);
+		PortSetShining(true);	// port
 		DrawLamps(view);
+		PortSetShining(false);	// port
 	}
 	for (i = 0; i < numViewports; i++)
 	{

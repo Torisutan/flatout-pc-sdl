@@ -20,5 +20,6 @@ void PortDrawDepth(SceneRenderer *renderer, CameraView **views, int numViews);		
 void PortDrawOcclusion(SceneRenderer *renderer, CameraView **views, int numViews);		// after all that is solid
 void PortSetDepthView(SceneRenderer *renderer, CameraView *view, int index);			// for the particles that are drawn next, NULL: without
 void PortFadeParticles(bool on);
+void PortSetShining(bool on, bool fades = false);		// OPTION_LAMPS: for flames, sparks and lamps. fades: also as PortFadeParticles
 
 #endif

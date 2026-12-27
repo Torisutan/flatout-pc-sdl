@@ -1824,8 +1824,8 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 		{
 			int function = m_states[D3DRS_ALPHATESTENABLE] ? min(m_states[D3DRS_ALPHAFUNC], (DWORD)D3DCMP_ALWAYS) : (int)D3DCMP_ALWAYS;
 			int reference = m_states[D3DRS_ALPHAREF] & 255, receiver = m_shadowMaps && m_sunMap ? (int)m_states[D3DRS_PORT_SHADOWS] : (int)SHADOWS_NONE;
-			if (m_states[D3DRS_PORT_SHADOWS] == SHADOWS_EDGES)
-				receiver = m_depthMap ? (int)SHADOWS_EDGES : (int)SHADOWS_NONE;
+			if (HasSoftEdges(m_states[D3DRS_PORT_SHADOWS]))
+				receiver = m_depthMap ? (int)m_states[D3DRS_PORT_SHADOWS] : (int)SHADOWS_NONE;
 			if (m_inShadowMap)
 			{
 				// As in GlRenderer: with holes where the texture has them

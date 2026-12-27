@@ -1620,12 +1620,12 @@ struct GlDevice : Counted<IDirect3DDevice9>
 			char name[3] = { 's', (char)('0' + i), 0 };
 			gl.Uniform1i(gl.GetUniformLocation(made, name), i);
 		}
-		if (GetReceiver(cubes) == SHADOWS_EDGES)
+		if (HasSoftEdges(GetReceiver(cubes)))
 		{
 			gl.Uniform1i(gl.GetUniformLocation(made, "depths"), DEPTH_UNIT);
 			gl.UniformBlockBinding(made, gl.GetUniformBlockIndex(made, "Occlusion"), OCCLUSION_BLOCK);
 		}
-		else if (GetReceiver(cubes) && GetReceiver(cubes) != SHADOWS_SOFT)
+		else if (GetReceiver(cubes) && GetReceiver(cubes) < SHADOWS_EDGES)
 		{
 			gl.Uniform1i(gl.GetUniformLocation(made, "surroundings"), SURROUNDINGS_UNIT);
 			gl.Uniform1i(gl.GetUniformLocation(made, "shadowMaps"), SHADOW_UNIT);
@@ -1707,7 +1707,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		m_boundCubes = cubes;
 		if (GetAlphaFunction() != D3DCMP_ALWAYS)
 			cubes |= ALPHA_TEST;
-		if (!m_inShadowMap && (m_states[D3DRS_PORT_SHADOWS] == SHADOWS_EDGES ? m_occlusionBuffer : m_shadowBuffer))
+		if (!m_inShadowMap && (HasSoftEdges(m_states[D3DRS_PORT_SHADOWS]) ? m_occlusionBuffer : m_shadowBuffer))
 		{
 			cubes |= m_states[D3DRS_PORT_SHADOWS] * RECEIVER;
 			if (m_materials && m_states[D3DRS_PORT_SHADOWS] < SHADOWS_EDGES && m_states[D3DRS_PORT_SHADOWS])

@@ -396,6 +396,11 @@ struct Writer
 		color = KeepAlpha(old, Math(OpFMul, old, Repeat(share)));
 		m_result.m_numSamplers = SHADOW_SAMPLER + 1;
 	}
+	void Brighten()
+	{
+		Id &color = Register(FILE_TEMP, 0), old = color;
+		color = KeepAlpha(Math(OpFMul, old, Repeat(Float(SHINING))), old);
+	}
 	void KillUnless(Id passes)
 	{
 		Id fails = NewId(), end = NewId();
@@ -499,8 +504,10 @@ SpirvShader WriteSpirvPixelShader(const ShaderCode &code, unsigned int cubes, in
 	writer.WriteBody(code);
 	if (receiver == SHADOWS_SOFT)
 		writer.LeaveHoles();
-	else if (receiver == SHADOWS_EDGES)
+	else if (HasSoftEdges(receiver))
 		writer.FadeEdges();
+	if (receiver >= SHADOWS_SHINES)
+		writer.Brighten();
 	writer.WritePixel(function, reference);
 	return writer.Finish();
 }

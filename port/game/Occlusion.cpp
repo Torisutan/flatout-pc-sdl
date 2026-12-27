@@ -87,3 +87,10 @@ void PortFadeParticles(bool on)
 	if (s_fades)
 		g_direct3DDevice->SetRenderState(D3DRS_PORT_SHADOWS, on ? SHADOWS_EDGES : SHADOWS_NONE);
 }
+
+void PortSetShining(bool on, bool fades)
+{
+	if (GetPortOption(OPTION_LAMPS) <= 0.0f || GetPortOption(OPTION_DYNAMIC) <= 0.0f || (GetPortOption(OPTION_GLOW) <= 0.0f && GetPortOption(OPTION_LIGHT) <= 0.0f))
+		return;		// a picture that ends at white would only lose colour
+	g_direct3DDevice->SetRenderState(D3DRS_PORT_SHADOWS, !on ? SHADOWS_NONE : fades && s_fades ? SHADOWS_SHINES_EDGES : SHADOWS_SHINES);
+}

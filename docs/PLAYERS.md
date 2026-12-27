@@ -70,7 +70,7 @@ picture of the original. If it is too slow, start with `-setup`: a smaller size 
 | Rough surfaces | With depth: gravel, asphalt, ice and walls have bumps that the sun lights from its side. Needs the dynamic shadows, changes with the next start |
 | Materials | Realistic: ice, wet road and metal mirror the surroundings, the low sun shines on tarmac and snow, and dull paint has blurred reflections. Needs the dynamic shadows, changes with the next start |
 | Light | Realistic: the sun is stronger against the shade, bright places such as clouds, snow and chrome keep their shape instead of ending in white, and contrast is that of film. Shows most with the dynamic shadows, changes with the next start |
-| Brake lights and fire | Light the surroundings: brake lamps, burning engines and sparks shine on the ground and the cars near them. Needs the dynamic shadows |
+| Brake lights and fire | Light the surroundings: brake lamps, burning engines and sparks shine on the ground and the cars near them, and glow themselves with "Bright light" or "Light". Needs the dynamic shadows |
 
 On a slow machine, half the distance and no shadows help most: a Raspberry Pi 4 shows about 34 instead of 25 pictures per second at 1280 x 720.
 
