@@ -49,6 +49,7 @@ inline Extended PortCos(double x) { return Extended(cos(x)); }
 inline Extended PortSin(float x) { return Extended(FastSin(x)); }
 inline Extended PortCos(float x) { return Extended(FastCos(x)); }
 inline Extended PortAtan(float x) { return Extended(FastAtan(x)); }
+inline Extended PortAtan2(float y, float x) { return Extended(FastAtan2(y, x)); }
 #endif
 inline Extended PortTan(double x) { return Extended(tan(x)); }
 inline Extended PortAtan(double x) { return Extended(atan(x)); }

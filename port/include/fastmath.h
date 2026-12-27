@@ -4,6 +4,7 @@
 double FastSin(float x);
 double FastCos(float x);
 double FastAtan(float x);
+double FastAtan2(float y, float x);
 int FastRound(double x);				// to the nearest, for less than 2 ^ 31
 float FastMultiply(double a, float b);	// rounded once
 #endif

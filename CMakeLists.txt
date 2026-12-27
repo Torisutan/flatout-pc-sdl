@@ -26,6 +26,7 @@ if(PSP)
 	add_compile_definitions(_GNU_SOURCE)
 	set(LUA_OPTIONS USE_POPEN=0)
 	# What is never called takes memory there too
+	add_compile_options(-fno-math-errno)	# else some square roots go through the library, which has no use for the instruction
 	add_compile_options(-ffunction-sections -fdata-sections -fno-asynchronous-unwind-tables -fno-unwind-tables $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions>)
 endif()
 

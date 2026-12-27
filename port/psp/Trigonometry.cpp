@@ -184,6 +184,18 @@ static inline u64 GetAtanFactor(u64 x)
 	return (u64)c[0] + ((u64)MultiplySigned(s, a) << 1);
 }
 
+// 2 ^ 64 / part, where part is m with 23 bits behind the point and above 1
+static inline u64 GetInverse(u32 m)
+{
+	float part;
+	u32 partBits = (m & 0x7FFFFF) | 0x3F800000;
+	memcpy(&part, &partBits, 4);
+	u32 q = (GetBits(1.0f / part) & 0x7FFFFF) | 0x800000;			// 24 bits of it, now the missing ones
+	int32_t error = (int32_t)((1ll << 47) - (s64)m * q);
+	u32 square = (u64)((s64)error * error) >> 20;
+	return ((u64)q << 40) + (u64)((s64)error * (s64)(int32_t)q >> 7) + ((u64)q * square >> 34);
+}
+
 double FastAtan(float x)
 {
 	u32 bits = GetBits(x), size = bits & 0x7FFFFFFF;
@@ -207,17 +219,35 @@ double FastAtan(float x)
 	if (m == 0x800000)
 		inverse = 1ull << (64 - exponent);
 	else
-	{
-		float part;
-		u32 partBits = m & 0x7FFFFF | 0x3F800000;
-		memcpy(&part, &partBits, 4);
-		u32 q = (GetBits(1.0f / part) & 0x7FFFFF) | 0x800000;			// 24 bits of it, now the missing ones
-		int32_t error = (int32_t)((1ll << 47) - (s64)m * q);
-		u32 square = (u64)((s64)error * error) >> 20;
-		inverse = ((u64)q << 40) + (u64)((s64)error * (s64)(int32_t)q >> 7) + ((u64)q * square >> 34);
-		inverse >>= exponent;
-	}
+		inverse = GetInverse(m) >> exponent;
 	return MakeDouble(isNegative, 0xC90FDAA22168C235ull - Multiply(inverse, GetAtanFactor(inverse)), 63);
+}
+
+double FastAtan2(float y, float x)
+{
+	const u32 yBits = GetBits(y), xBits = GetBits(x), ySize = yBits & 0x7FFFFFFF, xSize = xBits & 0x7FFFFFFF;
+	const int ey = ySize >> 23, ex = xSize >> 23;
+	if (!ey || !ex || ey == 255 || ex == 255)		// zero, very small, or no number
+		return atan2((double)y, (double)x);
+	const bool isNegative = yBits >> 31, isLeft = xBits >> 31;
+	if (ySize == xSize)
+	{
+		const double angle = isLeft ? 2.35619449019234492885 : 0.78539816339744830962;
+		return isNegative ? -angle : angle;
+	}
+	// The smaller one divided by the larger one is ratio * 2 ^ -(63 + left), the ratio is above a half
+	const bool isSteep = ySize > xSize;
+	const u32 small = isSteep ? xSize : ySize, large = isSteep ? ySize : xSize;
+	const int left = (int)(large >> 23) - (int)(small >> 23);
+	const u32 divisor = (large & 0x7FFFFF) | 0x800000;
+	u64 ratio = (u64)((small & 0x7FFFFF) | 0x800000) << 40;
+	if (divisor != 0x800000)
+		ratio = Multiply(ratio, GetInverse(divisor));
+	const u64 angle = Multiply(ratio, GetAtanFactor(left ? left <= 64 ? ratio >> (left - 1) : 0 : ratio << 1));		// * 2 ^ -(62 + left)
+	if (!isSteep && !isLeft)
+		return MakeDouble(isNegative, angle, 62 + left);
+	const u64 part = left < 64 ? angle >> left : 0, whole = isSteep ? 0x6487ED5110B4611Aull : 0xC90FDAA22168C235ull;	// pi / 2 or pi
+	return MakeDouble(isNegative, isSteep && isLeft ? whole + part : whole - part, 62);
 }
 
 int FastRound(double x)
