@@ -23,6 +23,10 @@ public:
 // NULL when the data is something else. The WAV file is copied, the bank stays where it is
 SoundSource *ReadWave(const void *data, unsigned int size);
 SoundSource *ReadBank(const void *data, unsigned int size);
+#ifdef __PSP__
+// A song that --psp-data has packed, from a part of a file. NULL: it is something else
+SoundSource *ReadSong(const char *name, unsigned int offset, unsigned int size, bool loops);
+#endif
 SoundSource *ReadVorbis(const void *data, unsigned int size);		// stays where it is, too
 
 #endif

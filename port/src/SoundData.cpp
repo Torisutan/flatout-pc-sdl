@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include "Port.h"
@@ -10,6 +11,10 @@
 #include <mutex>
 #include "tempfile.h"
 #include <pspintrman.h>
+#include <pspiofilemgr.h>
+#include <unistd.h>
+#include "../psp/sleep.h"
+#include "../psp/songfile.h"
 #endif
 
 static unsigned int Read32(const unsigned char *data) { return data[0] | data[1] << 8 | data[2] << 16 | (unsigned int)data[3] << 24; }
@@ -357,6 +362,52 @@ private:
 	std::vector<unsigned char> m_packed;
 };
 
+#ifdef __PSP__
+// A song in the same format needs up to 7 MB: it stays in the file
+class SongSource : public AdpcmSource
+{
+public:
+	SongSource(const ReadySound &ready, const std::string &path, unsigned int offset, bool loops) : m_file(path, offset, ready.m_size, loops)
+	{
+		m_data = NULL;
+		m_channels = ready.m_channels;
+		m_frequency = ready.m_frequency;
+		m_length = m_loopEnd = ready.m_length;
+		m_shift = ready.m_shift;
+	}
+	const unsigned char *GetBlock(unsigned int number) override
+	{
+		const unsigned int start = number * BLOCK_SIZE * m_channels;
+		const unsigned char *data = m_file.Get(start / SongFile::PAGE_SIZE);
+		return data ? data + start % SongFile::PAGE_SIZE : NULL;
+	}
+	SongFile m_file;
+};
+
+SoundSource *ReadSong(const char *name, unsigned int offset, unsigned int size, bool loops)
+{
+	if (!HasPicture())
+		return NULL;		// a comparison with a recording
+	std::string path = FindPath(name);
+	char folder[256];
+	if (path.find(':') == std::string::npos && getcwd(folder, sizeof(folder)))		// each thread has a folder of its own
+		path = std::string(folder) + (folder[strlen(folder) - 1] == '/' ? "" : "/") + path;
+	ReadySound ready = {};
+	const int file = OpenAwake(path.c_str(), PSP_O_RDONLY);
+	if (file < 0)
+		return NULL;
+	const bool isRead = sceIoLseek32(file, offset, PSP_SEEK_SET) == (int)offset && sceIoRead(file, &ready, sizeof(ready)) == (int)sizeof(ready);
+	sceIoClose(file);
+	if (!isRead || ready.m_magic != READY_SOUND || !ready.m_length || ready.m_size + sizeof(ready) > size)
+		return NULL;
+	SongSource *song = new SongSource(ready, path, offset + sizeof(ready), loops);
+	if (song->m_file.IsReady())
+		return song;
+	delete song;
+	return NULL;
+}
+#endif
+
 // isRaw: the samples stay in the memory of the file
 static WaveSource *OpenWave(const void *memory, unsigned int size, bool isRaw)
 {
@@ -442,9 +493,56 @@ SoundSource *ReadWave(const void *memory, unsigned int size)
 }
 
 #ifndef __PSP__
+// A song with half as many samples. What is higher than these can tell has to go before, or it is heard as something else
+static WaveSource *OpenSong(const char *file, unsigned int size, std::vector<unsigned char> &memory)
+{
+	int channels, rate;
+	short *samples;
+	const int length = stb_vorbis_decode_memory((const unsigned char *)file, size, &channels, &rate, &samples);
+	if (length < 0)
+		return NULL;
+	WaveSource *wave = NULL;
+	const int step = rate > 32000 ? 2 : 1, count = length / step;
+	if (count && channels <= 2)
+	{
+		enum { REACH = 31 };
+		float filter[REACH + 1], sum = 0.0f;
+		for (int k = 0; k <= REACH; k++)
+		{
+			const double angle = k * 3.14159265358979 * 0.46;		// up to 10.1 of 11 kHz
+			filter[k] = (float)((k ? sin(angle) / angle : 1.0) * (0.54 + 0.46 * cos(k * 3.14159265358979 / (REACH + 1))));
+			sum += k ? filter[k] * 2.0f : filter[k];
+		}
+		memory.resize(count * channels * 2);
+		for (int i = 0; i < count * channels; i++)
+		{
+			const int at = i / channels * step, side = i % channels;
+			float value = samples[at * channels + side];
+			if (step == 2)
+			{
+				value *= filter[0];
+				for (int k = 1; k <= REACH; k++)
+					value += filter[k] * (samples[std::max(at - k, 0) * channels + side] + samples[std::min(at + k, length - 1) * channels + side]);
+				value /= sum;
+			}
+			const int sample = std::max(-32768, std::min(32767, (int)lrintf(value)));
+			memory[i * 2] = sample & 0xFF;
+			memory[i * 2 + 1] = sample >> 8 & 0xFF;
+		}
+		wave = new WaveSource;
+		wave->m_raw = memory.data();
+		wave->m_bits = 16;
+		wave->m_channels = channels;
+		wave->m_frequency = rate / step;
+		wave->m_length = wave->m_loopEnd = count;
+	}
+	free(samples);
+	return wave;
+}
 unsigned int PortPackSound(const char *file, unsigned int size, char *to, unsigned int room)
 {
-	WaveSource *wave = OpenWave(file, size, true);
+	std::vector<unsigned char> memory;
+	WaveSource *wave = size >= 4 && !memcmp(file, "OggS", 4) ? OpenSong(file, size, memory) : OpenWave(file, size, true);
 	if (!wave || !wave->m_raw)
 	{
 		delete wave;

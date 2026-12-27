@@ -676,10 +676,11 @@ bool MakePspData(const char *name)
 			if (!packed.empty())
 				files[i->substr(0, i->size() - 3) + "psp"].swap(packed);
 		}
-		if (i->size() > 4 && !i->compare(i->size() - 4, 4, ".wav"))
+		const bool isSong = !i->compare(0, 11, "data/music/") && i->size() > 4 && !i->compare(i->size() - 4, 4, ".ogg");
+		if (isSong || (i->size() > 4 && !i->compare(i->size() - 4, 4, ".wav")))
 		{
 			File file(i->c_str(), STREAM_READ | FILE_UNK8);
-			Bytes data(file.GetSize()), packed(data.size() + 100);
+			Bytes data(file.GetSize()), packed(data.size() * (isSong ? 4 : 1) + 100);
 			if (!data.empty())
 				file.Read(&data[0], data.size());
 			file.Close();

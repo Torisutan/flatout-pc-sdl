@@ -4,6 +4,7 @@
 #include <time.h>
 #include <windows.h>
 #include "Music.h"
+#include "Bfs.h"
 #include "File.h"
 #include "LuaTable.h"
 #include "Settings.h"
@@ -42,8 +43,14 @@ void StartMusic(const char *fileName, int type)
 {
 	g_musicType = type;
 #ifdef __PSP__
-	return;		// port: a song needs 4 MB, it has to be read piece by piece there
-#endif
+	// port: a song needs 4 MB. It is packed in the file of --psp-data and read piece by piece
+	BfsFile song;
+	if (!g_bfsManager->FindFile(fileName, song))
+		return;
+	g_musicStream = FSOUND_Stream_Open(song.m_archive->m_name, 0x80002, song.m_entry->m_offset, song.m_entry->m_size);
+	if (!g_musicStream)
+		return;
+#else
 	File file(fileName, 9);
 	int size = file.GetSize();
 	char *data = (char *)malloc(size);
@@ -51,6 +58,7 @@ void StartMusic(const char *fileName, int type)
 	file.Close();
 	g_musicStream = FSOUND_Stream_Open(data, 0x88002, 0, size);
 	g_musicData = data;
+#endif
 	g_musicChannel = FSOUND_Stream_Play(FSOUND_FREE, g_musicStream);
 	FSOUND_SetReserved(g_musicChannel, true);
 	g_musicVolume = GetMusicVolume();

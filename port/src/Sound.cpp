@@ -454,7 +454,7 @@ FSOUND_STREAM *FSOUND_Stream_Create(FSOUND_STREAMCALLBACK callback, int length, 
 	source->m_stream = stream;
 	return stream;
 }
-FSOUND_STREAM *FSOUND_Stream_Open(const char *data, unsigned int mode, int, int length)
+FSOUND_STREAM *FSOUND_Stream_Open(const char *data, unsigned int mode, int offset, int length)
 {
 	SoundSource *source = NULL;
 	if (mode & FSOUND_LOADMEMORY)
@@ -465,6 +465,10 @@ FSOUND_STREAM *FSOUND_Stream_Open(const char *data, unsigned int mode, int, int 
 		if (!source)
 			source = ReadWave(data, length);
 	}
+#ifdef __PSP__
+	else
+		source = ReadSong(data, offset, length, mode & FSOUND_LOOP_NORMAL);
+#endif
 	if (!source)
 		return NULL;
 	FSOUND_STREAM *stream = new FSOUND_STREAM();
@@ -481,11 +485,10 @@ int FSOUND_Stream_Play(int channel, FSOUND_STREAM *stream) { return FSOUND_Strea
 signed char FSOUND_Stream_Stop(FSOUND_STREAM *stream) { return stream && FSOUND_StopSound(stream->m_channel); }
 signed char FSOUND_Stream_Close(FSOUND_STREAM *stream)
 {
-	LOCK();
 	if (stream)
 	{
-		FSOUND_Stream_Stop(stream);
-		delete stream->m_source;
+		FSOUND_Stream_Stop(stream);		// the mixer does not know it any more
+		delete stream->m_source;		// may wait for the memory stick on the PSP
 		delete stream;
 	}
 	return 1;
