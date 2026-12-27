@@ -40,7 +40,7 @@ struct Movement
 struct ViewMovement
 {
 	CameraView *m_view;
-	bool m_hasBefore;
+	bool m_isCut;
 	Matrix m_before;
 	Matrix m_now;
 	Matrix m_exactMatrix;
@@ -181,6 +181,24 @@ void SmoothNodeGone(SceneNode *node)
 	}
 }
 
+void SmoothNodeJumps(SceneNode *node)
+{
+	std::map<SceneNode *, Movement>::iterator found = s_nodes.find(node);
+	if (found == s_nodes.end())
+		return;
+	found->second.m_hasBefore = false;
+	found->second.m_bonesNow.clear();
+}
+
+void SmoothViewJumps(const CameraView *view)
+{
+	for (int i = 0; i < s_numViews; i++)
+	{
+		if (s_views[i].m_view == view)
+			s_views[i].m_isCut = true;
+	}
+}
+
 // s_moved still holds the nodes of the step before until this is called: Race::Update adds the new ones behind them
 void SmoothStep(CameraView **views, int numViews, unsigned int duration, unsigned int raceTime)
 {
@@ -230,8 +248,9 @@ void SmoothStep(CameraView **views, int numViews, unsigned int duration, unsigne
 		movement.m_view = views[i];
 		movement.m_before = movement.m_now;
 		movement.m_now = views[i]->m_worldMatrix;
-		if (!isKnown || !IsMovement(movement.m_before, movement.m_now) || Dot(movement.m_before.m[2], movement.m_now.m[2]) < 0.7f)
+		if (!isKnown || movement.m_isCut || !IsMovement(movement.m_before, movement.m_now) || Dot(movement.m_before.m[2], movement.m_now.m[2]) < 0.7f)
 			movement.m_before = movement.m_now;
+		movement.m_isCut = false;
 	}
 	s_numViews = numViews;
 }

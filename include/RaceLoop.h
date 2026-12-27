@@ -9,6 +9,7 @@
 #include "Memory.h"
 #include "Network.h"
 #include "Player.h"
+#include "Smooth.h"	// port
 
 class IngameMenu;
 class Race;
@@ -50,6 +51,8 @@ public:
 	}
 	void SetTargetMatrix(const Matrix *matrix)
 	{
+		if (m_targetMatrix != matrix)	// port: from the car to its driver or back
+			SmoothViewJumps(m_view);
 		if (m_targetMatrix != matrix)
 		{
 			m_targetMatrix = matrix;
