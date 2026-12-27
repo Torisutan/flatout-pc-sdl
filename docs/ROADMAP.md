@@ -77,9 +77,15 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
         which the computer drivers use too. Checked: 15 of 15 recordings equal with it on, off, and on with smooth motion; at most 0.28 ms of work in a step of 40 ms on a fast PC (derby and race);
         ASan and UBSan clean; pictures of a derby with OpenGL and Vulkan. On by default except on ARM with Linux. Not looked at closely: flames, smoke against a car. Not measured on the Raspberry Pi
   - [ ] Splinters in the colour of the car, pieces that land on objects that can be moved
-  - [ ] Wholly dynamic shadows, at the wish of the owner: one system for everything instead of a picture for each car. The scene is drawn from the light into depth maps, sharp near the camera and
-        coarser far away, and cars, trees, buildings and loose things throw shadows on everything, also on each other. First to find out: where the shadows painted into the tracks are kept, and
-        whether they can be taken out, as they would be there twice otherwise. A choice of its own beside the shadows of the original
+  - [ ] Wholly dynamic shadows, at the wish of the owner: one system for everything instead of a picture for each car. A choice of its own beside the shadows of the original, first in OpenGL
+    - [x] Where the painted shadows are: `lighting/lightmap1_w2.dds` has the light of the ground in its colours and in the alpha how much of the sun gets there. All 45 light maps have it. So the
+          painted shadow can be taken out: light * (shade + sun * new) / (shade + sun * alpha). Ground in the sun is 1.2 to 2 times as bright as in the shade, 2.2 to 4.4 in two of the derbies,
+          the stunts and the menu (measured at the edges of the shadows, for each colour), so it has to be measured or read for each track
+    - [ ] Depth from the light: a few maps, the first ones sharp and near the camera. Trees with their holes
+    - [ ] The ground: takes the painted shadow out and the new one in, also where the sun gets to that was in the shade
+    - [ ] Buildings and everything with colours in its vertices: these have their shade in them already, without a part of its own for the sun. Only things that move may darken them
+    - [ ] Cars and loose things: shadows of everything, instead of one value from `shadowmap_w2.dat` for the whole thing
+    - [ ] The option, splitscreen, Vulkan, and how fast it is
   - [ ] Darker corners and contacts with the ground (ambient occlusion)
   - [ ] Reflections of the surroundings on the cars, instead of a fixed picture
   - [ ] Bright light that glows, with more range than 8 bits a colour
