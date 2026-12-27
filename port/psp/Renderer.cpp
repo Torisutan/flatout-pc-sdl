@@ -18,7 +18,7 @@
 
 namespace
 {
-enum { WIDTH = 480, HEIGHT = 272, ROW = 512, SCREEN_SIZE = ROW * HEIGHT * 4, LIST_SIZE = 256 << 10, LARGEST_TEXTURE = 128 };
+enum { WIDTH = 480, HEIGHT = 272, ROW = 512, SCREEN_SIZE = ROW * HEIGHT * 4, LIST_SIZE = 256 << 10, LARGEST_TEXTURE = 64, LARGEST_PICTURE = 256 };
 unsigned int __attribute__((aligned(16))) s_list[LIST_SIZE / 4];
 
 struct Counts { unsigned int m_pictures, m_draws, m_skipped, m_triangles, m_vertices, m_converted, m_flushes; unsigned long long m_waited; } s_counts;
@@ -51,7 +51,12 @@ template <class T> struct Buffer : MemoryBuffer<T>
 };
 struct VertexBuffer : Buffer<IDirect3DVertexBuffer9>
 {
-	VertexBuffer(UINT size, DWORD usage) : Buffer(size), m_isDynamic(usage & D3DUSAGE_DYNAMIC) {}
+	VertexBuffer(UINT size, DWORD usage, DWORD format) : Buffer(size), m_isDynamic(usage & D3DUSAGE_DYNAMIC), m_format(format) {}
+	~VertexBuffer()
+	{
+		if (s_filling == this)
+			s_filling = NULL;
+	}
 	HRESULT Lock(UINT offset, UINT size, void **data, DWORD flags)
 	{
 		if (m_isShort)
@@ -62,9 +67,16 @@ struct VertexBuffer : Buffer<IDirect3DVertexBuffer9>
 			s_isTold = true;
 			return D3DERR_INVALIDCALL;
 		}
+		// When the next one is filled, the one before is complete
+		if (s_filling && s_filling != this)
+			s_filling->Pack();
+		s_filling = m_isDynamic ? NULL : this;
 		return Buffer::Lock(offset, size, data, flags);
 	}
+	void Pack();
+	static VertexBuffer *s_filling;
 	bool m_isDynamic, m_isShort = false;
+	DWORD m_format;
 	float m_scale = 1.0f, m_start[3] = {}, m_coordinateScale = 1.0f, m_secondScale = 1.0f;	// of short vertices
 };
 typedef Buffer<IDirect3DIndexBuffer9> IndexBuffer;
@@ -151,6 +163,7 @@ struct Texture : MemoryTexture
 			s_filling->Convert();
 		s_filling = this;
 		m_isReady = false;
+		std::vector<char>().swap(s_unused);
 	}
 	HRESULT GetSurfaceLevel(UINT level, IDirect3DSurface9 **surface)
 	{
@@ -170,7 +183,6 @@ struct Texture : MemoryTexture
 			return surface->LockRect(locked, rect, flags);
 		}
 		// Too large, or too small to be used
-		static std::vector<char> s_unused;
 		s_unused.resize(max(s_unused.size(), (size_t)surface->m_pitch * surface->GetNumRows()));
 		locked->Pitch = surface->m_pitch;
 		locked->pBits = s_unused.data() + (rect ? surface->m_compressed ? rect->top / 4 * surface->m_pitch + rect->left / 4 * surface->m_unitSize : rect->top * surface->m_pitch + rect->left * surface->m_unitSize : 0);
@@ -226,7 +238,7 @@ struct Texture : MemoryTexture
 		{
 			std::vector<unsigned char> pixels;
 			int step = 1;
-			while (max(m_width, m_height) / step > LARGEST_TEXTURE * 2)
+			while (max(m_width, m_height) / step > LARGEST_PICTURE)
 				step *= 2;
 			UINT width = max(m_width / step, 1u), height = max(m_height / step, 1u);
 			m_data.resize(width * height * 2);
@@ -264,8 +276,10 @@ struct Texture : MemoryTexture
 	bool m_isTarget = false, m_isReady = false;
 	std::vector<char> m_data;
 	static Texture *s_filling;
+	static std::vector<char> s_unused;		// for the levels that nobody needs
 };
 Texture *Texture::s_filling;
+std::vector<char> Texture::s_unused;
 
 // Where the values of a vertex are, and the order that the chip wants
 struct Layout
@@ -295,6 +309,102 @@ Layout ReadLayout(const VertexDeclaration &declaration)
 	}
 	layout.m_type = GU_VERTEX_32BITF | GU_TRANSFORM_3D | (layout.m_normal >= 0 ? GU_NORMAL_32BITF : 0) | (layout.m_color >= 0 ? GU_COLOR_8888 : 0) | (layout.m_coordinate >= 0 ? GU_TEXTURE_32BITF : 0);
 	return layout;
+}
+
+// What never changes gets 16 instead of 24 to 40 bytes for each vertex, with whole numbers for coordinates and position. False: it cannot.
+// The coordinates in the light map go as a normal, from which the chip can make coordinates as well. The real normal is only for the shine of wet ground
+enum { SHORT_VERTEX = 16 };
+struct ShortVertex { unsigned short m_u, m_v; unsigned int m_color; short m_position[4]; };
+struct ShortLitVertex { unsigned short m_u, m_v; short m_second[3], m_position[3]; };
+bool PackVertices(VertexBuffer &buffer, const Layout &layout)
+{
+	UINT count = buffer.m_memory.size() / layout.m_size;
+	if (buffer.m_isDynamic || layout.m_coordinate < 0 || (layout.m_second < 0 && (layout.m_color < 0 || layout.m_normal >= 0)) || buffer.m_changedFrom || !count)
+		return false;
+	const char *vertices = buffer.m_memory.data();
+	float least[5], most[5], farthest = 0.001f;
+	for (UINT i = 0; i < count; i++)
+	{
+		const float *position = (const float *)(vertices + i * layout.m_size + layout.m_position), *coordinates = (const float *)(vertices + i * layout.m_size + layout.m_coordinate);
+		for (int k = 0; k < 5; k++)
+		{
+			float value = k < 3 ? position[k] : coordinates[k - 3];
+			least[k] = i ? min(least[k], value) : value;
+			most[k] = i ? max(most[k], value) : value;
+		}
+		if (layout.m_second >= 0)
+		{
+			const float *second = (const float *)(vertices + i * layout.m_size + layout.m_second);
+			farthest = max(farthest, max(fabsf(second[0]), fabsf(second[1])));
+		}
+	}
+	// A texture repeats, so whole numbers can be taken away
+	float first[2] = { floorf(least[3]), floorf(least[4]) }, range = max(most[3] - first[0], most[4] - first[1]);
+	if (layout.m_second < 0 && !(range <= 64.0f))
+		return false;
+	buffer.m_coordinateScale = max(range, 1.0f) * (32768.0f / 65535.0f);
+	buffer.m_secondScale = farthest;
+	for (int k = 0; k < 3; k++)
+	{
+		buffer.m_start[k] = (least[k] + most[k]) * 0.5f;
+		buffer.m_scale = k ? max(buffer.m_scale, most[k] - least[k]) : max(most[k] - least[k], 0.001f);
+	}
+	buffer.m_scale *= 0.5f * (32768.0f / 32767.0f);
+	char *out = buffer.m_memory.data();
+	for (UINT i = 0; i < count; i++, out += SHORT_VERTEX)
+	{
+		char from[64];
+		memcpy(from, vertices + i * layout.m_size, layout.m_size);
+		const float *coordinates = (const float *)(from + layout.m_coordinate), *position = (const float *)(from + layout.m_position);
+		unsigned short u = (unsigned short)((coordinates[0] - first[0]) / buffer.m_coordinateScale * 32768.0f), v = (unsigned short)((coordinates[1] - first[1]) / buffer.m_coordinateScale * 32768.0f);
+		short place[3];
+		for (int k = 0; k < 3; k++)
+			place[k] = (short)lrintf((position[k] - buffer.m_start[k]) / buffer.m_scale * 32768.0f);
+		if (layout.m_second >= 0)
+		{
+			const float *second = (const float *)(from + layout.m_second);
+			*(ShortLitVertex *)out = { u, v, { (short)lrintf(second[0] / farthest * 32767.0f), (short)lrintf(second[1] / farthest * 32767.0f), 0 }, { place[0], place[1], place[2] } };
+		}
+		else
+			*(ShortVertex *)out = { u, v, SwapColor(*(const unsigned int *)(from + layout.m_color)), { place[0], place[1], place[2], 0 } };
+	}
+	std::vector<char>(buffer.m_memory.begin(), buffer.m_memory.begin() + count * SHORT_VERTEX).swap(buffer.m_memory);
+	buffer.m_isShort = true;
+	buffer.m_changedFrom = ~0u;
+	buffer.m_changedTo = 0;
+	s_counts.m_converted += count;
+	sceKernelDcacheWritebackRange(buffer.m_memory.data(), buffer.m_memory.size());
+	return true;
+}
+Layout ReadFormat(DWORD format)
+{
+	Layout layout;
+	int count = (format & D3DFVF_TEXCOUNT_MASK) >> D3DFVF_TEXCOUNT_SHIFT;
+	layout.m_size = 12;
+	layout.m_position = 0;
+	if (format & D3DFVF_NORMAL)
+	{
+		layout.m_normal = layout.m_size;
+		layout.m_size += 12;
+	}
+	if (format & D3DFVF_DIFFUSE)
+	{
+		layout.m_color = layout.m_size;
+		layout.m_size += 4;
+	}
+	if (count > 0)
+		layout.m_coordinate = layout.m_size;
+	if (count > 1)
+		layout.m_second = layout.m_size + 8;
+	layout.m_size += count * 8;
+	return layout;
+}
+VertexBuffer *VertexBuffer::s_filling;
+void VertexBuffer::Pack()
+{
+	s_filling = NULL;
+	if ((m_format & D3DFVF_POSITION_MASK) == D3DFVF_XYZ && m_changedTo >= m_memory.size())
+		PackVertices(*this, ReadFormat(m_format));
 }
 
 struct Declaration : VertexDeclaration
@@ -407,7 +517,7 @@ struct GeDevice : NullDevice
 		*texture = new Texture(width, height, levels, usage, format, pool);
 		return D3D_OK;
 	}
-	HRESULT CreateVertexBuffer(UINT size, DWORD usage, DWORD, D3DPOOL, IDirect3DVertexBuffer9 **buffer, HANDLE *) { *buffer = new VertexBuffer(size, usage); return D3D_OK; }
+	HRESULT CreateVertexBuffer(UINT size, DWORD usage, DWORD format, D3DPOOL, IDirect3DVertexBuffer9 **buffer, HANDLE *) { *buffer = new VertexBuffer(size, usage, format); return D3D_OK; }
 	HRESULT CreateIndexBuffer(UINT size, DWORD, D3DFORMAT, D3DPOOL, IDirect3DIndexBuffer9 **buffer, HANDLE *) { *buffer = new IndexBuffer(size); return D3D_OK; }
 	HRESULT CreateVertexDeclaration(const D3DVERTEXELEMENT9 *elements, IDirect3DVertexDeclaration9 **declaration) { *declaration = new Declaration(elements); return D3D_OK; }
 	HRESULT CreateVertexShader(const ShaderCode &code, IDirect3DVertexShader9 **shader) { *shader = new VertexShader(code); return D3D_OK; }
@@ -565,74 +675,9 @@ struct GeDevice : NullDevice
 		else
 			sceGuColor(shader.m_color == COLOR_CONSTANT && shader.m_constant >= 0 ? ToColor(m_constants[shader.m_constant]) : 0xFFFFFFFF);
 	}
-	// What never changes gets 16 instead of 24 to 40 bytes for each vertex, with whole numbers for coordinates and position. False: it cannot.
-	// The coordinates in the light map go as a normal, from which the chip can make coordinates as well. The real normal is only for the shine of wet ground
-	enum { SHORT_VERTEX = 16 };
-	struct ShortVertex { unsigned short m_u, m_v; unsigned int m_color; short m_position[4]; };
-	struct ShortLitVertex { unsigned short m_u, m_v; short m_second[3], m_position[3]; };
-	bool Pack(VertexBuffer &buffer, const Layout &layout)
-	{
-		UINT count = buffer.m_memory.size() / layout.m_size;
-		if (buffer.m_isDynamic || layout.m_coordinate < 0 || (layout.m_second < 0 && (layout.m_color < 0 || layout.m_normal >= 0)) || buffer.m_changedFrom || !count)
-			return false;
-		const char *vertices = buffer.m_memory.data();
-		float least[5], most[5], farthest = 0.001f;
-		for (UINT i = 0; i < count; i++)
-		{
-			const float *position = (const float *)(vertices + i * layout.m_size + layout.m_position), *coordinates = (const float *)(vertices + i * layout.m_size + layout.m_coordinate);
-			for (int k = 0; k < 5; k++)
-			{
-				float value = k < 3 ? position[k] : coordinates[k - 3];
-				least[k] = i ? min(least[k], value) : value;
-				most[k] = i ? max(most[k], value) : value;
-			}
-			if (layout.m_second >= 0)
-			{
-				const float *second = (const float *)(vertices + i * layout.m_size + layout.m_second);
-				farthest = max(farthest, max(fabsf(second[0]), fabsf(second[1])));
-			}
-		}
-		// A texture repeats, so whole numbers can be taken away
-		float first[2] = { floorf(least[3]), floorf(least[4]) }, range = max(most[3] - first[0], most[4] - first[1]);
-		if (layout.m_second < 0 && !(range <= 64.0f))
-			return false;
-		buffer.m_coordinateScale = max(range, 1.0f) * (32768.0f / 65535.0f);
-		buffer.m_secondScale = farthest;
-		for (int k = 0; k < 3; k++)
-		{
-			buffer.m_start[k] = (least[k] + most[k]) * 0.5f;
-			buffer.m_scale = k ? max(buffer.m_scale, most[k] - least[k]) : max(most[k] - least[k], 0.001f);
-		}
-		buffer.m_scale *= 0.5f * (32768.0f / 32767.0f);
-		char *out = buffer.m_memory.data();
-		for (UINT i = 0; i < count; i++, out += SHORT_VERTEX)
-		{
-			char from[64];
-			memcpy(from, vertices + i * layout.m_size, layout.m_size);
-			const float *coordinates = (const float *)(from + layout.m_coordinate), *position = (const float *)(from + layout.m_position);
-			unsigned short u = (unsigned short)((coordinates[0] - first[0]) / buffer.m_coordinateScale * 32768.0f), v = (unsigned short)((coordinates[1] - first[1]) / buffer.m_coordinateScale * 32768.0f);
-			short place[3];
-			for (int k = 0; k < 3; k++)
-				place[k] = (short)lrintf((position[k] - buffer.m_start[k]) / buffer.m_scale * 32768.0f);
-			if (layout.m_second >= 0)
-			{
-				const float *second = (const float *)(from + layout.m_second);
-				*(ShortLitVertex *)out = { u, v, { (short)lrintf(second[0] / farthest * 32767.0f), (short)lrintf(second[1] / farthest * 32767.0f), 0 }, { place[0], place[1], place[2] } };
-			}
-			else
-				*(ShortVertex *)out = { u, v, SwapColor(*(const unsigned int *)(from + layout.m_color)), { place[0], place[1], place[2], 0 } };
-		}
-		std::vector<char>(buffer.m_memory.begin(), buffer.m_memory.begin() + count * SHORT_VERTEX).swap(buffer.m_memory);
-		buffer.m_isShort = true;
-		buffer.m_changedFrom = ~0u;
-		buffer.m_changedTo = 0;
-		s_counts.m_converted += count;
-		sceKernelDcacheWritebackRange(buffer.m_memory.data(), buffer.m_memory.size());
-		return true;
-	}
 	void PutInOrder(VertexBuffer &buffer, const Layout &layout)
 	{
-		if (!buffer.m_used && Pack(buffer, layout))
+		if (!buffer.m_used && PackVertices(buffer, layout))
 			return;
 		UINT size = layout.m_size, from = buffer.m_changedFrom / size * size, to = min(buffer.m_changedTo, (UINT)buffer.m_memory.size());
 		buffer.m_changedFrom = ~0u;

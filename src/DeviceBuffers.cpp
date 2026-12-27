@@ -139,7 +139,7 @@ void VertexBuffer::Create()
 {
 	if (!m_buffer && g_direct3DDevice)
 	{
-		g_direct3DDevice->CreateVertexBuffer(m_size, m_usage, 0, m_pool, &m_buffer, NULL);
+		g_direct3DDevice->CreateVertexBuffer(m_size, m_usage, m_format, m_pool, &m_buffer, NULL);	// port: with the format, for renderers that need it early
 		m_isEmpty = true;
 		g_bufferMemory += m_size;
 	}

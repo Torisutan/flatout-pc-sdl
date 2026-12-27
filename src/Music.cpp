@@ -41,6 +41,9 @@ int GetMusicVolume()
 void StartMusic(const char *fileName, int type)
 {
 	g_musicType = type;
+#ifdef __PSP__
+	return;		// port: a song needs 4 MB, it has to be read piece by piece there
+#endif
 	File file(fileName, 9);
 	int size = file.GetSize();
 	char *data = (char *)malloc(size);

@@ -202,8 +202,13 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
   - [x] A step of the simulation takes 2 instead of 10 ms. The PSP has no unit for doubles, so sine, cosine, arc tangent, rounding and the product of a double and a float are done with
         integers (`Trigonometry.cpp`). Compared with glibc on a PC for 230 million floats: at most one unit away as a double, no difference as a float
   - [x] A sound mixer with integers (`INTEGER_SOUND`). It also runs on a PC: the difference to the other one in a whole race is 63 dB below the sound
-  - [ ] What a picture needs besides the steps: 32 ms without drawing anything, about 10 are the goal
-  - [ ] Memory: 34 MB are in use without textures, vertices and sound effects, and about 48 are there. Small textures, short vertices, packed sounds
-  - [ ] A renderer for its graphics chip, first with the menu, then a race
+  - [x] A renderer for its graphics chip (`port/psp/Renderer.cpp`): title screen and a race with 8 cars, simulation equal. The chip has no shaders, so each one of the game is reduced to a color per
+        vertex or light from above and from the sun, times a texture. Vertices of the track have 16 instead of 24 to 40 bytes, textures at most 64 pixels, sound effects are packed (a quarter of the size, 24 dB
+        above the error). 45 of about 48 MB are in use in this race
+  - [ ] Fewer triangles: a picture of a race has about 189000 in 1250 draws, too many for this chip by about ten times. A shorter view, simpler models for what is far away, the trees first
+  - [ ] What a picture needs of the processor besides the steps: 44 ms at 25 pictures a second, about 10 are the goal. A step takes 1.6 ms. The emulator does not say how long the chip needs to draw
+  - [ ] The sound chip for 32 packed sounds instead of the mixer, and the music, which is off: a song needs 4 MB, it has to be read piece by piece
+  - [ ] Drivers and spectators, reflections of the cars, shadows, pictures that the game draws for itself
+  - [ ] Other tracks, a whole race and going back to the menu within the memory; replays end after two minutes instead of ten
   - [ ] Controls, saved games, `EBOOT.PBP`, a test on a real PSP
 - **Other systems**: more ARM machines, then consoles such as the Wii, which needs another renderer and the other byte order
