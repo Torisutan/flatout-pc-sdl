@@ -17,10 +17,18 @@ class Ragdoll;
 // name: inferred - position, color and place in the texture; allocated without the number in front that SpriteVertex gets
 struct ShadowVertex
 {
+#ifdef __PSP__
+	// port: in the order of the chip, see SpriteVertex
+	float m_u;
+	float m_v;
+	Color m_color;
+	Vector3 m_position;
+#else
 	Vector3 m_position;	// +0x00
 	Color m_color;		// +0x0C
 	float m_u;			// +0x10
 	float m_v;			// +0x14
+#endif
 };
 
 enum

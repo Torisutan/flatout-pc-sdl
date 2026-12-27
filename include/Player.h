@@ -231,12 +231,22 @@ void FreeSharedPictures();	// 0x0044fce0
 // in the same function, so the position is three plain numbers
 struct NeedleVertex
 {
+#ifdef __PSP__
+	// port: in the order of the chip, see SpriteVertex
+	float m_u;
+	float m_v;
+	unsigned int m_color;
+	float x;
+	float y;
+	float z;
+#else
 	float x;				// +0x00
 	float y;				// +0x04
 	float z;				// +0x08
 	unsigned int m_color;	// +0x0C
 	float m_u;				// +0x10
 	float m_v;				// +0x14
+#endif
 };
 void PlaceNeedle(NeedleVertex *vertices, float start, float range, float value, float halfWidth, float length, float tail);	// 0x0044fdc0
 

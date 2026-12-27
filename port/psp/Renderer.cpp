@@ -1063,23 +1063,9 @@ void PutInOrder(VertexBuffer &buffer, const Layout &layout)
 	UINT size = layout.m_size, start = buffer.m_changedFrom / size * size, from = start, to = min(buffer.m_changedTo, (UINT)buffer.m_memory.size());
 	buffer.m_changedFrom = ~0u;
 	buffer.m_changedTo = 0;
-	if (size == 24 && layout.m_position == 0 && layout.m_color == 12 && layout.m_coordinate == 16 && layout.m_normal < 0)
-	{
-		// Leaves, plants and particles: ten thousand in every picture
-		unsigned int *vertex = (unsigned int *)&buffer.m_memory[from], *end = vertex + (to - from) / size * 6;
-		s_counts.m_converted += (to - from) / size;
-		for (; vertex < end; vertex += 6)
-		{
-			const unsigned int x = vertex[0], y = vertex[1], z = vertex[2], color = vertex[3], u = vertex[4], v = vertex[5];
-			vertex[0] = u;
-			vertex[1] = v;
-			vertex[2] = SwapColor(color);
-			vertex[3] = x;
-			vertex[4] = y;
-			vertex[5] = z;
-		}
+	// The game writes leaves, plants and particles as the chip wants them, see LineBatch.h
+	if (buffer.m_isDynamic && size == 24 && layout.m_position == 0 && layout.m_color == 12 && layout.m_coordinate == 16 && layout.m_normal < 0)
 		from = to;
-	}
 	for (UINT place = from; place + size <= to; place += size)
 	{
 		unsigned int vertex[16], *out = (unsigned int *)&buffer.m_memory[place];

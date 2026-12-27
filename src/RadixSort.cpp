@@ -5,48 +5,44 @@
 #include "RadixSort.h"
 
 #ifdef __PSP__
-// port: the same order in less time. Most lists have a few entries, and most keys differ in one or two bytes, so four tables of 256 numbers are the larger
-// part of the work. There is only one order that keeps equal keys as they were
+// port: the same order in less time. Most lists have 5 to 150 entries, where four tables of 256 numbers are more work than the entries. Pieces of 8 are put
+// in order and then merged. There is only one order that keeps equal keys as they were
 static void SortEntries(RadixSortEntry *entries, RadixSortEntry *sorted, void **values, unsigned int count)
 {
-	unsigned int i;
-	if (count <= 32)
+	enum { PIECE = 8 };
+	unsigned int start, i;
+	for (start = 0; start < count; start += PIECE)
 	{
-		for (i = 1; i < count; i++)
+		RadixSortEntry *first = entries + start, *end = entries + (count - start < PIECE ? count : start + PIECE);
+		for (RadixSortEntry *next = first + 1; next < end; next++)
 		{
-			RadixSortEntry entry = entries[i];
-			unsigned int place = i;
-			for (; place && entries[place - 1].m_key > entry.m_key; place--)
-				entries[place] = entries[place - 1];
-			entries[place] = entry;
+			RadixSortEntry entry = *next;
+			RadixSortEntry *place = next;
+			for (; place > first && place[-1].m_key > entry.m_key; place--)
+				*place = place[-1];
+			*place = entry;
 		}
 	}
-	else
+	for (unsigned int size = PIECE; size < count; size *= 2)
 	{
-		unsigned int different = 0;
-		for (i = 1; i < count; i++)
-			different |= entries[i].m_key ^ entries[0].m_key;
-		for (int shift = 0; shift < 32; shift += 8)
+		RadixSortEntry *to = sorted;
+		for (start = 0; start < count; start += size * 2)
 		{
-			if (!(different >> shift & 0xFF))
-				continue;
-			unsigned int positions[256];
-			memset(positions, 0, sizeof(positions));
-			for (i = 0; i < count; i++)
-				positions[entries[i].m_key >> shift & 0xFF]++;
-			unsigned int sum = 0;
-			for (i = 0; i < 256; i++)
+			const RadixSortEntry *left = entries + start, *leftEnd = entries + (count - start < size ? count : start + size);
+			const RadixSortEntry *right = leftEnd, *rightEnd = entries + (count - start < size * 2 ? count : start + size * 2);
+			if (right < rightEnd && leftEnd[-1].m_key > right->m_key)
 			{
-				unsigned int number = positions[i];
-				positions[i] = sum;
-				sum += number;
+				while (left < leftEnd && right < rightEnd)
+					*to++ = right->m_key < left->m_key ? *right++ : *left++;
 			}
-			for (i = 0; i < count; i++)
-				sorted[positions[entries[i].m_key >> shift & 0xFF]++] = entries[i];
-			RadixSortEntry *other = entries;
-			entries = sorted;
-			sorted = other;
+			while (left < leftEnd)
+				*to++ = *left++;
+			while (right < rightEnd)
+				*to++ = *right++;
 		}
+		to = entries;
+		entries = sorted;
+		sorted = to;
 	}
 	for (i = 0; i < count; i++)
 		values[i] = entries[i].m_value;

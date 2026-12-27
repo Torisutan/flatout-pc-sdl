@@ -343,7 +343,7 @@ void SkyDome::BuildClouds()
 		VertexBuffer *buffer = g_renderDevice->CreateVertexBuffer(call.m_format, call.m_vertexSize, call.m_numVertices, D3DUSAGE_WRITEONLY, D3DPOOL_MANAGED);
 		if (!buffer)
 			FatalError("Cannot create vertex buffers");
-		SpriteVertex *memory = (SpriteVertex *)buffer->Lock(0, 0, 0);
+		StoredVertex *memory = (StoredVertex *)buffer->Lock(0, 0, 0);
 		if (memory)
 		{
 			int n = 0;
@@ -455,7 +455,12 @@ void SkyDome::BuildHorizon(const char *texture, float radius, float height, floa
 	void *memory = buffer->Lock(0, 0, 0);
 	if (memory)
 	{
+#ifdef __PSP__
+		for (int k = 0; k < (int)call.m_numVertices; k++)		// port: see LineBatch.h
+			((StoredVertex *)memory)[k] = vertices[k];
+#else
 		memcpy(memory, vertices, call.m_numVertices * sizeof(SpriteVertex));
+#endif
 		buffer->Unlock();
 	}
 	else

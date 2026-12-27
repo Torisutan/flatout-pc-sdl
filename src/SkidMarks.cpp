@@ -144,6 +144,9 @@ void SkidMarks::Unk4c1f50(const Vector3 *point, const Vector3 &normal, const Mat
 			numFree = first - end;
 	}
 	DWORD color = (DWORD)(Rounded)(strength * m_unk30C * 255.0f) << 24 | (m_color.m_value & 0xFFFFFF);
+#ifdef __PSP__
+	color = VertexColor::Swap(color);	// port: see LineBatch.h
+#endif
 	int isNew = 0;
 	int isStart = 0;
 	if (m_isActive && m_unk31C == kind && m_segments[last].m_firstVertex + m_segments[last].m_numVertices < m_maxVertices)

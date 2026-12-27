@@ -10,6 +10,45 @@
 
 // name: inferred - position, colour and texture coordinates, D3DFVF_XYZ | D3DFVF_DIFFUSE | D3DFVF_TEX1. new[] keeps their number in front of
 // them, so the type has a destructor.
+#ifdef __PSP__
+// port: in the order of the chip, which has red and blue the other way around. Ten thousand of them are written in every picture
+struct VertexColor
+{
+	static DWORD Swap(DWORD color) { return (color & 0xFF00FF00) | (color >> 16 & 0xFF) | (color & 0xFF) << 16; }
+	VertexColor &operator=(DWORD color)
+	{
+		m_swapped = Swap(color);
+		return *this;
+	}
+	operator DWORD() const { return Swap(m_swapped); }
+
+	DWORD m_swapped;
+};
+struct SpriteVertex
+{
+	float m_u;
+	float m_v;
+	VertexColor m_color;
+	Vector3 m_position;
+};
+// For buffers that stay, where the renderer puts the vertices in order itself
+struct StoredVertex
+{
+	StoredVertex &operator=(const SpriteVertex &vertex)
+	{
+		m_position = vertex.m_position;
+		m_color = vertex.m_color;
+		m_u = vertex.m_u;
+		m_v = vertex.m_v;
+		return *this;
+	}
+
+	Vector3 m_position;
+	DWORD m_color;
+	float m_u;
+	float m_v;
+};
+#else
 struct SpriteVertex
 {
 	~SpriteVertex() {}
@@ -19,6 +58,8 @@ struct SpriteVertex
 	float m_u;			// +0x10
 	float m_v;			// +0x14
 };
+typedef SpriteVertex StoredVertex;	// port: see above
+#endif
 
 class VertexBuffer;
 class IndexBuffer;

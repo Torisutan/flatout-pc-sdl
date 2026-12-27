@@ -19,11 +19,19 @@ enum
 // name: inferred - 24 bytes, the last two pairs of the strip are at its end
 struct SkidVertex
 {
+#ifdef __PSP__
+	// port: in the order of the chip, see SpriteVertex
+	float m_u;
+	float m_v;
+	Color m_color;
+	Vector3 m_position;
+#else
 	Vector3 m_position;			// +0x00
 	Color m_color;				// +0x0C, 0x4c1e20 lowers its alpha to three quarters, 0x4c27d0 copies it as one value. 0x4c1c30 stores the size of the array in front
 								// of it, because the color has a destructor
 	float m_u;					// +0x10
 	float m_v;					// +0x14
+#endif
 };
 
 // name: inferred - connected part of the marks
