@@ -101,7 +101,9 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
           that the averaging takes out again). Not of sparks and flames, which are light themselves, nor of the tumbling splinters of the game that are drawn together with those. Checked: pictures
           of a derby and a race with and without them get darker only; OpenGL 3.3 and 4.6 give the same; 15 of 15 recordings equal, the simulation of a derby and a race the same with it on and off
     - [ ] The edge where the sharp map of moving things goes over into the coarse one can be seen in the shadow of smoke
-    - [ ] Cars in the shade of trees have nothing dark under them any more, which the picture of the original gave them: needs the contact with the ground of the next point, at least under cars
+    - [x] The ground close under cars and loose things gets less light from the sky, also in the shade, where they seemed to float: a sixth map sees them from below. It goes over softly and ends
+          1.2 m above the ground. Seen in a race, a derby and on asphalt; OpenGL and Vulkan the same but for single pixels; 15 of 15 recordings equal, ASan and UBSan clean with both. A car right
+          under a bridge also darkens the bridge above it
     - [x] The maps of the track are drawn again only when the camera has come a fifth of their size further, and moving things only into maps of their own. Halves the draws in a derby
     - [x] Nets and panes let a part of the light through, like smoke; what the camera cannot see throws shadows too. Shade on the wall of a derby as painted. 15 of 15 recordings equal, the simulation of
           a derby and a race the same with it on and off
@@ -111,7 +113,9 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
           all 1191 variants of the shaders pass `spirv-val`; ASan and UBSan clean; 15 of 15 recordings equal
     - [x] Found with it: OpenGL repeated the sides of the cube textures, so at some angles a car got the light of the opposite side at its rear (up to 6500 pixels of a picture). Direct3D 9 stops at
           the edge of a side. Now OpenGL and Vulkan do so too, and their pictures of a derby are equal but for single pixels
-    - [ ] The speed on the Raspberry Pi, and then whether it is on by default
+    - [x] On by default, at the wish of the owner for the best picture: 431 instead of 969 pictures a second at 1280x720 on a fast PC (one race each). Not on a Raspberry Pi 4, where OpenGL falls from
+          42 to 15 at 640x480 and from 35 to 7 at 1280x720. The row in `flatout-sdl -setup` seen and saved
+    - [ ] Vulkan on the Raspberry Pi 4 could not draw them, as it has pictures of up to 4096x4096 only. The maps are smaller there now, to be measured again
   - [ ] Darker corners and contacts with the ground (ambient occlusion)
   - [ ] Reflections of the surroundings on the cars, instead of a fixed picture
   - [ ] Surfaces with depth (normal maps and parallax), at the wish of the owner. The game has no such maps: either made from its textures when they are loaded, or in a folder of the player with better

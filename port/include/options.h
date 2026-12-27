@@ -16,6 +16,7 @@ enum
 	NUM_PORT_OPTIONS
 };
 float GetPortOption(int option);
+bool PortIsWeakComputer();		// one like the Raspberry Pi
 bool PortWantsBestPicture();	// whether settings that were never chosen are the best ones. Not in a replay and not on small ARM boards such as the Raspberry Pi
 bool PortGetDesktopSize(int *width, int *height);
 

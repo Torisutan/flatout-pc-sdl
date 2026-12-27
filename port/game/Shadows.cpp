@@ -25,9 +25,10 @@ namespace
 {
 
 const int MAX_VIEWS = 4;
-UINT s_mapSize = 2048;		// half of that for more than one player
-const float HALF_SIZES[NUM_SHADOW_MAPS] = { 14.0f, 50.0f, 180.0f, 10.0f, 45.0f };		// meters
+UINT s_mapSize = 2048;		// half of that for more than one player, and on a Raspberry Pi 4, which cannot draw into a picture larger than 4096x4096
+const float HALF_SIZES[NUM_SHADOW_MAPS] = { 14.0f, 50.0f, 180.0f, 10.0f, 45.0f, 45.0f };		// meters
 const float ABOVE = 400.0f, BELOW = 300.0f;		// what throws shadows, from the camera along the light
+const float UNDER_STEP = 0.15f, UNDER_HEIGHT = 1.2f, UNDER_STRENGTH = 0.65f;		// meters, meters, part of the light
 const float SHADOW_END = 260.0f, SHADOW_FADE = 60.0f;
 
 // Around what the camera sees of the ground nearby. Moves in whole points of the map, otherwise the edges of the shadows crawl
@@ -300,11 +301,16 @@ bool DrawMaps(SceneRenderer *renderer, const CameraView *view, int index, int nu
 	const Matrix &sun = renderer->m_light.m_matrix;
 	ShadowValues &values = s_values[index];
 	static CameraView light;
+	Matrix upwards = sun;
+	upwards.m[0][0] = 1.0f;
+	upwards.m[1][2] = -1.0f;
+	upwards.m[2][1] = 1.0f;
+	upwards.m[0][1] = upwards.m[0][2] = upwards.m[1][0] = upwards.m[1][1] = upwards.m[2][0] = upwards.m[2][2] = 0.0f;
 	for (int map = 0; map < NUM_SHADOW_MAPS; map++)
 	{
 		if (map < NUM_STATIC_MAPS && IsStillGood(index, map, sun, view))
 			continue;
-		SetLightView(light, sun, view, HALF_SIZES[map]);
+		SetLightView(light, map == UNDER_MAP ? upwards : sun, view, HALF_SIZES[map]);
 		if (FAILED(g_direct3DDevice->BeginShadowMap(index * NUM_SHADOW_MAPS + map, s_mapSize, numViews * NUM_SHADOW_MAPS)))
 			return false;
 		device->ResetWorldMatrix();
@@ -329,9 +335,12 @@ bool DrawMaps(SceneRenderer *renderer, const CameraView *view, int index, int nu
 		else
 		{
 			DrawMoving(lists);
-			g_direct3DDevice->SetRenderState(D3DRS_PORT_SHADOWS, SHADOWS_SOFT);
-			g_particleRenderer.DrawUncounted(&light, &scene->m_unkE80, 0.0f, NULL);
-			g_direct3DDevice->SetRenderState(D3DRS_PORT_SHADOWS, SHADOWS_NONE);
+			if (map != UNDER_MAP)
+			{
+				g_direct3DDevice->SetRenderState(D3DRS_PORT_SHADOWS, SHADOWS_SOFT);
+				g_particleRenderer.DrawUncounted(&light, &scene->m_unkE80, 0.0f, NULL);
+				g_direct3DDevice->SetRenderState(D3DRS_PORT_SHADOWS, SHADOWS_NONE);
+			}
 		}
 		device->ResetWorldMatrix();
 
@@ -342,7 +351,8 @@ bool DrawMaps(SceneRenderer *renderer, const CameraView *view, int index, int nu
 		inverse.SetLastColumn();
 		light.m_volume.GetProjection(projection);
 		product.SetFullProduct(inverse, projection);
-		product.m[3][2] -= (0.03f + HALF_SIZES[map] * 2.0f / s_mapSize) / (ABOVE + BELOW);		// a little nearer to the light, against spots on lit faces
+		if (map != UNDER_MAP)
+			product.m[3][2] -= (0.03f + HALF_SIZES[map] * 2.0f / s_mapSize) / (ABOVE + BELOW);		// a little nearer to the light, against spots on lit faces
 		memcpy(values.m_toLight[map], product.m, sizeof(product.m));
 	}
 	memcpy(values.m_camera, view->m_worldMatrix.m, sizeof(values.m_camera));
@@ -351,6 +361,9 @@ bool DrawMaps(SceneRenderer *renderer, const CameraView *view, int index, int nu
 	memcpy(values.m_light, &g_unk6C49A0, sizeof(values.m_light));
 	values.m_viewport[2] = SHADOW_END - SHADOW_FADE;
 	values.m_viewport[3] = 1.0f / SHADOW_FADE;
+	values.m_under[0] = UNDER_STEP / (HALF_SIZES[UNDER_MAP] * 2.0f);
+	values.m_under[1] = UNDER_HEIGHT / (ABOVE + BELOW);
+	values.m_under[2] = UNDER_STRENGTH;
 	values.m_sun[3] = (float)(index * NUM_SHADOW_MAPS);
 	return true;
 }
@@ -362,7 +375,7 @@ void PortDrawShadowMaps(SceneRenderer *renderer, CameraView **views, int numView
 	s_drawn = false;
 	if (!PortHasDynamicShadows() || numViews > MAX_VIEWS)
 		return;
-	s_mapSize = numViews > 1 ? 1024 : 2048;
+	s_mapSize = (numViews > 1 ? 1024 : 2048) >> PortIsWeakComputer();
 	int i;
 	for (i = 0; g_race && i < g_race->GetNumPlayers(); i++)
 	{

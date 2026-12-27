@@ -7,7 +7,8 @@ enum
 {
 	NUM_STATIC_MAPS = 3,		// of the track, each one larger and coarser than the one before
 	NUM_MOVING_MAPS = 2,		// of cars and loose things
-	NUM_SHADOW_MAPS = NUM_STATIC_MAPS + NUM_MOVING_MAPS,
+	UNDER_MAP = NUM_STATIC_MAPS + NUM_MOVING_MAPS,	// cars and loose things from below: the ground close under them gets less light from the sky, also in the shade
+	NUM_SHADOW_MAPS,
 	SUN_MAP_SIZE = 64			// how strong the sun is at each place of the light map: as ShadowValues::m_sun, four numbers for a point
 };
 enum ShadowReceiver
@@ -28,6 +29,7 @@ struct ShadowValues
 	float m_viewport[4];						// its corner in pixels, then the distance from which the shadows go over into the painted ones, and 1 / the length of that
 	float m_sun[4];								// the last one is the first map of this view. The others: how much brighter it is in the sun than in the shade, where there is no map of that: 0 the same, 1 twice as bright
 	float m_light[4];							// the pixel constant 2 for something wholly in the sun
+	float m_under[4];							// UNDER_MAP: from one point that is read to the next, how high things have an effect (both in units of the map), how much light they take
 };
 
 class CameraView;

@@ -161,7 +161,7 @@ std::string WriteScreenVertexShader()
 // Read at 4 x 4 points, because the pattern of SHADOWS_SOFT repeats after 4 and so disappears.
 // The place of a pixel comes from where it is on the screen and how deep, so the vertex shaders stay as they are. y goes down as in Direct3D
 static const char *s_shadowFunctions =
-	"layout(std140) uniform Shadows\n{\n	mat4 camera;\n	mat4 toLight[5];\n	vec4 volume;\n	vec4 viewport;\n	vec4 sunlight;\n	vec4 light;\n};\nuniform sampler2DArrayShadow shadowMaps;\nuniform sampler2D sunMap;\n"
+	"layout(std140) uniform Shadows\n{\n	mat4 camera;\n	mat4 toLight[6];\n	vec4 volume;\n	vec4 viewport;\n	vec4 sunlight;\n	vec4 light;\n	vec4 under;\n};\nuniform sampler2DArrayShadow shadowMaps;\nuniform sampler2D sunMap;\n"
 	"float GetSun(vec3 place, int first, int count, float outside)\n{\n"
 	"	for (int i = first; i < first + count; i++)\n	{\n"
 	"		vec3 p = (toLight[i] * vec4(place, 1.0)).xyz;\n"
@@ -171,7 +171,17 @@ static const char *s_shadowFunctions =
 	"		float sum = 0.0;\n"
 	"		for (float y = -1.5; y < 2.0; y += 1.0)\n			for (float x = -1.5; x < 2.0; x += 1.0)\n"
 	"				sum += texture(shadowMaps, vec4(middle + vec2(x, y) * texel, float(i) + sunlight.w, p.z));\n"
-	"		return sum / 16.0;\n	}\n	return outside;\n}\n";
+	"		return sum / 16.0;\n	}\n	return outside;\n}\n"
+	// How much light of the sky gets under cars and loose things. Each of the points asks for another height, so it goes over softly
+	"float GetSky(vec3 place)\n{\n"
+	"	vec3 p = (toLight[5] * vec4(place, 1.0)).xyz;\n"
+	"	float edge = max(abs(p.x), abs(p.y)), sum = 0.0;\n"
+	"	if (edge > 0.99)\n		return 1.0;\n"
+	"	vec2 middle = vec2(0.5 + 0.5 * p.x, 0.5 - 0.5 * p.y);\n"
+	"	for (int i = 0; i < 16; i++)\n	{\n"
+	"		float height = (float((i * 7) % 16) + 0.5) / 16.0;\n"
+	"		sum += texture(shadowMaps, vec4(middle + (vec2(float(i % 4), float(i / 4)) - 1.5) * under.x, 5.0 + sunlight.w, p.z + height * under.y));\n	}\n"
+	"	return 1.0 - under.z * (1.0 - sum / 16.0) * clamp((0.99 - edge) * 10.0, 0.0, 1.0);\n}\n";
 static const char *s_shadowStart =
 	"	float depth = 1.0 / gl_FragCoord.w;\n"
 	"	vec2 onScreen = (gl_FragCoord.xy - viewport.xy) * volume.zw * 2.0 - 1.0;\n"
@@ -214,8 +224,8 @@ std::string WritePixelShader(const ShaderCode &code, unsigned int cubes, bool al
 	else if (receiver && receiver != SHADOWS_LIT)
 		text += std::string("	float painted = ") + (receiver == SHADOWS_GROUND ? "t0.w" : "1.0") + ";\n" + GetShadowStart(receiver);
 	if (receiver == SHADOWS_GROUND)
-		text += "	vec3 strength = texture(sunMap, c0t.xy).xyz;\n	r0.xyz *= (1.0 + strength * mix(min(still, moving), t0.w, far)) / (1.0 + strength * t0.w);\n";
+		text += "	vec3 strength = texture(sunMap, c0t.xy).xyz;\n	r0.xyz *= (GetSky(place) + strength * mix(min(still, moving), t0.w, far)) / (1.0 + strength * t0.w);\n";
 	else if (receiver == SHADOWS_PAINTED)
-		text += "	still *= 1.0 - far;\n	r0.xyz *= (1.0 + sunlight.xyz * min(still, moving)) / (1.0 + sunlight.xyz * still);\n";
+		text += "	still *= 1.0 - far;\n	r0.xyz *= (GetSky(place) + sunlight.xyz * min(still, moving)) / (1.0 + sunlight.xyz * still);\n";
 	return text + "	color = r0;\n}\n";
 }

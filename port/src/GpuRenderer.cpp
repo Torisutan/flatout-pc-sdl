@@ -805,7 +805,7 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 	}
 
 	// ---- Shadows (shadows.h). All maps are parts of one picture: SDL can only draw into a layer of a depth buffer since 3.4 ----
-	enum { TILES_IN_ROW = 5 };
+	enum { TILES_IN_ROW = 3 };
 	static SDL_GPUTextureFormat GetMapFormat()
 	{
 		static const SDL_GPUTextureUsageFlags usage = SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;

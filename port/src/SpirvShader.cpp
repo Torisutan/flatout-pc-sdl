@@ -336,7 +336,7 @@ struct Writer
 	// ---- Shadows, see s_shadowFunctions in GlShader.cpp. Without branches: first the map is chosen, then it is read ----
 	Id Single(Op op, Id a, Id b) { return Value(op, m_float, { a, b }); }
 	Id Shadow(int row) { return Load(m_vector[4], Value(OpAccessChain, m_blockVector, { m_shadowBlock, Integer(0), Integer(row) })); }
-	enum { CAMERA = 0, TO_LIGHT = 4, VOLUME = TO_LIGHT + 4 * NUM_SHADOW_MAPS, VIEWPORT, SUN, LIGHT, TILES, POINT = TILES + NUM_SHADOW_MAPS, NUM_ROWS };
+	enum { CAMERA = 0, TO_LIGHT = 4, VOLUME = TO_LIGHT + 4 * NUM_SHADOW_MAPS, VIEWPORT, SUN, LIGHT, UNDER, TILES, POINT = TILES + NUM_SHADOW_MAPS, NUM_ROWS };
 	Id Transform(int row, Id x, Id y, Id z)
 	{
 		Id sum = Math(OpFAdd, Math(OpFMul, Shadow(row), Repeat(x)), Math(OpFMul, Shadow(row + 1), Repeat(y)));
@@ -374,6 +374,24 @@ struct Writer
 			}
 		}
 		return Value(OpSelect, m_float, { found, Single(OpFMul, sum, Float(1 / 16.0f)), outside });
+	}
+	Id ReadSky()
+	{
+		Id p = Transform(TO_LIGHT + UNDER_MAP * 4, m_place[0], m_place[1], m_place[2]), tile = Shadow(TILES + UNDER_MAP), under = Shadow(UNDER), half = Float(0.5f), sum = 0;
+		Id edge = Call(FMax, m_float, { Call(FAbs, m_float, { Part(p, 0) }), Call(FAbs, m_float, { Part(p, 1) }) });
+		Id x = Single(OpFAdd, half, Single(OpFMul, half, Part(p, 0))), y = Single(OpFSub, half, Single(OpFMul, half, Part(p, 1))), maps2d = Load(m_mapsType, m_maps);
+		for (int i = 0; i < 16; i++)
+		{
+			Id u = Single(OpFAdd, x, Single(OpFMul, Part(under, 0), Float(i % 4 - 1.5f))), v = Single(OpFAdd, y, Single(OpFMul, Part(under, 0), Float(i / 4 - 1.5f)));
+			u = Single(OpFAdd, Part(tile, 0), Single(OpFMul, u, Part(tile, 2)));
+			v = Single(OpFAdd, Part(tile, 1), Single(OpFMul, v, Part(tile, 3)));
+			Id depth = Single(OpFAdd, Part(p, 2), Single(OpFMul, Part(under, 1), Float((i * 7 % 16 + 0.5f) / 16)));
+			Id lit = Value(OpImageSampleDrefExplicitLod, m_float, { maps2d, Value(OpCompositeConstruct, m_vector[2], { u, v }), depth, 2, Float(0) });
+			sum = sum ? Single(OpFAdd, sum, lit) : lit;
+		}
+		Id fade = Call(FClamp, m_float, { Single(OpFMul, Single(OpFSub, Float(0.99f), edge), Float(10)), Float(0), Float(1) });		// 0 outside of the map
+		Id taken = Single(OpFMul, Part(under, 2), Single(OpFSub, Float(1), Single(OpFMul, sum, Float(1 / 16.0f))));
+		return Single(OpFSub, Float(1), Single(OpFMul, taken, fade));
 	}
 	Id Sampler(int index, Id depth, Id &type)
 	{
@@ -434,11 +452,11 @@ struct Writer
 		Id share = Single(OpFAdd, Float(0.2f), Single(OpFMul, Float(0.8f), Mix(Smaller(still, moving), painted, far)));
 		m_sun = KeepAlpha(Math(OpFMul, light, Repeat(share)), constant);
 	}
-	// color * (1 + strength * now) / (1 + strength * before)
+	// color * (sky + strength * now) / (1 + strength * before)
 	void Relight(Id strength, Id now, Id before)
 	{
 		Id &color = Register(FILE_TEMP, 0), old = color;
-		Id up = Math(OpFAdd, m_one, Math(OpFMul, strength, Repeat(now))), down = Math(OpFAdd, m_one, Math(OpFMul, strength, Repeat(before)));
+		Id up = Math(OpFAdd, Repeat(ReadSky()), Math(OpFMul, strength, Repeat(now))), down = Math(OpFAdd, m_one, Math(OpFMul, strength, Repeat(before)));
 		color = KeepAlpha(Math(OpFDiv, Math(OpFMul, old, up), down), old);
 	}
 	void ShadeGround(Id coordinate)
