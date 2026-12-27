@@ -5,6 +5,8 @@
 
 class LuaState;
 class Resource;
+class Material;
+struct Vector4;
 struct WindowArea;
 
 enum GamepadSign { SIGN_NONE = -1, SIGN_A, SIGN_B, SIGN_X, SIGN_Y, SIGN_CROSS, SIGN_CIRCLE, SIGN_SQUARE, SIGN_TRIANGLE, NUM_SIGNS };
@@ -23,6 +25,11 @@ bool PortHasStartButton();
 void PortLoadSigns(LuaState &state);
 // Joysticks.cpp: what is on a button of the gamepad that was used last. SIGN_NONE: that was the keyboard, or the button has none of these signs
 GamepadSign GetGamepadSign(int button);
+
+// The same on the pages of a race such as the rules and the results, where the menu is gone. NULL: Enter
+void PortLoadRaceSigns();
+void PortFreeRaceSigns();
+Material *PortGetRaceSign(Vector4 &source);
 #endif
 
 #endif
