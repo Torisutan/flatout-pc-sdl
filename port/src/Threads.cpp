@@ -5,6 +5,7 @@
 #include <memory>
 #include <mutex>
 #include <thread>
+#include "RecursiveLock.h"
 #include "Handles.h"
 
 static thread_local DWORD s_error;
@@ -99,8 +100,8 @@ HANDLE CreateThread(SECURITY_ATTRIBUTES *, SIZE_T, LPTHREAD_START_ROUTINE functi
 }
 BOOL SetThreadPriority(HANDLE, int) { return TRUE; }
 
-void InitializeCriticalSection(CRITICAL_SECTION *section) { section->m_mutex = new std::recursive_mutex; }
-void DeleteCriticalSection(CRITICAL_SECTION *section) { delete (std::recursive_mutex *)section->m_mutex; section->m_mutex = NULL; }
-void EnterCriticalSection(CRITICAL_SECTION *section) { ((std::recursive_mutex *)section->m_mutex)->lock(); }
-void LeaveCriticalSection(CRITICAL_SECTION *section) { ((std::recursive_mutex *)section->m_mutex)->unlock(); }
+void InitializeCriticalSection(CRITICAL_SECTION *section) { section->m_mutex = new RecursiveLock; }
+void DeleteCriticalSection(CRITICAL_SECTION *section) { delete (RecursiveLock *)section->m_mutex; section->m_mutex = NULL; }
+void EnterCriticalSection(CRITICAL_SECTION *section) { ((RecursiveLock *)section->m_mutex)->lock(); }
+void LeaveCriticalSection(CRITICAL_SECTION *section) { ((RecursiveLock *)section->m_mutex)->unlock(); }
 }

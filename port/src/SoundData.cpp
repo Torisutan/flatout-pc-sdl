@@ -8,6 +8,7 @@
 #ifdef __PSP__
 #include <mutex>
 #include "tempfile.h"
+#include <pspintrman.h>
 #endif
 
 static unsigned int Read32(const unsigned char *data) { return data[0] | data[1] << 8 | data[2] << 16 | (unsigned int)data[3] << 24; }
@@ -177,6 +178,18 @@ public:
 	// NULL: it cannot be read. The number is where the source remembers the page
 	const unsigned char *Get(short &number, unsigned int place, unsigned int size)
 	{
+		// Only the mixer comes here, for every 64 samples of a sound, and most of the time the page is there. Without interrupts nobody can take it away now,
+		// which is much shorter than the lock
+		const unsigned int flags = sceKernelCpuSuspendIntr();
+		const unsigned char *memory = NULL;
+		if (number >= 0)
+		{
+			m_pages[number].m_time = ++m_time;
+			memory = m_pages[number].m_memory;
+		}
+		sceKernelCpuResumeIntr(flags);
+		if (memory)
+			return memory;
 		std::lock_guard<std::mutex> lock(m_mutex);
 		if (number < 0)
 		{
@@ -221,14 +234,21 @@ public:
 				if (oldest < 0 || m_pages[i].m_time < m_pages[oldest].m_time)
 					oldest = i;
 			}
-		if (count <= LEAST || m_time - m_pages[oldest].m_time < LEAST)
+		if (count <= LEAST)
 			return false;
+		const unsigned int flags = sceKernelCpuSuspendIntr();
+		unsigned char *memory = NULL;
 		Page &page = m_pages[oldest];
-		if (page.m_owner)
-			*page.m_owner = -1;
-		free(page.m_memory);
-		page = Page();
-		return true;
+		if (m_time - page.m_time >= LEAST)
+		{
+			if (page.m_owner)
+				*page.m_owner = -1;
+			memory = page.m_memory;
+			page = Page();
+		}
+		sceKernelCpuResumeIntr(flags);
+		free(memory);
+		return memory != NULL;
 	}
 	void Forget(short &number)
 	{

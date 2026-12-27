@@ -240,6 +240,7 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
   - [x] Pictures that fill the screen, such as the backgrounds of the menu, are no longer slanted: the chip only knows textures with powers of two
   - [x] The replay with the memory of a PSP-1000 in the emulator: a whole race and a minute of its replay, all 29924 steps equal to Linux
   - [x] Leaves and plants get to the chip on a shorter way. With the cutting above, a picture takes 25 to 29 instead of 27 to 33 ms in the emulator, and is the same to the pixel
+  - [x] Locks and random numbers no longer look for the running thread by its name: another 1.5 ms less for a picture in the emulator
   - [x] The simpler models of the cars are for 5 and 10 m now, with about 6400 and 2900 triangles instead of 12100. 13 percent fewer triangles in a picture
   - [x] Sounds are unpacked with a table, and what is known about a corner of a triangle is kept for the next ones: a tenth less time for the processor in the emulator
   - [ ] The second processor (Media Engine) for the sound mixer first, then perhaps for the preparation of a picture, with https://github.com/mcidclan/psp-media-engine-custom-core (MIT, its author has to be

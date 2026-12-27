@@ -7,6 +7,31 @@
 #include "Port.h"
 
 static __thread unsigned int s_random = 1;	// every thread has its own, like in the original
+#ifdef __PSP__
+#include <pspthreadman.h>
+// There a variable of a thread is looked for by the name of the thread, which takes longer than the rest of a random number or of a small request for
+// memory. The first thread, which makes nearly all of them, is known by its stack
+static unsigned int s_firstRandom = 1;
+static const char *s_firstStack;
+static size_t s_firstStackSize;
+__attribute__((constructor(101))) static void FindFirstStack()
+{
+	SceKernelThreadInfo info = {};
+	info.size = sizeof(info);
+	if (sceKernelReferThreadStatus(sceKernelGetThreadId(), &info) < 0)
+		return;
+	s_firstStack = (const char *)info.stack;
+	s_firstStackSize = info.stackSize;
+}
+static inline bool IsFirstThread()
+{
+	const char here = 0;
+	return (size_t)&here - (size_t)s_firstStack < s_firstStackSize;
+}
+static inline unsigned int &GetRandom() { return IsFirstThread() ? s_firstRandom : s_random; }
+#else
+static inline unsigned int &GetRandom() { return s_random; }
+#endif
 
 typedef std::basic_string<wchar_t, PortWideTraits> WideText;
 
@@ -18,6 +43,12 @@ static std::mutex &GetHeapLock() { static std::mutex *lock = new std::mutex; ret
 static std::mutex s_heapLock;			// needs no constructor, so it works before all global objects
 #endif
 static __thread int s_heapDepth;		// the functions of the heap call each other
+#ifdef __PSP__
+static int s_firstHeapDepth;
+static inline int &GetHeapDepth() { return IsFirstThread() ? s_firstHeapDepth : s_heapDepth; }
+#else
+static inline int &GetHeapDepth() { return s_heapDepth; }
+#endif
 
 extern "C"
 {
@@ -26,22 +57,23 @@ void *PortMalloc(size_t size) { return calloc(1, size); }
 
 void PortLockHeaps()
 {
-	if (s_heapDepth++ == 0)
+	if (GetHeapDepth()++ == 0)
 		s_heapLock.lock();
 }
 void PortUnlockHeaps()
 {
-	if (--s_heapDepth == 0)
+	if (--GetHeapDepth() == 0)
 		s_heapLock.unlock();
 }
 
 int PortRand()
 {
-	s_random = s_random * 0x343FD + 0x269EC3;
-	return (s_random >> 16) & 0x7FFF;
+	unsigned int &random = GetRandom();
+	random = random * 0x343FD + 0x269EC3;
+	return (random >> 16) & 0x7FFF;
 }
-void PortSrand(unsigned int seed) { s_random = seed; }
-unsigned int PortRandState() { return s_random; }
+void PortSrand(unsigned int seed) { GetRandom() = seed; }
+unsigned int PortRandState() { return GetRandom(); }
 
 char *_strlwr(char *text)
 {

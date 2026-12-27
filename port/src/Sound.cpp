@@ -11,6 +11,7 @@
 #include <vector>
 #include <FMOD.h>
 #include <windows.h>
+#include "RecursiveLock.h"
 #include "Port.h"
 #include "SoundData.h"
 
@@ -80,8 +81,8 @@ enum { NUM_CHANNELS = 64, INDEX_MASK = 0xFFF, USES_SHIFT = 12, MAX_USES = 0x7FFF
 
 struct Listener { Vector m_position, m_velocity, m_right; };
 
-static std::recursive_mutex s_mutex;	// the device asks for samples from a thread of its own
-#define LOCK() std::lock_guard<std::recursive_mutex> lock(s_mutex)
+static RecursiveLock s_mutex;	// the device asks for samples from a thread of its own
+#define LOCK() std::lock_guard<RecursiveLock> lock(s_mutex)
 static Channel s_channels[NUM_CHANNELS];
 static int s_nextChannel, s_masterVolume = 255, s_mixRate = 44100;
 static Listener s_listeners[MAX_LISTENERS] = { { {}, {}, { 1.0f, 0.0f, 0.0f } } };
