@@ -30,6 +30,7 @@ struct ShadowValues
 class CameraView;
 class SceneRenderer;
 bool PortHasDynamicShadows();
+extern bool g_drawsShadowMap;		// trees are then either near or far: half transparent, as between both, they would throw no shadow at all
 void PortDrawShadowMaps(SceneRenderer *renderer, const CameraView *view);	// between SaveRenderTarget and RestoreRenderTarget
 void PortSetShadows(ShadowReceiver receiver);								// for what is drawn next
 

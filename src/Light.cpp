@@ -10,6 +10,7 @@
 #include "Shader.h"
 #include "Tree.h"
 #include "VectorTools.h"
+#include "shadows.h"	// port
 
 enum
 {
@@ -127,6 +128,11 @@ void Tree::Draw(const CameraView *view, int a, DrawList *lists)
 			nearAlpha -= (unsigned int)(Rounded)((distance / factor - s_fadeStart[m_kind]) * s_fadeScale[m_kind]);
 			farAlpha -= nearAlpha;
 		}
+	}
+	if (g_drawsShadowMap)	// port
+	{
+		nearAlpha = nearAlpha >= 128 ? 255 : 0;
+		farAlpha = 255 - nearAlpha;
 	}
 	DrawEntry entry;
 	if (nearAlpha)

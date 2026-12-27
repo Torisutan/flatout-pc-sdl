@@ -86,7 +86,8 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
     - [x] The ground: takes the painted shadow out and the new one in, also where the sun gets to that was in the shade. How strong the sun is comes from the light map, for 64x64 places of it, because
           one value for a track made the shadows in a derby nearly black. Checked: 15 of 15 recordings equal; the simulation of a race, a derby and a stunt with pictures the same with it on and off;
           OpenGL 3.3 and 4.6 give the same picture. Menu, splitscreen and Vulkan keep the shadows of the original for now
-    - [ ] The floor of the forest gets more sun than in the painted shadows: find out whether leaves are missing in the maps
+    - [x] The floor of the forest got more sun than in the painted shadows: the branches of near trees were missing in the maps, and trees between near and far. Now as dark as painted (seen at two
+          places in the forest, new and painted sun beside each other as colours)
     - [ ] (written, not looked at closely) Buildings and everything with colours in its vertices: these have their shade in them already, without a part of its own for the sun. Only things that move may darken them
     - [ ] Cars and loose things: shadows of everything, instead of one value from `shadowmap_w2.dat` for the whole thing
     - [ ] The option, splitscreen, Vulkan, and how fast it is

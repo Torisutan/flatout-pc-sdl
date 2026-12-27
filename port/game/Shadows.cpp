@@ -68,8 +68,8 @@ void DrawStill(DrawLists *lists, const TrackObjects *objects)
 	if (!objects)
 		return;
 	lists->DrawWithMaterial(10, objects->m_trunkMaterials[0]);
-	lists->DrawWithMaterial(12, objects->m_branchMaterials[1]);
-	lists->DrawWithMaterial(11, objects->m_branchMaterials[0]);
+	lists->DrawTransparentWithMaterial(objects->m_branchMaterials[1], 12);
+	lists->DrawTransparentWithMaterial(objects->m_branchMaterials[0], 11);
 	lists->DrawFarTrees(16, objects->m_farTreeMaterials[1]);
 	lists->DrawFarTrees(15, objects->m_farTreeMaterials[0]);
 	lists->DrawLeaves(14, objects->m_leafMaterials[1]);
@@ -202,6 +202,8 @@ void FindSun(const DrawList &ground)
 
 }
 
+bool g_drawsShadowMap;
+
 bool PortHasDynamicShadows()
 {
 	return g_direct3DDevice->HasShadowMaps() && GetPortOption(OPTION_DYNAMIC) > 0.0f;
@@ -231,11 +233,12 @@ void PortDrawShadowMaps(SceneRenderer *renderer, const CameraView *view)
 		if (g_race->GetPlayer(i)->m_car)
 			g_race->GetPlayer(i)->m_car->SetViewMode(1);		// also when the camera is in it
 	}
+	g_drawsShadowMap = true;
 	for (int map = 0; map < NUM_SHADOW_MAPS; map++)
 	{
 		SetLightView(light, sun, view, HALF_SIZES[map]);
 		if (FAILED(g_direct3DDevice->BeginShadowMap(map, MAP_SIZE)))
-			return;
+			break;
 		device->ResetWorldMatrix();
 		device->SetCameraMatrix(light.m_worldMatrix);
 		device->SetProjection(light.m_volume);
@@ -264,6 +267,7 @@ void PortDrawShadowMaps(SceneRenderer *renderer, const CameraView *view)
 		product.m[3][2] -= (0.03f + HALF_SIZES[map] * 2.0f / MAP_SIZE) / (ABOVE + BELOW);		// a little nearer to the light, against spots on lit faces
 		memcpy(s_values.m_toLight[map], product.m, sizeof(product.m));
 	}
+	g_drawsShadowMap = false;
 	g_direct3DDevice->EndShadowMaps();
 	renderer->m_drawLists->Clear();
 	memcpy(s_values.m_camera, view->m_worldMatrix.m, sizeof(s_values.m_camera));
