@@ -16,6 +16,7 @@
 #include "Setup.h"
 #include "VectorTools.h"
 #include <malloc.h>
+#include "pieces.h"	// port
 
 const char *g_effectParameterFile = "data/particle/effectparams.txt";
 ConfigRegistry *g_effectParameters;
@@ -1824,6 +1825,7 @@ void ParticleRenderer::Update(int timeStep)
 		m_numSteps++;
 		for (ParticleSystem **system = m_unk4.Begin(); system != m_unk4.End(); system++)
 			(*system)->Update(0.04f);
+		PortMovePieces(0.04f);	// port
 	}
 	m_unk20 = (40 - m_timeLeft) * 0.001f;
 	m_unk24 = m_unk20 * 25.0f;
@@ -1954,6 +1956,7 @@ void ParticleRenderer::Draw(const CameraView *view, Material *material, float ne
 	material->m_unk14 = 1;
 	g_displayAdapter->ResetWorldMatrix();
 	DrawGlass(view);
+	PortDrawPieces(view, m_unk24);	// port
 	DrawSprites(view);
 	g_particleDrawCall.m_vertexBuffer = g_displayAdapter->GetDynamicVertexBuffer(g_particleDrawCall.m_format, g_particleDrawCall.m_vertexSize);
 	g_particleDrawCall.m_indexBuffer = g_displayAdapter->GetQuadIndices();
@@ -2720,6 +2723,7 @@ void DirtParticleSystem::AddFromWheel(Car *car, int type, CarWheel *wheel)
 	const ParticleType &dirt = g_dirtTypes[type];
 	if (!EmitWheelParticle(dirt, m_unk44, wheel, car, false, &position, &velocity))
 		return;
+	PortThrowGravel(position, velocity, m_color);	// port
 	SmokeParticle particle;
 	particle.m_time = g_particleRenderer.m_unk20;
 	float factor = GetRandomFloat();

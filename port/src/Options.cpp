@@ -20,6 +20,7 @@ const PortOption g_portOptions[NUM_PORT_OPTIONS] =
 	{ "vsync", "Vertical sync", 1, 1, { { 1, "On" }, { 0, "Off" } } },
 	{ "renderer", "Renderer", 0, 0, { { 0, "Automatic" }, { 3.3f, "OpenGL 3.3" }, { 1, "Vulkan" } } },
 	{ "scale", "Supersampling", 1, 1, { { 1, "Off" }, { 2, "2x2" } } },
+	{ "pieces", "Flying pieces", 0, 2400, { { 0, "Off" }, { 600, "Some" }, { 2400, "Many" } } },
 };
 // English, French, German, Italian, Spanish, Czech, Polish and Hungarian. The font of the dialog has the letters of western Europe, others are without their accents
 static const char *const s_texts[][8] =
@@ -41,6 +42,9 @@ static const char *const s_texts[][8] =
 	{ "As the screen", "Comme l'écran", "Wie der Bildschirm", "Come lo schermo", "Como la pantalla", "Podle obrazovky", "Jak ekran", "Mint a képernyo" },
 	{ "Automatic", "Automatique", "Automatisch", "Automatico", "Automático", "Automaticky", "Automatyczny", "Automatikus" },
 	{ "Renderer", "Moteur graphique", "Renderer", "Motore grafico", "Motor gráfico", "Vykreslování", "Renderowanie", "Megjelenítés" },
+	{ "Flying pieces", "Débris volants", "Fliegende Teile", "Detriti volanti", "Restos voladores", "Létající úlomky", "Latajace odlamki", "Repülo törmelék" },
+	{ "Some", "Quelques-uns", "Einige", "Alcuni", "Algunos", "Nekteré", "Kilka", "Kevés" },
+	{ "Many", "Beaucoup", "Viele", "Molti", "Muchos", "Mnoho", "Duzo", "Sok" },
 	{ "No limit", "Sans limite", "Unbegrenzt", "Senza limite", "Sin límite", "Bez omezení", "Bez limitu", "Korlátlan" },
 };
 const char *TranslateOption(const char *text, int language)

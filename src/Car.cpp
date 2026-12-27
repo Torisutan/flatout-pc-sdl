@@ -27,6 +27,7 @@
 #include "Scoring.h"
 #include "Texture.h"
 #include "VectorTools.h"
+#include "pieces.h"	// port
 
 // FUNCTION: FLATOUT 0x00413260
 // name: inferred - speed of the place of the driver from the turning of the car, 0x4133b0 compares it with the one after the movement.
@@ -509,6 +510,7 @@ int Car::BreakWindow(int index, int playSound)
 			AddSpecialSound(0, &m_body, -1.0f);
 		broken = 1;
 		m_debris->AddGlass(index, this);
+		PortThrowGlass(this, index);	// port
 	}
 	return broken;
 }
@@ -1233,6 +1235,8 @@ void Car::Unk42efe0()
 	}
 	if (strongest)
 		m_debris->AddImpact(this, *strongest);
+	if (strongest)	// port
+		PortThrowPieces(this, *strongest);
 	if (strongestWater)
 		m_unk1D34->AddSplash(this, 0, *strongestWater);
 }
