@@ -22,6 +22,7 @@
 #include "Sound.h"
 #include "Texture.h"
 #include "VectorMath.h"
+#include "options.h"	// port
 
 int g_languages[MAX_LANGUAGES];
 int g_languageIds[MAX_LANGUAGES];
@@ -551,6 +552,27 @@ void SetDefaultConfig(RenderDevice *adapter)
 		__assume(0);	// evidence: 0x4383ba jumps through the table without a range check
 	}
 	ChooseDisplayMode(&g_deviceConfig.m_width, &g_deviceConfig.m_height);
+	// port: the best that there is, as the classes above are for the cards of 2004
+	int width, height;
+	if (PortWantsBestPicture() && PortGetDesktopSize(&width, &height))
+	{
+		for (unsigned int i = 0; i < adapter->m_modes.GetCount(); i++)
+		{
+			const DisplayMode *mode = adapter->m_modes[i];
+			if (mode->m_width != width || mode->m_height != height || mode->m_colorDepth != 32)
+				continue;
+			g_deviceConfig.m_width = width;
+			g_deviceConfig.m_height = height;
+			g_deviceConfig.m_colorDepth = 32;
+			for (int samples = 2; samples <= 16; samples++)
+			{
+				if (mode->m_multisampleTypes & (1 << samples))
+					g_deviceConfig.m_multisample = samples;
+			}
+			break;
+		}
+		g_deviceConfig.m_anisotropy = caps.m_maxAnisotropy;
+	}
 	g_deviceConfig.m_unk90 = 2;
 	g_settings.Save("SaveGame/options.cfg");
 }

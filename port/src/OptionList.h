@@ -13,7 +13,8 @@ struct PortOption
 {
 	const char *m_name;		// in the file, and in capitals behind FLATOUT_ in the environment
 	const char *m_label;
-	float m_standard;
+	float m_standard;		// that of the original, also for a replay
+	float m_best;			// where nothing was chosen yet
 	std::vector<PortChoice> m_choices;	// a file may have other values
 };
 extern const PortOption g_portOptions[];

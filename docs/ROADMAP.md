@@ -62,7 +62,17 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
   - [x] Textures of the player in place of those of the game, from the folder `Textures` (see PLAYERS.md). With all 404 textures of a race replaced by copies of themselves the pictures are the same to
         the last bit. Larger ones, without compression and with one level only, seen with OpenGL and Vulkan, broken files are left out with a message. The recordings are the same with them.
         Not with them: the loading screens and backgrounds of the menu, which are cut into tiles, the sky as a cube, and formats newer than DXT5
+  - [x] The best settings where nothing was chosen yet, at the wish of the owner: size of the desktop, 8 samples, filtering of 16, distance 4x, shadows of 1024. Not on Linux on ARM, and a recording
+        keeps those of the original. A race at 2560x1440 with a Radeon RX 9060 XT: 144 pictures a second on a screen of 144 Hz, 3.2 instead of 1.6 ms of work for a picture (one race each)
   - [ ] Larger models. Their shapes are also used for collisions, so only those that are just seen could be replaced. Waits for somebody who has such models
+- **New graphics**, which the original does not have. Each one a choice of its own, none may touch the simulation, first in OpenGL and then in Vulkan
+  - [ ] Smooth edges of leaves, fences and grass (alpha to coverage), which the antialiasing leaves out now
+  - [ ] Drawing larger than the screen and scaling down, for cards with time to spare
+  - [ ] Shadows of trees, buildings and things on the track that move with the light of the level. In the original only cars have such, the others are painted into the track
+  - [ ] Darker corners and contacts with the ground (ambient occlusion)
+  - [ ] Reflections of the surroundings on the cars, instead of a fixed picture
+  - [ ] Bright light that glows, with more range than 8 bits a colour
+  - [ ] Smoke and dust without hard edges where they touch the ground
 - **OpenGL 4.6**
   - [x] Used by itself where it is there, or off with the option "Renderer": the constants of all draws in memory that stays mapped, and draws between which only constants change in one call.
         220 to 670 calls instead of 850 to 2470 in a picture, a tenth fewer instructions of the processor. Checked on a Radeon only: 13 pictures of 6 tracks differ from those of 3.3
@@ -91,6 +101,7 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
 - **macOS**
   - [x] Builds on macOS 26 with an Apple chip, starts and says that the game is missing (GitHub's machine)
   - [x] What could make the simulation different: 15 of 15 recordings equal with clang and libc++ on Linux, sorting as in the original instead of that of the system
+  - [x] The math functions of macOS give the same results as those of Linux, Wine and the Raspberry Pi: 21 million values, rounded as the game does it (`tools/trace/math.cpp`)
   - [ ] The 15 recordings on a Mac, then a window, sound and a gamepad. Needs a Mac with the files of the game
   - [ ] A package. Without a paid signature of Apple, macOS warns when it is opened
 - **Other systems**: more ARM machines, then consoles such as Wii and PSP, which need other renderers and, for the Wii, the other byte order

@@ -13,6 +13,8 @@ enum
 	NUM_PORT_OPTIONS
 };
 float GetPortOption(int option);
+bool PortWantsBestPicture();	// whether settings that were never chosen are the best ones. Not in a replay and not on small ARM boards such as the Raspberry Pi
+bool PortGetDesktopSize(int *width, int *height);
 
 // The menu goes in steps of 10 ms and shows a picture after each. For a faster screen it also shows some without a step in between.
 bool PortHasFastMenu();			// whether the screen is that fast or the player limits the pictures, then PortIsMenuPictureDue says when the next one is begun

@@ -31,9 +31,24 @@ With [RecompLauncher](https://recomplauncher.com) choose the folder of the game 
 | F12 | saves a picture, in a race |
 | Arrows, space, Ctrl | drive, handbrake, nitro. The rest and gamepads can be set in the options |
 
+## Gamepad
+
+The same for every gamepad and for both players in splitscreen, by the names on an Xbox gamepad. On others it is the button in the same place. The options can change it.
+
+| | |
+|---|---|
+| Right and left trigger | accelerate, brake |
+| Left stick | steer |
+| A, B | handbrake, nitro |
+| X, Y | look back, camera |
+| Right and left shoulder | gear up, gear down |
+| Back, Start | back to the track, pause |
+| Cross | menus |
+
 ## Picture
 
-Start with `-setup` and choose "Picture". The value of the original is always among the choices.
+The first start chooses the best: the size of the desktop, all antialiasing and filtering, the longest draw distance and the sharpest shadows. On a Raspberry Pi and other small ARM boards it is the
+picture of the original. If it is too slow, start with `-setup`: a smaller size and less antialiasing help first, then the choices under "Picture". The value of the original is always among them.
 
 | | |
 | --- | --- |
