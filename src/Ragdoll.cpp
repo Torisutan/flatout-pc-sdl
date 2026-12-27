@@ -11,6 +11,7 @@
 #include "Ragdoll.h"
 #include "RenderDevice.h"
 #include "Texture.h"
+#include "Smooth.h"	// port
 
 SkinModelCache g_skinModelCache;
 PooledList<RagdollTemplate *> g_ragdollTemplates(16, 0);
@@ -471,6 +472,7 @@ void Ragdoll::SetSimulated(int isSimulated)
 	ActiveNodes &nodes = g_scene->m_nodes;
 	if (isSimulated)
 	{
+		SmoothNodeJumps(m_node);	// port: from the seat into another pose
 		int count = m_template->m_numBodies;
 		for (int i = 0; i < count; i++)
 		{

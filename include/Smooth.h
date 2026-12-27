@@ -12,6 +12,8 @@ void StartSmoothing();
 void StopSmoothing();
 void SmoothNodeMoved(SceneNode *node);
 void SmoothNodeGone(SceneNode *node);
+void SmoothNodeJumps(SceneNode *node);				// it is put somewhere else in this step, without a way there
+void SmoothViewJumps(const CameraView *view);		// the same for a cut to another camera
 // After an update of the race: remembers where everything is and was before. Time that has passed, and how much of it in the race
 void SmoothStep(CameraView **views, int numViews, unsigned int duration, unsigned int raceTime);
 // The picture shows the moment one step ago: this part of a step has passed since the last one. Without it the picture shows the last step

@@ -12,6 +12,7 @@
 #include "SoundMath.h"
 #include "TrackCollision.h"
 #include "VectorTools.h"
+#include "Smooth.h"	// port
 
 Heap g_cameraHeap(0x8000, 0x400);
 unsigned int g_cameraMemory;
@@ -161,6 +162,7 @@ void Camera::Reset(CameraView *view, const Matrix *carMatrix, const Matrix *targ
 		m_tracker->Reset(view, carMatrix, targetMatrix);
 	m_numUpdates = 0;
 	view->m_velocity = Vector3(0.0f, 0.0f, 0.0f);
+	SmoothViewJumps(view);	// port
 }
 
 // FUNCTION: FLATOUT 0x0047f390
