@@ -13,7 +13,7 @@
 
 namespace
 {
-enum { LANGUAGE = 1011, MORE = 3000, BACK, FIRST_OPTION = 3100, FIRST_OPTION_LABEL = 3200 };
+enum { LANGUAGE = 1011, PICTURE = 3000, EFFECTS, BACK, FIRST_OPTION = 3100, FIRST_OPTION_LABEL = 3200 };
 enum Kind { TITLE, CHOICE, SLIDER, CHECK, BUTTON };
 
 struct Row
@@ -29,19 +29,19 @@ const std::vector<Row> s_settings =
 	{ LANGUAGE, 1037, CHOICE, 74 },
 	{ 0, 1113, TITLE, 108 }, { 1001, 1115, CHOICE, 134 }, { 1013, 1027, CHOICE, 160 }, { 1085, 1116, SLIDER, 186 }, { 1003, 1003, CHECK, 212 },
 	{ 0, 1118, TITLE, 250 }, { 1010, 1121, CHOICE, 276 }, { 1101, 1120, CHOICE, 302 }, { 1028, 1033, CHOICE, 328 },
-	{ MORE, MORE, BUTTON, 362 }, { 1, 1, BUTTON, 396 }, { 2, 2, BUTTON, 424 }
+	{ PICTURE, PICTURE, BUTTON, 356 }, { EFFECTS, EFFECTS, BUTTON, 380 }, { 1, 1, BUTTON, 414 }, { 2, 2, BUTTON, 440 }
 };
-// The second page has the options of the port, which the game does not know
-std::vector<Row> MakePortRows()
+// Two more pages have the options of the port, which the game does not know. The effects begin with OPTION_PIECES
+std::vector<Row> MakePortRows(int title, int begin, int end)
 {
-	std::vector<Row> rows = { { 0, MORE, TITLE, 74 } };
-	const int first = 96, step = std::min(21, 340 / NUM_PORT_OPTIONS);
-	for (int i = 0; i < NUM_PORT_OPTIONS; i++)
-		rows.push_back({ FIRST_OPTION + i, FIRST_OPTION_LABEL + i, CHOICE, first + i * step });
-	rows.push_back({ BACK, BACK, BUTTON, first + NUM_PORT_OPTIONS * step + 3 });
+	std::vector<Row> rows = { { 0, title, TITLE, 74 } };
+	const int first = 100, step = std::min(24, 336 / (end - begin));
+	for (int i = begin; i < end; i++)
+		rows.push_back({ FIRST_OPTION + i, FIRST_OPTION_LABEL + i, CHOICE, first + (i - begin) * step });
+	rows.push_back({ BACK, BACK, BUTTON, first + (end - begin) * step + 8 });
 	return rows;
 }
-const std::vector<Row> s_portSettings = MakePortRows();
+const std::vector<Row> s_picture = MakePortRows(PICTURE, 0, OPTION_PIECES), s_effects = MakePortRows(EFFECTS, OPTION_PIECES, NUM_PORT_OPTIONS);
 const int ROW_HEIGHT = 24, WIDTH = 640, HEIGHT = 480, LEFT = 40, VALUE = 300, RIGHT = WIDTH - 40;
 
 struct Entry
@@ -88,6 +88,13 @@ struct Dialog : HWND__
 		const Row &entry = (*m_rows)[row];
 		return entry.m_kind != TITLE && (entry.m_kind != CHOICE || GetItem(entry.m_id).m_entries.size() > 1);
 	}
+	// Where the row is, for the bar and the mouse. The rows may be closer than their usual height
+	void GetPlace(int row, int &y, int &height)
+	{
+		const std::vector<Row> &rows = *m_rows;
+		height = row + 1 < (int)rows.size() ? std::clamp(rows[row + 1].m_y - rows[row].m_y, 10, ROW_HEIGHT) : ROW_HEIGHT;
+		y = rows[row].m_y + (ROW_HEIGHT - height) / 2;
+	}
 	void Move(int step)
 	{
 		do
@@ -103,8 +110,8 @@ struct Dialog : HWND__
 	}
 	void Cancel()
 	{
-		if (m_rows == &s_portSettings)
-			Show(s_settings, MORE);
+		if (m_rows != &s_settings)
+			Show(s_settings, m_rows == &s_effects ? EFFECTS : PICTURE);
 		else
 			Send(WM_COMMAND, IDCANCEL, 0);
 	}
@@ -112,7 +119,8 @@ struct Dialog : HWND__
 	{
 		Item &languages = GetItem(LANGUAGE);
 		int language = languages.m_selected >= 0 ? (int)languages.m_entries[languages.m_selected].m_data : 0;
-		GetItem(MORE).m_text = TranslateOption("Picture", language);
+		GetItem(PICTURE).m_text = TranslateOption("Picture", language);
+		GetItem(EFFECTS).m_text = TranslateOption("Effects", language);
 		GetItem(BACK).m_text = TranslateOption("Back", language);
 		for (int i = 0; i < NUM_PORT_OPTIONS; i++)
 		{
@@ -151,7 +159,7 @@ struct Dialog : HWND__
 		{
 			int count = (int)item.m_entries.size();
 			item.m_selected = (std::max(item.m_selected, 0) + step + count) % count;
-			if (item.m_id < MORE)
+			if (item.m_id < PICTURE)
 				Send(WM_COMMAND, MAKELONG(item.m_id, CBN_SELENDOK), (LPARAM)(HWND)&item);
 			if (item.m_id == LANGUAGE)
 				FillOptions();
@@ -167,10 +175,12 @@ struct Dialog : HWND__
 	void Press()
 	{
 		const Row &row = (*m_rows)[m_row];
-		if (row.m_id == MORE)
-			Show(s_portSettings, FIRST_OPTION);
+		if (row.m_id == PICTURE)
+			Show(s_picture, FIRST_OPTION);
+		else if (row.m_id == EFFECTS)
+			Show(s_effects, FIRST_OPTION + OPTION_PIECES);
 		else if (row.m_id == BACK)
-			Show(s_settings, MORE);
+			Cancel();
 		else if (row.m_kind == BUTTON)
 			Send(WM_COMMAND, row.m_id, 0);
 		else
@@ -302,8 +312,10 @@ void Draw(Painter &painter, Dialog &dialog)
 		}
 		if (active)
 		{
-			const int height = i + 1 < (int)dialog.m_rows->size() ? std::clamp((*dialog.m_rows)[i + 1].m_y - row.m_y, 10, ROW_HEIGHT) : ROW_HEIGHT;		// rows may be closer
-			painter.Fill(LEFT - 10, row.m_y + (ROW_HEIGHT - height) / 2, WIDTH - 2 * LEFT + 20, height, BAR);
+			int top, height;
+			dialog.GetPlace(i, top, height);
+			painter.Fill(LEFT - 10, top, WIDTH - 2 * LEFT + 20, height, BAR);
+
 		}
 		Uint32 color = active ? BRIGHT : dialog.IsUsable(i) ? NORMAL : DIM;
 		if (row.m_kind == BUTTON)
@@ -378,7 +390,9 @@ void Handle(Dialog &dialog, const SDL_Event &event)
 		}
 		for (int i = 0; i < (int)dialog.m_rows->size(); i++)
 		{
-			if (y < (*dialog.m_rows)[i].m_y || y >= (*dialog.m_rows)[i].m_y + ROW_HEIGHT || !dialog.IsUsable(i))
+			int top, height;
+			dialog.GetPlace(i, top, height);
+			if (y < top || y >= top + height || !dialog.IsUsable(i))
 				continue;
 			dialog.m_row = i;
 			if (pressed && ((*dialog.m_rows)[i].m_kind == BUTTON || (*dialog.m_rows)[i].m_kind == CHECK))

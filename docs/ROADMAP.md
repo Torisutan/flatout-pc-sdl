@@ -59,7 +59,7 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
         between the steps, the pictures with 1 are the same as before, and the sanitizers find nothing with 4. Lists of a fixed size that the original does not check grow now
   - [x] A choice in the settings
 - **More graphics options**
-  - [x] `flatout-sdl -setup` has a page "Picture": draw distance, car shadows (off, as in the original, two and four times as sharp), motion, pictures per second (30 to 240, as the screen, no limit)
+  - [x] `flatout-sdl -setup` has a page "Picture" (and since 2026-12-28 a page "Effects" for the other options below): draw distance, car shadows (off, as in the original, two and four times as sharp), motion, pictures per second (30 to 240, as the screen, no limit)
         and vertical sync. They are in `Savegame/port.cfg`. Operated in a virtual screen; 30, 60 and 550 pictures per second measured; the recordings are the same.
         All usual sizes and that of the desktop were there already. Reflections are fixed pictures in the original, there is nothing to choose
   - [x] The page in the languages of the game. Only Russian is in English, as the font of the dialog has no Russian letters

@@ -11,7 +11,7 @@ enum
 	OPTION_VSYNC,
 	OPTION_RENDERER,	// 1 is Vulkan, all others OpenGL. 3.3 does not use what OpenGL 4.6 has, 0 and 4.6 do when it is there
 	OPTION_SCALE,		// 2: the picture is drawn with twice the width and height and scaled down, 1 as in the original, less: the race is drawn smaller and made larger over time (temporal.h)
-	OPTION_PIECES,		// most new pieces at once (pieces.h). 0: none, and the particles of the game move as in the original
+	OPTION_PIECES,		// the first on the page "Effects" of the settings, those before are on "Picture" (Dialog.cpp). Most new pieces at once (pieces.h). 0: none, and the particles of the game move as in the original
 	OPTION_DYNAMIC,		// 1: shadows of everything on everything (shadows.h), 0: a picture for each car as in the original
 	OPTION_REFLECTIONS,	// 1: cars reflect what is around them (reflections.h), 0: a picture of a landscape as in the original
 	OPTION_OCCLUSION,	// 1: corners and places where things touch are darker (occlusion.h)

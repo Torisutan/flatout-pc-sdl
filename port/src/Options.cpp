@@ -36,6 +36,7 @@ const PortOption g_portOptions[NUM_PORT_OPTIONS] =
 static const char *const s_texts[][8] =
 {
 	{ "Picture", "Image", "Bild", "Immagine", "Imagen", "Obraz", "Obraz", "Kép" },
+	{ "Effects", "Effets", "Effekte", "Effetti", "Efectos", "Efekty", "Efekty", "Effektek" },
 	{ "Back", "Retour", "Zurück", "Indietro", "Volver", "Zpet", "Wstecz", "Vissza" },
 	{ "Draw distance", "Distance de vue", "Sichtweite", "Distanza visiva", "Distancia de visión", "Dohlednost", "Zasieg widzenia", "Látótávolság" },
 	{ "Car shadows", "Ombres des voitures", "Schatten der Autos", "Ombre delle auto", "Sombras de los coches", "Stíny aut", "Cienie aut", "Autók árnyéka" },

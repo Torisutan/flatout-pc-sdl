@@ -50,7 +50,7 @@ The same for every gamepad and for all players in splitscreen, by the names on a
 ## Picture
 
 The first start chooses the best but for the drawn size of 2x2: the size of the desktop, all antialiasing and filtering, the longest draw distance and shadows of everything. On a Raspberry Pi and other small ARM boards it is the
-picture of the original. If it is too slow, start with `-setup`: a smaller size and less antialiasing help first, then the choices under "Picture". The value of the original is always among them.
+picture of the original. If it is too slow, start with `-setup`: a smaller size and less antialiasing help first, then the choices under "Picture" (down to "Drawn size" in the table) and "Effects" (from "Flying pieces"). The value of the original is always among them.
 
 | | |
 | --- | --- |
