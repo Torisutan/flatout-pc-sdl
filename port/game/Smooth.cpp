@@ -93,9 +93,24 @@ void Interpolate(Matrix &result, const Matrix &before, const Matrix &now, float 
 			turn[i][j] = before.m[0][i] * now.m[0][j] + before.m[1][i] * now.m[1][j] + before.m[2][i] * now.m[2][j];
 	}
 	float cosine = (turn[0][0] + turn[1][1] + turn[2][2] - 1.0f) * 0.5f;
-	if (cosine > 0.9998f || cosine < -0.99f)	// one degree, there a straight line is as good; half a turn has no direction
+	if (cosine > 0.9998f)	// one degree, there a straight line is as good
 		return;
+	if (cosine < -1.0f)
+		cosine = -1.0f;
 	float axis[3] = { turn[1][2] - turn[2][1], turn[2][0] - turn[0][2], turn[0][1] - turn[1][0] };
+	if (cosine < -0.9f)
+	{
+		// Close to half a turn, as wheels do it between two pictures, these differences vanish. The sums still hold the axis, the differences only its sign
+		int k = turn[0][0] > turn[1][1] ? 0 : 1;
+		if (turn[2][2] > turn[k][k])
+			k = 2;
+		float sums[3];
+		for (int j = 0; j < 3; j++)
+			sums[j] = (turn[k][j] + turn[j][k]) * 0.5f - (j == k ? cosine : 0.0f);
+		float sign = Dot(sums, axis) < 0.0f ? -1.0f : 1.0f;
+		for (int j = 0; j < 3; j++)
+			axis[j] = sums[j] * sign;
+	}
 	float length = sqrtf(Dot(axis, axis));
 	if (length < 1e-6f)
 		return;

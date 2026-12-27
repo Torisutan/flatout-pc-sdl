@@ -70,9 +70,8 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
         keeps those of the original. A race at 2560x1440 with a Radeon RX 9060 XT: 144 pictures a second on a screen of 144 Hz, 3.2 instead of 1.6 ms of work for a picture (one race each)
   - [ ] Larger models. Their shapes are also used for collisions, so only those that are just seen could be replaced. Waits for somebody who has such models
 - **Backlog of bugs**
-  - [ ] Tires look as if they were missing with all options on: the yellow car on the right of `docs/pictures/forest-port.jpg` (track 1, car 0, 40 ms a picture, picture 200, 1920x1080). Enlarged they are
-        there, but almost black in the dynamic shadows and hard to tell from the wheel arch and the ground, and the car seems to float. To check: how much light is left in the shadow for tires,
-        darker corners on top of it, and the shadow where the tire touches the ground. Compare with the settings of the original. Afterwards take the picture again
+  - [x] Tires went flat for single pictures: the smoothing between two steps drew a wheel that turned by nearly half a turn between them on a straight line, where opposite directions cancel each other out.
+        The axis of such a turn now comes from the part of the rotation that does not vanish. Checked with 2 million rotations and against pictures of the original
 - **New graphics**, which the original does not have. Each one a choice of its own, none may touch the simulation, first in OpenGL and then in Vulkan
   - [x] Not built: smooth edges of leaves, fences and grass by the samples of the antialiasing. The game draws them twice, the solid part with a hard edge and the soft one over it, so they are smooth
         already. Tried with 8 samples: 0.4 to 1.6 % of the pixels change, and are 2 to 6 % closer to a picture of twice the size (four pictures of two tracks)
