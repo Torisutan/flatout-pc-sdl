@@ -62,12 +62,13 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
   - [x] Textures of the player in place of those of the game, from the folder `Textures` (see PLAYERS.md). With all 404 textures of a race replaced by copies of themselves the pictures are the same to
         the last bit. Larger ones, without compression and with one level only, seen with OpenGL and Vulkan, broken files are left out with a message. The recordings are the same with them.
         Not with them: the loading screens and backgrounds of the menu, which are cut into tiles, the sky as a cube, and formats newer than DXT5
-  - [ ] Larger models. Their shapes are also used for collisions, so only those that are just seen could be replaced
+  - [ ] Larger models. Their shapes are also used for collisions, so only those that are just seen could be replaced. Waits for somebody who has such models
 - **OpenGL 4.6**
   - [x] Used by itself where it is there, or off with the option "Renderer": the constants of all draws in memory that stays mapped, and draws between which only constants change in one call.
         220 to 670 calls instead of 850 to 2470 in a picture, a tenth fewer instructions of the processor. Checked on a Radeon only: 13 pictures of 6 tracks differ from those of 3.3
         by one level in at most 12 pixels, no errors of OpenGL, nothing from ASan and UBSan. Not checked with the drivers of NVIDIA, Intel and Windows
-  - [ ] Textures without binding, and the layouts of the vertices read by the shader: 100 to 400 changes of them in a picture still end a bundle
+  - [x] Not built: textures without binding, and the layouts of the vertices read by the shader, though 100 to 400 changes of them in a picture still end a bundle. A picture is about 1 ms of work for the
+        processor (race at 1280x720 with a Radeon RX 9060 XT: 1.03 ms with 4.6, 1.08 ms with 3.3, two races each), so nobody would notice
   - [x] Crash when the X server is killed under the running game (`free(): corrupted unsorted chunks`, in 3 of about 20 races). It was not Mesa but our mixer: Xlib ends the program from inside, and the
         thread of the sound card went on mixing into channels that were already freed. Forced with a delayed end and ASan: 4 of 4 races before, none of 10 with the mixer silenced first
   (indirect), textures without binding, shaders compiled to SPIR-V. Chosen by itself where the driver has it. The present one stays for others, such as the Raspberry Pi 4 with OpenGL 3.1
