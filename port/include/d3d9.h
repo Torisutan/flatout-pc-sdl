@@ -351,6 +351,7 @@ struct IDirect3DCubeTexture9 : IDirect3DBaseTexture9
 };
 
 struct ShadowValues;
+struct OcclusionValues;
 struct IDirect3DDevice9 : IUnknown
 {
 	virtual HRESULT TestCooperativeLevel() = 0;
@@ -403,6 +404,10 @@ struct IDirect3DDevice9 : IUnknown
 	virtual void EndShadowMaps() {}
 	virtual void SetShadowValues(const ShadowValues &) {}
 	virtual void SetSunMap(const float *) {}
+	// See occlusion.h. What is drawn between the first two goes into a depth as large as the screen. The last one darkens the viewport with it
+	virtual bool BeginDepthMap() { return false; }
+	virtual void EndDepthMap() {}
+	virtual void DrawOcclusion(const OcclusionValues &) {}
 	virtual void MakeSmallerLevels(IDirect3DBaseTexture9 *) {}		// from the largest one, after something was drawn into it
 	virtual HRESULT GetSamplerState(DWORD sampler, D3DSAMPLERSTATETYPE type, DWORD *value) = 0;
 	virtual HRESULT SetVertexShaderConstantF(UINT start, const float *data, UINT count) = 0;

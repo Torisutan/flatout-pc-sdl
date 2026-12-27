@@ -117,12 +117,16 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
     - [x] On by default, at the wish of the owner for the best picture: 431 instead of 969 pictures a second at 1280x720 on a fast PC (one race each). Not on a Raspberry Pi 4, where OpenGL falls from
           42 to 15 at 640x480 and from 35 to 7 at 1280x720. The row in `flatout-sdl -setup` seen and saved
     - [x] Vulkan on the Raspberry Pi 4 could not draw them, as it has pictures of up to 4096x4096 only. The maps are smaller there now: 14.5 instead of 60 pictures a second at 640x480, 8 at 1280x720
-  - [ ] Darker corners and contacts with the ground (ambient occlusion)
+  - [x] Darker corners and contacts with the ground (ambient occlusion; "Darker corners", on by default but on small ARM boards). The solid things are drawn a second time, only their depth, because the GPU
+        interface of SDL cannot read a depth with antialiasing. From that a picture of half the size with 12 points around each pixel, mixed again along the surfaces. One text for both renderers
+        (`port/src/occlusion.glsl`, `tools/shaders.sh`). Checked: the darkening alone looked at in a race, on a race track, in a derby and in splitscreen; OpenGL and Vulkan the same but for single
+        pixels, also with supersampling; 15 of 15 recordings equal, the simulation the same with it on and off; ASan and UBSan clean with both; Windows build 15 of 15 under
+        Wine. Speed on a PC at 1280x720 with shadows and reflections: 473 pictures a second without, 422 with (one race each)
   - [x] Reflections of the surroundings on the cars, instead of a fixed picture ("Reflections", on by default but on small ARM boards). The original has the same picture of a landscape all over a track, in
         the forest one of a desert. Now a cube of 256x256 is drawn around the car of each player, two of its six sides for a picture, with the other cars, without particles and with the painted shadows.
         The shaders of the original stay, with the highlight of the sun in the alpha of the cube. Checked: cars as pure mirrors show the sky, trees and road where they are; OpenGL and Vulkan the same
         but for single pixels; splitscreen; 15 of 15 recordings equal and the simulation the same with it on and off; ASan and UBSan clean with both,
-        also over two whole races in a row; Windows build 15 of 15 under Wine. Speed on a PC at 1280x720 with dynamic shadows: 671 pictures a second without, 300 with (one race each)
+        also over two whole races in a row; Windows build 15 of 15 under Wine. Speed on a PC at 1280x720 with dynamic shadows: 671 pictures a second without, 300 with (one race each, on a busy PC; later 473 with)
     - [ ] Cars of others show what is around the car of the player, and in the menu they keep the picture
   - [ ] Surfaces with depth (normal maps and parallax), at the wish of the owner. The game has no such maps: either made from its textures when they are loaded, or in a folder of the player with better
         ones. The ground needs the direction of the sun beside its light map, which the dynamic shadows bring. To be seen: which meshes have normals, and tangents from the shader as there are none

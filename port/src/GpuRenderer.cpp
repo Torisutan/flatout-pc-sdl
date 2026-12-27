@@ -10,6 +10,8 @@
 #include "Pictures.h"
 #include "Resources.h"
 #include "SpirvShader.h"
+#include "occlusion.h"
+#include "OcclusionShaders.h"
 #include "Window.h"
 
 namespace
@@ -643,6 +645,12 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 			SDL_ReleaseGPUGraphicsPipeline(s_gpu, entry.second);
 		Free(m_shadowMaps);
 		Free(m_sunMap);
+		Free(m_depthMap);
+		Free(m_hiddenMap);
+		for (SDL_GPUShader *shader : m_occlusionShaders)
+			FreeShader(shader);
+		if (m_pointSampler)
+			SDL_ReleaseGPUSampler(s_gpu, m_pointSampler);
 		FreeOld();
 		if (m_mapSampler)
 		{
@@ -735,8 +743,8 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 		if (m_inShadowMap)
 		{
 			SDL_GPUDepthStencilTargetInfo maps = {};
-			maps.texture = m_shadowMaps;
-			maps.load_op = m_drawnMaps ? SDL_GPU_LOADOP_LOAD : SDL_GPU_LOADOP_CLEAR;
+			maps.texture = m_inDepthMap ? m_depthMap : m_shadowMaps;
+			maps.load_op = m_drawnMaps && !m_inDepthMap ? SDL_GPU_LOADOP_LOAD : SDL_GPU_LOADOP_CLEAR;
 			maps.clear_depth = 1;
 			maps.store_op = SDL_GPU_STOREOP_STORE;
 			maps.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
@@ -814,6 +822,123 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 		static const SDL_GPUTextureFormat format = SDL_GPUTextureSupportsFormat(s_gpu, SDL_GPU_TEXTUREFORMAT_D32_FLOAT, SDL_GPU_TEXTURETYPE_2D, usage) ? SDL_GPU_TEXTUREFORMAT_D32_FLOAT
 			: SDL_GPUTextureSupportsFormat(s_gpu, SDL_GPU_TEXTUREFORMAT_D24_UNORM, SDL_GPU_TEXTURETYPE_2D, usage) ? SDL_GPU_TEXTUREFORMAT_D24_UNORM : SDL_GPU_TEXTUREFORMAT_INVALID;
 		return format;
+	}
+	// ---- Occlusion (occlusion.h) ----
+	static SDL_GPUTexture *MakeMap(SDL_GPUTextureFormat format, SDL_GPUTextureUsageFlags usage, UINT width, UINT height)
+	{
+		SDL_GPUTextureCreateInfo info = {};
+		info.type = SDL_GPU_TEXTURETYPE_2D;
+		info.format = format;
+		info.usage = usage | SDL_GPU_TEXTUREUSAGE_SAMPLER;
+		info.width = width;
+		info.height = height;
+		info.layer_count_or_depth = info.num_levels = 1;
+		return SDL_CreateGPUTexture(s_gpu, &info);
+	}
+	template<size_t SIZE> static SDL_GPUShader *MakeOcclusionShader(const unsigned int (&words)[SIZE], bool pixel)
+	{
+		SpirvShader code;
+		code.m_words.assign(words, words + SIZE);
+		code.m_numSamplers = pixel ? 2 : 0;
+		code.m_numBlocks = pixel;
+		return MakeShader(code, pixel);
+	}
+	bool BeginDepthMap()
+	{
+		UINT width = m_parameters.BackBufferWidth, height = m_parameters.BackBufferHeight;
+		if (GetMapFormat() == SDL_GPU_TEXTUREFORMAT_INVALID || m_noDepthMap)
+			return false;
+		EndPass();
+		if (!m_occlusionShaders[0])
+		{
+			m_occlusionShaders[0] = MakeOcclusionShader(s_screenVertexCode, false);
+			m_occlusionShaders[1] = MakeOcclusionShader(s_findCode, true);
+			m_occlusionShaders[2] = MakeOcclusionShader(s_useCode, true);
+			SDL_GPUSamplerCreateInfo info = {};
+			info.address_mode_u = info.address_mode_v = info.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+			m_pointSampler = SDL_CreateGPUSampler(s_gpu, &info);
+		}
+		if (m_depthWidth != width || m_depthHeight != height)
+		{
+			Free(m_depthMap);
+			Free(m_hiddenMap);
+			m_depthWidth = width;
+			m_depthHeight = height;
+			m_depthMap = MakeMap(GetMapFormat(), SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET, width, height);
+			m_hiddenMap = MakeMap(SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, SDL_GPU_TEXTUREUSAGE_COLOR_TARGET, (width + 1) / 2, (height + 1) / 2);
+		}
+		if (!m_depthMap || !m_hiddenMap || !m_pointSampler)
+		{
+			ShowError("no depth for the occlusion");
+			m_noDepthMap = true;
+			return false;
+		}
+		m_viewportBefore = m_viewport;
+		m_inShadowMap = m_inDepthMap = m_pipelineChanged = m_viewportChanged = true;
+		return BeginPass();
+	}
+	void EndDepthMap()
+	{
+		EndShadowMaps();
+		m_inDepthMap = false;
+	}
+	bool DrawOnScreen(SDL_GPUShader *shader, const OcclusionValues &values, const D3DVIEWPORT9 &place, bool multiply)
+	{
+		PipelineKey key = {};
+		key.m_vertex = (size_t)m_occlusionShaders[0];
+		key.m_pixel = (size_t)shader;
+		key.m_type = D3DPT_TRIANGLELIST;
+		key.m_cull = D3DCULL_NONE;
+		key.m_depthFunction = D3DCMP_ALWAYS;
+		key.m_blend = multiply;
+		key.m_source = multiply ? D3DBLEND_ZERO : D3DBLEND_ONE;
+		key.m_destination = multiply ? D3DBLEND_SRCCOLOR : D3DBLEND_ZERO;
+		key.m_samples = multiply ? m_key.m_samples : (DWORD)SDL_GPU_SAMPLECOUNT_1;
+		key.m_hasDepth = multiply && m_key.m_hasDepth;
+		key.m_mask = multiply ? m_key.m_mask : 15;
+		SDL_GPUGraphicsPipeline *pipeline = GetPipeline(key, 0);
+		if (!pipeline)
+			return false;
+		m_list.Add(Command::PIPELINE, pipeline);
+		m_list.AddData(Command::VIEWPORT, &place, sizeof(place));
+		m_list.Add(Command::TEXTURE, m_depthMap, 0, 0, 0, m_pointSampler);
+		m_list.Add(Command::TEXTURE, multiply ? m_hiddenMap : m_noTexture->m_texture, 1, 0, 0, m_pointSampler);
+		m_list.AddData(Command::PIXEL_DATA, &values, sizeof(values));
+		m_list.Add(Command::DRAW, NULL, 0, 3);
+		return true;
+	}
+	void DrawOcclusion(const OcclusionValues &wanted)
+	{
+		OcclusionValues values = wanted;
+		const float area[4] = { (float)m_viewport.X, (float)m_viewport.Y, (float)m_viewport.Width, (float)m_viewport.Height };
+		memcpy(values.m_area, area, sizeof(area));
+		DWORD scale = m_target == m_screen ? m_scale : 1;
+		values.m_scale[0] = (float)scale;
+		EndPass();
+		SDL_GPUColorTargetInfo target = {};
+		target.texture = m_hiddenMap;
+		target.load_op = SDL_GPU_LOADOP_LOAD;
+		target.store_op = SDL_GPU_STOREOP_STORE;
+		m_list.Add(Command::PASS, NULL, (Uint32)m_list.m_passes.size());
+		m_list.m_passes.push_back({ target, {}, false, true });
+		D3DVIEWPORT9 place = m_viewport;
+		place.X = m_viewport.X / 2;
+		place.Y = m_viewport.Y / 2;
+		place.Width = (m_viewport.X + m_viewport.Width + 1) / 2 - place.X;
+		place.Height = (m_viewport.Y + m_viewport.Height + 1) / 2 - place.Y;
+		bool found = DrawOnScreen(m_occlusionShaders[1], values, place, false);
+		m_list.Add(Command::END);
+		place = m_viewport;
+		place.X *= scale;
+		place.Y *= scale;
+		place.Width *= scale;
+		place.Height *= scale;
+		if (BeginPass() && found)
+			DrawOnScreen(m_occlusionShaders[2], values, place, true);
+		m_vertexPushed = m_pixelPushed = false;
+		m_pipelineChanged = m_viewportChanged = true;
+		m_pipeline = NULL;
+		StartPass();
 	}
 	bool HasShadowMaps() const { return GetMapFormat() != SDL_GPU_TEXTUREFORMAT_INVALID && !m_noMaps; }
 	bool HasShadowMap(UINT map) const { return (m_drawnMaps & 1u << map) != 0; }
@@ -1410,7 +1535,7 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 			attribute.offset = input & 0xFFFF;
 		}
 		info.vertex_input_state.vertex_buffer_descriptions = buffers;
-		info.vertex_input_state.num_vertex_buffers = 2;
+		info.vertex_input_state.num_vertex_buffers = inputs ? 2 : 0;
 		info.vertex_input_state.vertex_attributes = attributes;
 		info.vertex_input_state.num_vertex_attributes = numAttributes;
 
@@ -1544,8 +1669,9 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 			m_key.m_destination = m_key.m_blend ? m_states[D3DRS_DESTBLEND] : (DWORD)D3DBLEND_ZERO;
 			if (m_inShadowMap)
 			{
-				const float slope = 2.0f;
-				m_key.m_cull = D3DCULL_NONE;
+				const float slope = m_inDepthMap ? 0.0f : 2.0f;
+				if (!m_inDepthMap)
+					m_key.m_cull = D3DCULL_NONE;
 				m_key.m_bias = m_key.m_blend = 0;
 				memcpy(&m_key.m_slope, &slope, 4);
 				m_key.m_depthTest = m_key.m_depthWrite = 1;
@@ -1632,6 +1758,11 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 	SDL_GPUSampler *m_mapSampler = NULL, *m_sunSampler = NULL;
 	unsigned int m_shadowVersion = 0, m_sunVersion = 0, m_drawnMaps = 0, m_mapSize = 0, m_numMaps = 0;
 	bool m_inShadowMap = false, m_noMaps = false;
+	SDL_GPUTexture *m_depthMap = NULL, *m_hiddenMap = NULL;
+	SDL_GPUSampler *m_pointSampler = NULL;
+	SDL_GPUShader *m_occlusionShaders[3] = {};		// of the vertices, then what finds it and what uses it
+	UINT m_depthWidth = 0, m_depthHeight = 0;
+	bool m_inDepthMap = false, m_noDepthMap = false;
 	D3DVIEWPORT9 m_viewportBefore = {};
 
 	// What is bound

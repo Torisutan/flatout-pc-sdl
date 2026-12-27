@@ -10,6 +10,8 @@
 #include "Pictures.h"
 #include "Resources.h"
 #include "shadows.h"
+#include "occlusion.h"
+#include "OcclusionShaders.h"
 #undef APIENTRY
 #include <SDL3/SDL_opengl.h>
 
@@ -547,6 +549,17 @@ struct GlDevice : Counted<IDirect3DDevice9>
 			gl.DeleteTextures(1, &m_sunMap);
 			gl.DeleteBuffers(1, &m_shadowBuffer);
 		}
+		if (m_depthFrame)
+		{
+			gl.DeleteFramebuffers(1, &m_depthFrame);
+			gl.DeleteFramebuffers(1, &m_hiddenFrame);
+			gl.DeleteTextures(1, &m_depthMap);
+			gl.DeleteTextures(1, &m_hiddenMap);
+			gl.DeleteBuffers(1, &m_occlusionBuffer);
+			gl.DeleteVertexArrays(1, &m_noVertices);
+			for (GLuint program : m_occlusionPrograms)
+				gl.DeleteProgram(program);
+		}
 		gl.DeleteVertexArrays(1, &m_vertexArray);
 		s_open = false;
 		g_pictureDevice = NULL;
@@ -1019,6 +1032,141 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		gl.BindBufferBase(GL_UNIFORM_BUFFER, SHADOW_BLOCK, m_shadowBuffer);
 		gl.BufferData(GL_UNIFORM_BUFFER, sizeof(values), &values, GL_STREAM_DRAW);
 	}
+	// ---- Occlusion (occlusion.h) ----
+	enum { DEPTH_UNIT = SUN_UNIT + 1, HIDDEN_UNIT, OCCLUSION_BLOCK = 2 };
+	static void MakeMap(GLuint &map, GLuint &frame, int unit, int width, int height, bool depth)
+	{
+		gl.GenTextures(1, &map);
+		gl.GenFramebuffers(1, &frame);
+		gl.ActiveTexture(GL_TEXTURE0 + unit);
+		gl.BindTexture(GL_TEXTURE_2D, map);
+		gl.TexImage2D(GL_TEXTURE_2D, 0, depth ? GL_DEPTH_COMPONENT32F : GL_RGBA8, width, height, 0, depth ? GL_DEPTH_COMPONENT : GL_RGBA, depth ? GL_FLOAT : GL_UNSIGNED_BYTE, NULL);
+		gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+		gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+		gl.ActiveTexture(GL_TEXTURE0 + s_unit);
+		gl.BindFramebuffer(GL_FRAMEBUFFER, frame);
+		gl.FramebufferTexture2D(GL_FRAMEBUFFER, depth ? GL_DEPTH_ATTACHMENT : GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, map, 0);
+		const GLenum none = GL_NONE;
+		if (depth)
+			gl.DrawBuffers(1, &none);
+	}
+	static GLuint MakeOcclusionProgram(const char *name)
+	{
+		std::string text = std::string("#define ") + name + "\n" + s_occlusionText;
+		// Places of textures and results need newer versions than this shader is for
+		static const char *const removed[] = { "layout(FIRST_PLACE) ", "layout(SECOND_PLACE) ", "layout(location = 0) ", " BLOCK_PLACE" };
+		for (const char *part : removed)
+			text.erase(text.find(part), strlen(part));
+		GLuint vertex = Compile(GL_VERTEX_SHADER, "void main()\n{\n	gl_Position = vec4(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0, 0.0, 1.0);\n}\n");
+		GLuint pixel = Compile(GL_FRAGMENT_SHADER, text), program = gl.CreateProgram();
+		gl.AttachShader(program, vertex);
+		gl.AttachShader(program, pixel);
+		gl.LinkProgram(program);
+		gl.DeleteShader(vertex);
+		gl.DeleteShader(pixel);
+		GLint linked;
+		gl.GetProgramiv(program, GL_LINK_STATUS, &linked);
+		if (!linked)
+			fprintf(stderr, "OpenGL: the shader for occlusion cannot be linked\n");
+		gl.UseProgram(program);
+		gl.Uniform1i(gl.GetUniformLocation(program, "depths"), DEPTH_UNIT);
+		gl.Uniform1i(gl.GetUniformLocation(program, "hidden"), HIDDEN_UNIT);
+		gl.UniformBlockBinding(program, gl.GetUniformBlockIndex(program, "Occlusion"), OCCLUSION_BLOCK);
+		return program;
+	}
+	bool BeginDepthMap()
+	{
+		FlushDraws();
+		UINT width = m_parameters.BackBufferWidth, height = m_parameters.BackBufferHeight;
+		if (!m_occlusionBuffer)
+		{
+			gl.GenBuffers(1, &m_occlusionBuffer);
+			gl.GenVertexArrays(1, &m_noVertices);
+			m_occlusionPrograms[0] = MakeOcclusionProgram("FIND");
+			m_occlusionPrograms[1] = MakeOcclusionProgram("USE");
+			m_program = NULL;
+		}
+		if (m_depthWidth != width || m_depthHeight != height)
+		{
+			if (m_depthFrame)
+			{
+				gl.DeleteFramebuffers(1, &m_depthFrame);
+				gl.DeleteFramebuffers(1, &m_hiddenFrame);
+				gl.DeleteTextures(1, &m_depthMap);
+				gl.DeleteTextures(1, &m_hiddenMap);
+			}
+			m_depthWidth = width;
+			m_depthHeight = height;
+			MakeMap(m_depthMap, m_depthFrame, DEPTH_UNIT, width, height, true);
+			MakeMap(m_hiddenMap, m_hiddenFrame, HIDDEN_UNIT, (width + 1) / 2, (height + 1) / 2, false);
+		}
+		m_viewportBefore = m_viewport;
+		m_inShadowMap = m_inDepthMap = m_viewportChanged = true;
+		m_depthCull = ~0u;
+		gl.BindFramebuffer(GL_FRAMEBUFFER, m_depthFrame);
+		gl.Viewport(0, 0, width, height);
+		gl.Scissor(0, 0, width, height);
+		gl.Enable(GL_DEPTH_TEST);
+		gl.DepthFunc(GL_LEQUAL);
+		gl.DepthMask(GL_TRUE);
+		gl.Disable(GL_BLEND);
+		gl.Disable(GL_POLYGON_OFFSET_FILL);
+		gl.ClearDepthf(1.0f);
+		gl.Clear(GL_DEPTH_BUFFER_BIT);
+		return true;
+	}
+	void EndDepthMap()
+	{
+		m_inDepthMap = false;
+		EndShadowMaps();
+	}
+	void UseDepthStates()
+	{
+		if (m_viewportChanged)
+		{
+			FlushDraws();
+			gl.Viewport(m_viewport.X, m_viewport.Y, m_viewport.Width, m_viewport.Height);
+			gl.Scissor(m_viewport.X, m_viewport.Y, m_viewport.Width, m_viewport.Height);
+			m_viewportChanged = false;
+		}
+		if (m_depthCull != m_states[D3DRS_CULLMODE])
+		{
+			FlushDraws();
+			m_depthCull = m_states[D3DRS_CULLMODE];
+			UseCull();
+		}
+	}
+	void DrawOcclusion(const OcclusionValues &wanted)
+	{
+		FlushDraws();
+		OcclusionValues values = wanted;
+		const float area[4] = { (float)m_viewport.X, (float)m_viewport.Y, (float)m_viewport.Width, (float)m_viewport.Height };
+		memcpy(values.m_area, area, sizeof(area));
+		values.m_scale[0] = (float)(m_target == m_screen ? m_scale : 1);
+		gl.BindBufferBase(GL_UNIFORM_BUFFER, OCCLUSION_BLOCK, m_occlusionBuffer);
+		gl.BufferData(GL_UNIFORM_BUFFER, sizeof(values), &values, GL_STREAM_DRAW);
+		gl.BindVertexArray(m_noVertices);
+		gl.Disable(GL_DEPTH_TEST);
+		gl.Disable(GL_CULL_FACE);
+		gl.Disable(GL_BLEND);
+		gl.ColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+		gl.BindFramebuffer(GL_FRAMEBUFFER, m_hiddenFrame);
+		int left = m_viewport.X / 2, top = m_viewport.Y / 2, width = (m_viewport.X + m_viewport.Width + 1) / 2 - left, height = (m_viewport.Y + m_viewport.Height + 1) / 2 - top;
+		gl.Viewport(left, top, width, height);
+		gl.Scissor(left, top, width, height);
+		gl.UseProgram(m_occlusionPrograms[0]);
+		gl.DrawArrays(GL_TRIANGLES, 0, 3);
+		m_targetChanged = m_viewportChanged = true;
+		UseTarget();
+		gl.Enable(GL_BLEND);
+		gl.BlendFunc(GL_ZERO, GL_SRC_COLOR);
+		gl.UseProgram(m_occlusionPrograms[1]);
+		gl.DrawArrays(GL_TRIANGLES, 0, 3);
+		gl.BindVertexArray(m_vertexArray);
+		m_program = NULL;
+		m_statesChanged = true;
+		m_usedStates[0] = ~0u;
+	}
 	// In a map everything with holes or edges in its texture has them where it is less than half there
 	bool HasHoles() const { return m_states[D3DRS_ALPHABLENDENABLE] || (m_states[D3DRS_ALPHATESTENABLE] && m_states[D3DRS_ALPHAFUNC] != D3DCMP_ALWAYS); }
 	int GetAlphaFunction() const
@@ -1121,6 +1269,12 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		DWORD mask = m_states[D3DRS_COLORWRITEENABLE];
 		gl.ColorMask((mask & 1) != 0, (mask & 2) != 0, (mask & 4) != 0, (mask & 8) != 0);
 	}
+	void UseCull()
+	{
+		// The picture stands upside down, so what turns clockwise in Direct3D turns the other way here, and with GL_CW that is the back
+		Enable(GL_CULL_FACE, m_states[D3DRS_CULLMODE] != D3DCULL_NONE);
+		gl.CullFace(m_states[D3DRS_CULLMODE] == D3DCULL_CW ? GL_BACK : GL_FRONT);
+	}
 	void UseStates()
 	{
 		if (!m_statesChanged)
@@ -1139,9 +1293,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		gl.DepthFunc(GetFunction(m_states[D3DRS_ZFUNC]));
 		Enable(GL_BLEND, m_states[D3DRS_ALPHABLENDENABLE]);
 		gl.BlendFunc(GetBlend(m_states[D3DRS_SRCBLEND]), GetBlend(m_states[D3DRS_DESTBLEND]));
-		// The picture stands upside down, so what turns clockwise in Direct3D turns the other way here, and with GL_CW that is the back
-		Enable(GL_CULL_FACE, m_states[D3DRS_CULLMODE] != D3DCULL_NONE);
-		gl.CullFace(m_states[D3DRS_CULLMODE] == D3DCULL_CW ? GL_BACK : GL_FRONT);
+		UseCull();
 		float bias, slope;
 		memcpy(&bias, &m_states[D3DRS_DEPTHBIAS], 4);
 		memcpy(&slope, &m_states[D3DRS_SLOPESCALEDEPTHBIAS], 4);
@@ -1274,6 +1426,8 @@ struct GlDevice : Counted<IDirect3DDevice9>
 			UseTarget();
 			UseStates();
 		}
+		else if (m_inDepthMap)
+			UseDepthStates();
 		unsigned int cubes = 0;
 		for (int i = 0; i < NUM_SAMPLERS; i++)
 		{
@@ -1370,6 +1524,10 @@ struct GlDevice : Counted<IDirect3DDevice9>
 	GLuint m_shadowFrame = 0, m_shadowMaps = 0, m_shadowBuffer = 0, m_sunMap = 0;
 	bool m_inShadowMap = false;
 	unsigned int m_drawnMaps = 0, m_mapSize = 0, m_numMaps = 0;
+	GLuint m_depthFrame = 0, m_depthMap = 0, m_hiddenFrame = 0, m_hiddenMap = 0, m_occlusionBuffer = 0, m_noVertices = 0, m_occlusionPrograms[2] = {};
+	UINT m_depthWidth = 0, m_depthHeight = 0;
+	bool m_inDepthMap = false;
+	DWORD m_depthCull = 0;
 	D3DVIEWPORT9 m_viewportBefore = {};
 };
 }

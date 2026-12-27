@@ -87,6 +87,8 @@ private:
 		return ratio;
 	}
 	// name: inferred - expanded in 0x47c570 for every layer, does nothing for the viewport that is set
+	friend void PortDrawDepth(SceneRenderer *renderer, CameraView **views, int numViews);		// port
+	friend void PortDrawOcclusion(SceneRenderer *renderer, CameraView **views, int numViews);	// port
 	void SetViewport(int index, const CameraView *view)
 	{
 		if (index != m_viewport)

@@ -14,6 +14,7 @@ enum
 	OPTION_PIECES,		// most new pieces at once (pieces.h). 0: none, and the particles of the game move as in the original
 	OPTION_DYNAMIC,		// 1: shadows of everything on everything (shadows.h), 0: a picture for each car as in the original
 	OPTION_REFLECTIONS,	// 1: cars reflect what is around them (reflections.h), 0: a picture of a landscape as in the original
+	OPTION_OCCLUSION,	// 1: corners and places where things touch are darker (occlusion.h)
 	NUM_PORT_OPTIONS
 };
 float GetPortOption(int option);

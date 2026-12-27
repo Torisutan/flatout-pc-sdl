@@ -23,6 +23,7 @@ const PortOption g_portOptions[NUM_PORT_OPTIONS] =
 	{ "pieces", "Flying pieces", 0, 2400, { { 0, "Off" }, { 600, "Some" }, { 2400, "Many" } } },
 	{ "dynamic", "Dynamic shadows", 0, 1, { { 0, "Off" }, { 1, "On" } } },
 	{ "reflections", "Reflections", 0, 1, { { 0, "Original" }, { 1, "Surroundings" } } },
+	{ "occlusion", "Darker corners", 0, 1, { { 0, "Off" }, { 1, "On" } } },
 };
 // English, French, German, Italian, Spanish, Czech, Polish and Hungarian. The font of the dialog has the letters of western Europe, others are without their accents
 static const char *const s_texts[][8] =
@@ -50,6 +51,7 @@ static const char *const s_texts[][8] =
 	{ "Dynamic shadows", "Ombres dynamiques", "Dynamische Schatten", "Ombre dinamiche", "Sombras dinámicas", "Dynamické stíny", "Dynamiczne cienie", "Dinamikus árnyékok" },
 	{ "Reflections", "Reflets", "Spiegelungen", "Riflessi", "Reflejos", "Odrazy", "Odbicia", "Tükrözodés" },
 	{ "Surroundings", "Environs", "Umgebung", "Dintorni", "Entorno", "Okolí", "Otoczenie", "Környezet" },
+	{ "Darker corners", "Coins assombris", "Dunklere Ecken", "Angoli più scuri", "Rincones más oscuros", "Tmavší kouty", "Ciemniejsze katy", "Sötétebb sarkok" },
 	{ "No limit", "Sans limite", "Unbegrenzt", "Senza limite", "Sin límite", "Bez omezení", "Bez limitu", "Korlátlan" },
 };
 const char *TranslateOption(const char *text, int language)

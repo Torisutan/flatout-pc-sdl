@@ -23,6 +23,7 @@
 #include "Tree.h"
 #include "Settings.h"
 #include "pieces.h"	// port
+#include "occlusion.h"	// port
 #include "reflections.h"	// port
 #include "shadows.h"	// port
 
@@ -263,6 +264,7 @@ void SceneRenderer::DrawRace(CameraView **views, int drawArrows, const float *fo
 	}
 	device->SetState(2, 1);
 	device->SetState(3, 4);
+	PortDrawDepth(this, views, numViewports);	// port
 	for (i = 0; i < numViewports; i++)
 	{
 		SetViewport(i, views[i]);
@@ -310,6 +312,7 @@ void SceneRenderer::DrawRace(CameraView **views, int drawArrows, const float *fo
 		SetViewport(i, views[i]);
 		DrawSkidMarks(&scene->m_unkDE0, views[i]);
 	}
+	PortDrawOcclusion(this, views, numViewports);	// port
 	device->ResetWorldMatrix();
 	for (i = 0; i < numViewports; i++)
 	{
