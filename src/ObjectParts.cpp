@@ -2,6 +2,7 @@
 #include <math.h>
 #include "File.h"
 #include "FloatToInt.h"
+#include "DynamicObject.h"	// port
 #include "ObjectParts.h"
 
 Array<Contact> g_contacts(64);
@@ -32,6 +33,13 @@ void ObjectParts::Read(Model *model, ObjectNode *node, int count, File &file)
 		part->m_radiusScale = (m_maxRadius - m_minRadius) / (m_maxStrength - minStrength);
 		part->m_strengthScale = 1.0f / m_unk20;
 		part->Read(file, model->m_parts[i]);
+		// port: the models for a distance (PspData.cpp) draw the same vertices
+		for (int k = 1; k < node->m_lods.m_numLods; k++)
+		{
+			Model *distant = node->m_lods.m_lods[k].m_model;
+			if (distant && distant->m_parts.GetCount() == model->m_parts.GetCount() && distant->m_parts[i] != model->m_parts[i])
+				part->AddDistant(distant->m_parts[i]);
+		}
 		m_parts.Add(part);
 		m_numVertices += (unsigned short)model->m_parts[i]->m_numVertices;
 	}
@@ -216,7 +224,7 @@ void ObjectPart::Reset()
 {
 	m_damaged = 0;
 	PartPoint *point = m_points;
-	m_shape->m_unk8 |= 0x4000;
+	SetChanged();
 	PartVertex *vertex = (PartVertex *)m_shape->m_memory;
 	unsigned int stride = m_shape->m_vertexSize / sizeof(float);
 	if (m_shape->m_format & 0x40)
@@ -353,7 +361,7 @@ int ObjectPart::Damage(const Array<Contact> &contacts)
 		vertex = (PartVertex *)((float *)vertex + stride);
 	}
 	if (changed)
-		m_shape->m_unk8 |= 0x4000;
+		SetChanged();
 	if (allDamage > 8)
 		m_damaged = 1;
 	return changed;

@@ -10,7 +10,7 @@
 #include "../../third_party/meshoptimizer/meshoptimizer.h"
 #include "pspdata.h"
 
-bool SimplifyMesh(const char *vertices, int numVertices, int vertexSize, unsigned int format, const unsigned short *indices, int numIndices, bool isStrip, const unsigned char *locks, const unsigned int *colors, int numColors, float error, float normalWeight, SimpleMesh &mesh)
+bool SimplifyMesh(const char *vertices, int numVertices, int vertexSize, unsigned int format, const unsigned short *indices, int numIndices, bool isStrip, const unsigned char *locks, const unsigned int *colors, int numColors, float error, float normalWeight, bool prunes, SimpleMesh &mesh)
 {
 	if ((format & D3DFVF_POSITION_MASK) != D3DFVF_XYZ || numVertices < 3 || numIndices < 3)
 		return false;
@@ -42,6 +42,7 @@ bool SimplifyMesh(const char *vertices, int numVertices, int vertexSize, unsigne
 		place += 4;
 	numCoordinates = std::min(numCoordinates, std::max(0, (vertexSize - place) / 8));
 	int numOthers = 3 + 2 * std::min(numCoordinates, 2), numAttributes = numOthers + 3 * numColors;
+	std::vector<int> apart;
 	std::vector<float> positions(numVertices * 3), attributes(numVertices * numAttributes);
 	for (int i = 0; i < numVertices; i++)
 	{
@@ -55,6 +56,17 @@ bool SimplifyMesh(const char *vertices, int numVertices, int vertexSize, unsigne
 		for (int k = 0; k < numColors * 3; k++)
 			to[numOthers + k] = (colors[i * numColors + k / 3] >> k % 3 * 8 & 0xFF) / 255.0f;
 	}
+	// Two sides of a sheet on the same points, such as a hood and its underside, are two surfaces: else each point of them would be such an edge
+	std::map<std::array<float, 3>, int> sides;
+	for (int i = 0; i < numVertices && normal >= 0; i++)
+	{
+		const int first = sides.insert({ { positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2] }, i }).first->second;
+		const float *a = &attributes[first * numAttributes], *b = &attributes[i * numAttributes];
+		if (a[0] * b[0] + a[1] * b[1] + a[2] * b[2] < -0.3f)
+			apart.push_back(i);
+	}
+	for (size_t i = 0; i < apart.size(); i++)
+		positions[apart[i] * 3 + 1] += 0.0005f;
 	// An edge where the texture jumps stays, one where only the light does may go
 	std::vector<unsigned char> flags(numVertices);
 	std::map<std::array<float, 3>, int> firsts;
@@ -77,7 +89,7 @@ bool SimplifyMesh(const char *vertices, int numVertices, int vertexSize, unsigne
 	size_t count = 0;
 	for (int i = 0; i < 4 && count < 3; i++, error *= 0.25f)	// something small can disappear as a whole
 		count = meshopt_simplifyWithAttributes(simple.data(), list.data(), list.size(), positions.data(), numVertices, 12, attributes.data(), numAttributes * 4, weights.data(), numAttributes, flags.data(), 0, error,
-			meshopt_SimplifyPermissive | meshopt_SimplifyErrorAbsolute, NULL);
+			meshopt_SimplifyPermissive | meshopt_SimplifyErrorAbsolute | (prunes ? meshopt_SimplifyPrune : 0), NULL);
 	if (count < 3)
 		return false;
 	simple.resize(count);

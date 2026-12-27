@@ -215,7 +215,9 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
   - [x] `flatout --psp-data psp.bfs` on a PC makes simpler models of all tracks and cars out of the files of the user's own copy, in 10 to 20 seconds, with meshoptimizer. `psp.bfs` belongs next to the other
         archives. 15 of 15 recordings are equal with it. Tracks lose 14 to 49 percent of the vertices that are drawn, cars about a quarter. In the race of track 1 this is only 1.3 MB less and hardly fewer triangles,
         because the cars and what has holes in it are most of the picture there
-  - [ ] More of that: models of cars and wheels for a greater distance (half of the triangles in a race are cars), trees and fences, small textures already in the order of the chip, packed sounds
+  - [ ] More of that: simpler trees and fences, small textures already in the order of the chip, packed sounds
+  - [x] Simpler models of the cars and wheels from 7.5 and 15 m on. They use the vertices of the full model with fewer triangles, so dents show on them too and they take only about 0.15 MB. A car has about
+    12000, 7000 and 5000 triangles, a picture in the first seconds of a race 91000 instead of 111000, of a derby 61000 instead of 78000. A bit of the inside can show through the roof at a distance
   - [ ] From 44 to about 24 MB for the PSP-1000. The series ran on it, but with data made for it
   - [ ] The second processor (Media Engine) for the sound mixer first, then perhaps for the preparation of a picture, with https://github.com/mcidclan/psp-media-engine-custom-core (MIT, its author has to be
         named). It has its own cache and can't call the system. Without it, everything has to go on working on the main one

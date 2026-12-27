@@ -5,6 +5,8 @@
 // name: inferred - appends a model
 void LodSet::Add(Model *model, float distance)
 {
+	if (m_numLods == MAX_LODS)	// port: a file with too many
+		return;
 	Lod &lod = m_lods[m_numLods];
 	lod.m_distance = distance;
 	lod.m_model = model;

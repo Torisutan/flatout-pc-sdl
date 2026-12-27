@@ -41,6 +41,12 @@ struct ByteReader
 		while ((c = Take(1)) && *c)
 			;
 	}
+	std::string ReadName()
+	{
+		size_t start = m_place;
+		SkipString();
+		return m_isBroken ? std::string() : std::string(&m_data[start]);
+	}
 	const Bytes &m_data;
 	size_t m_place;
 	bool m_isBroken;
@@ -65,10 +71,102 @@ struct RawPart
 	char m_bounds[24];
 	std::vector<std::pair<int, int> > m_used;	// buffer and place in it
 };
+// For a car: its models and nodes, which stand behind the parts. LodSet chooses between up to three models of a node by their distance, and no car of the original has more than one
+struct RawModel
+{
+	int m_unk[2];
+	std::string m_name;
+	char m_box[28];
+	std::vector<int> m_parts;
+};
+struct RawNode
+{
+	int m_unk[3];
+	std::string m_name, m_parent;
+	char m_matrix[64];
+	std::vector<int> m_lods;
+};
+struct CarModels
+{
+	std::vector<RawModel> m_models;
+	std::vector<RawNode> m_nodes;
+	bool Read(ByteReader &in)
+	{
+		m_models.resize(max(0, min(in.ReadInt(), 65536)));
+		for (size_t i = 0; i < m_models.size() && !in.m_isBroken; i++)
+		{
+			RawModel &model = m_models[i];
+			model.m_unk[0] = in.ReadInt();
+			model.m_unk[1] = in.ReadInt();
+			model.m_name = in.ReadName();
+			if (const char *box = in.Take(28))
+				memcpy(model.m_box, box, 28);
+			for (int k = in.ReadInt(); k > 0 && !in.m_isBroken; k--)
+				model.m_parts.push_back(in.ReadInt());
+		}
+		m_nodes.resize(in.m_isBroken ? 0 : max(0, min(in.ReadInt(), 65536)));
+		for (size_t i = 0; i < m_nodes.size() && !in.m_isBroken; i++)
+		{
+			RawNode &node = m_nodes[i];
+			node.m_unk[0] = in.ReadInt();
+			node.m_name = in.ReadName();
+			node.m_parent = in.ReadName();
+			node.m_unk[1] = in.ReadInt();
+			node.m_unk[2] = in.ReadInt();
+			if (const char *matrix = in.Take(64))
+				memcpy(node.m_matrix, matrix, 64);
+			for (int k = in.ReadInt(); k > 0 && !in.m_isBroken; k--)
+			{
+				node.m_lods.push_back(in.ReadInt());
+				if (node.m_lods.back() < 0 || (size_t)node.m_lods.back() >= m_models.size())
+					return false;
+			}
+		}
+		return !in.m_isBroken;
+	}
+	void Write(Bytes &out) const
+	{
+		AppendInt(out, (int)m_models.size());
+		for (size_t i = 0; i < m_models.size(); i++)
+		{
+			const RawModel &model = m_models[i];
+			Append(out, model.m_unk, 8);
+			Append(out, model.m_name.c_str(), model.m_name.size() + 1);
+			Append(out, model.m_box, 28);
+			AppendInt(out, (int)model.m_parts.size());
+			for (size_t k = 0; k < model.m_parts.size(); k++)
+				AppendInt(out, model.m_parts[k]);
+		}
+		AppendInt(out, (int)m_nodes.size());
+		for (size_t i = 0; i < m_nodes.size(); i++)
+		{
+			const RawNode &node = m_nodes[i];
+			AppendInt(out, node.m_unk[0]);
+			Append(out, node.m_name.c_str(), node.m_name.size() + 1);
+			Append(out, node.m_parent.c_str(), node.m_parent.size() + 1);
+			Append(out, node.m_unk + 1, 8);
+			Append(out, node.m_matrix, 64);
+			AppendInt(out, (int)node.m_lods.size());
+			for (size_t k = 0; k < node.m_lods.size(); k++)
+				AppendInt(out, node.m_lods[k]);
+		}
+	}
+	// The other nodes are small and get an end of their own in CarModel.cpp, which needs one of the three places, or belong to the view from inside
+	static bool HasDistances(const std::string &name)
+	{
+		static const char *const names[] = { "body", "part_", "door_", "hood", "trunk", "exhaust", "tire_" };
+		if (name.find("_shadow") != std::string::npos || name.find("_crash") != std::string::npos)
+			return false;
+		for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++)
+			if (!name.compare(0, strlen(names[i]), names[i]))
+				return true;
+		return false;
+	}
+};
 struct Totals { unsigned int m_before, m_after, m_kept, m_bytesBefore, m_bytesAfter; };
 
-// The same up to the parts in the files of tracks and of models. keepsVertices: only the triangles change, for cars, as crash.dat has a place for each vertex. Returns false when there is something unknown in it, the file stays as it is then
-static bool SimplifyParts(ByteReader &in, Bytes &out, const std::set<int> &keptMaterials, const std::vector<Bytes> &weathers, bool keepsVertices, float error, float normalWeight, Totals &totals)
+// The same up to the parts in the files of tracks and of models. car: only the triangles change, as crash.dat has a place for each vertex. It gets models for a distance, which are more triangles of the same vertices, so that they show each dent. Returns false when there is something unknown in it, the file stays as it is then
+static bool SimplifyParts(ByteReader &in, Bytes &out, const std::set<int> &keptMaterials, const std::vector<Bytes> &weathers, CarModels *car, float error, float normalWeight, Totals &totals)
 {
 	std::vector<RawBuffer> buffers(max(0, min(in.ReadInt(), 65536)));
 	for (size_t i = 0; i < buffers.size() && !in.m_isBroken; i++)
@@ -108,6 +206,36 @@ static bool SimplifyParts(ByteReader &in, Bytes &out, const std::set<int> &keptM
 	if (in.m_isBroken)
 		return false;
 
+	const bool keepsVertices = car != NULL;
+	std::vector<bool> hasDistances(parts.size());
+	if (car)
+	{
+		if (!car->Read(in))
+			return false;
+		for (size_t i = 0; i < car->m_nodes.size(); i++)
+			for (size_t k = 0; CarModels::HasDistances(car->m_nodes[i].m_name) && k < car->m_nodes[i].m_lods.size(); k++)
+			{
+				const std::vector<int> &used = car->m_models[car->m_nodes[i].m_lods[k]].m_parts;
+				for (size_t n = 0; n < used.size(); n++)
+				{
+					if (used[n] < 0 || (size_t)used[n] >= parts.size())
+						return false;
+					hasDistances[used[n]] = true;
+				}
+			}
+	}
+	// The nodes of a car have places of their own: only parts of the same model can meet
+	std::vector<int> groups(parts.size());
+	for (size_t i = 0; car && i < car->m_models.size(); i++)
+		for (size_t k = 0; k < car->m_models[i].m_parts.size(); k++)
+			if (car->m_models[i].m_parts[k] >= 0 && (size_t)car->m_models[i].m_parts[k] < groups.size())
+				groups[car->m_models[i].m_parts[k]] = (int)i + 1;
+	std::vector<RawPart> added;
+	std::vector<int> instead[2];		// number of the part to draw at a distance
+	for (int k = 0; k < 2; k++)
+		for (size_t i = 0; i < parts.size(); i++)
+			instead[k].push_back((int)i);
+
 	// Points where parts with different vertices meet stay, or there would be gaps between them
 	std::map<std::vector<int>, int> owners;		// place of a point: number of the vertices it belongs to, -1 when there are several
 	for (size_t i = 0; i < parts.size(); i++)
@@ -119,7 +247,7 @@ static bool SimplifyParts(ByteReader &in, Bytes &out, const std::set<int> &keptM
 				continue;
 			for (int j = 0; j < parts[i].m_header[2] && place + 12 <= buffer.m_size; j++, place += buffer.m_elementSize)
 			{
-				std::vector<int> point(3);
+				std::vector<int> point(4, groups[i]);
 				memcpy(&point[0], buffer.m_data + place, 12);
 				int owner = parts[i].m_used[k].first * 65536 + parts[i].m_used[k].second / buffer.m_elementSize;
 				std::map<std::vector<int>, int>::iterator found = owners.insert(std::make_pair(point, owner)).first;
@@ -128,8 +256,9 @@ static bool SimplifyParts(ByteReader &in, Bytes &out, const std::set<int> &keptM
 			}
 		}
 
-	std::map<std::vector<int>, RawPart> done;	// several parts can have the same triangles
-	for (size_t i = 0; i < parts.size(); i++)
+	std::map<std::vector<int>, std::pair<RawPart, int> > done;	// several parts can have the same triangles
+	const size_t numParts = parts.size();
+	for (size_t i = 0; i < numParts; i++)
 	{
 		RawPart &part = parts[i];
 		RawBuffer *vertices = NULL, *indices = NULL;
@@ -163,11 +292,14 @@ static bool SimplifyParts(ByteReader &in, Bytes &out, const std::set<int> &keptM
 			key.push_back(part.m_used[k].first);
 			key.push_back(part.m_used[k].second);
 		}
-		std::map<std::vector<int>, RawPart>::iterator same = done.find(key);
+		std::map<std::vector<int>, std::pair<RawPart, int> >::iterator same = done.find(key);
 		if (same != done.end())
 		{
-			std::copy(same->second.m_header + 1, same->second.m_header + 7, part.m_header + 1);
-			part.m_used = same->second.m_used;
+			std::copy(same->second.first.m_header + 1, same->second.first.m_header + 7, part.m_header + 1);
+			part.m_used = same->second.first.m_used;
+			for (int k = 0; k < 2; k++)
+				if (instead[k][same->second.second] != same->second.second)
+					instead[k][i] = instead[k][same->second.second];
 			totals.m_after += indices ? numIndices : numVertices;
 			continue;
 		}
@@ -186,7 +318,7 @@ static bool SimplifyParts(ByteReader &in, Bytes &out, const std::set<int> &keptM
 		std::vector<unsigned char> locks(numVertices);
 		for (int k = 0; k < numVertices && size >= 12; k++)
 		{
-			std::vector<int> point(3);
+			std::vector<int> point(4, groups[i]);
 			memcpy(&point[0], from + k * size, 12);
 			locks[k] = owners[point] == -1;
 		}
@@ -206,9 +338,14 @@ static bool SimplifyParts(ByteReader &in, Bytes &out, const std::set<int> &keptM
 		}
 		SimpleMesh mesh;
 		bool isNew = indices && (type == D3DPT_TRIANGLELIST || type == D3DPT_TRIANGLESTRIP) && !keptMaterials.count(part.m_header[1])
-			&& SimplifyMesh(from, numVertices, (int)size, part.m_header[3], own.empty() ? NULL : &own[0], numIndices, type == D3DPT_TRIANGLESTRIP, locks.empty() ? NULL : &locks[0], colors.empty() ? NULL : &colors[0], colors.empty() ? 0 : colors.size() / numVertices, error, normalWeight, mesh);
+			&& SimplifyMesh(from, numVertices, (int)size, part.m_header[3], own.empty() ? NULL : &own[0], numIndices, type == D3DPT_TRIANGLESTRIP, locks.empty() ? NULL : &locks[0], colors.empty() ? NULL : &colors[0], colors.empty() ? 0 : colors.size() / numVertices, error, normalWeight, false, mesh);
 		if (!isNew)
 			totals.m_kept += indices ? numIndices : numVertices;
+		// For a distance: the wider parts may gape a little, as a point of the screen covers more than that
+		SimpleMesh far[2] = {};
+		static const float FAR_ERRORS[2] = { 0.04f, 0.1f };
+		for (int k = 0; k < 2 && indices && hasDistances[i] && (type == D3DPT_TRIANGLELIST || type == D3DPT_TRIANGLESTRIP); k++)
+			SimplifyMesh(from, numVertices, (int)size, part.m_header[3], own.empty() ? NULL : &own[0], numIndices, type == D3DPT_TRIANGLESTRIP, k || locks.empty() ? NULL : &locks[0], NULL, 0, FAR_ERRORS[keptMaterials.count(part.m_header[1]) ? 0 : k], normalWeight * 0.5f, !keptMaterials.count(part.m_header[1]), far[k]);
 		// Everything moves to a new place, in the order of the parts
 		*vertexPlace = (int)vertices->m_new.size();
 		if (isNew && keepsVertices)
@@ -244,9 +381,53 @@ static bool SimplifyParts(ByteReader &in, Bytes &out, const std::set<int> &keptM
 			*indexPlace = (int)indices->m_new.size();
 			if (!own.empty())
 				Append(indices->m_new, &own[0], own.size() * 2);
+			int last = numIndices;
+			for (int k = 0; k < 2; k++)
+			{
+				if (k)
+					instead[k][i] = instead[0][i];
+				if (!far[k].m_numIndices || far[k].m_numIndices > last * 0.85f)
+					continue;
+				last = far[k].m_numIndices;
+				RawPart distantPart = part;
+				distantPart.m_header[4] = far[k].m_isStrip ? last - 2 : last / 3;
+				distantPart.m_header[5] = far[k].m_isStrip ? D3DPT_TRIANGLESTRIP : D3DPT_TRIANGLELIST;
+				distantPart.m_header[6] = last;
+				for (size_t n = 0; n < distantPart.m_used.size(); n++)
+					if (&buffers[distantPart.m_used[n].first] == indices)
+						distantPart.m_used[n].second = (int)indices->m_new.size();
+				for (int n = 0; n < last; n++)
+				{
+					unsigned short index = (unsigned short)(first + far[k].m_vertices[far[k].m_indices[n]]);
+					Append(indices->m_new, &index, 2);
+				}
+				instead[k][i] = (int)(numParts + added.size());
+				added.push_back(distantPart);
+			}
 		}
-		done[key] = part;
+		for (int k = 0; k < 2; k++)
+			FreeMesh(far[k]);
+		done[key] = std::make_pair(part, (int)i);
 		totals.m_after += indices ? numIndices : numVertices;
+	}
+
+	parts.insert(parts.end(), added.begin(), added.end());
+	for (size_t i = 0; car && i < car->m_nodes.size(); i++)
+	{
+		RawNode &node = car->m_nodes[i];
+		if (!CarModels::HasDistances(node.m_name) || node.m_lods.size() != 1)
+			continue;
+		const RawModel model = car->m_models[node.m_lods[0]];
+		for (int k = 0; k < 2; k++)
+		{
+			RawModel other = model;
+			for (size_t n = 0; n < other.m_parts.size(); n++)
+				other.m_parts[n] = instead[k][other.m_parts[n]];
+			if (other.m_parts == model.m_parts)
+				break;
+			node.m_lods.push_back((int)car->m_models.size());
+			car->m_models.push_back(other);
+		}
 	}
 
 	AppendInt(out, (int)buffers.size());
@@ -301,8 +482,11 @@ static bool ConvertModel(const Bytes &file, const std::vector<Bytes> &weathers, 
 	if (in.m_isBroken)
 		return false;
 	Append(out, &file[0], in.m_place);
-	if (!SimplifyParts(in, out, kept, weathers, isCar, isCar ? 0.03f : 0.2f, isCar ? 0.02f : 0.1f, totals))
+	CarModels car;
+	if (!SimplifyParts(in, out, kept, weathers, isCar ? &car : NULL, isCar ? 0.03f : 0.2f, isCar ? 0.02f : 0.1f, totals))
 		return false;
+	if (isCar)
+		car.Write(out);
 	if (in.m_place < file.size())
 		Append(out, &file[in.m_place], file.size() - in.m_place);
 	return true;

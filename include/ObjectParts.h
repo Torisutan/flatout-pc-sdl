@@ -112,7 +112,7 @@ struct PartPoint
 class ObjectPart
 {
 public:
-	ObjectPart() : m_damaged(0), m_numPoints(0), m_points(NULL), m_shape(NULL), m_unk24(0.5f) {}
+	ObjectPart() : m_damaged(0), m_numPoints(0), m_points(NULL), m_shape(NULL), m_unk24(0.5f), m_numDistant(0) {}
 	~ObjectPart()
 	{
 		free(m_shape->m_memory);
@@ -123,6 +123,25 @@ public:
 	void FindNearestPoint(const Vector3 &point, const PartPoint **result, float *distance) const;	// 0x0042f910
 	void ExtendBox(Vector3 &min, Vector3 &max) const;	// 0x0042fe90
 	int Damage(const Array<Contact> &contacts);	// 0x00430140
+	// port: the same vertices with fewer triangles, for a distance. Call it after Read
+	void AddDistant(DrawCall *shape)
+	{
+		if (m_numDistant == 2 || shape->m_numVertices != m_shape->m_numVertices || shape->m_vertexSize != m_shape->m_vertexSize)
+			return;
+		for (int i = 0; i < m_numDistant; i++)
+			if (m_distant[i] == shape)
+				return;
+		shape->m_memory = m_shape->m_memory;
+		shape->m_unk8 = (shape->m_unk8 & 0xFF) | (m_shape->m_unk8 & ~0xFF);
+		m_distant[m_numDistant++] = shape;
+	}
+	// port: the vertices go to the graphics chip again before they are drawn
+	void SetChanged()
+	{
+		m_shape->m_unk8 |= 0x4000;
+		for (int i = 0; i < m_numDistant; i++)
+			m_distant[i]->m_unk8 |= 0x4000;
+	}
 
 	int m_damaged;			// +0x00
 	int m_numPoints;		// +0x04
@@ -134,6 +153,8 @@ public:
 	float m_minStrength;	// +0x1C
 	float m_strengthScale;	// +0x20
 	float m_unk24;			// +0x24
+	int m_numDistant;		// port
+	DrawCall *m_distant[2];	// port
 };
 
 // name: inferred - 0x42f3c0 deletes the parts

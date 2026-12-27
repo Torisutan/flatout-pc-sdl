@@ -256,7 +256,11 @@ void ModelFile::Load(const char *name)
 		{
 			int index;
 			file.Read(&index, sizeof(index));
+#ifdef __PSP__
+			node.m_lods.Add(&m_models[index], n * 7.5f / g_drawDistance);	// port: PspData.cpp makes these models for 7.5 and 15 m, whatever the draw distance is
+#else
 			node.m_lods.Add(&m_models[index], n * 10.0f);
+#endif
 		}
 		Model *model = node.m_lods.m_lods[0].m_model;
 		if (model)
