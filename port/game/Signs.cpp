@@ -4,8 +4,10 @@
 #include <string.h>
 #include "signs.h"
 #include "Controller.h"
+#include "Material.h"
 #include "File.h"
 #include "ScriptHost.h"
+#include "Texture.h"
 #include "Window.h"
 
 static const struct { const char *m_name; int m_x, m_y; } s_signs[NUM_SIGNS] =
@@ -58,6 +60,37 @@ const Resource *PortGetSign(const Resource &resource, WindowArea &area)
 	area.m_size.x *= size;
 	area.m_size.y *= size;
 	return other;
+}
+
+static Material *s_raceSigns;
+
+void PortLoadRaceSigns()
+{
+	if (!FileExists("data/menu/menucommon.dds", 0) && !FileExists("data/menu/menucommon.tga", 0))
+		return;
+	s_raceSigns = new Material("racesigns");
+	s_raceSigns->m_texture = g_textureManager->Load("data/menu/menucommon.tga", 1, 4);
+	s_raceSigns->m_unk14 = 1;
+	s_raceSigns->m_flags = 0x42;
+	s_raceSigns->m_unk18 = 1;
+}
+
+void PortFreeRaceSigns()
+{
+	delete s_raceSigns;
+	s_raceSigns = NULL;
+}
+
+Material *PortGetRaceSign(Vector4 &source)
+{
+	GamepadSign sign = GetActionSign(CONTROLLER_BUTTON_A);
+	if (sign == SIGN_NONE)
+		return NULL;
+	source.x = s_signs[sign].m_x / 1024.0f;
+	source.y = s_signs[sign].m_y / 256.0f;
+	source.z = (s_signs[sign].m_x + 18) / 1024.0f;
+	source.w = (s_signs[sign].m_y + 18) / 256.0f;
+	return s_raceSigns;
 }
 
 bool PortHasStartButton() { return GetActionSign(CONTROLLER_BUTTON_A) != SIGN_NONE; }

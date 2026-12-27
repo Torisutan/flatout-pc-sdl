@@ -23,6 +23,7 @@
 #include "Setup.h"
 #include "Sound.h"
 #include "Texture.h"
+#include "signs.h"	// port
 #include "WindowBorder.h"
 
 int g_countdownNumber = -1;
@@ -121,6 +122,7 @@ IngameMenu::IngameMenu(void *unk50)
 	m_commonMaterial.m_unk14 = 1;
 	m_commonMaterial.m_flags = 0x42;
 	m_commonMaterial.m_unk18 = 1;
+	PortLoadRaceSigns();	// port
 	script.RunFile("data/menu/common.bed", 0);
 	LuaValue table = script["common_size"];	// one variable for all tables: from the second one on the exe stores the state behind the index
 	{
@@ -347,6 +349,7 @@ IngameMenu::IngameMenu(void *unk50)
 IngameMenu::~IngameMenu()
 {
 	g_ingameMenu = NULL;
+	PortFreeRaceSigns();	// port
 	if (m_unk1F0)
 	{
 		m_unk1F0->Release();
@@ -469,13 +472,25 @@ float IngameMenu::GetSymbolTextWidth(Font *font, const wchar_t *before, int symb
 void IngameMenu::DrawSymbol(int symbol, Color color, float x, float y, float width, float height)
 {
 	RenderDevice *device = g_renderDevice;
-	device->SetMaterial(&m_commonMaterial);
 	Quad quad;
+	Vector4 source;	// port
+	Material *sign = symbol == SYMBOL_XBOX_A ? PortGetRaceSign(source) : NULL;
+	device->SetMaterial(sign ? sign : &m_commonMaterial);
 	quad.m_color = color;
-	quad.m_sourceLeft = m_symbols[symbol].x;
-	quad.m_sourceTop = m_symbols[symbol].y;
-	quad.m_sourceRight = m_symbols[symbol].z;
-	quad.m_sourceBottom = m_symbols[symbol].w;
+	if (!sign)
+		source = m_symbols[symbol];
+	else
+	{
+		// Those of the keyboard are 28 wide, these 22
+		x += width * (3.0f / 28.0f);
+		y += height * (3.0f / 28.0f);
+		width *= 22.0f / 28.0f;
+		height *= 22.0f / 28.0f;
+	}
+	quad.m_sourceLeft = source.x;
+	quad.m_sourceTop = source.y;
+	quad.m_sourceRight = source.z;
+	quad.m_sourceBottom = source.w;
 	quad.m_left = x;
 	quad.m_top = y;
 	quad.m_right = x + width;
