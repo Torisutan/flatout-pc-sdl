@@ -329,6 +329,8 @@ struct Writer
 			Id passes = Value(tests[function - 2], m_bool, { alpha, Float((float)reference) });
 			KillUnless(passes);
 		}
+		Id zero = Repeat(Float(0));		// as in GlShader.cpp
+		color = KeepAlpha(Call(FClamp, m_vector[4], { color, zero, Repeat(Float(16)) }), Call(FClamp, m_vector[4], { color, zero, m_one }));
 		Add(m_body, OpStore, { Interface(m_vector[4], Output, Location, 0), color });
 		Add(m_body, OpReturn, {});
 	}

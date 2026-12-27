@@ -238,5 +238,6 @@ std::string WritePixelShader(const ShaderCode &code, unsigned int cubes, bool al
 		text += "	vec3 strength = texture(sunMap, c0t.xy).xyz;\n	r0.xyz *= (GetSky(place) + strength * mix(min(still, moving), t0.w, far)) / (1.0 + strength * t0.w);\n";
 	else if (receiver == SHADOWS_PAINTED)
 		text += "	still *= 1.0 - far;\n	r0.xyz *= (GetSky(place) + sunlight.xyz * min(still, moving)) / (1.0 + sunlight.xyz * still);\n";
-	return text + "	color = r0;\n}\n";
+	// A picture of 8 bits a colour does the same by itself, one of 16 does not (glow.h)
+	return text + "	color = vec4(clamp(r0.xyz, 0.0, 16.0), clamp(r0.w, 0.0, 1.0));\n}\n";
 }

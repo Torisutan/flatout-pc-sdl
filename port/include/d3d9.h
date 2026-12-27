@@ -352,6 +352,7 @@ struct IDirect3DCubeTexture9 : IDirect3DBaseTexture9
 
 struct ShadowValues;
 struct OcclusionValues;
+struct GlowValues;
 struct IDirect3DDevice9 : IUnknown
 {
 	virtual HRESULT TestCooperativeLevel() = 0;
@@ -408,6 +409,7 @@ struct IDirect3DDevice9 : IUnknown
 	virtual bool BeginDepthMap() { return false; }
 	virtual void EndDepthMap() {}
 	virtual void DrawOcclusion(const OcclusionValues &) {}
+	virtual void DrawGlow(const GlowValues &) {}				// see glow.h, for the viewport
 	virtual void SetDepthValues(const OcclusionValues &) {}		// for SHADOWS_EDGES
 	virtual void MakeSmallerLevels(IDirect3DBaseTexture9 *) {}		// from the largest one, after something was drawn into it
 	virtual HRESULT GetSamplerState(DWORD sampler, D3DSAMPLERSTATETYPE type, DWORD *value) = 0;

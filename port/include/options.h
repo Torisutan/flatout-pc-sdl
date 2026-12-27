@@ -16,6 +16,7 @@ enum
 	OPTION_REFLECTIONS,	// 1: cars reflect what is around them (reflections.h), 0: a picture of a landscape as in the original
 	OPTION_OCCLUSION,	// 1: corners and places where things touch are darker (occlusion.h)
 	OPTION_EDGES,		// 1: smoke and dust get thinner where they touch something (occlusion.h)
+	OPTION_GLOW,		// 1: light brighter than white glows (glow.h), read when the window opens
 	NUM_PORT_OPTIONS
 };
 float GetPortOption(int option);

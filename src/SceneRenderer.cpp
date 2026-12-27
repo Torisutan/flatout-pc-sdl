@@ -23,6 +23,7 @@
 #include "Tree.h"
 #include "Settings.h"
 #include "pieces.h"	// port
+#include "glow.h"	// port
 #include "occlusion.h"	// port
 #include "reflections.h"	// port
 #include "shadows.h"	// port
@@ -443,6 +444,12 @@ void SceneRenderer::DrawRace(CameraView **views, int drawArrows, const float *fo
 	}
 	device->Flush(3);
 	device->ResetWorldMatrix();
+	for (i = 0; i < numViewports; i++)	// port
+	{
+		static const GlowValues glow = { { 0.0f, 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f, 0.0f }, { 0.9f, 0.6f, 0.9f, 0.0f } };
+		SetViewport(i, views[i]);
+		g_direct3DDevice->DrawGlow(glow);
+	}
 	if (drawArrows)
 	{
 		for (i = 0; i < numViewports; i++)

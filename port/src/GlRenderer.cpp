@@ -12,6 +12,8 @@
 #include "shadows.h"
 #include "occlusion.h"
 #include "OcclusionShaders.h"
+#include "glow.h"
+#include "GlowShaders.h"
 #undef APIENTRY
 #include <SDL3/SDL_opengl.h>
 
@@ -380,11 +382,11 @@ GlTexture *GetGlTexture(IDirect3DBaseTexture9 *texture)
 // A picture or a depth buffer that is no texture
 struct GlSurface : MemorySurface
 {
-	GlSurface(UINT width, UINT height, D3DFORMAT format, DWORD usage, int samples = 0, int scale = 1) : MemorySurface(width, height, format, usage)
+	GlSurface(UINT width, UINT height, D3DFORMAT format, DWORD usage, int samples = 0, int scale = 1, bool wide = false) : MemorySurface(width, height, format, usage)
 	{
 		gl.GenRenderbuffers(1, &m_buffer);
 		gl.BindRenderbuffer(GL_RENDERBUFFER, m_buffer);
-		gl.RenderbufferStorageMultisample(GL_RENDERBUFFER, samples, usage & D3DUSAGE_DEPTHSTENCIL ? GL_DEPTH24_STENCIL8 : GL_RGBA8, width * scale, height * scale);
+		gl.RenderbufferStorageMultisample(GL_RENDERBUFFER, samples, usage & D3DUSAGE_DEPTHSTENCIL ? GL_DEPTH24_STENCIL8 : wide ? GL_RGBA16F : GL_RGBA8, width * scale, height * scale);
 	}
 	~GlSurface()
 	{
@@ -556,10 +558,18 @@ struct GlDevice : Counted<IDirect3DDevice9>
 			gl.DeleteTextures(1, &m_depthMap);
 			gl.DeleteTextures(1, &m_hiddenMap);
 			gl.DeleteBuffers(1, &m_occlusionBuffer);
-			gl.DeleteVertexArrays(1, &m_noVertices);
 			for (GLuint program : m_occlusionPrograms)
 				gl.DeleteProgram(program);
 		}
+		if (m_glowBuffer)
+		{
+			FreeGlowMaps();
+			gl.DeleteBuffers(1, &m_glowBuffer);
+			for (GLuint program : m_glowPrograms)
+				gl.DeleteProgram(program);
+		}
+		if (m_noVertices)
+			gl.DeleteVertexArrays(1, &m_noVertices);
 		gl.DeleteVertexArrays(1, &m_vertexArray);
 		s_open = false;
 		g_pictureDevice = NULL;
@@ -589,8 +599,9 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		GLint largest = 0;
 		gl.GetIntegerv(GL_MAX_RENDERBUFFER_SIZE, &largest);
 		m_scale = (GLint)max(width, height) * GetScreenScale() <= largest ? GetScreenScale() : 1;
+		m_wide = GetPortOption(OPTION_GLOW) > 0.0f;
 		int samples = LimitSamples(GetSamples(m_parameters.MultiSampleType), width * m_scale, height * m_scale);
-		m_screen = new GlSurface(width, height, m_parameters.BackBufferFormat, D3DUSAGE_RENDERTARGET, samples, m_scale);
+		m_screen = new GlSurface(width, height, m_parameters.BackBufferFormat, D3DUSAGE_RENDERTARGET, samples, m_scale, m_wide);
 		GlSurface *depth = new GlSurface(width, height, m_parameters.AutoDepthStencilFormat, D3DUSAGE_DEPTHSTENCIL, samples, m_scale);
 		SetReference(m_target, (IDirect3DSurface9 *)m_screen);
 		SetReference(m_depth, (IDirect3DSurface9 *)depth);
@@ -599,7 +610,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		gl.FramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, m_screen->m_buffer);
 		if (m_mixed)
 			m_mixed->Release();
-		m_mixed = samples > 1 ? new GlSurface(width, height, m_parameters.BackBufferFormat, D3DUSAGE_RENDERTARGET, 0, m_scale) : NULL;
+		m_mixed = samples > 1 ? new GlSurface(width, height, m_parameters.BackBufferFormat, D3DUSAGE_RENDERTARGET, 0, m_scale, m_wide) : NULL;
 		if (m_mixed)
 		{
 			gl.BindFramebuffer(GL_FRAMEBUFFER, m_mixedFrame);
@@ -1034,15 +1045,19 @@ struct GlDevice : Counted<IDirect3DDevice9>
 	}
 	// ---- Occlusion (occlusion.h) ----
 	enum { DEPTH_UNIT = SUN_UNIT + 1, HIDDEN_UNIT, OCCLUSION_BLOCK = 2 };
-	static void MakeMap(GLuint &map, GLuint &frame, int unit, int width, int height, bool depth)
+	static void MakeMap(GLuint &map, GLuint &frame, int unit, int width, int height, GLenum format)
 	{
+		bool depth = format == GL_DEPTH_COMPONENT32F;
+		GLenum filter = format == GL_RGBA16F ? GL_LINEAR : GL_NEAREST;
 		gl.GenTextures(1, &map);
 		gl.GenFramebuffers(1, &frame);
 		gl.ActiveTexture(GL_TEXTURE0 + unit);
 		gl.BindTexture(GL_TEXTURE_2D, map);
-		gl.TexImage2D(GL_TEXTURE_2D, 0, depth ? GL_DEPTH_COMPONENT32F : GL_RGBA8, width, height, 0, depth ? GL_DEPTH_COMPONENT : GL_RGBA, depth ? GL_FLOAT : GL_UNSIGNED_BYTE, NULL);
-		gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-		gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+		gl.TexImage2D(GL_TEXTURE_2D, 0, format, width, height, 0, depth ? GL_DEPTH_COMPONENT : GL_RGBA, depth ? GL_FLOAT : GL_UNSIGNED_BYTE, NULL);
+		gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
+		gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
+		gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+		gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 		gl.ActiveTexture(GL_TEXTURE0 + s_unit);
 		gl.BindFramebuffer(GL_FRAMEBUFFER, frame);
 		gl.FramebufferTexture2D(GL_FRAMEBUFFER, depth ? GL_DEPTH_ATTACHMENT : GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, map, 0);
@@ -1050,9 +1065,10 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		if (depth)
 			gl.DrawBuffers(1, &none);
 	}
-	static GLuint MakeOcclusionProgram(const char *name)
+	// A shader for the whole viewport, from a .glsl file
+	static GLuint MakeScreenProgram(const char *source, const char *name, const char *first, int firstUnit, const char *second, int secondUnit, const char *block, int place)
 	{
-		std::string text = std::string("#define ") + name + "\n" + s_occlusionText;
+		std::string text = std::string("#define ") + name + "\n" + source;
 		// Places of textures and results need newer versions than this shader is for
 		static const char *const removed[] = { "layout(FIRST_PLACE) ", "layout(SECOND_PLACE) ", "layout(location = 0) ", " BLOCK_PLACE" };
 		for (const char *part : removed)
@@ -1067,12 +1083,119 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		GLint linked;
 		gl.GetProgramiv(program, GL_LINK_STATUS, &linked);
 		if (!linked)
-			fprintf(stderr, "OpenGL: the shader for occlusion cannot be linked\n");
+			fprintf(stderr, "OpenGL: the shader %s cannot be linked\n", name);
 		gl.UseProgram(program);
-		gl.Uniform1i(gl.GetUniformLocation(program, "depths"), DEPTH_UNIT);
-		gl.Uniform1i(gl.GetUniformLocation(program, "hidden"), HIDDEN_UNIT);
-		gl.UniformBlockBinding(program, gl.GetUniformBlockIndex(program, "Occlusion"), OCCLUSION_BLOCK);
+		gl.Uniform1i(gl.GetUniformLocation(program, first), firstUnit);
+		gl.Uniform1i(gl.GetUniformLocation(program, second), secondUnit);
+		gl.UniformBlockBinding(program, gl.GetUniformBlockIndex(program, block), place);
 		return program;
+	}
+	void StartScreenDraws()
+	{
+		if (!m_noVertices)
+			gl.GenVertexArrays(1, &m_noVertices);
+		gl.BindVertexArray(m_noVertices);
+		gl.Disable(GL_DEPTH_TEST);
+		gl.Disable(GL_CULL_FACE);
+		gl.Disable(GL_BLEND);
+		gl.Disable(GL_POLYGON_OFFSET_FILL);
+		gl.ColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+	}
+	void EndScreenDraws()
+	{
+		gl.BindVertexArray(m_vertexArray);
+		m_program = NULL;
+		m_statesChanged = true;
+		m_usedStates[0] = ~0u;
+	}
+	// ---- Glow (glow.h) ----
+	enum { GLOW_SOURCE_UNIT = HIDDEN_UNIT + 1, GLOW_UNIT, GLOW_BLOCK = 3 };
+	void FreeGlowMaps()
+	{
+		if (!m_glowWidth)
+			return;
+		gl.DeleteFramebuffers(1 + NUM_GLOW_LEVELS, m_glowFrames);
+		gl.DeleteTextures(1 + NUM_GLOW_LEVELS, m_glowMaps);
+		m_glowWidth = 0;
+	}
+	void PassGlow(int program, int from, int to, const D3DVIEWPORT9 &view, GlowValues &values)
+	{
+		int width = m_glowWidth, height = m_glowHeight;
+		// Each map is half as large as the one before
+		const float target[2] = { (float)max(1, width >> to), (float)max(1, height >> to) };
+		values.m_texel[0] = 1.0f / max(1, width >> from);
+		values.m_texel[1] = 1.0f / max(1, height >> from);
+		values.m_texel[2] = 1.0f / target[0];
+		values.m_texel[3] = 1.0f / target[1];
+		gl.BufferData(GL_UNIFORM_BUFFER, sizeof(values), &values, GL_STREAM_DRAW);
+		gl.ActiveTexture(GL_TEXTURE0 + GLOW_SOURCE_UNIT);
+		gl.BindTexture(GL_TEXTURE_2D, m_glowMaps[from]);
+		gl.UseProgram(m_glowPrograms[program]);
+		int left = view.X >> to, top = view.Y >> to, right = min((int)target[0], (int)((view.X + view.Width - 1) >> to) + 1), bottom = min((int)target[1], (int)((view.Y + view.Height - 1) >> to) + 1);
+		gl.Viewport(left, top, right - left, bottom - top);
+		gl.Scissor(left, top, right - left, bottom - top);
+		gl.DrawArrays(GL_TRIANGLES, 0, 3);
+	}
+	void DrawGlow(const GlowValues &wanted)
+	{
+		if (!m_wide || m_target != m_screen)
+			return;
+		FlushDraws();
+		int width = m_parameters.BackBufferWidth * m_scale, height = m_parameters.BackBufferHeight * m_scale;
+		if (!m_glowBuffer)
+		{
+			gl.GenBuffers(1, &m_glowBuffer);
+			static const char *const names[] = { "FIRST", "DOWN", "UP", "LAST" };
+			for (int i = 0; i < 4; i++)
+				m_glowPrograms[i] = MakeScreenProgram(s_glowText, names[i], "source", GLOW_SOURCE_UNIT, "glow", GLOW_UNIT, "Glow", GLOW_BLOCK);
+		}
+		if (m_glowWidth != width || m_glowHeight != height)
+		{
+			FreeGlowMaps();
+			m_glowWidth = width;
+			m_glowHeight = height;
+			for (int i = 0; i <= NUM_GLOW_LEVELS; i++)
+				MakeMap(m_glowMaps[i], m_glowFrames[i], GLOW_UNIT, max(1, width >> i), max(1, height >> i), GL_RGBA16F);
+		}
+		D3DVIEWPORT9 view = m_viewport;
+		view.X *= m_scale;
+		view.Y *= m_scale;
+		view.Width *= m_scale;
+		view.Height *= m_scale;
+		GlowValues values = wanted;
+		values.m_area[0] = (float)view.X / width;
+		values.m_area[1] = (float)view.Y / height;
+		values.m_area[2] = (float)(view.X + view.Width) / width;
+		values.m_area[3] = (float)(view.Y + view.Height) / height;
+		StartScreenDraws();
+		gl.Disable(GL_SCISSOR_TEST);
+		gl.BindFramebuffer(GL_READ_FRAMEBUFFER, m_screenFrame);
+		gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, m_glowFrames[0]);
+		int right = view.X + view.Width, bottom = view.Y + view.Height;
+		gl.BlitFramebuffer(view.X, view.Y, right, bottom, view.X, view.Y, right, bottom, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+		gl.Enable(GL_SCISSOR_TEST);
+		gl.BindBufferBase(GL_UNIFORM_BUFFER, GLOW_BLOCK, m_glowBuffer);
+		int i;
+		for (i = 1; i <= NUM_GLOW_LEVELS; i++)
+		{
+			gl.BindFramebuffer(GL_FRAMEBUFFER, m_glowFrames[i]);
+			PassGlow(i > 1, i - 1, i, view, values);
+		}
+		gl.Enable(GL_BLEND);
+		gl.BlendFunc(GL_ONE, GL_ONE);
+		for (i = NUM_GLOW_LEVELS - 1; i > 0; i--)
+		{
+			gl.BindFramebuffer(GL_FRAMEBUFFER, m_glowFrames[i]);
+			PassGlow(2, i + 1, i, view, values);
+		}
+		gl.Disable(GL_BLEND);
+		gl.ActiveTexture(GL_TEXTURE0 + GLOW_UNIT);
+		gl.BindTexture(GL_TEXTURE_2D, m_glowMaps[1]);
+		gl.BindFramebuffer(GL_FRAMEBUFFER, m_screenFrame);
+		PassGlow(3, 0, 0, view, values);
+		gl.ActiveTexture(GL_TEXTURE0 + s_unit);
+		m_targetChanged = m_viewportChanged = true;
+		EndScreenDraws();
 	}
 	bool BeginDepthMap()
 	{
@@ -1081,9 +1204,9 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		if (!m_occlusionBuffer)
 		{
 			gl.GenBuffers(1, &m_occlusionBuffer);
-			gl.GenVertexArrays(1, &m_noVertices);
-			m_occlusionPrograms[0] = MakeOcclusionProgram("FIND");
-			m_occlusionPrograms[1] = MakeOcclusionProgram("USE");
+			static const char *const names[] = { "FIND", "USE" };
+			for (int i = 0; i < 2; i++)
+				m_occlusionPrograms[i] = MakeScreenProgram(s_occlusionText, names[i], "depths", DEPTH_UNIT, "hidden", HIDDEN_UNIT, "Occlusion", OCCLUSION_BLOCK);
 			m_program = NULL;
 		}
 		if (m_depthWidth != width || m_depthHeight != height)
@@ -1097,8 +1220,8 @@ struct GlDevice : Counted<IDirect3DDevice9>
 			}
 			m_depthWidth = width;
 			m_depthHeight = height;
-			MakeMap(m_depthMap, m_depthFrame, DEPTH_UNIT, width, height, true);
-			MakeMap(m_hiddenMap, m_hiddenFrame, HIDDEN_UNIT, (width + 1) / 2, (height + 1) / 2, false);
+			MakeMap(m_depthMap, m_depthFrame, DEPTH_UNIT, width, height, GL_DEPTH_COMPONENT32F);
+			MakeMap(m_hiddenMap, m_hiddenFrame, HIDDEN_UNIT, (width + 1) / 2, (height + 1) / 2, GL_RGBA8);
 		}
 		m_viewportBefore = m_viewport;
 		m_inShadowMap = m_inDepthMap = m_viewportChanged = true;
@@ -1153,11 +1276,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 	void DrawOcclusion(const OcclusionValues &wanted)
 	{
 		SetDepthValues(wanted);
-		gl.BindVertexArray(m_noVertices);
-		gl.Disable(GL_DEPTH_TEST);
-		gl.Disable(GL_CULL_FACE);
-		gl.Disable(GL_BLEND);
-		gl.ColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+		StartScreenDraws();
 		gl.BindFramebuffer(GL_FRAMEBUFFER, m_hiddenFrame);
 		int left = m_viewport.X / 2, top = m_viewport.Y / 2, width = (m_viewport.X + m_viewport.Width + 1) / 2 - left, height = (m_viewport.Y + m_viewport.Height + 1) / 2 - top;
 		gl.Viewport(left, top, width, height);
@@ -1170,10 +1289,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		gl.BlendFunc(GL_ZERO, GL_SRC_COLOR);
 		gl.UseProgram(m_occlusionPrograms[1]);
 		gl.DrawArrays(GL_TRIANGLES, 0, 3);
-		gl.BindVertexArray(m_vertexArray);
-		m_program = NULL;
-		m_statesChanged = true;
-		m_usedStates[0] = ~0u;
+		EndScreenDraws();
 	}
 	// In a map everything with holes or edges in its texture has them where it is less than half there
 	bool HasHoles() const { return m_states[D3DRS_ALPHABLENDENABLE] || (m_states[D3DRS_ALPHATESTENABLE] && m_states[D3DRS_ALPHAFUNC] != D3DCMP_ALWAYS); }
@@ -1540,6 +1656,9 @@ struct GlDevice : Counted<IDirect3DDevice9>
 	GLuint m_depthFrame = 0, m_depthMap = 0, m_hiddenFrame = 0, m_hiddenMap = 0, m_occlusionBuffer = 0, m_noVertices = 0, m_occlusionPrograms[2] = {};
 	UINT m_depthWidth = 0, m_depthHeight = 0;
 	bool m_inDepthMap = false;
+	bool m_wide = false;		// the screen has 16 bits a colour
+	GLuint m_glowBuffer = 0, m_glowMaps[1 + NUM_GLOW_LEVELS] = {}, m_glowFrames[1 + NUM_GLOW_LEVELS] = {}, m_glowPrograms[4] = {};
+	int m_glowWidth = 0, m_glowHeight = 0;
 	DWORD m_depthCull = 0;
 	D3DVIEWPORT9 m_viewportBefore = {};
 };

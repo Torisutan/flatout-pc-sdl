@@ -25,6 +25,7 @@ const PortOption g_portOptions[NUM_PORT_OPTIONS] =
 	{ "reflections", "Reflections", 0, 1, { { 0, "Original" }, { 1, "Surroundings" } } },
 	{ "occlusion", "Darker corners", 0, 1, { { 0, "Off" }, { 1, "On" } } },
 	{ "edges", "Smoke and dust", 0, 1, { { 0, "Original" }, { 1, "Soft edges" } } },
+	{ "glow", "Bright light", 0, 1, { { 0, "Original" }, { 1, "Glowing" } } },
 };
 // English, French, German, Italian, Spanish, Czech, Polish and Hungarian. The font of the dialog has the letters of western Europe, others are without their accents
 static const char *const s_texts[][8] =
@@ -55,6 +56,8 @@ static const char *const s_texts[][8] =
 	{ "Darker corners", "Coins assombris", "Dunklere Ecken", "Angoli più scuri", "Rincones más oscuros", "Tmavší kouty", "Ciemniejsze katy", "Sötétebb sarkok" },
 	{ "Smoke and dust", "Fumée et poussière", "Rauch und Staub", "Fumo e polvere", "Humo y polvo", "Kour a prach", "Dym i kurz", "Füst és por" },
 	{ "Soft edges", "Bords doux", "Weiche Ränder", "Bordi morbidi", "Bordes suaves", "Mekké okraje", "Miekkie brzegi", "Lágy szélek" },
+	{ "Bright light", "Lumière vive", "Helles Licht", "Luce intensa", "Luz intensa", "Jasné svetlo", "Jasne swiatlo", "Eros fény" },
+	{ "Glowing", "Éclatante", "Leuchtend", "Brillante", "Resplandeciente", "Zárivé", "Swiecace", "Ragyogó" },
 	{ "No limit", "Sans limite", "Unbegrenzt", "Senza limite", "Sin límite", "Bez omezení", "Bez limitu", "Korlátlan" },
 };
 const char *TranslateOption(const char *text, int language)
