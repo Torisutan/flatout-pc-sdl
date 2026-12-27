@@ -1,0 +1,60 @@
+// What a program of the PSP says about itself, and how it starts.
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <mutex>
+#include <unistd.h>
+#include <pspkernel.h>
+#include <psppower.h>
+
+PSP_MODULE_INFO("FlatOut", 0, 0, 2);
+PSP_MAIN_THREAD_ATTR(PSP_THREAD_ATTR_USER | PSP_THREAD_ATTR_VFPU);
+PSP_MAIN_THREAD_STACK_SIZE_KB(512);
+PSP_HEAP_SIZE_KB(-2048);		// all but what threads and the system need
+
+// There is no environment, so its variables are lines such as NAME=value in flatout.env next to the program
+__attribute__((constructor(101))) static void ReadEnvironment()
+{
+	scePowerSetClockFrequency(333, 333, 166);
+	SceUID file = sceIoOpen("flatout.env", PSP_O_RDONLY, 0);
+	if (file < 0)
+		return;
+	static char text[4096];
+	int size = sceIoRead(file, text, sizeof(text) - 1);
+	sceIoClose(file);
+	text[size > 0 ? size : 0] = '\0';
+	for (char *line = strtok(text, "\r\n"); line; line = strtok(NULL, "\r\n"))
+	{
+		if (char *value = strchr(line, '='))
+		{
+			*value++ = '\0';
+			setenv(line, value, 1);
+		}
+	}
+}
+
+// Reads a part of a file. Another thread may read the same file, so the place and the reading belong together
+extern "C" ssize_t pread(int file, void *buffer, size_t size, off_t offset)
+{
+	static std::mutex s_mutex;
+	std::lock_guard<std::mutex> lock(s_mutex);
+	off_t before = lseek(file, 0, SEEK_CUR);
+	if (lseek(file, offset, SEEK_SET) < 0)
+		return -1;
+	ssize_t result = read(file, buffer, size);
+	lseek(file, before, SEEK_SET);
+	return result;
+}
+
+// Where the memory ends, there is no other sign of it
+extern "C" void *__real__malloc_r(struct _reent *reent, size_t size);
+extern "C" void *__wrap__malloc_r(struct _reent *reent, size_t size)
+{
+	void *memory = __real__malloc_r(reent, size);
+	if (!memory && size)
+	{
+		char text[80];
+		sceIoWrite(2, text, snprintf(text, sizeof(text), "no memory for %u bytes\n", (unsigned)size));
+	}
+	return memory;
+}

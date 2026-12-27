@@ -94,11 +94,16 @@ extern "C" void *PortMalloc(size_t size);
 #define _atoi64 atoll
 
 // The game gives paths with either slash and any case, as Windows allows it
+#ifdef __PSP__
+#define _stat PortStat	// newlib has a function with this name
+#endif
 struct _stat { long st_size; };
 extern "C" int _stat(const char *name, struct _stat *status);
 // The time of day, a replay stops it
 extern "C" time_t PortTime(time_t *result);
 #define time(x) PortTime(x)
+#undef _timeb	// newlib has them as macros
+#undef _ftime
 struct _timeb { time_t time; unsigned short millitm; short timezone, dstflag; };
 extern "C" void _ftime(struct _timeb *now);
 

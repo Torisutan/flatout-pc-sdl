@@ -14,6 +14,9 @@
 //
 // FO_KEYS presses keys at certain times in such a game, see PressKeys.
 // FO_SCRIPT, FO_INPUT, FO_TRACE, FO_STEPS and FO_FRAMETIME have the same meaning as for tools/trace/trace.cpp.
+#ifdef __PSP__
+#include <malloc.h>
+#endif
 #include <unistd.h>
 #include "Application.h"
 #include "Controller.h"
@@ -138,6 +141,8 @@ static long GetMemoryInUse()
 {
 #ifdef _WIN32
 	return 0;
+#elif defined(__PSP__)
+	return mallinfo().uordblks;
 #else
 	long pages = 0, resident = 0;
 	if (FILE *file = fopen("/proc/self/statm", "r"))
@@ -436,10 +441,43 @@ void PortOrderShape(CollisionShape *shape)
 	place += 4;
 }
 
+// With FLATOUT_STATS: how long a step takes, and what else a picture needs. In milliseconds of the machine, not of the replay
+static void MeasureSteps()
+{
+	static const bool isWanted = getenv("FLATOUT_STATS") != NULL;
+	static unsigned long long last;
+	static unsigned int lastFrame, numSteps, numFrames;
+	static double inSteps, inFrames;
+	if (!isWanted)
+		return;
+	unsigned long long now = GetMachineClock();
+	if (last && s_frame == lastFrame)
+	{
+		inSteps += now - last;
+		numSteps++;
+	}
+	else if (last)
+	{
+		inFrames += now - last;
+		numFrames++;
+	}
+	if (numSteps >= 50 && numFrames)
+	{
+		double step = inSteps / numSteps;
+		fprintf(stderr, "replay: step %u, %.2f ms for a step, %.2f ms for the rest of a picture, %ld KB in use\n", s_step, step * 0.001, (inFrames / numFrames - step) * 0.001,
+			GetMemoryInUse() / 1024);
+		inSteps = inFrames = 0.0;
+		numSteps = numFrames = 0;
+	}
+	lastFrame = s_frame;
+	last = GetMachineClock();
+}
+
 void PortBeforeStep()
 {
 	if (!s_replay)
 		return;
+	MeasureSteps();
 	const LinkedList<RigidBody *> &active = g_race->m_world.m_activeBodies;
 	unsigned int header[8] = { s_step, (unsigned int)g_race->m_unk1E24C, s_frame, 0, 2166136261u, 0, 0, PortRandState() };
 	unsigned int left = g_randomLeft;

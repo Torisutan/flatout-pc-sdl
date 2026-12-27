@@ -373,7 +373,7 @@ ULONG Effect::Release()
 
 HRESULT Effect::Unload() { Release(); return DI_OK; }
 
-static Sint16 ToForce(LONG value) { return (Sint16)std::max(-32767, std::min(32767, value * 32767 / RANGE)); }
+static Sint16 ToForce(LONG value) { return (Sint16)std::max<LONG>(-32767, std::min<LONG>(32767, value * 32767 / RANGE)); }
 static Uint16 ToLevel(DWORD value) { return (Uint16)std::min<DWORD>(65535, std::min<DWORD>(value, RANGE) * 65535 / RANGE); }
 
 bool Effect::Upload(const DIEFFECT &parameters)

@@ -24,6 +24,7 @@ bool IsReplay();
 const unsigned int REPLAY_START = 1000000;	// the first value of GetClock
 unsigned int GetClock();			// milliseconds
 unsigned long long GetPreciseClock();	// microseconds
+unsigned long long GetMachineClock();	// the same, but the real one in a replay too
 void SleepClock(unsigned int time);
 void WaitPrecisely(unsigned int microseconds);
 long long GetTimeOfDay();

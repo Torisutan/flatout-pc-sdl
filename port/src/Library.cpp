@@ -10,7 +10,13 @@ static __thread unsigned int s_random = 1;	// every thread has its own, like in 
 
 typedef std::basic_string<wchar_t, PortWideTraits> WideText;
 
+#ifdef __PSP__
+// Its mutex needs a constructor, and global objects ask for memory before
+static std::mutex &GetHeapLock() { static std::mutex *lock = new std::mutex; return *lock; }
+#define s_heapLock GetHeapLock()
+#else
 static std::mutex s_heapLock;			// needs no constructor, so it works before all global objects
+#endif
 static __thread int s_heapDepth;		// the functions of the heap call each other
 
 extern "C"

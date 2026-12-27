@@ -28,11 +28,18 @@ template <class T> void SetReference(T *&current, T *object)
 	current = object;
 }
 
+// The PSP has little memory. When it only compares with a recording, buffers and textures share a piece that nobody looks at. NULL: they need their own
+void *GetUnusedMemory(size_t size);
+
 template <class T> struct MemoryBuffer : Counted<T>
 {
-	explicit MemoryBuffer(UINT size) : m_memory(size) {}
+	explicit MemoryBuffer(UINT size) : m_memory(GetUnusedMemory(size) ? 0 : size) {}
 	HRESULT Lock(UINT offset, UINT size, void **data, DWORD flags)
 	{
+#ifdef __PSP__
+		if ((*data = GetUnusedMemory(offset + size)))
+			return D3D_OK;
+#endif
 		if (!size)
 			size = m_memory.size() - min(offset, (UINT)m_memory.size());	// up to the end
 		if (offset + size > m_memory.size())

@@ -198,6 +198,11 @@ unsigned long long GetPreciseClock()
 	return IsReplay() ? (GetClock() - REPLAY_START) * 1000ull : std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count();
 }
 
+unsigned long long GetMachineClock()
+{
+	return std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
 void SetFullScreen(int fullScreen) { s_fullScreen = fullScreen != 0; }
 
 static ScreenSize GetDesktopSize()

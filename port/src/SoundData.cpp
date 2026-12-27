@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <string.h>
+#include "Port.h"
 #include "SoundData.h"
 #define STB_VORBIS_HEADER_ONLY
 #include "stb_vorbis.c"
@@ -12,6 +13,13 @@ class WaveSource : public SoundSource
 public:
 	void Get(unsigned int position, int &left, int &right) override
 	{
+#ifdef __PSP__
+		if (m_samples.empty())
+		{
+			left = right = 0;
+			return;
+		}
+#endif
 		left = m_samples[position * m_channels];
 		right = m_channels == 2 ? m_samples[position * 2 + 1] : left;
 	}
@@ -41,6 +49,10 @@ SoundSource *ReadWave(const void *memory, unsigned int size)
 		{
 			unsigned int count = length / (bits / 8);
 			wave->m_length = count / wave->m_channels;
+#ifdef __PSP__
+			if (!HasPicture())
+				break;		// a comparison with a recording has no sound, and little memory
+#endif
 			wave->m_samples.resize(count);
 			for (unsigned int i = 0; i < count; i++)
 				wave->m_samples[i] = bits == 16 ? (short)Read16(chunk + 8 + i * 2) : (chunk[8 + i] - 128) * 256;

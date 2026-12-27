@@ -2,6 +2,24 @@
 #include "Resources.h"
 #include "Port.h"
 
+void *GetUnusedMemory(size_t size)
+{
+#ifdef __PSP__
+	static size_t s_size;
+	static char *s_memory;
+	if (HasPicture())
+		return NULL;
+	if (size > s_size || !s_memory)
+	{
+		s_size = max(size, (size_t)(1 << 20));
+		s_memory = (char *)malloc(s_size);		// the one before may still be in use
+	}
+	return s_memory;
+#else
+	return NULL;
+#endif
+}
+
 bool IsCompressed(D3DFORMAT format)
 {
 	return format == D3DFMT_DXT1 || format == D3DFMT_DXT2 || format == D3DFMT_DXT3 || format == D3DFMT_DXT4 || format == D3DFMT_DXT5;
@@ -93,6 +111,14 @@ HRESULT SurfaceLevels::GetSurface(UINT level, UINT face, IDirect3DSurface9 **sur
 HRESULT SurfaceLevels::Lock(UINT level, UINT face, D3DLOCKED_RECT *locked, const RECT *rect, DWORD flags)
 {
 	MemorySurface *surface = Get(level, face);
+#ifdef __PSP__
+	if (surface && !HasPicture())
+	{
+		locked->Pitch = surface->m_pitch;
+		locked->pBits = GetUnusedMemory(surface->m_pitch * surface->GetNumRows());
+		return D3D_OK;
+	}
+#endif
 	return surface ? surface->LockRect(locked, rect, flags) : D3DERR_INVALIDCALL;
 }
 

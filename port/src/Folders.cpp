@@ -238,9 +238,13 @@ static bool ChooseGameFolder(const char *given)
 	if (!getcwd(start, sizeof(start)))
 		start[0] = '\0';
 	std::string wrong, missing;		// the first folder that has a part of the game
+#ifdef __PSP__
+	if (size_t length = strlen(start); length && start[length - 1] == ':')
+		strcat(start, "/");
+#endif
 	for (const std::string &folder : given ? std::vector<std::string>(1, given) : ListFolders())
 	{
-		if (chdir(start) || chdir(folder.c_str()))
+		if (chdir(start) || (folder != "." && chdir(folder.c_str())))		// the PSP knows no "." at the top of a drive
 			continue;
 		std::string lacks = FindMissing();
 		if (lacks.empty())
