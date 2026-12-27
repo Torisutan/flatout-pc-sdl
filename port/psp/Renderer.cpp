@@ -140,6 +140,15 @@ public:
 		}
 		return isNew;
 	}
+	// Also takes the place of what was drawn in this picture. The chip must be done with it
+	void MakeRoom(Piece &piece)
+	{
+		while (!piece.m_memory && m_oldest)
+		{
+			Drop(*m_oldest);
+			Use(piece);
+		}
+	}
 	void Drop(Piece &piece)
 	{
 		if (!piece.m_memory)
@@ -622,6 +631,12 @@ struct Texture : MemoryTexture
 		if (!isSmall && large->m_size)
 		{
 			s_pages.Use(*large);
+			if (!large->m_memory && isDisplay)
+			{
+				// Text comes last, when the picture may have taken all room. What the chip has drawn already can go
+				Flush();
+				s_pages.MakeRoom(*large);
+			}
 			if (!large->m_memory)
 			{
 				// There is no gap of that size. A smaller one is better than nothing

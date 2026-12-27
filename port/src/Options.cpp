@@ -19,7 +19,12 @@ const PortOption g_portOptions[NUM_PORT_OPTIONS] =
 #endif
 		{ { 0.5f, "Half" }, { 1, "Original" }, { 1.5f, "1.5x" }, { 2, "2x" }, { 3, "3x" }, { 4, "4x" } } },
 	{ "shadows", "Car shadows", 256, 1024, { { 0, "Off" }, { 256, "Original" }, { 512, "Sharp" }, { 1024, "Very sharp" } } },
-	{ "smooth", "Motion", 1, 1, { { 1, "Smooth" }, { 0, "Original" } } },
+#ifdef __PSP__
+	{ "smooth", "Motion", 0, 0,		// takes 1.4 MB
+#else
+	{ "smooth", "Motion", 1, 1,
+#endif
+		{ { 1, "Smooth" }, { 0, "Original" } } },
 	{ "limit", "Pictures per second", 0, 0, { { 0, "As the screen" }, { 30, "30" }, { 40, "40" }, { 50, "50" }, { 60, "60" }, { 75, "75" }, { 90, "90" }, { 120, "120" }, { 144, "144" },
 		{ 165, "165" }, { 240, "240" }, { -1, "No limit" } } },
 	{ "vsync", "Vertical sync", 1, 1, { { 1, "On" }, { 0, "Off" } } },
@@ -89,7 +94,7 @@ static std::string GetFileName() { return FindPath((GetFolderOf("Savegame") + "S
 
 bool PortIsWeakComputer()
 {
-#if defined(__linux__) && (defined(__arm__) || defined(__aarch64__))
+#if (defined(__linux__) && (defined(__arm__) || defined(__aarch64__))) || defined(__PSP__)
 	return true;
 #else
 	return false;
