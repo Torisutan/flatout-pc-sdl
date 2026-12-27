@@ -106,6 +106,7 @@ enum D3DRENDERSTATETYPE
 	D3DRS_EMISSIVEMATERIALSOURCE = 148,
 	D3DRS_SLOPESCALEDEPTHBIAS = 175,
 	D3DRS_DEPTHBIAS = 195,
+	D3DRS_PORT_SHADOWS = 209,	// not of Direct3D, see shadows.h
 	D3DRENDERSTATETYPE_FORCE_DWORD = 0x7FFFFFFF
 };
 
@@ -348,6 +349,7 @@ struct IDirect3DCubeTexture9 : IDirect3DBaseTexture9
 	virtual HRESULT UnlockRect(D3DCUBEMAP_FACES face, UINT level) = 0;
 };
 
+struct ShadowValues;
 struct IDirect3DDevice9 : IUnknown
 {
 	virtual HRESULT TestCooperativeLevel() = 0;
@@ -393,6 +395,12 @@ struct IDirect3DDevice9 : IUnknown
 	virtual HRESULT SetVertexShader(IDirect3DVertexShader9 *shader) = 0;
 	virtual HRESULT SetPixelShader(IDirect3DPixelShader9 *shader) = 0;
 	virtual HRESULT GetRenderState(D3DRENDERSTATETYPE state, DWORD *value) = 0;
+	// Not of Direct3D, see shadows.h. Everything between both goes into the depth of a map, without colours and with holes where textures have them
+	virtual bool HasShadowMaps() const { return false; }
+	virtual HRESULT BeginShadowMap(UINT, UINT) { return D3DERR_INVALIDCALL; }	// map, width and height
+	virtual void EndShadowMaps() {}
+	virtual void SetShadowValues(const ShadowValues &) {}
+	virtual void SetSunMap(const float *) {}
 	virtual HRESULT GetSamplerState(DWORD sampler, D3DSAMPLERSTATETYPE type, DWORD *value) = 0;
 	virtual HRESULT SetVertexShaderConstantF(UINT start, const float *data, UINT count) = 0;
 	virtual HRESULT SetPixelShaderConstantF(UINT start, const float *data, UINT count) = 0;

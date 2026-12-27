@@ -9,6 +9,7 @@
 #include "GlShader.h"
 #include "Pictures.h"
 #include "Resources.h"
+#include "shadows.h"
 #undef APIENTRY
 #include <SDL3/SDL_opengl.h>
 
@@ -40,6 +41,8 @@
 	F(PFNGLDELETERENDERBUFFERSPROC, DeleteRenderbuffers) F(PFNGLBINDRENDERBUFFERPROC, BindRenderbuffer) F(PFNGLRENDERBUFFERSTORAGEMULTISAMPLEPROC, RenderbufferStorageMultisample) \
 	F(PFNGLGENSAMPLERSPROC, GenSamplers) F(PFNGLDELETESAMPLERSPROC, DeleteSamplers) F(PFNGLBINDSAMPLERPROC, BindSampler) \
 	F(PFNGLSAMPLERPARAMETERIPROC, SamplerParameteri) F(PFNGLCLEARDEPTHFPROC, ClearDepthf) \
+	F(PFNGLTEXIMAGE3DPROC, TexImage3D) F(PFNGLFRAMEBUFFERTEXTURELAYERPROC, FramebufferTextureLayer) F(PFNGLDRAWBUFFERSPROC, DrawBuffers) \
+	F(PFNGLBINDBUFFERBASEPROC, BindBufferBase) F(PFNGLGETUNIFORMBLOCKINDEXPROC, GetUniformBlockIndex) F(PFNGLUNIFORMBLOCKBINDINGPROC, UniformBlockBinding) \
 	/* of OpenGL 1.1 */ \
 	F(decltype(&glEnable), Enable) F(decltype(&glDisable), Disable) F(decltype(&glBlendFunc), BlendFunc) F(decltype(&glDepthFunc), DepthFunc) \
 	F(decltype(&glDepthMask), DepthMask) F(decltype(&glCullFace), CullFace) F(decltype(&glFrontFace), FrontFace) \
@@ -413,7 +416,7 @@ struct Program
 struct ProgramKey
 {
 	const void *m_vertex, *m_pixel;
-	unsigned int m_cubes;	// and ALPHA_TEST
+	unsigned int m_cubes;	// and ALPHA_TEST and the ShadowReceiver
 	bool operator<(const ProgramKey &other) const
 	{
 		return m_vertex != other.m_vertex ? m_vertex < other.m_vertex : m_pixel != other.m_pixel ? m_pixel < other.m_pixel : m_cubes < other.m_cubes;
@@ -536,6 +539,13 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		gl.DeleteFramebuffers(1, &m_drawFrame);
 		gl.DeleteFramebuffers(1, &m_screenFrame);
 		gl.DeleteFramebuffers(1, &m_mixedFrame);
+		if (m_shadowFrame)
+		{
+			gl.DeleteFramebuffers(1, &m_shadowFrame);
+			gl.DeleteTextures(1, &m_shadowMaps);
+			gl.DeleteTextures(1, &m_sunMap);
+			gl.DeleteBuffers(1, &m_shadowBuffer);
+		}
 		gl.DeleteVertexArrays(1, &m_vertexArray);
 		s_open = false;
 		g_pictureDevice = NULL;
@@ -912,6 +922,95 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		return D3D_OK;
 	}
 
+	enum { SHADOW_UNIT = NUM_SAMPLERS, SUN_UNIT, SHADOW_BLOCK = 1 };		// behind those of the game
+	void SetSunMap(const float *values)
+	{
+		FlushDraws();
+		if (!m_sunMap)
+			gl.GenTextures(1, &m_sunMap);
+		gl.ActiveTexture(GL_TEXTURE0 + SUN_UNIT);
+		gl.BindTexture(GL_TEXTURE_2D, m_sunMap);
+		gl.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, SUN_MAP_SIZE, SUN_MAP_SIZE, 0, GL_RGBA, GL_FLOAT, values);
+		gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+		gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+		gl.ActiveTexture(GL_TEXTURE0 + s_unit);
+	}
+	bool HasShadowMaps() const { return true; }
+	HRESULT BeginShadowMap(UINT map, UINT size)
+	{
+		FlushDraws();
+		if (!m_shadowFrame)
+		{
+			gl.GenFramebuffers(1, &m_shadowFrame);
+			gl.GenTextures(1, &m_shadowMaps);
+			gl.GenBuffers(1, &m_shadowBuffer);
+			gl.ActiveTexture(GL_TEXTURE0 + SHADOW_UNIT);
+			gl.BindTexture(GL_TEXTURE_2D_ARRAY, m_shadowMaps);
+			gl.TexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_DEPTH_COMPONENT32F, size, size, NUM_SHADOW_MAPS, 0, GL_DEPTH_COMPONENT, GL_FLOAT, NULL);
+			gl.TexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+			gl.TexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+			gl.TexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+			gl.TexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+			gl.TexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
+			gl.TexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_COMPARE_FUNC, GL_LEQUAL);
+			gl.ActiveTexture(GL_TEXTURE0 + s_unit);
+		}
+		if (!m_inShadowMap)
+			m_viewportBefore = m_viewport;
+		m_inShadowMap = true;
+		m_viewport.X = m_viewport.Y = 0;
+		m_viewport.Width = m_viewport.Height = size;
+		gl.BindFramebuffer(GL_FRAMEBUFFER, m_shadowFrame);
+		gl.FramebufferTextureLayer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, m_shadowMaps, 0, map);
+		const GLenum none = GL_NONE;
+		gl.DrawBuffers(1, &none);
+		gl.Viewport(0, 0, size, size);
+		gl.Scissor(0, 0, size, size);
+		gl.Enable(GL_DEPTH_TEST);
+		gl.DepthFunc(GL_LEQUAL);
+		gl.DepthMask(GL_TRUE);
+		gl.Disable(GL_BLEND);
+		gl.Disable(GL_CULL_FACE);
+		gl.Enable(GL_POLYGON_OFFSET_FILL);
+		gl.PolygonOffset(2.0f, 0.0f);
+		gl.ClearDepthf(1.0f);
+		gl.Clear(GL_DEPTH_BUFFER_BIT);
+		return D3D_OK;
+	}
+	void EndShadowMaps()
+	{
+		if (!m_inShadowMap)
+			return;
+		FlushDraws();
+		m_inShadowMap = false;
+		m_viewport = m_viewportBefore;
+		m_targetChanged = m_viewportChanged = m_statesChanged = true;
+		m_usedStates[0] = ~0u;
+	}
+	void SetShadowValues(const ShadowValues &wanted)
+	{
+		if (!m_shadowBuffer)
+			return;
+		FlushDraws();
+		ShadowValues values = wanted;
+		int scale = m_target == m_screen ? m_scale : 1;
+		values.m_volume[2] = 1.0f / (m_viewport.Width * scale);
+		values.m_volume[3] = 1.0f / (m_viewport.Height * scale);
+		values.m_viewport[0] = (float)(m_viewport.X * scale);
+		values.m_viewport[1] = (float)(m_viewport.Y * scale);
+		gl.BindBufferBase(GL_UNIFORM_BUFFER, SHADOW_BLOCK, m_shadowBuffer);
+		gl.BufferData(GL_UNIFORM_BUFFER, sizeof(values), &values, GL_STREAM_DRAW);
+	}
+	// In a map everything with holes or edges in its texture has them where it is less than half there
+	bool HasHoles() const { return m_states[D3DRS_ALPHABLENDENABLE] || (m_states[D3DRS_ALPHATESTENABLE] && m_states[D3DRS_ALPHAFUNC] != D3DCMP_ALWAYS); }
+	int GetAlphaFunction() const
+	{
+		if (m_inShadowMap)
+			return HasHoles() ? D3DCMP_GREATEREQUAL : D3DCMP_ALWAYS;
+		return m_states[D3DRS_ALPHATESTENABLE] ? m_states[D3DRS_ALPHAFUNC] : D3DCMP_ALWAYS;
+	}
+	int GetAlphaReference() const { return m_inShadowMap ? 128 : m_states[D3DRS_ALPHAREF] & 255; }
+
 	void Collect(D3DPRIMITIVETYPE type, bool indexed, UINT start, INT base, UINT count)
 	{
 		size_t size = (NUM_PIXEL_CONSTANTS + 1 + m_program->m_numVertexConstants) * 16, place;
@@ -920,8 +1019,8 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		float *others = constants[NUM_PIXEL_CONSTANTS];
 		others[0] = 1.0f / m_viewport.Width;
 		others[1] = 1.0f / m_viewport.Height;
-		others[2] = (float)(m_states[D3DRS_ALPHATESTENABLE] ? m_states[D3DRS_ALPHAFUNC] : D3DCMP_ALWAYS);
-		others[3] = (float)(m_states[D3DRS_ALPHAREF] & 255);
+		others[2] = (float)GetAlphaFunction();
+		others[3] = (float)GetAlphaReference();
 		memcpy(constants + NUM_PIXEL_CONSTANTS + 1, m_vertexConstants, m_program->m_numVertexConstants * 16);
 		s_counts.m_constants += m_program->m_numVertexConstants;
 		Collector::Command command = { GetNumVertices(type, count), 1, start, (GLuint)base, (GLuint)(place / 16) };
@@ -1045,14 +1144,14 @@ struct GlDevice : Counted<IDirect3DDevice9>
 			gl.SamplerParameteri(sampler, GL_TEXTURE_MAX_ANISOTROPY_EXT, states[D3DSAMP_MINFILTER] == D3DTEXF_ANISOTROPIC ? min((int)states[D3DSAMP_MAXANISOTROPY], s_maxAnisotropy) : 1);
 	}
 
-	enum { ALPHA_TEST = 1 << NUM_SAMPLERS };
+	enum { ALPHA_TEST = 1 << NUM_SAMPLERS, RECEIVER = ALPHA_TEST << 1 };
 	Program &FindProgram(bool onScreen, unsigned int cubes)
 	{
 		ProgramKey key = { onScreen ? NULL : m_vertexShader, m_pixelShader, cubes };
 		Program &program = m_programs[key];
 		if (program.m_program)
 			return program;
-		std::string vertexText = onScreen ? WriteScreenVertexShader() : m_vertexShader->m_text, pixelText = WritePixelShader(m_pixelShader->m_code, cubes, (cubes & ALPHA_TEST) != 0);
+		std::string vertexText = onScreen ? WriteScreenVertexShader() : m_vertexShader->m_text, pixelText = WritePixelShader(m_pixelShader->m_code, cubes, (cubes & ALPHA_TEST) != 0, cubes / RECEIVER);
 		if (s_collector.m_on)
 		{
 			vertexText = UseCollectedConstants(vertexText, false);
@@ -1089,6 +1188,12 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		{
 			char name[3] = { 's', (char)('0' + i), 0 };
 			gl.Uniform1i(gl.GetUniformLocation(made, name), i);
+		}
+		if (cubes >= RECEIVER)
+		{
+			gl.Uniform1i(gl.GetUniformLocation(made, "shadowMaps"), SHADOW_UNIT);
+			gl.Uniform1i(gl.GetUniformLocation(made, "sunMap"), SUN_UNIT);
+			gl.UniformBlockBinding(made, gl.GetUniformBlockIndex(made, "Shadows"), SHADOW_BLOCK);
 		}
 		return program;
 	}
@@ -1136,8 +1241,11 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		if (!m_vertices || !declaration || !m_vertexShader || !m_pixelShader)
 			return false;
 		s_counts.m_draws++;
-		UseTarget();
-		UseStates();
+		if (!m_inShadowMap)
+		{
+			UseTarget();
+			UseStates();
+		}
 		unsigned int cubes = 0;
 		for (int i = 0; i < NUM_SAMPLERS; i++)
 		{
@@ -1155,8 +1263,10 @@ struct GlDevice : Counted<IDirect3DDevice9>
 				UseSampler(i);
 		}
 		m_samplersChanged = 0;
-		if (m_states[D3DRS_ALPHATESTENABLE] && m_states[D3DRS_ALPHAFUNC] != D3DCMP_ALWAYS)
+		if (GetAlphaFunction() != D3DCMP_ALWAYS)
 			cubes |= ALPHA_TEST;
+		if (!m_inShadowMap && m_shadowBuffer)
+			cubes |= m_states[D3DRS_PORT_SHADOWS] * RECEIVER;
 
 		static_cast<GlVertexBuffer *>(m_vertices)->Use();
 		if (m_layoutChanged || m_firstVertex != firstVertex)
@@ -1183,7 +1293,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 			gl.Uniform4fv(program.m_pixelConstants, NUM_PIXEL_CONSTANTS, m_pixelConstants[0]);
 			program.m_pixelVersion = m_pixelVersion;
 		}
-		int function = m_states[D3DRS_ALPHATESTENABLE] ? m_states[D3DRS_ALPHAFUNC] : D3DCMP_ALWAYS, reference = m_states[D3DRS_ALPHAREF] & 255;
+		int function = GetAlphaFunction(), reference = GetAlphaReference();
 		if (program.m_lastAlphaFunction != function)
 			gl.Uniform1i(program.m_alphaFunction, program.m_lastAlphaFunction = function);
 		if (program.m_lastAlphaReference != reference)
@@ -1225,6 +1335,9 @@ struct GlDevice : Counted<IDirect3DDevice9>
 	unsigned int m_vertexVersion = 1, m_pixelVersion = 1;
 	std::map<ProgramKey, Program> m_programs;
 	Program *m_program = NULL;
+	GLuint m_shadowFrame = 0, m_shadowMaps = 0, m_shadowBuffer = 0, m_sunMap = 0;
+	bool m_inShadowMap = false;
+	D3DVIEWPORT9 m_viewportBefore = {};
 };
 }
 

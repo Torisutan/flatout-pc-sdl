@@ -23,6 +23,7 @@
 #include "Tree.h"
 #include "Settings.h"
 #include "pieces.h"	// port
+#include "shadows.h"	// port
 
 int SceneRenderer::s_count;
 float SceneRenderer::s_plantEnd = 60.0f;
@@ -42,10 +43,10 @@ PlantRange SceneRenderer::s_plantZ;
 Vector3 SceneRenderer::s_plantSways[16];
 float SceneRenderer::s_plantCorners[5] = { 0.0f, 0.25f, 0.5f, 0.75f, 1.0f };
 
-// port: the end of the list when the option turns the shadows off
-static CarShadow **GetFirstShadow()
+// port: the end of the list when the option turns the shadows off or others take their place
+static CarShadow **GetFirstShadow(bool canBeDynamic)
 {
-	return GetPortOption(OPTION_SHADOWS) > 0.0f ? g_carShadows.Begin() : g_carShadows.End();
+	return GetPortOption(OPTION_SHADOWS) > 0.0f && !(canBeDynamic && PortHasDynamicShadows()) ? g_carShadows.Begin() : g_carShadows.End();
 }
 
 // FUNCTION: FLATOUT 0x0047bf60
@@ -189,8 +190,9 @@ void SceneRenderer::DrawRace(CameraView **views, int drawArrows, const float *fo
 	device->SaveRenderTarget();
 	device->SetState(2, 0);
 	device->SetState(3, 8);
-	for (CarShadow **shadow = GetFirstShadow(); shadow != g_carShadows.End(); shadow++)
+	for (CarShadow **shadow = GetFirstShadow(numViewports == 1); shadow != g_carShadows.End(); shadow++)
 		(*shadow)->DrawTexture();
+	PortDrawShadowMaps(this, views[0]);	// port
 	if (g_scene->m_flares)
 		g_scene->m_flares->Unk4c7500(views[0], m_drawLists, &m_visible);
 	device->RestoreRenderTarget();
@@ -248,7 +250,7 @@ void SceneRenderer::DrawRace(CameraView **views, int drawArrows, const float *fo
 	{
 		CameraView *view = views[i];
 		SetViewport(i, view);
-		for (CarShadow **shadow = GetFirstShadow(); shadow != g_carShadows.End(); shadow++)
+		for (CarShadow **shadow = GetFirstShadow(numViewports == 1); shadow != g_carShadows.End(); shadow++)
 			(*shadow)->Draw(view, 63, m_drawLists[i].m_lists);
 	}
 	device->SetState(2, 1);
@@ -256,12 +258,16 @@ void SceneRenderer::DrawRace(CameraView **views, int drawArrows, const float *fo
 	for (i = 0; i < numViewports; i++)
 	{
 		SetViewport(i, views[i]);
+		PortSetShadows(SHADOWS_GROUND);	// port
 		m_drawLists[i].DrawLayer(3);
+		PortSetShadows(SHADOWS_NONE);	// port
 	}
 	for (i = 0; i < numViewports; i++)
 	{
 		SetViewport(i, views[i]);
+		PortSetShadows(SHADOWS_PAINTED);	// port
 		m_drawLists[i].DrawLayer(0);
+		PortSetShadows(SHADOWS_NONE);	// port
 	}
 	for (i = 0; i < numViewports; i++)
 	{
@@ -455,7 +461,7 @@ void SceneRenderer::Draw(CameraView **views)
 	device->SaveRenderTarget();
 	device->SetState(2, 0);
 	device->SetState(3, 8);
-	for (CarShadow **shadow = GetFirstShadow(); shadow != g_carShadows.End(); shadow++)
+	for (CarShadow **shadow = GetFirstShadow(false); shadow != g_carShadows.End(); shadow++)
 		(*shadow)->DrawTexture();
 	device->RestoreRenderTarget();
 	g_displayAdapter->Clear(0, 1.0f, CLEAR_COLOR | CLEAR_DEPTH);

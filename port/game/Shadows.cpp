@@ -1,0 +1,275 @@
+// The scene as the sun sees it, for the shadows of everything on everything (shadows.h).
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <string>
+#include <vector>
+#include "Camera.h"
+#include "Car.h"
+#include "DeviceTexture.h"
+#include "DynamicObject.h"
+#include "Light.h"
+#include "Race.h"
+#include "RenderDevice.h"
+#include "SceneRenderer.h"
+#include "TrackNodes.h"
+#include "TrackObject.h"
+#include "VectorTools.h"
+#include "options.h"
+#include "shadows.h"
+
+namespace
+{
+
+const UINT MAP_SIZE = 2048;
+const float HALF_SIZES[NUM_SHADOW_MAPS] = { 14.0f, 50.0f, 180.0f, 10.0f, 45.0f };		// meters
+const float ABOVE = 400.0f, BELOW = 300.0f;		// what throws shadows, from the camera along the light
+const float SHADOW_END = 260.0f, SHADOW_FADE = 60.0f;
+
+// Around what the camera sees of the ground nearby. Moves in whole points of the map, otherwise the edges of the shadows crawl
+void SetLightView(CameraView &light, const Matrix &sun, const CameraView *view, float halfSize)
+{
+	const Vector3 &eye = *(const Vector3 *)view->m_worldMatrix.m[3];
+	Vector3 ahead = *(const Vector3 *)view->m_worldMatrix.m[2];
+	Vector3 center = eye + ahead * (halfSize * 0.75f);
+	light.m_matrix = sun;
+	light.m_matrix.SetPosition(eye);		// the distances for the detail are those from the camera
+	light.m_worldMatrix = light.m_matrix;
+	const Vector3 &right = *(const Vector3 *)sun.m[0], &up = *(const Vector3 *)sun.m[1];
+	float point = halfSize * 2.0f / MAP_SIZE;
+	float x = floorf(center.Dot(right) / point) * point - eye.Dot(right), y = floorf(center.Dot(up) / point) * point - eye.Dot(up);
+	light.m_volume.m_left = x - halfSize;
+	light.m_volume.m_right = x + halfSize;
+	light.m_volume.m_bottom = y - halfSize;
+	light.m_volume.m_top = y + halfSize;
+	light.m_volume.m_near = -ABOVE;
+	light.m_volume.m_far = BELOW;
+	light.m_volume.m_orthographic = 1;
+	light.m_nearClipping = view->m_nearClipping;
+	light.m_farClipping = view->m_farClipping;
+	light.m_fov = view->m_fov;
+	light.m_aspectRatio = 1.0f;
+}
+
+void DrawMoving(DrawLists *lists)
+{
+	lists->DrawLayer(1);
+	lists->DrawLayer(2);
+	lists->DrawSkins(SKIN_LAYER);
+}
+
+void DrawStill(DrawLists *lists, const TrackObjects *objects)
+{
+	lists->DrawLayer(3);
+	lists->DrawLayer(0);
+	lists->DrawLayer(6);
+	lists->DrawLayer(19);
+	if (!objects)
+		return;
+	lists->DrawWithMaterial(10, objects->m_trunkMaterials[0]);
+	lists->DrawWithMaterial(12, objects->m_branchMaterials[1]);
+	lists->DrawWithMaterial(11, objects->m_branchMaterials[0]);
+	lists->DrawFarTrees(16, objects->m_farTreeMaterials[1]);
+	lists->DrawFarTrees(15, objects->m_farTreeMaterials[0]);
+	lists->DrawLeaves(14, objects->m_leafMaterials[1]);
+	lists->DrawLeaves(13, objects->m_leafMaterials[0]);
+}
+
+ShadowValues s_values;
+bool s_drawn;
+
+// DXT3: 4 bits of alpha for each pixel, then two colours with 5, 6 and 5 bits and 2 bits for each pixel between them. To red, green, blue and alpha
+void ReadBlock(const unsigned char *block, unsigned char *pixels, int width)
+{
+	int ends[2][3], i;
+	for (i = 0; i < 2; i++)
+	{
+		int color = block[8 + i * 2] | block[9 + i * 2] << 8;
+		ends[i][0] = (color >> 11) * 255 / 31;
+		ends[i][1] = (color >> 5 & 63) * 255 / 63;
+		ends[i][2] = (color & 31) * 255 / 31;
+	}
+	static const int parts[4] = { 3, 0, 2, 1 };
+	for (i = 0; i < 16; i++)
+	{
+		unsigned char *pixel = pixels + (i / 4 * width + i % 4) * 4;
+		int part = parts[block[12 + i / 4] >> i % 4 * 2 & 3];
+		for (int c = 0; c < 3; c++)
+			pixel[c] = (unsigned char)((ends[0][c] * part + ends[1][c] * (3 - part)) / 3);
+		pixel[3] = (unsigned char)((block[i / 2] >> i % 2 * 4 & 15) * 17);
+	}
+}
+
+// How much brighter than in the shade the ground is in the sun: the mean of the places in the light map where one lies beside the other, as a small picture over the
+// light map, because the derbies have twice as much in the arena and five times as much around it
+void MeasureSun(IDirect3DTexture9 *texture)
+{
+	const int DISTANCE = 6, CELLS = SUN_MAP_SIZE, ENOUGH = 100;		// pixels, cells in a row, places for a mean that counts
+	static float sums[CELLS * CELLS][3], result[CELLS * CELLS][4];
+	static int counts[CELLS * CELLS];
+	memset(sums, 0, sizeof(sums));
+	memset(counts, 0, sizeof(counts));
+	D3DSURFACE_DESC desc;
+	D3DLOCKED_RECT locked;
+	int i, x, y;
+	if (SUCCEEDED(texture->GetLevelDesc(0, &desc)) && desc.Format == D3DFMT_DXT3 && SUCCEEDED(texture->LockRect(0, &locked, NULL, D3DLOCK_READONLY)))
+	{
+		int width = desc.Width & ~3, height = desc.Height & ~3;
+		std::vector<unsigned char> pixels(width * height * 4);
+		for (y = 0; y < height; y += 4)
+		{
+			for (x = 0; x < width; x += 4)
+				ReadBlock((const unsigned char *)locked.pBits + y / 4 * locked.Pitch + x * 4, &pixels[(y * width + x) * 4], width);
+		}
+		float logs[256];
+		for (i = 0; i < 256; i++)
+			logs[i] = logf(i + 2.0f);
+		for (y = 0; y + DISTANCE < height; y++)
+		{
+			const unsigned char *here = &pixels[y * width * 4];
+			for (x = 0; x + DISTANCE < width; x++, here += 4)
+			{
+				if (here[3] != 0 && here[3] != 255)
+					continue;
+				for (int side = 0; side < 2; side++)
+				{
+					const unsigned char *other = here + (side ? width : 1) * DISTANCE * 4;
+					if (other[3] != 255 - here[3])
+						continue;
+					int cell = y * CELLS / height * CELLS + x * CELLS / width;
+					counts[cell]++;
+					for (i = 0; i < 3; i++)
+						sums[cell][i] += here[3] ? logs[here[i]] - logs[other[i]] : logs[other[i]] - logs[here[i]];
+				}
+			}
+		}
+		texture->UnlockRect(0);
+	}
+	float middle[3] = { 0.0f, 0.0f, 0.0f };
+	for (y = 0; y < CELLS; y++)
+	{
+		for (x = 0; x < CELLS; x++)
+		{
+			// As wide around the cell as it takes to find enough
+			float sum[3] = { 0.0f, 0.0f, 0.0f };
+			int count = 0;
+			for (int reach = 1; count < ENOUGH && reach < CELLS; reach++)
+			{
+				sum[0] = sum[1] = sum[2] = 0.0f;
+				count = 0;
+				for (int v = max(0, y - reach); v <= min(CELLS - 1, y + reach); v++)
+				{
+					for (int u = max(0, x - reach); u <= min(CELLS - 1, x + reach); u++)
+					{
+						count += counts[v * CELLS + u];
+						for (i = 0; i < 3; i++)
+							sum[i] += sums[v * CELLS + u][i];
+					}
+				}
+			}
+			for (i = 0; i < 3; i++)
+			{
+				float value = count < ENOUGH ? 0.6f : expf(sum[i] / count) - 1.0f;		// about that of most tracks
+				value = max(0.0f, min(6.0f, value));
+				result[y * CELLS + x][i] = value;
+				middle[i] += value / (CELLS * CELLS);
+			}
+		}
+	}
+	for (i = 0; i < 3; i++)
+		s_values.m_sun[i] = middle[i];
+	g_direct3DDevice->SetSunMap(result[0]);
+}
+
+void FindSun(const DrawList &ground)
+{
+	static std::string last;		// the track, a new one can be at the same address
+	for (const DrawEntry *entry = ground.m_begin; entry != ground.m_end; entry++)
+	{
+		const DeviceTexture *map = (const DeviceTexture *)entry->m_call->m_material->m_texture;
+		if (last == g_scene->m_path.c_str())
+			return;
+		if (!map || map->m_unk8 != TEXTURE_2D)
+			continue;
+		last = g_scene->m_path.c_str();
+		MeasureSun((IDirect3DTexture9 *)map->m_texture);
+		if (getenv("FLATOUT_STATS"))
+			fprintf(stderr, "sun %.2f %.2f %.2f\n", s_values.m_sun[0], s_values.m_sun[1], s_values.m_sun[2]);
+		return;
+	}
+}
+
+}
+
+bool PortHasDynamicShadows()
+{
+	return g_direct3DDevice->HasShadowMaps() && GetPortOption(OPTION_DYNAMIC) > 0.0f;
+}
+
+void PortSetShadows(ShadowReceiver receiver)
+{
+	if (!PortHasDynamicShadows())
+		return;
+	if (receiver && s_drawn)
+		g_direct3DDevice->SetShadowValues(s_values);
+	g_direct3DDevice->SetRenderState(D3DRS_PORT_SHADOWS, s_drawn ? receiver : SHADOWS_NONE);
+}
+
+void PortDrawShadowMaps(SceneRenderer *renderer, const CameraView *view)
+{
+	s_drawn = false;
+	if (!PortHasDynamicShadows() || renderer->m_numViewports > 1)		// the maps are around one camera
+		return;
+	RenderDevice *device = g_renderDevice;
+	Scene *scene = g_scene;
+	const Matrix &sun = renderer->m_light.m_matrix;
+	static CameraView light;
+	int i;
+	for (i = 0; g_race && i < g_race->GetNumPlayers(); i++)
+	{
+		if (g_race->GetPlayer(i)->m_car)
+			g_race->GetPlayer(i)->m_car->SetViewMode(1);		// also when the camera is in it
+	}
+	for (int map = 0; map < NUM_SHADOW_MAPS; map++)
+	{
+		SetLightView(light, sun, view, HALF_SIZES[map]);
+		if (FAILED(g_direct3DDevice->BeginShadowMap(map, MAP_SIZE)))
+			return;
+		device->ResetWorldMatrix();
+		device->SetCameraMatrix(light.m_worldMatrix);
+		device->SetProjection(light.m_volume);
+		renderer->m_visible.Clear();
+		scene->m_nodes.FindAllVisible(&light, (VisibleSector **)&renderer->m_visible.m_end, 256.0f);
+		DrawLists *lists = renderer->m_drawLists;
+		lists->Clear();
+		VisibleSector *visible = (VisibleSector *)renderer->m_visible.m_begin;
+		for (int count = renderer->m_visible.GetCount(); count > 0; count--, visible++)
+			visible->m_node->Draw(&light, visible->m_planes, lists->m_lists);
+		if (!map)
+			FindSun(lists->m_lists[3]);
+		if (map < NUM_STATIC_MAPS)
+			DrawStill(lists, scene->m_objects);
+		else
+			DrawMoving(lists);
+		device->ResetWorldMatrix();
+
+		Matrix inverse, projection, product;
+		inverse.SetInverseColumn(0, light.m_worldMatrix);
+		inverse.SetInverseColumn(1, light.m_worldMatrix);
+		inverse.SetInverseColumn(2, light.m_worldMatrix);
+		inverse.SetLastColumn();
+		light.m_volume.GetProjection(projection);
+		product.SetFullProduct(inverse, projection);
+		product.m[3][2] -= (0.03f + HALF_SIZES[map] * 2.0f / MAP_SIZE) / (ABOVE + BELOW);		// a little nearer to the light, against spots on lit faces
+		memcpy(s_values.m_toLight[map], product.m, sizeof(product.m));
+	}
+	g_direct3DDevice->EndShadowMaps();
+	renderer->m_drawLists->Clear();
+	memcpy(s_values.m_camera, view->m_worldMatrix.m, sizeof(s_values.m_camera));
+	s_values.m_volume[0] = view->m_volume.m_right / view->m_volume.m_near;
+	s_values.m_volume[1] = view->m_volume.m_top / view->m_volume.m_near;
+	s_values.m_viewport[2] = SHADOW_END - SHADOW_FADE;
+	s_values.m_viewport[3] = 1.0f / SHADOW_FADE;
+	s_drawn = true;
+}

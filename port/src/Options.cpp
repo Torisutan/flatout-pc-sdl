@@ -21,6 +21,7 @@ const PortOption g_portOptions[NUM_PORT_OPTIONS] =
 	{ "renderer", "Renderer", 0, 0, { { 0, "Automatic" }, { 3.3f, "OpenGL 3.3" }, { 1, "Vulkan" } } },
 	{ "scale", "Supersampling", 1, 1, { { 1, "Off" }, { 2, "2x2" } } },
 	{ "pieces", "Flying pieces", 0, 2400, { { 0, "Off" }, { 600, "Some" }, { 2400, "Many" } } },
+	{ "dynamic", "Dynamic shadows", 0, 0, { { 0, "Off" }, { 1, "On" } } },
 };
 // English, French, German, Italian, Spanish, Czech, Polish and Hungarian. The font of the dialog has the letters of western Europe, others are without their accents
 static const char *const s_texts[][8] =
@@ -45,6 +46,7 @@ static const char *const s_texts[][8] =
 	{ "Flying pieces", "Débris volants", "Fliegende Teile", "Detriti volanti", "Restos voladores", "Létající úlomky", "Latajace odlamki", "Repülo törmelék" },
 	{ "Some", "Quelques-uns", "Einige", "Alcuni", "Algunos", "Nekteré", "Kilka", "Kevés" },
 	{ "Many", "Beaucoup", "Viele", "Molti", "Muchos", "Mnoho", "Duzo", "Sok" },
+	{ "Dynamic shadows", "Ombres dynamiques", "Dynamische Schatten", "Ombre dinamiche", "Sombras dinámicas", "Dynamické stíny", "Dynamiczne cienie", "Dinamikus árnyékok" },
 	{ "No limit", "Sans limite", "Unbegrenzt", "Senza limite", "Sin límite", "Bez omezení", "Bez limitu", "Korlátlan" },
 };
 const char *TranslateOption(const char *text, int language)

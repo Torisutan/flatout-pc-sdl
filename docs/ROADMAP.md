@@ -81,13 +81,21 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
     - [x] Where the painted shadows are: `lighting/lightmap1_w2.dds` has the light of the ground in its colours and in the alpha how much of the sun gets there. All 45 light maps have it. So the
           painted shadow can be taken out: light * (shade + sun * new) / (shade + sun * alpha). Ground in the sun is 1.2 to 2 times as bright as in the shade, 2.2 to 4.4 in two of the derbies,
           the stunts and the menu (measured at the edges of the shadows, for each colour), so it has to be measured or read for each track
-    - [ ] Depth from the light: a few maps, the first ones sharp and near the camera. Trees with their holes
-    - [ ] The ground: takes the painted shadow out and the new one in, also where the sun gets to that was in the shade
-    - [ ] Buildings and everything with colours in its vertices: these have their shade in them already, without a part of its own for the sun. Only things that move may darken them
+    - [x] Depth from the light, in OpenGL ("Dynamic shadows", off by default until all of this is done): three maps of the track and two of cars and loose things, each 2048x2048, the first ones
+          near the camera. Trees and fences with their holes
+    - [x] The ground: takes the painted shadow out and the new one in, also where the sun gets to that was in the shade. How strong the sun is comes from the light map, for 64x64 places of it, because
+          one value for a track made the shadows in a derby nearly black. Checked: 15 of 15 recordings equal; the simulation of a race, a derby and a stunt with pictures the same with it on and off;
+          OpenGL 3.3 and 4.6 give the same picture. Menu, splitscreen and Vulkan keep the shadows of the original for now
+    - [ ] The floor of the forest gets more sun than in the painted shadows: find out whether leaves are missing in the maps
+    - [ ] (written, not looked at closely) Buildings and everything with colours in its vertices: these have their shade in them already, without a part of its own for the sun. Only things that move may darken them
     - [ ] Cars and loose things: shadows of everything, instead of one value from `shadowmap_w2.dat` for the whole thing
     - [ ] The option, splitscreen, Vulkan, and how fast it is
   - [ ] Darker corners and contacts with the ground (ambient occlusion)
   - [ ] Reflections of the surroundings on the cars, instead of a fixed picture
+  - [ ] Surfaces with depth (normal maps and parallax), at the wish of the owner. The game has no such maps: either made from its textures when they are loaded, or in a folder of the player with better
+        ones. The ground needs the direction of the sun beside its light map, which the dynamic shadows bring. To be seen: which meshes have normals, and tangents from the shader as there are none
+  - [ ] Physically based materials (PBR), at the wish of the owner: roughness and metal for paint, chrome, glass, rubber, asphalt, snow. Needs the reflections and the wider range of light in this list
+        first, and a table that says what each texture of the game is made of. The light in the light maps and vertices stays as it was painted
   - [ ] Bright light that glows, with more range than 8 bits a colour
   - [ ] Smoke and dust without hard edges where they touch the ground
 - **OpenGL 4.6**

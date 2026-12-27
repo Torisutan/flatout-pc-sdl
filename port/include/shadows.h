@@ -1,0 +1,36 @@
+#ifndef PORT_INCLUDE_SHADOWS_H
+#define PORT_INCLUDE_SHADOWS_H
+
+// Shadows of everything on everything (OPTION_DYNAMIC). port/game/Shadows.cpp draws the scene as the sun sees it, the renderer puts the depth of that into
+// NUM_SHADOW_MAPS maps and changes the shaders of what is drawn while D3DRS_PORT_SHADOWS is not 0.
+enum
+{
+	NUM_STATIC_MAPS = 3,		// of the track, each one larger and coarser than the one before
+	NUM_MOVING_MAPS = 2,		// of cars and loose things
+	NUM_SHADOW_MAPS = NUM_STATIC_MAPS + NUM_MOVING_MAPS,
+	SUN_MAP_SIZE = 64			// how strong the sun is at each place of the light map: as ShadowValues::m_sun, four numbers for a point
+};
+enum ShadowReceiver
+{
+	SHADOWS_NONE,
+	SHADOWS_GROUND,				// texture 0 is the light map: its alpha says how much of the sun got there, that goes and the new one comes
+	SHADOWS_PAINTED				// the light is in the colours: only what moves takes something of it away, and only where the sun gets to
+};
+
+// In the order and with the gaps that the shaders read them (std140)
+struct ShadowValues
+{
+	float m_camera[4][4];						// from the view to the world
+	float m_toLight[NUM_SHADOW_MAPS][4][4];		// from the world into a map
+	float m_volume[4];							// half of the width and the height that the view sees at a distance of 1, then the viewport in pixels: 1 / width and 1 / height
+	float m_viewport[4];						// its corner in pixels, then the distance from which the shadows go over into the painted ones, and 1 / the length of that
+	float m_sun[4];								// how much brighter it is in the sun than in the shade, where there is no map of that: 0 the same, 1 twice as bright
+};
+
+class CameraView;
+class SceneRenderer;
+bool PortHasDynamicShadows();
+void PortDrawShadowMaps(SceneRenderer *renderer, const CameraView *view);	// between SaveRenderTarget and RestoreRenderTarget
+void PortSetShadows(ShadowReceiver receiver);								// for what is drawn next
+
+#endif
