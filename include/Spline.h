@@ -77,7 +77,7 @@ inline float GetDistance(const Vector3 &a, const Vector3 &b)
 	float x = b.x - a.x;
 	float y = b.y - a.y;
 	float z = b.z - a.z;
-	return sqrtf(x * x + y * y + z * z);
+	return sqrtf(z * z + y * y + x * x);	// port: in the order of the exe, the same in 0x401b80 and 0x409fa0
 }
 
 // name: inferred - the four points that a piece of a curve needs: the one before it, both ends and the one after it. Retail assigns it by a call

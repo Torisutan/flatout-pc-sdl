@@ -4,15 +4,15 @@
 // FUNCTION: FLATOUT 0x00501210
 // name: inferred - squared distance of a point from a triangle, given as a corner and two edges, and the nearest point of it.
 // The seven regions around the triangle are those of the published method "Distance Between Point and Triangle in 3D" (D. Eberly)
-float GetSquaredDistance(const Vector3 &point, const Vector3 &corner, const Vector3 &edge0, const Vector3 &edge1, Vector3 *closest)
+float GetSquaredDistance(const Vector3 &edge0, const Vector3 &edge1, const Vector3 &corner, const Vector3 &point, Vector3 *closest)
 {
 	Vector3 difference = corner - point;
 	float a00 = edge0.LengthSquared();
 	float a01 = edge0.Dot(edge1);
 	float a11 = edge1.LengthSquared();
 	float b0 = difference.Dot(edge0);
-	float b1 = difference.Dot(edge1);
-	float c = difference.LengthSquared();
+	float b1 = difference.DotLastY(edge1);
+	float c = difference.LengthSquaredLastY();
 	float det = fabsf(a00 * a11 - a01 * a01);
 	float s = a01 * b1 - a11 * b0;
 	float t = a01 * b0 - a00 * b1;
@@ -27,7 +27,7 @@ float GetSquaredDistance(const Vector3 &point, const Vector3 &corner, const Vect
 				if (-b0 >= a00)
 				{
 					s = 1.0f;
-					square = a00 + 2.0f * b0 + c;
+					square = 2.0f * b0 + c + a00;
 				}
 				else
 				{
@@ -46,7 +46,7 @@ float GetSquaredDistance(const Vector3 &point, const Vector3 &corner, const Vect
 				else if (-b1 >= a11)
 				{
 					t = 1.0f;
-					square = a11 + 2.0f * b1 + c;
+					square = 2.0f * b1 + c + a11;
 				}
 				else
 				{
@@ -66,7 +66,7 @@ float GetSquaredDistance(const Vector3 &point, const Vector3 &corner, const Vect
 			else if (-b0 >= a00)
 			{
 				s = 1.0f;
-				square = a00 + 2.0f * b0 + c;
+				square = 2.0f * b0 + c + a00;
 			}
 			else
 			{
@@ -96,7 +96,7 @@ float GetSquaredDistance(const Vector3 &point, const Vector3 &corner, const Vect
 				{
 					s = 1.0f;
 					t = 0.0f;
-					square = a00 + 2.0f * b0 + c;
+					square = 2.0f * b0 + c + a00;
 				}
 				else
 				{
@@ -111,7 +111,7 @@ float GetSquaredDistance(const Vector3 &point, const Vector3 &corner, const Vect
 				if (high <= 0.0f)
 				{
 					t = 1.0f;
-					square = a11 + 2.0f * b1 + c;
+					square = 2.0f * b1 + c + a11;
 				}
 				else if (b1 >= 0.0f)
 				{
@@ -137,7 +137,7 @@ float GetSquaredDistance(const Vector3 &point, const Vector3 &corner, const Vect
 				{
 					t = 1.0f;
 					s = 0.0f;
-					square = a11 + 2.0f * b1 + c;
+					square = 2.0f * b1 + c + a11;
 				}
 				else
 				{
@@ -152,7 +152,7 @@ float GetSquaredDistance(const Vector3 &point, const Vector3 &corner, const Vect
 				if (high <= 0.0f)
 				{
 					s = 1.0f;
-					square = a00 + 2.0f * b0 + c;
+					square = 2.0f * b0 + c + a00;
 				}
 				else if (b0 >= 0.0f)
 				{
@@ -173,7 +173,7 @@ float GetSquaredDistance(const Vector3 &point, const Vector3 &corner, const Vect
 			{
 				s = 0.0f;
 				t = 1.0f;
-				square = a11 + 2.0f * b1 + c;
+				square = 2.0f * b1 + c + a11;
 			}
 			else
 			{
@@ -182,7 +182,7 @@ float GetSquaredDistance(const Vector3 &point, const Vector3 &corner, const Vect
 				{
 					s = 1.0f;
 					t = 0.0f;
-					square = a00 + 2.0f * b0 + c;
+					square = 2.0f * b0 + c + a00;
 				}
 				else
 				{
