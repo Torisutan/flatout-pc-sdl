@@ -122,7 +122,7 @@ int RaceLoop::Run(Race *race)
 		AllocateReplayBuffers(race->GetNumPlayers(), 10, race->GetNumLocalPlayers(), 10);
 	else
 #ifdef __PSP__
-		AllocateReplayBuffers(race->GetNumPlayers(), 120, race->GetNumLocalPlayers(), 60);	// port: little memory, the replay ends earlier
+		AllocateReplayBuffers(race->GetNumPlayers(), 600, race->GetNumLocalPlayers(), 60);	// port: little memory, the driver stops moving earlier in the replay
 #else
 		AllocateReplayBuffers(race->GetNumPlayers(), 600, race->GetNumLocalPlayers(), 120);
 #endif

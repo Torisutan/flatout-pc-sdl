@@ -5,11 +5,18 @@
 #include "PackedVector.h"
 #include "Replay.h"
 #include "VectorTools.h"
+#ifdef __PSP__
+#include "tempfile.h"
+#endif
 
 int ControlTrack::s_firstBuffer;
 int ControlTrack::s_maxFrames;
 int ControlTrack::s_usedBuffers;
+#ifdef __PSP__
+PointerList<ControlFrames *> ControlTrack::s_buffers(8);
+#else
 PointerList<CarState *> ControlTrack::s_buffers(8);
+#endif
 int MotionTrack::s_firstBuffer;
 int MotionTrack::s_maxFrames;
 int MotionTrack::s_usedBuffers;
@@ -27,7 +34,11 @@ void AllocateReplayBuffers(int numControlBuffers, int controlSeconds, int numMot
 	MotionTrack::s_maxFrames = motionFrames;
 	MotionTrack::s_usedBuffers = 0;
 	for (i = ControlTrack::s_buffers.GetCount(); i < numControlBuffers; i++)
+#ifdef __PSP__
+		ControlTrack::s_buffers.Add(new ControlFrames(controlFrames));	// port
+#else
 		ControlTrack::s_buffers.Add((CarState *)malloc(controlFrames * sizeof(CarState)));
+#endif
 	for (i = MotionTrack::s_buffers.GetCount(); i < numMotionBuffers; i++)
 		MotionTrack::s_buffers.Add((MotionFrame *)malloc(motionFrames * sizeof(MotionFrame)));
 }
@@ -36,7 +47,13 @@ void AllocateReplayBuffers(int numControlBuffers, int controlSeconds, int numMot
 // name: inferred - releases all buffers and empties both lists
 void FreeReplayBuffers()
 {
+#ifdef __PSP__	// port
+	for (int i = ControlTrack::s_firstBuffer; i < ControlTrack::s_buffers.GetCount(); i++)
+		delete ControlTrack::s_buffers[i];
+	ControlTrack::s_buffers.Clear();
+#else
 	FreeBuffers(ControlTrack::s_buffers, ControlTrack::s_firstBuffer);
+#endif
 	FreeBuffers(MotionTrack::s_buffers, MotionTrack::s_firstBuffer);
 }
 
@@ -53,6 +70,118 @@ void ControlTrack::Allocate()
 	}
 }
 
+#ifdef __PSP__	// port: the frames are in a file
+ControlFrames::ControlFrames(int numFrames)
+{
+	m_numBlocks = (numFrames + BLOCK - 1) / BLOCK;
+	m_places = new unsigned int[m_numBlocks];
+	for (int i = 0; i < m_numBlocks; i++)
+		m_places[i] = TempFile::NOWHERE;
+	m_loaded[0] = m_loaded[1] = -1;
+	m_isChanged[0] = m_isChanged[1] = false;
+}
+ControlFrames::~ControlFrames()
+{
+	for (int i = 0; i < m_numBlocks; i++)
+		if (m_places[i] != TempFile::NOWHERE)
+			GetDataFile().Remove(m_places[i], sizeof(m_blocks[0]));
+	delete[] m_places;
+}
+CarState *ControlFrames::Get(int index)
+{
+	int number = index / BLOCK, slot = number & 1;
+	if (m_loaded[slot] != number)
+	{
+		if (m_isChanged[slot])
+		{
+			unsigned int &place = m_places[m_loaded[slot]];
+			if (place != TempFile::NOWHERE)
+				GetDataFile().Remove(place, sizeof(m_blocks[slot]));
+			place = GetDataFile().Write(m_blocks[slot], sizeof(m_blocks[slot]));
+			m_isChanged[slot] = false;
+			if (place == TempFile::NOWHERE)
+				return NULL;
+		}
+		m_loaded[slot] = number;
+		if (m_places[number] != TempFile::NOWHERE && !GetDataFile().Read(m_places[number], m_blocks[slot], sizeof(m_blocks[slot])))
+		{
+			m_loaded[slot] = -1;
+			return NULL;
+		}
+	}
+	return &m_blocks[slot][index % BLOCK];
+}
+
+// As the original below, with the number of a frame instead of its address
+void ControlTrack::Update(Car *car, int time)
+{
+	if (m_mode == RECORDER_OFF || time < 0)
+		return;
+	if (m_mode == RECORDER_RECORD)
+	{
+		if (!m_frames)
+		{
+			Allocate();
+			m_numFrames = 0;
+		}
+		if (!m_frames || m_numFrames >= m_maxFrames)
+			return;
+		int lastTime = m_numFrames ? m_lastTime : time - 100;
+		if (time - lastTime < 100 && !car->m_unk1E34)
+			return;
+		CarState *frame = m_frames->Get(m_numFrames);
+		if (!frame)
+		{
+			m_maxFrames = m_numFrames;		// the file is full
+			return;
+		}
+		car->WriteState(frame);
+		frame->m_time = time;
+		m_frames->SetChanged(m_numFrames);
+		m_lastTime = time;
+		m_lastIndex = m_numFrames++;
+		m_time = time;
+	}
+	else
+	{
+		if (!m_frames)
+			return;
+		if (m_index < 0)
+			m_index = 0;
+		CarState *next = NULL;
+		while (m_index + 1 <= m_lastIndex && (next = m_frames->Get(m_index + 1)) && next->m_time <= time)
+		{
+			m_index++;
+			next = NULL;
+		}
+		CarState *frame = m_frames->Get(m_index);	// in the other block, when the next one is in a new one
+		if (!frame)
+			return;
+		if (frame->m_isInWorld)
+		{
+			car->Unk42c400(true);
+			if (frame->m_time == time)
+				car->ReadState(frame);
+			else if (next)
+			{
+				float part = (float)(time - frame->m_time) / (next->m_time - frame->m_time);
+				float steering = frame->m_steering * (1.0f / 127.0f);
+				float throttle = UnpackUnit(frame->m_throttle);
+				car->m_throttle = (UnpackUnit(next->m_throttle) - throttle) * part + throttle;
+				float brake = UnpackUnit(frame->m_brake);
+				car->SetBrake((UnpackUnit(next->m_brake) - brake) * part + brake);
+				float value = UnpackUnit(frame->m_unk6);
+				car->m_unk12B4 = (UnpackUnit(next->m_unk6) - value) * part + value;
+				car->m_steering = (next->m_steering * (1.0f / 127.0f) - steering) * part + steering;
+			}
+			else
+				m_index = -1;
+		}
+		else
+			car->Unk42c400(false);
+	}
+}
+#else
 // FUNCTION: FLATOUT 0x00433d70
 // name: inferred - records the controls of the car every tenth of a second or gives it the recorded ones
 void ControlTrack::Update(Car *car, int time)
@@ -124,6 +253,7 @@ void ControlTrack::Update(Car *car, int time)
 			car->Unk42c400(false);
 	}
 }
+#endif
 
 // FUNCTION: FLATOUT 0x00433f80
 // name: inferred - takes the next free buffer when the track has none

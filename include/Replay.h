@@ -30,6 +30,26 @@ struct MotionFrame
 };
 #pragma pack(pop)
 
+#ifdef __PSP__
+// port: the frames of one car are in GetDataFile, two blocks of them in memory
+class ControlFrames
+{
+public:
+	enum { BLOCK = 32 };
+	explicit ControlFrames(int numFrames);
+	~ControlFrames();
+	CarState *Get(int index);	// NULL when it cannot be read. Only valid until two others are asked for
+	void SetChanged(int index) { m_isChanged[index / BLOCK & 1] = true; }
+
+private:
+	CarState m_blocks[2][BLOCK];
+	int m_loaded[2];			// number of the block, -1 for none
+	bool m_isChanged[2];
+	unsigned int *m_places;		// in the file
+	int m_numBlocks;
+};
+#endif
+
 // name: inferred - frames of one car, recorded (mode 1) or played back
 class ControlTrack
 {
@@ -43,6 +63,11 @@ public:
 		m_current = NULL;
 		m_time = 0;
 		m_mode = RECORDER_OFF;
+#ifdef __PSP__
+		m_index = -1;
+		m_lastIndex = -1;
+		m_lastTime = 0;
+#endif
 	}
 	void Allocate();	// 0x00433d20
 	void Update(Car *car, int time);	// 0x00433d70
@@ -56,8 +81,14 @@ public:
 			m_last = NULL;
 			m_numFrames = 0;
 			m_time = 0;
+#ifdef __PSP__
+			m_lastIndex = -1;
+#endif
 		}
 		m_current = m_frames;
+#ifdef __PSP__
+		m_index = m_frames ? 0 : -1;
+#endif
 		m_mode = mode;
 		m_numFrames = 0;
 	}
@@ -65,16 +96,28 @@ public:
 
 	int m_maxFrames;			// +0x00
 	int m_numFrames;			// +0x04
+#ifdef __PSP__
+	ControlFrames *m_frames;	// port: with numbers instead of the pointers
+	ControlFrames *m_last;		// not used
+	ControlFrames *m_current;	// not used
+	int m_index, m_lastIndex;	// -1: NULL
+	int m_lastTime;				// of the frame before
+#else
 	CarState *m_frames;		// +0x08
 	CarState *m_last;		// +0x0C
 	CarState *m_current;	// +0x10
+#endif
 	int m_time;					// +0x14
 	int m_mode;					// +0x18, a RecorderState
 
 	static int s_firstBuffer;		// 0x006bff84
 	static int s_maxFrames;			// 0x006bff88
 	static int s_usedBuffers;		// 0x006bff8c
+#ifdef __PSP__
+	static PointerList<ControlFrames *> s_buffers;
+#else
 	static PointerList<CarState *> s_buffers;	// 0x006c0208
+#endif
 };
 
 // name: inferred - same for the movement
