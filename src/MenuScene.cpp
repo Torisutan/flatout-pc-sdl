@@ -410,7 +410,7 @@ void MenuScene::PlaceCamera(float time)
 
 // FUNCTION: FLATOUT 0x00466430
 // name: inferred - the scene with the smoke of the car, and the fade over it
-void MenuScene::Draw()
+void MenuScene::Draw(bool isStill)
 {
 	if (m_loaded)
 	{
@@ -422,8 +422,11 @@ void MenuScene::Draw()
 		g_displayAdapter->SetProjection(m_camera->m_volume);
 		if (m_smoke)
 		{
-			m_particles->AddFire(NULL, m_smokePosition, m_smokePosition, 0.35f, 1.0f);
-			g_particleRenderer.Update(5);
+			if (!isStill)	// port
+			{
+				m_particles->AddFire(NULL, m_smokePosition, m_smokePosition, 0.35f, 1.0f);
+				g_particleRenderer.Update(5);
+			}
 			for (ParticleSystem **system = g_particleRenderer.m_unk4.Begin(); system != g_particleRenderer.m_unk4.End(); system++)
 				(*system)->UpdateBounds();
 		}

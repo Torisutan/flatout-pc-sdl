@@ -33,7 +33,7 @@ public:
 	void Unload();					// 0x00465910
 	void Update(float frameTime);	// 0x00465a50
 	void PlaceCamera(float time);	// port: the end of Update, time is m_unk18 of the GUI
-	void Draw();					// 0x00466430
+	void Draw(bool isStill = false);	// 0x00466430, port: isStill, no time has passed for the smoke
 	void LoadCar(int car, int skin);	// 0x00466620
 	void StartFadeOff();
 	void StartFadeOn();

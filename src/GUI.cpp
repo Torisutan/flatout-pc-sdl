@@ -462,11 +462,12 @@ int GUI::MenuLoop()
 			s_lostDevice = NULL;
 			m_timer.Reset();
 		}
+		bool isFast = PortHasFastMenu();	// port: then there are passes without a step
 		do
 		{
 			m_timer.Update();
 			s_restTime += m_timer.GetFrameTime();
-		} while (s_restTime < 10);
+		} while (isFast ? !PortIsMenuPictureDue() : s_restTime < 10);
 		unsigned int time = s_restTime - s_restTime % 10;
 		s_restTime %= 10;
 		float frameTime = time * 0.001f;
@@ -550,16 +551,17 @@ int GUI::MenuLoop()
 			{
 				device->SetState(2, 1);
 				device->SetState(3, 4);
-				if (m_menuScene->m_loaded && s_restTime && GetPortOption(OPTION_SMOOTH) != 0.0f)
+				if (m_menuScene->m_loaded && GetPortOption(OPTION_SMOOTH) != 0.0f)
 				{
 					// port: time goes in steps of 10 ms, the picture shows the camera where it is now
 					Matrix exact = m_menuScene->m_camera->m_matrix;
-					m_menuScene->PlaceCamera(m_unk18 + s_restTime * 0.001f);
-					m_menuScene->Draw();
+					float part = Timer::s_frequency ? (float)m_timer.m_remainder / (float)Timer::s_frequency : 0.0f;
+					m_menuScene->PlaceCamera(m_unk18 + (s_restTime + part) * 0.001f);
+					m_menuScene->Draw(time == 0);
 					m_menuScene->m_camera->m_matrix = exact;
 				}
 				else
-					m_menuScene->Draw();
+					m_menuScene->Draw(time == 0);
 			}
 			else
 				device->Clear(0, 1.0f, CLEAR_COLOR | CLEAR_DEPTH);

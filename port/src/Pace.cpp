@@ -151,3 +151,33 @@ void WaitForNextPicture(float delay)
 	s_shown = now;
 	s_started = GetPreciseClock();
 }
+
+// The menu does not read its input late and has no moments to interpolate, only its number of pictures follows the screen
+static unsigned GetMenuPeriod(bool &waits, bool &isLimited)
+{
+	unsigned period = GetScreenPeriod(waits);
+	isLimited = false;
+	static const float limit = GetPortOption(OPTION_LIMIT);
+	if (limit > 0.0f && 1000000.0f / limit > period * 1.01f)
+	{
+		period = (unsigned)(1000000.0f / limit);
+		waits = false;
+		isLimited = true;
+	}
+	return period;
+}
+bool PortHasFastMenu()
+{
+	bool waits, isLimited;
+	return !IsReplay() && GetPortOption(OPTION_SMOOTH) != 0.0f && (GetMenuPeriod(waits, isLimited) < 9900 || isLimited);
+}
+bool PortIsMenuPictureDue()
+{
+	static Time begun;
+	bool waits, isLimited;
+	Time now = GetPreciseClock(), period = GetMenuPeriod(waits, isLimited);
+	if (!waits && now - begun < period)
+		return false;
+	begun = !waits && now - begun < 2 * period ? begun + period : now;
+	return true;
+}

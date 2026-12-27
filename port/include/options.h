@@ -14,4 +14,8 @@ enum
 };
 float GetPortOption(int option);
 
+// The menu goes in steps of 10 ms and shows a picture after each. For a faster screen it also shows some without a step in between.
+bool PortHasFastMenu();			// whether the screen is that fast or the player limits the pictures, then PortIsMenuPictureDue says when the next one is begun
+bool PortIsMenuPictureDue();
+
 #endif

@@ -30,7 +30,8 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
         Measured in a race with 60, 144 and 240 pictures in a second: half of them are less than 0.2 ms beside the right moment. Not seen on a real screen with more than 60 Hz
   - [x] The camera of the menu is drawn where it is at that moment, no longer in steps of 10 ms. Measured with a virtual screen of 60 Hz: its speed from picture to picture is 3 % beside the even one
         on average, before it was 28 %. `FLATOUT_SMOOTH=0` brings the old way back
-  - [ ] The menu still shows at most 100 pictures a second, as it draws once for each step
+  - [x] The menu shows as many pictures as a screen with more than 100 Hz: 144 and 240 a second measured with a virtual screen, also without vertical sync, and it keeps to the limit of the options.
+        Its camera moves evenly, 0.1 % beside the mean. The pictures in between have no step, so everything else goes as fast as before
 - **Less input lag**
   - [x] Measured in a race with a Radeon RX 9060 XT and a virtual screen of 60 Hz: the picture on the screen shows the race as it was 15 ms ago, before it was 27 ms, and 21 ms with the
         way of drawing of the original. 10 ms with `FLATOUT_SMOOTH=0`. At 144 Hz 15 instead of 17 ms. No picture came late. On a card that is too slow nothing changes
