@@ -451,6 +451,7 @@ struct GpuVertexShader : Counted<IDirect3DVertexShader9>
 	int m_numConstants;
 	SDL_GPUShader *m_shader;
 };
+static bool s_relief;		// OPTION_RELIEF, when the window opened
 struct GpuPixelShader : Counted<IDirect3DPixelShader9>
 {
 	explicit GpuPixelShader(const ShaderCode &code) : m_code(code) {}
@@ -466,7 +467,7 @@ struct GpuPixelShader : Counted<IDirect3DPixelShader9>
 		auto found = m_variants.find(key);
 		if (found != m_variants.end())
 			return found->second;
-		SpirvShader code = WriteSpirvPixelShader(m_code, cubes, function, reference, receiver);
+		SpirvShader code = WriteSpirvPixelShader(m_code, cubes, function, reference, receiver, s_relief);
 		Variant variant = { MakeShader(code, true), code.m_numSamplers };
 		return m_variants[key] = variant;
 	}
@@ -698,6 +699,7 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 	{
 		UINT width = m_parameters.BackBufferWidth, height = m_parameters.BackBufferHeight;
 		m_scale = max(width, height) * GetScreenScale() <= 16384 ? GetScreenScale() : 1;		// every card with Vulkan of today has that size
+		s_relief = GetPortOption(OPTION_RELIEF) > 0.0f;
 		m_wide = GetPortOption(OPTION_GLOW) > 0.0f && SDL_GPUTextureSupportsFormat(s_gpu, GetColorFormat(true), SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER);
 		SDL_GPUSampleCount samples = GetSamples((D3DMULTISAMPLE_TYPE)LimitSamples(m_parameters.MultiSampleType, width * m_scale, height * m_scale));
 		m_screen = new GpuSurface(width, height, m_parameters.BackBufferFormat, D3DUSAGE_RENDERTARGET, samples, m_scale, m_wide);

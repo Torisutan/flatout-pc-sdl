@@ -65,11 +65,12 @@ picture of the original. If it is too slow, start with `-setup`: a smaller size 
 | Darker corners | On: corners, wheel arches and places where things stand on the ground get less light |
 | Smoke and dust | Soft edges: they get thinner where they touch the ground or a car. Original: they are cut off there |
 | Bright light | Glowing: the sun, sparks and light on chrome shine beyond their edges. Changes with the next start |
+| Rough surfaces | With depth: gravel, asphalt, ice and walls have bumps that the sun lights from its side. Needs the dynamic shadows, changes with the next start |
 
 On a slow machine, half the distance and no shadows help most: a Raspberry Pi 4 shows about 34 instead of 25 pictures per second at 1280 x 720.
 
 None of this changes the driving, which is calculated in the same steps as in the original. The choices are in `Savegame/port.cfg`. For one start they can also be given in the environment, such as
-`FLATOUT_DISTANCE=2`, `FLATOUT_SHADOWS=512`, `FLATOUT_SMOOTH=0`, `FLATOUT_LIMIT=60`, `FLATOUT_VSYNC=0`, `FLATOUT_SCALE=2`, `FLATOUT_PIECES=600`, `FLATOUT_DYNAMIC=1`, `FLATOUT_REFLECTIONS=1`, `FLATOUT_OCCLUSION=1`, `FLATOUT_EDGES=1`, `FLATOUT_GLOW=1` and `FLATOUT_RENDERER=3.3` (1 is Vulkan).
+`FLATOUT_DISTANCE=2`, `FLATOUT_SHADOWS=512`, `FLATOUT_SMOOTH=0`, `FLATOUT_LIMIT=60`, `FLATOUT_VSYNC=0`, `FLATOUT_SCALE=2`, `FLATOUT_PIECES=600`, `FLATOUT_DYNAMIC=1`, `FLATOUT_REFLECTIONS=1`, `FLATOUT_OCCLUSION=1`, `FLATOUT_EDGES=1`, `FLATOUT_GLOW=1`, `FLATOUT_RELIEF=1` and `FLATOUT_RENDERER=3.3` (1 is Vulkan).
 
 ## Widescreen
 

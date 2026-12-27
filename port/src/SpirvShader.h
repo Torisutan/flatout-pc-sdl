@@ -29,6 +29,6 @@ struct GpuShadowValues
 	float m_tiles[NUM_SHADOW_MAPS][4];		// where each map is in the picture: left, top, width and height, all as parts of it
 	float m_point[4];						// 1 / width and 1 / height of the picture
 };
-SpirvShader WriteSpirvPixelShader(const ShaderCode &code, unsigned int cubes, int function, int reference, int receiver = 0);
+SpirvShader WriteSpirvPixelShader(const ShaderCode &code, unsigned int cubes, int function, int reference, int receiver = 0, bool relief = false);
 
 #endif

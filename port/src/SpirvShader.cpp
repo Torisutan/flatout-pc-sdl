@@ -14,11 +14,12 @@ enum Op
 	OpTypeFloat = 22, OpTypeVector = 23, OpTypeImage = 25, OpTypeSampledImage = 27, OpTypeArray = 28, OpTypeStruct = 30, OpTypePointer = 32, OpTypeFunction = 33,
 	OpConstant = 43, OpConstantComposite = 44, OpFunction = 54, OpFunctionEnd = 56, OpVariable = 59, OpLoad = 61, OpStore = 62, OpAccessChain = 65, OpDecorate = 71,
 	OpMemberDecorate = 72, OpVectorShuffle = 79, OpCompositeConstruct = 80, OpCompositeExtract = 81, OpImageSampleImplicitLod = 87, OpImageSampleExplicitLod = 88, OpImageSampleDrefExplicitLod = 90, OpImage = 100, OpImageQuerySizeLod = 103, OpConvertFToS = 110, OpConvertSToF = 111, OpFNegate = 127,
-	OpIAdd = 128, OpFAdd = 129, OpFSub = 131, OpFMul = 133, OpFDiv = 136, OpFMod = 141, OpDot = 148, OpLogicalOr = 166, OpLogicalAnd = 167, OpSelect = 169, OpFOrdEqual = 180,
+	OpIAdd = 128, OpFAdd = 129, OpFSub = 131, OpFMul = 133, OpFDiv = 136, OpFMod = 141, OpVectorTimesScalar = 142, OpDot = 148, OpLogicalOr = 166, OpLogicalAnd = 167, OpSelect = 169, OpFOrdEqual = 180,
+	OpDPdx = 207, OpDPdy = 208,
 	OpFOrdNotEqual = 182, OpFOrdLessThan = 184, OpFOrdGreaterThan = 186, OpFOrdLessThanEqual = 188, OpFOrdGreaterThanEqual = 190, OpSelectionMerge = 247, OpLabel = 248,
 	OpBranchConditional = 250, OpKill = 252, OpReturn = 253
 };
-enum Extended { FAbs = 4, Floor = 8, Fract = 10, InverseSqrt = 32, FMin = 37, FMax = 40, FClamp = 43 };		// of GLSL.std.450
+enum Extended { FAbs = 4, Floor = 8, Fract = 10, Log2 = 30, Sqrt = 31, InverseSqrt = 32, FMin = 37, FMax = 40, FClamp = 43, Cross = 68, Normalize = 69 };		// of GLSL.std.450
 enum Storage { UniformConstant = 0, Input = 1, Uniform = 2, Output = 3 };
 enum Decoration { Block = 2, ArrayStride = 6, BuiltIn = 11, Location = 30, Binding = 33, DescriptorSet = 34, Offset = 35 };
 
@@ -473,11 +474,87 @@ struct Writer
 		Id share = Single(OpFAdd, Float(0.2f), Single(OpFMul, Float(0.8f), Mix(Smaller(still, moving), painted, far)));
 		m_sun = KeepAlpha(Math(OpFMul, light, Repeat(share)), constant);
 	}
+	Id Vector(Op op, Id a, Id b) { return Value(op, m_vector[3], { a, b }); }
+	Id Scale(Id vector, Id by) { return Value(OpVectorTimesScalar, m_vector[3], { vector, by }); }
+	Id Dot3(Id a, Id b) { return Value(OpDot, m_float, { a, b }); }
+	Id First3(Id vector) { return Value(OpVectorShuffle, m_vector[3], { vector, vector, 0, 1, 2 }); }
+	Id GetHeight(int texture, Id u, Id v, Id level)
+	{
+		Id at = Value(OpCompositeConstruct, m_vector[2], { u, v }), color = Value(OpImageSampleExplicitLod, m_vector[4], { Load(m_samplerTypes[texture], m_samplers[texture]), at, 2, level });
+		return Dot3(First3(color), Value(OpCompositeConstruct, m_vector[3], { Float(0.299f), Float(0.587f), Float(0.114f) }));
+	}
+	// 1 / size without a division by 0
+	Id Invert(Id size) { return Value(OpFDiv, m_float, { GetSign(size), Call(FMax, m_float, { Call(FAbs, m_float, { size }), Float(1e-12f) }) }); }
+	Id GetSign(Id value) { return Value(OpSelect, m_float, { Value(OpFOrdLessThan, m_bool, { value, Float(0) }), Float(-1), Float(1) }); }
+	// GetRelief in GlShader.cpp
+	void AddRelief(int texture)
+	{
+		Id place = GetScreenPlace(), volume = Shadow(VOLUME), viewport = Shadow(VIEWPORT), away = Single(OpFDiv, Float(1), Part(place, 3)), sides[2];
+		for (int i = 0; i < 2; i++)
+		{
+			Id side = Single(OpFMul, Single(OpFSub, Part(place, i), Part(viewport, i)), Part(volume, i + 2));
+			side = Single(OpFSub, Single(OpFMul, side, Float(2)), Float(1));
+			sides[i] = Single(OpFMul, Single(OpFMul, side, Part(volume, i)), away);
+		}
+		Id ray = Vector(OpFSub, Scale(First3(Shadow(CAMERA)), sides[0]), Scale(First3(Shadow(CAMERA + 1)), sides[1]));
+		ray = Vector(OpFAdd, ray, Scale(First3(Shadow(CAMERA + 2)), away));
+		Id right = Value(OpDPdx, m_vector[3], { ray }), down = Value(OpDPdy, m_vector[3], { ray }), flat = Call(Cross, m_vector[3], { right, down });
+		Id length = Call(FMax, m_float, { Call(Sqrt, m_float, { Dot3(flat, flat) }), Float(1e-12f) });
+		flat = Scale(flat, Single(OpFDiv, GetSign(Value(OpFNegate, m_float, { Dot3(flat, ray) })), length));
+		Id a = Call(Cross, m_vector[3], { down, flat }), b = Call(Cross, m_vector[3], { flat, right }), size = Invert(Dot3(right, a));
+		a = Scale(a, size);
+		b = Scale(b, size);
+
+		Id &coordinate = Register(FILE_TEXTURE, texture), start = coordinate, dx = Value(OpDPdx, m_vector[4], { start }), dy = Value(OpDPdy, m_vector[4], { start }), grows[2], at[2];
+		for (int i = 0; i < 2; i++)
+			grows[i] = Vector(OpFAdd, Scale(a, Part(dx, i)), Scale(b, Part(dy, i)));
+		Id view = Value(OpFNegate, m_vector[3], { Call(Normalize, m_vector[3], { ray }) }), slant = Dot3(view, flat);
+		Id share = Call(FClamp, m_float, { Single(OpFSub, Float(2), Single(OpFMul, away, Float(2 / RELIEF_END))), Float(0), Float(1) });
+		Sample(texture);		// for its variables
+		m_asksSize = true;
+		Id image = Type(OpTypeImage, { m_float, 1, 0, 0, 0, 1, 0 }), whole2 = Type(OpTypeVector, { m_int, 2 });
+		Id points = Value(OpImageQuerySizeLod, whole2, { Value(OpImage, image, { Load(m_samplerTypes[texture], m_samplers[texture]) }), Integer(0) }), next[2], steps[2];
+		for (int i = 0; i < 2; i++)
+		{
+			Id size = Value(OpConvertSToF, m_float, { Value(OpCompositeExtract, m_int, { points, (Id)i }) });
+			Id wide = Single(OpFMul, Float(0.5f), Single(OpFAdd, Call(FAbs, m_float, { Part(dx, i) }), Call(FAbs, m_float, { Part(dy, i) })));
+			next[i] = Call(FMax, m_float, { Single(OpFDiv, Float(1), size), wide });
+			steps[i] = Single(OpFMul, next[i], size);
+		}
+		Id level = Call(Log2, m_float, { Call(FMax, m_float, { steps[0], steps[1] }) });
+		Id shift = Single(OpFDiv, Single(OpFMul, share, Float(RELIEF_SHIFT)), Single(OpFAdd, slant, Float(0.4f)));
+		shift = Single(OpFMul, shift, Single(OpFSub, GetHeight(texture, Part(start, 0), Part(start, 1), level), Float(0.5f)));
+		Id along = Scale(Vector(OpFSub, view, Scale(flat, slant)), shift);
+		for (int i = 0; i < 2; i++)
+			at[i] = Single(OpFAdd, Part(start, i), Dot3(grows[i], along));
+		coordinate = Value(OpCompositeConstruct, m_vector[4], { at[0], at[1], Part(start, 2), Part(start, 3) });
+
+		Id slope = 0;
+		for (int i = 0; i < 2; i++)
+		{
+			Id up = GetHeight(texture, i ? at[0] : Single(OpFAdd, at[0], next[0]), i ? Single(OpFAdd, at[1], next[1]) : at[1], level);
+			Id low = GetHeight(texture, i ? at[0] : Single(OpFSub, at[0], next[0]), i ? Single(OpFSub, at[1], next[1]) : at[1], level);
+			Id part = Scale(grows[i], Single(OpFDiv, Single(OpFSub, up, low), next[i]));
+			slope = slope ? Vector(OpFAdd, slope, part) : part;
+		}
+		Id rough = Call(Normalize, m_vector[3], { Vector(OpFSub, flat, Scale(slope, Single(OpFMul, share, Float(RELIEF_BUMPS * 0.5f)))) });
+		Id toSun = Value(OpCompositeConstruct, m_vector[3], { Part(Shadow(TO_LIGHT), 2), Part(Shadow(TO_LIGHT + 1), 2), Part(Shadow(TO_LIGHT + 2), 2) });
+		toSun = Value(OpFNegate, m_vector[3], { Call(Normalize, m_vector[3], { toSun }) });
+		Id facing = Dot3(flat, toSun), more = Single(OpFDiv, Single(OpFSub, Dot3(rough, toSun), facing), Call(FMax, m_float, { facing, Float(0.3f) }));
+		m_bump = Call(FClamp, m_float, { Single(OpFAdd, Float(1), more), Float(0), Float(2) });
+		m_dent = Single(OpFAdd, Float(0.5f), Single(OpFMul, Float(0.5f), Dot3(rough, flat)));
+	}
 	// color * (sky + strength * now) / (1 + strength * before)
 	void Relight(Id strength, Id now, Id before)
 	{
 		Id &color = Register(FILE_TEMP, 0), old = color;
-		Id up = Math(OpFAdd, Repeat(ReadSky()), Math(OpFMul, strength, Repeat(now))), down = Math(OpFAdd, m_one, Math(OpFMul, strength, Repeat(before)));
+		Id sky = ReadSky();
+		if (m_bump)
+		{
+			sky = Single(OpFMul, sky, m_dent);
+			now = Single(OpFMul, now, m_bump);
+		}
+		Id up = Math(OpFAdd, Repeat(sky), Math(OpFMul, strength, Repeat(now))), down = Math(OpFAdd, m_one, Math(OpFMul, strength, Repeat(before)));
 		color = KeepAlpha(Math(OpFDiv, Math(OpFMul, old, up), down), old);
 	}
 	void ShadeGround(Id coordinate)
@@ -555,7 +632,7 @@ struct Writer
 	Id m_numIds = 1;
 	Words m_decorations, m_globals, m_body, m_interface;
 	Id m_extended, m_void, m_bool, m_int, m_float, m_vector[5], m_vectorBool, m_main, m_zero, m_one, m_block, m_blockVector, m_port, m_address = 0;
-	Id m_shadowBlock = 0, m_maps = 0, m_mapsType = 0, m_strengths = 0, m_strengthsType = 0, m_screenPlace = 0, m_place[3] = {}, m_sun = 0;
+	Id m_shadowBlock = 0, m_maps = 0, m_mapsType = 0, m_strengths = 0, m_strengthsType = 0, m_screenPlace = 0, m_place[3] = {}, m_sun = 0, m_bump = 0, m_dent = 0;
 	Id m_samplers[NUM_SAMPLERS] = {}, m_samplerTypes[NUM_SAMPLERS] = {};
 	std::map<Words, Id> m_types;
 	std::map<std::pair<Id, Id>, Id> m_constants;
@@ -590,7 +667,7 @@ SpirvShader WriteSpirvScreenVertexShader()
 	return w.Finish();
 }
 
-SpirvShader WriteSpirvPixelShader(const ShaderCode &code, unsigned int cubes, int function, int reference, int receiver)
+SpirvShader WriteSpirvPixelShader(const ShaderCode &code, unsigned int cubes, int function, int reference, int receiver, bool relief)
 {
 	Writer writer(true, NUM_PIXEL_CONSTANTS, cubes);
 	for (int i = 0; i < 6; i++)
@@ -600,6 +677,9 @@ SpirvShader WriteSpirvPixelShader(const ShaderCode &code, unsigned int cubes, in
 		writer.StartShadows();
 	if (receiver == SHADOWS_LIT)
 		writer.LightSun();
+	int surface = relief ? GetReliefTexture(code, cubes, function != 8, receiver) : -1;
+	if (surface >= 0)
+		writer.AddRelief(surface);
 	writer.WriteBody(code);
 	if (receiver == SHADOWS_SOFT)
 		writer.LeaveHoles();

@@ -199,7 +199,59 @@ static std::string GetShadowStart(int receiver)
 	return std::string(s_shadowStart) + (receiver == SHADOWS_PAINTED ? "	moving = abs(moving);\n" : "	if (moving < 0.0)\n		moving = GetSun(place, 2, 1, 1.0);\n");
 }
 
-std::string WritePixelShader(const ShaderCode &code, unsigned int cubes, bool alphaTest, int receiver)
+int GetReliefTexture(const ShaderCode &code, unsigned int cubes, bool alphaTest, int receiver)
+{
+	int texture = receiver == SHADOWS_GROUND ? 1 : 0;
+	if (alphaTest || (receiver != SHADOWS_GROUND && receiver != SHADOWS_PAINTED) || cubes & 1 << texture)
+		return -1;
+	for (const ShaderInstruction &instruction : code.m_instructions)
+	{
+		if (instruction.m_op == OP_TEX && instruction.m_index == texture)
+			return texture;
+	}
+	return -1;
+}
+
+// S is the texture and T its coordinate. The places are seen from the camera, as those in the world are too coarse for differences between two pixels.
+// bump: how much more or less of the sun a place gets than the flat surface, dent: the same for the sky
+static std::string GetRelief(int texture)
+{
+	std::string text =
+		"	float away = 1.0 / gl_FragCoord.w;\n"
+		"	vec2 seen = (gl_FragCoord.xy - viewport.xy) * volume.zw * 2.0 - 1.0;\n"
+		"	vec3 ray = mat3(camera) * vec3(vec2(seen.x, -seen.y) * volume.xy * away, away);\n"
+		"	vec3 right = dFdx(ray), down = dFdy(ray), flat_ = cross(right, down);\n"
+		"	flat_ *= (dot(flat_, ray) > 0.0 ? -1.0 : 1.0) / max(length(flat_), 1e-12);\n"
+		"	vec3 a = cross(down, flat_), b = cross(flat_, right);\n"
+		"	float size = dot(right, a);\n"
+		"	size = (size < 0.0 ? -1.0 : 1.0) / max(abs(size), 1e-12);\n"
+		"	vec2 du = dFdx(T.xy), dv = dFdy(T.xy), points = vec2(textureSize(S, 0)), next = max(1.0 / points, 0.5 * (abs(du) + abs(dv)));\n"
+		// The smaller picture that fits the distance between the points. Without choosing it here, every read would take the slow filter for slanted surfaces
+		"	float level = log2(max(next.x * points.x, next.y * points.y));\n"
+		// Where in the world the coordinate grows
+		"	vec3 toU = (a * du.x + b * dv.x) * size, toV = (a * du.y + b * dv.y) * size;\n"
+		"	vec3 view = -normalize(ray);\n"
+		"	float slant = dot(view, flat_), share = clamp(2.0 - 2.0 * away / END, 0.0, 1.0);\n"
+		"	vec3 along = (view - flat_ * slant) * (SHIFT * share / (slant + 0.4));\n"
+		"	T.xy += vec2(dot(toU, along), dot(toV, along)) * (GetHeight(T.xy, level) - 0.5);\n"
+		"	float slopeU = GetHeight(T.xy + vec2(next.x, 0.0), level) - GetHeight(T.xy - vec2(next.x, 0.0), level), slopeV = GetHeight(T.xy + vec2(0.0, next.y), level) - GetHeight(T.xy - vec2(0.0, next.y), level);\n"
+		"	vec3 rough = normalize(flat_ - (toU * (slopeU / next.x) + toV * (slopeV / next.y)) * (BUMPS * 0.5 * share));\n"
+		"	vec3 toSun = -normalize(vec3(toLight[0][0].z, toLight[0][1].z, toLight[0][2].z));\n"
+		"	float facing = dot(flat_, toSun), bump = clamp(1.0 + (dot(rough, toSun) - facing) / max(facing, 0.3), 0.0, 2.0), dent = 0.5 + 0.5 * dot(rough, flat_);\n";
+	const std::pair<std::string, std::string> names[] =
+	{
+		{ "S,", "s" + std::to_string(texture) + "," }, { "T.xy", "t" + std::to_string(texture) + ".xy" },
+		{ "BUMPS", std::to_string(RELIEF_BUMPS) }, { "SHIFT", std::to_string(RELIEF_SHIFT) }, { "END", std::to_string(RELIEF_END) }
+	};
+	for (const auto &name : names)
+	{
+		for (size_t at = 0; (at = text.find(name.first, at)) != std::string::npos; at += name.second.size())
+			text.replace(at, name.first.size(), name.second);
+	}
+	return text;
+}
+
+std::string WritePixelShader(const ShaderCode &code, unsigned int cubes, bool alphaTest, int receiver, bool relief)
 {
 	std::string text = "in vec4 d0;\nin vec4 d1;\nin vec4 c0t;\nin vec4 c1t;\nin vec4 c2t;\nin vec4 c3t;\nout vec4 color;\nuniform vec4 pc[8];\nuniform int alphaFunction;\nuniform float alphaReference;\n";
 	for (int i = 0; i < NUM_SAMPLERS; i++)
@@ -211,7 +263,11 @@ std::string WritePixelShader(const ShaderCode &code, unsigned int cubes, bool al
 		text += s_shadowFunctions;
 	if (receiver == SHADOWS_EDGES)
 		text += "layout(std140) uniform Occlusion\n{\n	vec4 volume;\n	vec4 area;\n	vec4 look;\n	vec4 scale;\n};\nuniform sampler2D depths;\n";
+	int surface = relief ? GetReliefTexture(code, cubes, alphaTest, receiver) : -1;
+	if (surface >= 0)
+		text += "float GetHeight(vec2 at, float level)\n{\n	return dot(textureLod(s" + std::to_string(surface) + ", at, level).xyz, vec3(0.299, 0.587, 0.114));\n}\n";
 	text += "void main()\n{\n	vec4 v0 = d0, v1 = d1, t0 = c0t, t1 = c1t, t2 = c2t, t3 = c3t;\n	vec4 r0 = vec4(0.0), r1 = vec4(0.0), pairA, pairB;\n";
+	text += surface >= 0 ? GetRelief(surface) : "	float bump = 1.0, dent = 1.0;\n";
 	std::string body = WriteBody(code, cubes);
 	if (receiver == SHADOWS_LIT)
 	{
@@ -235,9 +291,9 @@ std::string WritePixelShader(const ShaderCode &code, unsigned int cubes, bool al
 	else if (readsMaps && receiver != SHADOWS_LIT)
 		text += std::string("	float painted = ") + (receiver == SHADOWS_GROUND ? "t0.w" : "1.0") + ";\n" + GetShadowStart(receiver);
 	if (receiver == SHADOWS_GROUND)
-		text += "	vec3 strength = texture(sunMap, c0t.xy).xyz;\n	r0.xyz *= (GetSky(place) + strength * mix(min(still, moving), t0.w, far)) / (1.0 + strength * t0.w);\n";
+		text += "	vec3 strength = texture(sunMap, c0t.xy).xyz;\n	r0.xyz *= (GetSky(place) * dent + strength * bump * mix(min(still, moving), t0.w, far)) / (1.0 + strength * t0.w);\n";
 	else if (receiver == SHADOWS_PAINTED)
-		text += "	still *= 1.0 - far;\n	r0.xyz *= (GetSky(place) + sunlight.xyz * min(still, moving)) / (1.0 + sunlight.xyz * still);\n";
+		text += "	still *= 1.0 - far;\n	r0.xyz *= (GetSky(place) * dent + sunlight.xyz * bump * min(still, moving)) / (1.0 + sunlight.xyz * still);\n";
 	// A picture of 8 bits a colour does the same by itself, one of 16 does not (glow.h)
 	return text + "	color = vec4(clamp(r0.xyz, 0.0, 16.0), clamp(r0.w, 0.0, 1.0));\n}\n";
 }

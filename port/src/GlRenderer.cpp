@@ -600,6 +600,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		gl.GetIntegerv(GL_MAX_RENDERBUFFER_SIZE, &largest);
 		m_scale = (GLint)max(width, height) * GetScreenScale() <= largest ? GetScreenScale() : 1;
 		m_wide = GetPortOption(OPTION_GLOW) > 0.0f;
+		m_relief = GetPortOption(OPTION_RELIEF) > 0.0f;
 		int samples = LimitSamples(GetSamples(m_parameters.MultiSampleType), width * m_scale, height * m_scale);
 		m_screen = new GlSurface(width, height, m_parameters.BackBufferFormat, D3DUSAGE_RENDERTARGET, samples, m_scale, m_wide);
 		GlSurface *depth = new GlSurface(width, height, m_parameters.AutoDepthStencilFormat, D3DUSAGE_DEPTHSTENCIL, samples, m_scale);
@@ -1455,7 +1456,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		Program &program = m_programs[key];
 		if (program.m_program)
 			return program;
-		std::string vertexText = onScreen ? WriteScreenVertexShader() : m_vertexShader->m_text, pixelText = WritePixelShader(m_pixelShader->m_code, cubes, (cubes & ALPHA_TEST) != 0, cubes / RECEIVER);
+		std::string vertexText = onScreen ? WriteScreenVertexShader() : m_vertexShader->m_text, pixelText = WritePixelShader(m_pixelShader->m_code, cubes, (cubes & ALPHA_TEST) != 0, cubes / RECEIVER, m_relief);
 		if (s_collector.m_on)
 		{
 			vertexText = UseCollectedConstants(vertexText, false);
@@ -1657,6 +1658,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 	UINT m_depthWidth = 0, m_depthHeight = 0;
 	bool m_inDepthMap = false;
 	bool m_wide = false;		// the screen has 16 bits a colour
+	bool m_relief = false;		// OPTION_RELIEF
 	GLuint m_glowBuffer = 0, m_glowMaps[1 + NUM_GLOW_LEVELS] = {}, m_glowFrames[1 + NUM_GLOW_LEVELS] = {}, m_glowPrograms[4] = {};
 	int m_glowWidth = 0, m_glowHeight = 0;
 	DWORD m_depthCull = 0;

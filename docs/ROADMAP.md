@@ -128,8 +128,13 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
         but for single pixels; splitscreen; 15 of 15 recordings equal and the simulation the same with it on and off; ASan and UBSan clean with both,
         also over two whole races in a row; Windows build 15 of 15 under Wine. Speed on a PC at 1280x720 with dynamic shadows: 671 pictures a second without, 300 with (one race each, on a busy PC; later 473 with)
     - [ ] Cars of others show what is around the car of the player, and in the menu they keep the picture
-  - [ ] Surfaces with depth (normal maps and parallax), at the wish of the owner. The game has no such maps: either made from its textures when they are loaded, or in a folder of the player with better
-        ones. The ground needs the direction of the sun beside its light map, which the dynamic shadows bring. To be seen: which meshes have normals, and tangents from the shader as there are none
+  - [x] Surfaces with depth ("Rough surfaces", on by default but on small ARM boards), for everything that is lit by a light map or by its colours: ground, walls, buildings, trunks. The game has no normal
+        maps, so the brightness of its textures is the height (`GetRelief` in `port/src/GlShader.cpp`). Normals and tangents come from the place of the pixels in the world, which the dynamic shadows
+        calculate anyway, so it needs those. The sun lights the bumps, and the texture moves with the direction of the view (parallax, one step). Not on leaves and fences, cars and loose things.
+        Checked: forest, racing, winter, derby, stunt and splitscreen; OpenGL and Vulkan the same but for single pixels, with and without antialiasing and supersampling; with it off no pixel
+        changes; 15 of 15 recordings equal, the simulation the same with it on and off; all 1913 variants of the shaders with `spirv-val`; ASan and UBSan clean; Windows build 15 of 15 under Wine.
+        Speed on a PC that others used too, at 2560x1440 with supersampling: 101 and 100 pictures a second without, 99 and 86 with (one race each, the last one with a stop of 84 ms)
+    - [ ] Better maps from a folder of the player, for those who paint some
   - [ ] Physically based materials (PBR), at the wish of the owner: roughness and metal for paint, chrome, glass, rubber, asphalt, snow. Needs the reflections and the wider range of light in this list
         first, and a table that says what each texture of the game is made of. The light in the light maps and vertices stays as it was painted
   - [x] Bright light that glows, with more range than 8 bits a colour ("Bright light", on by default but on small ARM boards). The picture has 16 bits a colour and keeps what is brighter than white;
