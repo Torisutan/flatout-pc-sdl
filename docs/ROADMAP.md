@@ -168,6 +168,13 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
         catch the light. All of it comes from the two pictures that the game has for each car, new and damaged, and its value of the damage
   - [x] Lamps, fire and sparks light what is near them ("Brake lights and fire", on by default but on small ARM boards). `port/game/Lamps.cpp` finds them for each picture, the 24 nearest go to the shaders with
         the values of the shadows. A list is enough: the cars of the game have one brake lamp each and no headlights, and its nitro has no flame. No shadows. They are drawn 1.3 times as bright (`SHINING`), so what is brighter than white glows. Eight burning cars cost 0.03 ms on an RX 9060 XT at 1920x1080
+  - [x] Pictures mixed over time ("Flicker", on by default but on small ARM boards). Each picture is drawn moved by up to 0.3 pixels and mixed with those before it (`port/src/temporal.glsl`), which are read from
+        where everything was then: a map with the way of each pixel comes from the depth and the camera, and from the matrices of cars and loose things, now and in the last picture (`port/game/Temporal.cpp`).
+        Leaves, branches and fences have their own way in it. Grass, smoke, dents and the bones of drivers but the first do not.
+        Measured at 60 pictures a second against pictures with 2x2 supersampling: a third less flicker while driving (forest, pit), there with 71 to 74 percent of the fine detail instead of 84; with a camera
+        that hardly moves the error is 28 percent smaller and all detail stays. About 0.6 to 1 ms on an RX 9060 XT at 1920x1080 in OpenGL.
+        Checked: all kinds of track and splitscreen, OpenGL and Vulkan the same but for single pixels; with it off no pixel changes; 15 of 15 recordings equal with it on and off; ASan and UBSan clean. Not checked:
+        a Raspberry Pi, Windows.
   - [x] Bright light that glows, with more range than 8 bits a colour ("Bright light", on by default but on small ARM boards). The picture has 16 bits a colour and keeps what is brighter than white;
         before the instruments are drawn that goes through five smaller pictures and back over it, each view of a splitscreen for itself (`port/src/glow.glsl`). How bright something is counts as the eye
         sees it, otherwise a blue sky glows as well. Checked: forest, racing, winter, derby, stunt and splitscreen; OpenGL and Vulkan the same but for single pixels, with and without

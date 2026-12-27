@@ -38,7 +38,7 @@ OcclusionValues GetValues(const ViewVolume &volume)
 
 void PortDrawDepth(SceneRenderer *renderer, CameraView **views, int numViews)
 {
-	s_drawn = (GetPortOption(OPTION_OCCLUSION) > 0.0f || GetPortOption(OPTION_EDGES) > 0.0f) && g_direct3DDevice->BeginDepthMap();
+	s_drawn = (GetPortOption(OPTION_OCCLUSION) > 0.0f || GetPortOption(OPTION_EDGES) > 0.0f || GetPortOption(OPTION_CALM) > 0.0f) && g_direct3DDevice->BeginDepthMap();
 	if (!s_drawn)
 		return;
 	static const int layers[] = { 3, 0, 2, 1 };

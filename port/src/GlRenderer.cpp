@@ -16,6 +16,8 @@
 #include "OcclusionShaders.h"
 #include "glow.h"
 #include "GlowShaders.h"
+#include "temporal.h"
+#include "TemporalShaders.h"
 #undef APIENTRY
 #include <SDL3/SDL_opengl.h>
 
@@ -46,7 +48,7 @@
 	F(PFNGLCHECKFRAMEBUFFERSTATUSPROC, CheckFramebufferStatus) F(PFNGLBLITFRAMEBUFFERPROC, BlitFramebuffer) F(PFNGLGENRENDERBUFFERSPROC, GenRenderbuffers) \
 	F(PFNGLDELETERENDERBUFFERSPROC, DeleteRenderbuffers) F(PFNGLBINDRENDERBUFFERPROC, BindRenderbuffer) F(PFNGLRENDERBUFFERSTORAGEMULTISAMPLEPROC, RenderbufferStorageMultisample) \
 	F(PFNGLGENSAMPLERSPROC, GenSamplers) F(PFNGLDELETESAMPLERSPROC, DeleteSamplers) F(PFNGLBINDSAMPLERPROC, BindSampler) \
-	F(PFNGLSAMPLERPARAMETERIPROC, SamplerParameteri) F(PFNGLCLEARDEPTHFPROC, ClearDepthf) \
+	F(PFNGLSAMPLERPARAMETERIPROC, SamplerParameteri) F(PFNGLSAMPLERPARAMETERFPROC, SamplerParameterf) F(PFNGLCLEARDEPTHFPROC, ClearDepthf) \
 	F(PFNGLTEXIMAGE3DPROC, TexImage3D) F(PFNGLFRAMEBUFFERTEXTURELAYERPROC, FramebufferTextureLayer) F(PFNGLDRAWBUFFERSPROC, DrawBuffers) \
 	F(PFNGLBINDBUFFERBASEPROC, BindBufferBase) F(PFNGLGETUNIFORMBLOCKINDEXPROC, GetUniformBlockIndex) F(PFNGLUNIFORMBLOCKBINDINGPROC, UniformBlockBinding) \
 	/* of OpenGL 1.1 */ \
@@ -144,7 +146,7 @@ void BindBuffer(GLenum target, GLuint buffer)
 
 // With FLATOUT_STATS: how long the card works on each part of a picture. The card writes down the time whenever another part begins, and the times are read some pictures
 // later. When the card has to wait for the processor in the middle of a part, that counts as well
-enum Part { PART_SHADOWS, PART_DEPTH, PART_OCCLUSION, PART_MAPS, PART_SCENE, PART_GLOW, PART_REST, PART_SHOWN, NUM_PARTS, NO_PART = NUM_PARTS };
+enum Part { PART_SHADOWS, PART_DEPTH, PART_OCCLUSION, PART_MAPS, PART_SCENE, PART_MIXED, PART_GLOW, PART_REST, PART_SHOWN, NUM_PARTS, NO_PART = NUM_PARTS };
 struct PartTimer
 {
 	enum { NUM_PICTURES = 4, MAX_MARKS = 64 };
@@ -225,7 +227,7 @@ struct PartTimer
 	// The one in the middle, as the pictures in which something is loaded or saved say nothing
 	void Show()
 	{
-		static const char *const names[] = { "shadows", "depth", "occlusion", "maps", "scene", "glow", "rest", "shown", "all" };
+		static const char *const names[] = { "shadows", "depth", "occlusion", "maps", "scene", "mixed", "glow", "rest", "shown", "all" };
 		fprintf(stderr, "card, ms:");
 		for (int i = 0; i <= NUM_PARTS; i++)
 		{
@@ -668,6 +670,13 @@ struct GlDevice : Counted<IDirect3DDevice9>
 			for (GLuint program : m_glowPrograms)
 				gl.DeleteProgram(program);
 		}
+		if (m_temporalBuffer)
+		{
+			FreeTemporalMaps();
+			gl.DeleteBuffers(1, &m_temporalBuffer);
+			for (GLuint program : m_temporalPrograms)
+				gl.DeleteProgram(program);
+		}
 		if (m_noVertices)
 			gl.DeleteVertexArrays(1, &m_noVertices);
 		gl.DeleteVertexArrays(1, &m_vertexArray);
@@ -700,8 +709,10 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		gl.GetIntegerv(GL_MAX_RENDERBUFFER_SIZE, &largest);
 		m_scale = (GLint)max(width, height) * GetScreenScale() <= largest ? GetScreenScale() : 1;
 		g_linearLight = GetPortOption(OPTION_LIGHT) > 0.0f;
-		m_wide = g_linearLight || GetPortOption(OPTION_GLOW) > 0.0f;
+		m_wide = g_linearLight || GetPortOption(OPTION_GLOW) > 0.0f || GetPortOption(OPTION_CALM) > 0.0f;
 		m_relief = GetPortOption(OPTION_RELIEF) > 0.0f;
+		for (GLuint sampler : m_samplers)
+			gl.SamplerParameterf(sampler, GL_TEXTURE_LOD_BIAS, GetPortOption(OPTION_CALM) > 0.0f ? CALM_LEVELS : 0.0f);
 		m_materials = GetPortOption(OPTION_MATERIALS) > 0.0f;
 		int samples = LimitSamples(GetSamples(m_parameters.MultiSampleType), width * m_scale, height * m_scale);
 		m_screen = new GlSurface(width, height, m_parameters.BackBufferFormat, D3DUSAGE_RENDERTARGET, samples, m_scale, m_wide);
@@ -1184,14 +1195,23 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		if (depth)
 			gl.DrawBuffers(1, &none);
 	}
-	// A shader for the whole viewport, from a .glsl file
-	static GLuint MakeScreenProgram(const char *source, const char *name, const char *first, int firstUnit, const char *second, int secondUnit, const char *block, int place)
+	static std::string GetScreenText(const char *source, const char *name)
 	{
 		std::string text = std::string("#define ") + name + "\n" + source;
 		// Places of textures and results need newer versions than this shader is for
-		static const char *const removed[] = { "layout(FIRST_PLACE) ", "layout(SECOND_PLACE) ", "layout(location = 0) ", " BLOCK_PLACE" };
+		static const char *const removed[] = { "layout(FIRST_PLACE) ", "layout(SECOND_PLACE) ", "layout(THIRD_PLACE) ", "layout(PICTURE_PLACE) ", "layout(COORDINATES_PLACE) ", "layout(location = 0) ", " BLOCK_PLACE" };
 		for (const char *part : removed)
-			text.erase(text.find(part), strlen(part));
+		{
+			size_t place = text.find(part);
+			if (place != std::string::npos)
+				text.erase(place, strlen(part));
+		}
+		return text;
+	}
+	// A shader for the whole viewport, from a .glsl file
+	static GLuint MakeScreenProgram(const char *source, const char *name, const char *first, int firstUnit, const char *second, int secondUnit, const char *block, int place)
+	{
+		std::string text = GetScreenText(source, name);
 		GLuint vertex = Compile(GL_VERTEX_SHADER, "void main()\n{\n	gl_Position = vec4(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0, 0.0, 1.0);\n}\n");
 		GLuint pixel = Compile(GL_FRAGMENT_SHADER, text), program = gl.CreateProgram();
 		gl.AttachShader(program, vertex);
@@ -1226,6 +1246,133 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		m_program = NULL;
 		m_statesChanged = true;
 		m_usedStates[0] = ~0u;
+	}
+	// ---- Pictures over time (temporal.h) ----
+	enum { MOTION_UNIT = 12, HISTORY_UNIT, NEW_UNIT, TEMPORAL_BLOCK = 4 };		// behind MAPS_UNIT
+	enum { MAP_MOTION, MAP_NEW, MAP_HISTORY, NUM_TEMPORAL_MAPS = MAP_HISTORY + 2 };
+	enum { TEMPORAL_CAMERA, TEMPORAL_MIX, TEMPORAL_COPY, NUM_TEMPORAL_PROGRAMS };
+	void FreeTemporalMaps()
+	{
+		if (!m_temporalWidth)
+			return;
+		gl.DeleteFramebuffers(NUM_TEMPORAL_MAPS, m_temporalFrames);
+		gl.DeleteTextures(NUM_TEMPORAL_MAPS, m_temporalMaps);
+		gl.DeleteRenderbuffers(1, &m_motionDepth);
+		m_temporalWidth = 0;
+	}
+	bool BeginMotion()
+	{
+		if (!m_wide || !m_depthMap)
+			return false;
+		FlushDraws();
+		s_timer.Begin(PART_DEPTH);
+		int width = m_depthWidth, height = m_depthHeight;
+		if (!m_temporalBuffer)
+		{
+			gl.GenBuffers(1, &m_temporalBuffer);
+			m_temporalPrograms[TEMPORAL_CAMERA] = MakeScreenProgram(s_temporalText, "CAMERA", "first", DEPTH_UNIT, "second", HISTORY_UNIT, "Temporal", TEMPORAL_BLOCK);
+			m_temporalPrograms[TEMPORAL_MIX] = MakeScreenProgram(s_temporalText, "MIX", "first", NEW_UNIT, "second", HISTORY_UNIT, "Temporal", TEMPORAL_BLOCK);
+			gl.Uniform1i(gl.GetUniformLocation(m_temporalPrograms[TEMPORAL_MIX], "third"), MOTION_UNIT);
+			m_temporalPrograms[TEMPORAL_COPY] = MakeScreenProgram(s_temporalText, "COPY", "first", HISTORY_UNIT, "second", NEW_UNIT, "Temporal", TEMPORAL_BLOCK);
+			m_program = NULL;
+		}
+		if (m_temporalWidth != width || m_temporalHeight != height)
+		{
+			FreeTemporalMaps();
+			m_temporalWidth = width;
+			m_temporalHeight = height;
+			for (int i = 0; i < NUM_TEMPORAL_MAPS; i++)
+			{
+				int scale = i == MAP_MOTION ? 1 : m_scale;
+				MakeMap(m_temporalMaps[i], m_temporalFrames[i], i == MAP_MOTION ? MOTION_UNIT : i == MAP_NEW ? NEW_UNIT : HISTORY_UNIT, width * scale, height * scale, GL_RGBA16F);
+			}
+			// Leaves are not in the depth, and the closest one has to win
+			gl.GenRenderbuffers(1, &m_motionDepth);
+			gl.BindRenderbuffer(GL_RENDERBUFFER, m_motionDepth);
+			gl.RenderbufferStorageMultisample(GL_RENDERBUFFER, 0, GL_DEPTH_COMPONENT32F, width, height);
+			gl.BindFramebuffer(GL_FRAMEBUFFER, m_temporalFrames[MAP_MOTION]);
+			gl.FramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, m_motionDepth);
+			m_hasHistory = false;
+		}
+		m_viewportBefore = m_viewport;
+		m_inShadowMap = m_inDepthMap = m_inMotion = m_viewportChanged = true;
+		m_depthCull = ~0u;
+		gl.BindFramebuffer(GL_FRAMEBUFFER, m_temporalFrames[MAP_MOTION]);
+		gl.Scissor(0, 0, width, height);
+		gl.DepthMask(GL_TRUE);
+		gl.ClearDepthf(1.0f);
+		gl.Clear(GL_DEPTH_BUFFER_BIT);
+		return true;
+	}
+	void SetTemporalValues(TemporalValues values, int scale)
+	{
+		FlushDraws();
+		const float area[4] = { (float)m_viewport.X * scale, (float)m_viewport.Y * scale, (float)m_viewport.Width * scale, (float)m_viewport.Height * scale };
+		memcpy(values.m_area, area, sizeof(area));
+		values.m_look[1] = 1.0f / (m_temporalWidth * m_scale);
+		values.m_look[2] = 1.0f / (m_temporalHeight * m_scale);
+		values.m_look[3] = (float)m_scale;
+		gl.BindBufferBase(GL_UNIFORM_BUFFER, TEMPORAL_BLOCK, m_temporalBuffer);
+		gl.BufferData(GL_UNIFORM_BUFFER, sizeof(values), &values, GL_STREAM_DRAW);
+	}
+	void DrawCameraMotion(const TemporalValues &values)
+	{
+		SetTemporalValues(values, 1);
+		m_viewportChanged = true;
+		UseDepthStates();
+		StartScreenDraws();
+		gl.UseProgram(m_temporalPrograms[TEMPORAL_CAMERA]);
+		gl.DrawArrays(GL_TRIANGLES, 0, 3);
+		EndScreenDraws();
+		gl.Enable(GL_DEPTH_TEST);
+		gl.DepthFunc(GL_LEQUAL);
+		m_depthCull = ~0u;
+	}
+	void SetMotion(const TemporalValues &values, bool holes)
+	{
+		SetTemporalValues(values, 1);
+		m_motionHoles = holes;
+	}
+	void EndMotion()
+	{
+		m_inDepthMap = m_inMotion = false;
+		EndShadowMaps();
+	}
+	void MixPictures(const TemporalValues &wanted, bool isFirst)
+	{
+		if (!m_temporalWidth || m_target != m_screen)
+			return;
+		FlushDraws();
+		s_timer.Begin(PART_MIXED);
+		if (isFirst)
+			m_history ^= 1;
+		TemporalValues values = wanted;
+		if (!m_hasHistory)
+			values.m_look[0] = 1.0f;
+		m_hasHistory = true;
+		SetTemporalValues(values, m_scale);
+		const int before = MAP_HISTORY + (m_history ^ 1), now = MAP_HISTORY + m_history;
+		const int left = m_viewport.X * m_scale, top = m_viewport.Y * m_scale, width = m_viewport.Width * m_scale, height = m_viewport.Height * m_scale;
+		StartScreenDraws();
+		gl.Disable(GL_SCISSOR_TEST);
+		gl.BindFramebuffer(GL_READ_FRAMEBUFFER, m_screenFrame);
+		gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, m_temporalFrames[MAP_NEW]);
+		gl.BlitFramebuffer(left, top, left + width, top + height, left, top, left + width, top + height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+		gl.Enable(GL_SCISSOR_TEST);
+		gl.Viewport(left, top, width, height);
+		gl.Scissor(left, top, width, height);
+		gl.ActiveTexture(GL_TEXTURE0 + HISTORY_UNIT);
+		gl.BindTexture(GL_TEXTURE_2D, m_temporalMaps[before]);
+		gl.BindFramebuffer(GL_FRAMEBUFFER, m_temporalFrames[now]);
+		gl.UseProgram(m_temporalPrograms[TEMPORAL_MIX]);
+		gl.DrawArrays(GL_TRIANGLES, 0, 3);
+		gl.BindTexture(GL_TEXTURE_2D, m_temporalMaps[now]);
+		gl.BindFramebuffer(GL_FRAMEBUFFER, m_screenFrame);
+		gl.UseProgram(m_temporalPrograms[TEMPORAL_COPY]);
+		gl.DrawArrays(GL_TRIANGLES, 0, 3);
+		gl.ActiveTexture(GL_TEXTURE0 + s_unit);
+		m_targetChanged = m_viewportChanged = true;
+		EndScreenDraws();
 	}
 	// ---- Glow (glow.h) ----
 	enum { GLOW_SOURCE_UNIT = HIDDEN_UNIT + 1, GLOW_UNIT, GLOW_BLOCK = 3 };
@@ -1575,7 +1722,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 			gl.SamplerParameteri(sampler, GL_TEXTURE_MAX_ANISOTROPY_EXT, states[D3DSAMP_MINFILTER] == D3DTEXF_ANISOTROPIC ? min((int)states[D3DSAMP_MAXANISOTROPY], s_maxAnisotropy) : 1);
 	}
 
-	enum { ALPHA_TEST = 1 << NUM_SAMPLERS, RECEIVER = ALPHA_TEST << 1, MATERIAL = RECEIVER << 3, MIRROR = MATERIAL << 5, SURROUNDINGS_UNIT = GLOW_UNIT + 1, MAPS_UNIT };
+	enum { ALPHA_TEST = 1 << NUM_SAMPLERS, RECEIVER = ALPHA_TEST << 1, MATERIAL = RECEIVER << 3, MIRROR = MATERIAL << 5, MOTION = MIRROR << 1, MOTION_HOLES = MOTION << 1, SURROUNDINGS_UNIT = GLOW_UNIT + 1, MAPS_UNIT };
 	static int GetReceiver(unsigned int cubes) { return cubes / RECEIVER & 7; }
 	Program &FindProgram(bool onScreen, unsigned int cubes)
 	{
@@ -1584,6 +1731,8 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		if (program.m_program)
 			return program;
 		std::string vertexText = onScreen ? WriteScreenVertexShader() : m_vertexShader->m_text, pixelText = WritePixelShader(m_pixelShader->m_code, cubes, (cubes & ALPHA_TEST) != 0, GetReceiver(cubes), m_relief, cubes / MATERIAL & 31, (cubes & MIRROR) != 0);
+		if (cubes & MOTION)
+			pixelText = GetScreenText(s_temporalText, cubes & MOTION_HOLES ? "HOLES" : "OBJECT");
 		if (s_collector.m_on)
 		{
 			vertexText = UseCollectedConstants(vertexText, false);
@@ -1621,7 +1770,12 @@ struct GlDevice : Counted<IDirect3DDevice9>
 			char name[3] = { 's', (char)('0' + i), 0 };
 			gl.Uniform1i(gl.GetUniformLocation(made, name), i);
 		}
-		if (HasSoftEdges(GetReceiver(cubes)))
+		if (cubes & MOTION)
+		{
+			gl.Uniform1i(gl.GetUniformLocation(made, "first"), DEPTH_UNIT);
+			gl.UniformBlockBinding(made, gl.GetUniformBlockIndex(made, "Temporal"), TEMPORAL_BLOCK);
+		}
+		else if (HasSoftEdges(GetReceiver(cubes)))
 		{
 			gl.Uniform1i(gl.GetUniformLocation(made, "depths"), DEPTH_UNIT);
 			gl.UniformBlockBinding(made, gl.GetUniformBlockIndex(made, "Occlusion"), OCCLUSION_BLOCK);
@@ -1738,6 +1892,8 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		}
 		else if (m_inShadowMap && m_states[D3DRS_PORT_SHADOWS] == SHADOWS_SOFT)
 			cubes = (cubes & ~ALPHA_TEST) | SHADOWS_SOFT * RECEIVER;
+		if (m_inMotion)
+			cubes = (cubes & (ALPHA_TEST - 1)) | MOTION | (m_motionHoles ? MOTION_HOLES : 0);
 
 		static_cast<GlVertexBuffer *>(m_vertices)->Use();
 		if (m_layoutChanged || m_firstVertex != firstVertex)
@@ -1818,7 +1974,10 @@ struct GlDevice : Counted<IDirect3DDevice9>
 	unsigned int m_drawnMaps = 0, m_mapSize = 0, m_numMaps = 0;
 	GLuint m_depthFrame = 0, m_depthMap = 0, m_hiddenFrame = 0, m_hiddenMap = 0, m_occlusionBuffer = 0, m_noVertices = 0, m_occlusionPrograms[2] = {};
 	UINT m_depthWidth = 0, m_depthHeight = 0;
-	bool m_inDepthMap = false;
+	bool m_inDepthMap = false, m_inMotion = false, m_motionHoles = false;
+	GLuint m_temporalBuffer = 0, m_motionDepth = 0, m_temporalMaps[NUM_TEMPORAL_MAPS] = {}, m_temporalFrames[NUM_TEMPORAL_MAPS] = {}, m_temporalPrograms[NUM_TEMPORAL_PROGRAMS] = {};
+	int m_temporalWidth = 0, m_temporalHeight = 0, m_history = 0;		// the last one says which of the two is new
+	bool m_hasHistory = false;
 	bool m_wide = false;		// the screen has 16 bits a colour
 	bool m_relief = false, m_materials = false;		// options
 	bool m_surroundings = false;

@@ -16,6 +16,8 @@
 #include "OcclusionShaders.h"
 #include "glow.h"
 #include "GlowShaders.h"
+#include "temporal.h"
+#include "TemporalShaders.h"
 #include "Window.h"
 
 namespace
@@ -672,6 +674,11 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 			FreeShader(shader);
 		for (SDL_GPUTexture *map : m_glowMaps)
 			Free(map);
+		for (SDL_GPUShader *shader : m_temporalShaders)
+			FreeShader(shader);
+		for (SDL_GPUTexture *map : m_temporalMaps)
+			Free(map);
+		Free(m_motionDepth);
 		if (m_pointSampler)
 			SDL_ReleaseGPUSampler(s_gpu, m_pointSampler);
 		if (m_glowSampler)
@@ -705,7 +712,7 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 		m_scale = max(width, height) * GetScreenScale() <= 16384 ? GetScreenScale() : 1;		// every card with Vulkan of today has that size
 		s_relief = GetPortOption(OPTION_RELIEF) > 0.0f;
 		s_materials = GetPortOption(OPTION_MATERIALS) > 0.0f;
-		m_wide = (GetPortOption(OPTION_LIGHT) > 0.0f || GetPortOption(OPTION_GLOW) > 0.0f) && SDL_GPUTextureSupportsFormat(s_gpu, GetColorFormat(true), SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER);
+		m_wide = (GetPortOption(OPTION_LIGHT) > 0.0f || GetPortOption(OPTION_GLOW) > 0.0f || GetPortOption(OPTION_CALM) > 0.0f) && SDL_GPUTextureSupportsFormat(s_gpu, GetColorFormat(true), SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER);
 		g_linearLight = m_wide && GetPortOption(OPTION_LIGHT) > 0.0f;
 		SDL_GPUSampleCount samples = GetSamples((D3DMULTISAMPLE_TYPE)LimitSamples(m_parameters.MultiSampleType, width * m_scale, height * m_scale));
 		m_screen = new GpuSurface(width, height, m_parameters.BackBufferFormat, D3DUSAGE_RENDERTARGET, samples, m_scale, m_wide);
@@ -868,23 +875,23 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 		return format;
 	}
 	// ---- Occlusion (occlusion.h) ----
-	static SDL_GPUTexture *MakeMap(SDL_GPUTextureFormat format, SDL_GPUTextureUsageFlags usage, UINT width, UINT height)
+	static SDL_GPUTexture *MakeMap(SDL_GPUTextureFormat format, SDL_GPUTextureUsageFlags usage, UINT width, UINT height, bool isRead = true)
 	{
 		SDL_GPUTextureCreateInfo info = {};
 		info.type = SDL_GPU_TEXTURETYPE_2D;
 		info.format = format;
-		info.usage = usage | SDL_GPU_TEXTUREUSAGE_SAMPLER;
+		info.usage = isRead ? usage | SDL_GPU_TEXTUREUSAGE_SAMPLER : usage;
 		info.width = width;
 		info.height = height;
 		info.layer_count_or_depth = info.num_levels = 1;
 		return SDL_CreateGPUTexture(s_gpu, &info);
 	}
-	template<size_t SIZE> static SDL_GPUShader *MakeOcclusionShader(const unsigned int (&words)[SIZE], bool pixel)
+	template<size_t SIZE> static SDL_GPUShader *MakeOcclusionShader(const unsigned int (&words)[SIZE], bool pixel, int numSamplers = 2, int numBlocks = 1)
 	{
 		SpirvShader code;
 		code.m_words.assign(words, words + SIZE);
-		code.m_numSamplers = pixel ? 2 : 0;
-		code.m_numBlocks = pixel;
+		code.m_numSamplers = pixel ? numSamplers : 0;
+		code.m_numBlocks = pixel ? numBlocks : 0;
 		return MakeShader(code, pixel);
 	}
 	bool BeginDepthMap()
@@ -921,7 +928,7 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 	enum Mixing { REPLACE, MULTIPLY, ADD };
 	// For the whole viewport, in the pass that is open. With MULTIPLY and onScreen into the picture of the game
 	template<class VALUES> bool DrawOnScreen(SDL_GPUShader *shader, const VALUES &values, const D3DVIEWPORT9 &place, SDL_GPUTexture *first, SDL_GPUTexture *second, SDL_GPUSampler *sampler,
-		Mixing mixing, bool onScreen, bool wide)
+		Mixing mixing, bool onScreen, bool wide, SDL_GPUTexture *third = NULL)
 	{
 		PipelineKey key = {};
 		key.m_vertex = (size_t)m_occlusionShaders[0];
@@ -943,6 +950,8 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 		m_list.AddData(Command::VIEWPORT, &place, sizeof(place));
 		m_list.Add(Command::TEXTURE, first, 0, 0, 0, sampler);
 		m_list.Add(Command::TEXTURE, second, 1, 0, 0, sampler);
+		if (third)
+			m_list.Add(Command::TEXTURE, third, 2, 0, 0, sampler);
 		m_list.AddData(Command::PIXEL_DATA, &values, sizeof(values));
 		m_list.Add(Command::DRAW, NULL, 0, 3);
 		return true;
@@ -975,11 +984,113 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 		m_glowShaders[1] = MakeOcclusionShader(s_glowDownCode, true);
 		m_glowShaders[2] = MakeOcclusionShader(s_glowUpCode, true);
 		m_glowShaders[3] = MakeOcclusionShader(s_glowLastCode, true);
+		m_temporalShaders[TEMPORAL_CAMERA] = MakeOcclusionShader(s_temporalCameraCode, true);
+		m_temporalShaders[TEMPORAL_OBJECT] = MakeOcclusionShader(s_temporalObjectCode, true, SHADOW_SAMPLER + 1, 2);
+		m_temporalShaders[TEMPORAL_HOLES] = MakeOcclusionShader(s_temporalHolesCode, true, SHADOW_SAMPLER + 1, 2);
+		m_temporalShaders[TEMPORAL_MIX] = MakeOcclusionShader(s_temporalMixCode, true, 3);
+		m_temporalShaders[TEMPORAL_COPY] = MakeOcclusionShader(s_temporalCopyCode, true);
 		SDL_GPUSamplerCreateInfo info = {};
 		info.address_mode_u = info.address_mode_v = info.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
 		m_pointSampler = SDL_CreateGPUSampler(s_gpu, &info);
 		info.min_filter = info.mag_filter = SDL_GPU_FILTER_LINEAR;
 		m_glowSampler = SDL_CreateGPUSampler(s_gpu, &info);
+	}
+	// ---- Pictures over time (temporal.h) ----
+	enum { MAP_MOTION, MAP_HISTORY, NUM_TEMPORAL_MAPS = MAP_HISTORY + 2 };
+	enum { TEMPORAL_CAMERA, TEMPORAL_OBJECT, TEMPORAL_HOLES, TEMPORAL_MIX, TEMPORAL_COPY, NUM_TEMPORAL_SHADERS };
+	bool BeginMotion()
+	{
+		if (!m_wide || !m_depthMap || m_noTemporal)
+			return false;
+		MakeScreenShaders();
+		if (m_temporalWidth != m_depthWidth || m_temporalHeight != m_depthHeight)
+		{
+			m_temporalWidth = m_depthWidth;
+			m_temporalHeight = m_depthHeight;
+			m_hasHistory = false;
+			for (int i = 0; i < NUM_TEMPORAL_MAPS; i++)
+			{
+				int scale = i == MAP_MOTION ? 1 : m_scale;
+				Free(m_temporalMaps[i]);
+				m_temporalMaps[i] = MakeMap(GetColorFormat(true), SDL_GPU_TEXTUREUSAGE_COLOR_TARGET, m_temporalWidth * scale, m_temporalHeight * scale);
+				m_noTemporal |= !m_temporalMaps[i];
+			}
+			Free(m_motionDepth);
+			m_motionDepth = MakeMap(GetDepthFormat(), SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET, m_temporalWidth, m_temporalHeight, false);		// leaves are not in the depth, and the closest one has to win
+			m_noTemporal |= !m_motionDepth;
+			if (m_noTemporal)
+			{
+				ShowError("no memory for the pictures before");
+				return false;
+			}
+		}
+		m_viewportBefore = m_viewport;
+		StartMapPass(m_temporalMaps[MAP_MOTION], SDL_GPU_LOADOP_CLEAR);
+		Pass &pass = m_list.m_passes.back();
+		pass.m_hasDepth = true;
+		pass.m_depth.texture = m_motionDepth;
+		pass.m_depth.clear_depth = 1;
+		pass.m_depth.load_op = SDL_GPU_LOADOP_CLEAR;
+		pass.m_depth.store_op = SDL_GPU_STOREOP_DONT_CARE;
+		pass.m_depth.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
+		pass.m_depth.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
+		m_inShadowMap = m_inDepthMap = m_inMotion = true;
+		ForgetBound();
+		m_key.m_isShadowMap = 0;
+		m_key.m_hasDepth = m_key.m_wide = 1;
+		m_key.m_mask = 15;
+		m_key.m_samples = SDL_GPU_SAMPLECOUNT_1;
+		return true;
+	}
+	TemporalValues FillTemporal(TemporalValues values, int scale) const
+	{
+		const float area[4] = { (float)m_viewport.X * scale, (float)m_viewport.Y * scale, (float)m_viewport.Width * scale, (float)m_viewport.Height * scale };
+		memcpy(values.m_area, area, sizeof(area));
+		values.m_look[1] = 1.0f / (m_temporalWidth * m_scale);
+		values.m_look[2] = 1.0f / (m_temporalHeight * m_scale);
+		values.m_look[3] = (float)m_scale;
+		return values;
+	}
+	void DrawCameraMotion(const TemporalValues &values)
+	{
+		DrawOnScreen(m_temporalShaders[TEMPORAL_CAMERA], FillTemporal(values, 1), m_viewport, m_depthMap, m_noTexture->m_texture, m_pointSampler, REPLACE, true, true);
+		ForgetBound();
+	}
+	void SetMotion(const TemporalValues &wanted, bool holes)
+	{
+		m_pipelineChanged |= holes != m_motionHoles;
+		m_motionHoles = holes;
+		TemporalValues values = FillTemporal(wanted, 1);
+		m_list.AddData(Command::SHADOW_DATA, &values, sizeof(values));
+	}
+	void EndMotion()
+	{
+		EndShadowMaps();
+		m_inDepthMap = m_inMotion = false;
+	}
+	void MixPictures(const TemporalValues &wanted, bool isFirst)
+	{
+		if (!m_temporalWidth || m_noTemporal || m_target != m_screen)
+			return;
+		if (isFirst)
+			m_history ^= 1;
+		TemporalValues values = FillTemporal(wanted, m_scale);
+		if (!m_hasHistory)
+			values.m_look[0] = 1.0f;
+		m_hasHistory = true;
+		D3DVIEWPORT9 place = m_viewport;
+		place.X *= m_scale;
+		place.Y *= m_scale;
+		place.Width *= m_scale;
+		place.Height *= m_scale;
+		SDL_GPUTexture *before = m_temporalMaps[MAP_HISTORY + (m_history ^ 1)], *now = m_temporalMaps[MAP_HISTORY + m_history];
+		Resolve();
+		StartMapPass(now, SDL_GPU_LOADOP_LOAD);
+		DrawOnScreen(m_temporalShaders[TEMPORAL_MIX], values, place, m_mixed->m_texture, before, m_glowSampler, REPLACE, false, true, m_temporalMaps[MAP_MOTION]);
+		m_list.Add(Command::END);
+		if (BeginPass())
+			DrawOnScreen(m_temporalShaders[TEMPORAL_COPY], values, place, now, m_noTexture->m_texture, m_pointSampler, REPLACE, true, true);
+		ForgetBound();
 	}
 	// ---- Glow (glow.h) ----
 	void PassGlow(int shader, int from, int to, const D3DVIEWPORT9 &view, GlowValues &values)
@@ -1775,6 +1886,7 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 		info.mipmap_mode = states[D3DSAMP_MIPFILTER] >= D3DTEXF_LINEAR ? SDL_GPU_SAMPLERMIPMAPMODE_LINEAR : SDL_GPU_SAMPLERMIPMAPMODE_NEAREST;
 		info.max_lod = states[D3DSAMP_MIPFILTER] == D3DTEXF_NONE ? 0.25f : 1000.0f;	// the largest level alone, but still with both filters
 		info.enable_anisotropy = states[D3DSAMP_MINFILTER] == D3DTEXF_ANISOTROPIC && states[D3DSAMP_MAXANISOTROPY] > 1;
+		info.mip_lod_bias = m_wide && GetPortOption(OPTION_CALM) > 0.0f ? CALM_LEVELS : 0.0f;
 		info.max_anisotropy = (float)min(states[D3DSAMP_MAXANISOTROPY], (DWORD)16);
 		sampler = SDL_CreateGPUSampler(s_gpu, &info);
 		if (!sampler)
@@ -1883,8 +1995,14 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 				m_key.m_source = D3DBLEND_ONE;
 				m_key.m_destination = D3DBLEND_ZERO;
 			}
+			if (m_inMotion)
+			{
+				m_key.m_pixel = (size_t)m_temporalShaders[m_motionHoles ? TEMPORAL_HOLES : TEMPORAL_OBJECT];
+				m_numSamplers = SHADOW_SAMPLER + 1;
+			}
 			PipelineKey key = m_key;
-			key.m_mask &= m_states[D3DRS_COLORWRITEENABLE];
+			if (!m_inMotion)
+				key.m_mask &= m_states[D3DRS_COLORWRITEENABLE];
 			SDL_GPUGraphicsPipeline *pipeline = GetPipeline(key, vertexShader->m_inputs);
 			if (!pipeline)
 				return false;
@@ -1989,7 +2107,11 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 	bool m_inDepthMap = false, m_noDepthMap = false, m_wide = false;
 	SDL_GPUTexture *m_glowMaps[NUM_GLOW_LEVELS] = {};
 	SDL_GPUSampler *m_glowSampler = NULL;
-	SDL_GPUShader *m_glowShaders[4] = {};
+	SDL_GPUShader *m_glowShaders[4] = {}, *m_temporalShaders[NUM_TEMPORAL_SHADERS] = {};
+	SDL_GPUTexture *m_temporalMaps[NUM_TEMPORAL_MAPS] = {}, *m_motionDepth = NULL;
+	UINT m_temporalWidth = 0, m_temporalHeight = 0;
+	int m_history = 0;		// which of the two is new
+	bool m_hasHistory = false, m_inMotion = false, m_motionHoles = false, m_noTemporal = false;
 	int m_glowWidth = 0, m_glowHeight = 0;
 	D3DVIEWPORT9 m_viewportBefore = {};
 

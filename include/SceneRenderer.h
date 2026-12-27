@@ -90,6 +90,8 @@ private:
 	friend void PortDrawDepth(SceneRenderer *renderer, CameraView **views, int numViews);		// port
 	friend void PortDrawOcclusion(SceneRenderer *renderer, CameraView **views, int numViews);	// port
 	friend void PortSetDepthView(SceneRenderer *renderer, CameraView *view, int index);				// port
+	friend void PortDrawMotion(SceneRenderer *renderer, CameraView **views, int numViews);		// port
+	friend void PortMixPictures(SceneRenderer *renderer, CameraView **views, int numViews);		// port
 	void SetViewport(int index, const CameraView *view)
 	{
 		if (index != m_viewport)

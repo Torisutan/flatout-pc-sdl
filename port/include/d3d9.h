@@ -362,6 +362,7 @@ struct IDirect3DCubeTexture9 : IDirect3DBaseTexture9
 struct ShadowValues;
 struct OcclusionValues;
 struct GlowValues;
+struct TemporalValues;
 struct IDirect3DDevice9 : IUnknown
 {
 	virtual HRESULT TestCooperativeLevel() = 0;
@@ -418,6 +419,11 @@ struct IDirect3DDevice9 : IUnknown
 	virtual bool BeginDepthMap() { return false; }
 	virtual void EndDepthMap() {}
 	virtual void DrawOcclusion(const OcclusionValues &) {}
+	virtual bool BeginMotion() { return false; }				// see temporal.h: after EndDepthMap, then for each viewport the camera and with SetMotion what is drawn next
+	virtual void DrawCameraMotion(const TemporalValues &) {}
+	virtual void SetMotion(const TemporalValues &, bool) {}	// true: with holes where the texture has them, and not in the depth
+	virtual void EndMotion() {}
+	virtual void MixPictures(const TemporalValues &, bool) {}	// for the viewport, true for the first one of a picture
 	virtual void DrawGlow(const GlowValues &) {}				// see glow.h, for the viewport
 	virtual void SetDepthValues(const OcclusionValues &) {}		// for SHADOWS_EDGES
 	virtual void SetSurroundings(IDirect3DBaseTexture9 *) {}	// a cube with smaller levels that materials mirror, NULL for none

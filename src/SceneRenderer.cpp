@@ -25,6 +25,7 @@
 #include "pieces.h"	// port
 #include "glow.h"	// port
 #include "occlusion.h"	// port
+#include "temporal.h"	// port
 #include "reflections.h"	// port
 #include "shadows.h"	// port
 
@@ -185,6 +186,7 @@ void SceneRenderer::DrawRace(CameraView **views, int drawArrows, const float *fo
 		view->m_volume.SetPerspective(view->m_fov, 1.0f / view->m_aspectRatio, view->m_nearClipping, view->m_farClipping * max(g_drawDistance, 1.0f));
 		view->m_volume.Widen(g_widening);	// port
 	}
+	PortShiftPicture(views, numViewports);	// port
 	device->Unk80();
 	device->SetSun(&m_light, 0);
 	device->SetLight(m_unk150[1], m_unk150[0]);
@@ -267,6 +269,7 @@ void SceneRenderer::DrawRace(CameraView **views, int drawArrows, const float *fo
 	device->SetState(2, 1);
 	device->SetState(3, 4);
 	PortDrawDepth(this, views, numViewports);	// port
+	PortDrawMotion(this, views, numViewports);	// port
 	for (i = 0; i < numViewports; i++)
 	{
 		SetViewport(i, views[i]);
@@ -417,7 +420,7 @@ void SceneRenderer::DrawRace(CameraView **views, int drawArrows, const float *fo
 		CameraView *view = views[i];
 		SetViewport(i, view);
 		PortSetDepthView(this, view, i);	// port
-		if (g_smoothing || g_sideWidth || PortMovesParticles())	// port
+		if (g_smoothing || g_sideWidth || PortMovesParticles() || GetPortOption(OPTION_CALM) > 0.0f)	// port
 		{
 			g_particleRenderer.DrawUncounted(view, &scene->m_unkE80, view->m_nearClipping, m_insideCars[i]);
 			if (!g_isBetweenSteps)
@@ -447,11 +450,16 @@ void SceneRenderer::DrawRace(CameraView **views, int drawArrows, const float *fo
 	}
 	device->Flush(3);
 	device->ResetWorldMatrix();
+	PortMixPictures(this, views, numViewports);	// port
 	for (i = 0; i < numViewports; i++)	// port
 	{
 		GlowValues glow = { { 0.0f, 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f, 0.0f }, { 0.9f, 0.6f, 0.9f, 0.0f } };
 		if (GetPortOption(OPTION_GLOW) <= 0.0f)
-			glow.m_look[1] = 0.0f;		// only for OPTION_LIGHT
+		{
+			glow.m_look[1] = 0.0f;		// only for OPTION_LIGHT and OPTION_CALM
+			if (GetPortOption(OPTION_LIGHT) <= 0.0f)
+				glow.m_look[2] = 0.999f;
+		}
 		if (GetPortOption(OPTION_LIGHT) > 0.0f)
 			glow.m_look[0] = 1.5f;		// shine glows, white in the sun does not
 		SetViewport(i, views[i]);
