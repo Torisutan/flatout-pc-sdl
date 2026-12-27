@@ -13,7 +13,7 @@
 // the states of its menu.
 //
 // FO_KEYS presses keys at certain times in such a game, see PressKeys.
-// FO_SCRIPT, FO_INPUT, FO_TRACE, FO_STEPS and FO_FRAMETIME have the same meaning as for tools/trace/trace.cpp.
+// FO_SCRIPT, FO_INPUT, FO_TRACE, FO_WHEELS, FO_STEPS and FO_FRAMETIME have the same meaning as for tools/trace/trace.cpp.
 #include <unistd.h>
 #include "Application.h"
 #include "Controller.h"
@@ -34,6 +34,7 @@ static unsigned int s_time = REPLAY_START, s_frameTime = 10, s_maxSteps = 6000, 
 static DWORD s_mainThread;
 static std::string s_script;
 static FILE *s_out;
+static FILE *s_wheels;
 static int s_races;		// still to drive, with FO_RACES
 static std::string s_raceScript;
 
@@ -106,6 +107,8 @@ void StartReplay()
 	}
 	if (const char *name = getenv("FO_TRACE"))
 		s_out = fopen(name, "wb");
+	if (const char *name = getenv("FO_WHEELS"))
+		s_wheels = fopen(name, "wb");
 	std::istringstream lines(ReadAll("FO_INPUT"));
 	std::string line;
 	while (std::getline(lines, line))
@@ -129,6 +132,8 @@ static void Stop(int code)
 {
 	if (s_out)
 		fclose(s_out);
+	if (s_wheels)
+		fclose(s_wheels);
 	fprintf(stderr, "replay: %u steps, %u frames\n", s_step, s_frame);
 	_exit(code);
 }
@@ -436,6 +441,30 @@ void PortOrderShape(CollisionShape *shape)
 	place += 4;
 }
 
+// The same as PutWheels in tools/trace/trace.cpp
+static void WriteWheels(Player **player, unsigned int count)
+{
+	unsigned int header[2] = { s_step, count };
+	fwrite(header, sizeof(header), 1, s_wheels);
+	for (unsigned int i = 0; i < count; i++)
+	{
+		const Car *car = player[i]->m_car;
+		for (int w = 0; w < 4; w++)
+		{
+			const CarWheel &wheel = car->m_wheels[w];
+			for (int row = 0; row < 4; row++)
+				fwrite(wheel.m_matrix.m[row], 12, 1, s_wheels);
+			fwrite(&wheel.m_angle, 4, 1, s_wheels);
+			fwrite(&wheel.m_angularVelocity, 4, 1, s_wheels);
+			fwrite(&wheel.m_unk170, 4, 1, s_wheels);
+			fwrite(&wheel.m_unk180, 4, 1, s_wheels);
+			fwrite(&wheel.m_unk194, 12, 1, s_wheels);
+			fwrite(&car->m_wheelSuspension[w].m_length, 4, 1, s_wheels);
+			fwrite(&car->m_wheelSuspension[w].m_springSpeed, 4, 1, s_wheels);
+		}
+	}
+}
+
 void PortBeforeStep()
 {
 	if (!s_replay)
@@ -461,6 +490,8 @@ void PortBeforeStep()
 	}
 	Player **player = g_race->m_players.Begin(), **last = g_race->m_players.End();
 	header[6] = last - player;
+	if (s_wheels)
+		WriteWheels(player, header[6]);
 	if (s_out)
 	{
 		fwrite(header, sizeof(header), 1, s_out);

@@ -79,7 +79,7 @@ the game a fixed clock, starts a race, presses keys from a small script and writ
 | File | |
 |---|---|
 | `build.sh` | builds the DLL. Needs clang, lld and the headers and import libraries of Visual C++ 7.1 and the Platform SDK |
-| `record.sh` | records a race. Needs Wine, Xvfb and a copy of the game that it may write to |
+| `record.sh` | records a race, and its wheels and springs in a second file. Needs Wine, Xvfb and a copy of the game that it may write to |
 | `input.txt`, `derby.txt`, `stunt.txt` | the keys: frame, then up to two of `U` `D` `L` `R` `E` `N` `H` (arrows, Enter, nitro, handbrake) |
 | `compare.py` | compares two recordings bit by bit and shows the first step that differs |
 | `test.sh` | runs all recorded races with the port and compares them |

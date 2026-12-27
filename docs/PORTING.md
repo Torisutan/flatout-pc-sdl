@@ -99,6 +99,9 @@ tools/trace/compare.py original.bin port.bin
 
 The game writes into its folder (`Savegame`), so a copy is better for this. `tools/trace/test.sh` does all that for a folder of recordings.
 
+`FO_WHEELS=file` writes a second file with what the bodies do not show: axes, place, angle and turning speed of every wheel, its contact with the ground, load and
+force, and length and speed of its spring. `compare.py --wheels` compares two of them, and `test.sh` does so for every `trackN-carC-Fms.wheels` next to a recording.
+
 To find where two races part, `tools/trace/watch.py` (port, in gdb) and `FO_WATCH` (original) save the memory behind the arguments of chosen
 functions at every call, and `watchdiff.py` shows the first call that differs.
 

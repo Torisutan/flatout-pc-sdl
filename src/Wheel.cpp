@@ -240,6 +240,12 @@ void CarWheel::CalculateTorque()
 		m_unk1A0.z += ((1.0f - m_unk178) * (9.81f * 0.1f) + 9.81f * 0.001f) * m_mass * m_angularVelocity;
 	}
 	m_unk3C = -(m_unk1A0.z * m_unk14C);
+	if (!(m_unk170 && m_unk180 > 0.01f) && NEEDS_SCALE(m_angularVelocity))	// port: see Differential::CalculateAcceleration
+	{
+		float drag = ((1.0f - m_unk178) * (9.81f * 0.1f) + 9.81f * 0.001f) * m_mass * (m_angularVelocity * SCALE_UP);
+		m_unk1A0.z = drag * SCALE_DOWN;
+		m_unk3C = -(drag * m_unk14C) * SCALE_DOWN;
+	}
 	float resistance = m_unk14C * m_unk1AC + m_brakeTorque;
 	if (m_angularVelocity < 0.0f)
 		m_unk3C += resistance;
@@ -260,6 +266,11 @@ void CarWheel::Process(float time)
 		{
 			float velocity = time * differential->m_wheelAcceleration[side] + m_angularVelocity;
 			m_angularVelocity = velocity;
+			if (NEEDS_SCALE(velocity))	// port: see Differential::CalculateAcceleration
+			{
+				velocity = time * (differential->m_wheelAcceleration[side] * SCALE_UP) + previous * SCALE_UP;
+				m_angularVelocity = velocity * SCALE_DOWN;
+			}
 			if ((previous > 0.0f && velocity < 0.0f) || (previous < 0.0f && velocity > 0.0f))
 			{
 				if (differential->m_unk48)
@@ -273,7 +284,19 @@ void CarWheel::Process(float time)
 		float scale = time * m_invInertia;
 		m_angularVelocity += scale * m_unk38;
 		float friction = fabsf(m_unk3C) * scale;
-		if (friction > fabsf(m_angularVelocity))
+		if (NEEDS_SCALE(m_angularVelocity))	// port: see Differential::CalculateAcceleration
+		{
+			m_angularVelocity = (scale * (m_unk38 * SCALE_UP) + previous * SCALE_UP) * SCALE_DOWN;
+			float velocity = m_angularVelocity * SCALE_UP;
+			friction = fabsf(m_unk3C) * SCALE_UP * scale;
+			if (friction > fabsf(velocity))
+				m_angularVelocity = 0.0f;
+			else if (velocity < 0.0f)
+				m_angularVelocity = (velocity + friction) * SCALE_DOWN;
+			else
+				m_angularVelocity = (velocity - friction) * SCALE_DOWN;
+		}
+		else if (friction > fabsf(m_angularVelocity))
 			m_angularVelocity = 0.0f;
 		else if (m_angularVelocity < 0.0f)
 			m_angularVelocity += friction;

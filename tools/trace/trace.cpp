@@ -271,6 +271,32 @@ extern "C" __declspec(naked) void AddShapeHook()
 static LPVOID WINAPI MyHeapAlloc(HANDLE heap, DWORD flags, SIZE_T size) { return HeapAlloc(heap, flags | HEAP_ZERO_MEMORY, size); }
 static LPVOID WINAPI MyHeapReAlloc(HANDLE heap, DWORD flags, LPVOID memory, SIZE_T size) { return HeapReAlloc(heap, flags | HEAP_ZERO_MEMORY, memory, size); }
 
+// FO_WHEELS names a second file with what the bodies do not show: for each step its number and the number of cars, then for each wheel of each car the
+// axes and the place (12 floats), angle, turning speed, contact with the ground, load, force (3), and length and speed of the spring
+static HANDLE g_wheels;
+static void PutWheels(u8 **players, u32 count)
+{
+	static u8 buffer[8 + 16 * 4 * 84];
+	u8 *p = buffer;
+	*(u32 *)p = g_step; *(u32 *)(p + 4) = count; p += 8;
+	for (u32 i = 0; i < count && i < 16; i++)
+	{
+		u8 *car = AT(u8 *, players[i] + 0x2C0);
+		for (int w = 0; w < 4; w++)
+		{
+			u8 *wheel = car + 0x5D0 + w * 0x1E0, *spring = car + 0xD50 + w * 0x40;
+			for (int row = 0; row < 4; row++, p += 12)
+				memcpy(p, wheel + 0x40 + row * 16, 12);
+			static const u32 places[] = { 0x168, 0x11C, 0x170, 0x180, 0x194, 0x198, 0x19C };
+			for (int k = 0; k < 7; k++, p += 4)
+				*(u32 *)p = AT(u32, wheel + places[k]);
+			memcpy(p, spring + 0x24, 8); p += 8;
+		}
+	}
+	DWORD done;
+	WriteFile(g_wheels, buffer, p - buffer, &done, NULL);
+}
+
 // Record: step, race time, frame, hash of the Mersenne Twister, hash and number of the active bodies, number of cars, state of rand(),
 // then per car matrix (64 bytes), rotation (16), speed (12) and turning speed (12)
 extern "C" void __cdecl BeforeStep(u8 *world)
@@ -296,6 +322,8 @@ extern "C" void __cdecl BeforeStep(u8 *world)
 	header[6] = last - players;
 	header[7] = AT(u32, ((u8 *(__cdecl *)())0x5eee74)() + 0x14);	// rand() of the C runtime
 	Put(header, sizeof(header));
+	if (g_wheels)
+		PutWheels(players, header[6]);
 	for (; players != last; players++)
 	{
 		u8 *body = AT(u8 *, *players + 0x2C0) + 0x150;
@@ -724,6 +752,8 @@ extern "C" BOOL WINAPI DllMain(HINSTANCE, DWORD reason, void *)
 		return TRUE;
 	}
 	g_out = CreateFileA(path, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS, 0, NULL);
+	if (GetEnvironmentVariableA("FO_WHEELS", path, sizeof(path)))
+		g_wheels = CreateFileA(path, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS, 0, NULL);
 	g_frameTime = ReadSetting("FO_FRAMETIME", 10);
 	g_maxSteps = ReadSetting("FO_STEPS", 6000);
 	g_scriptSize = ReadAll("FO_SCRIPT", g_script, sizeof(g_script));
