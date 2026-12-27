@@ -22,7 +22,9 @@ struct State
 	DWORD m_value;
 	float m_vector[4];
 	std::string m_name;	// of the texture or shader
+	void *m_place;		// where the map has it, so that nothing is looked for while drawing
 };
+struct SavedState { bool m_isSampler; int m_type, m_index; DWORD m_value; };
 struct Pass { std::vector<State> m_states; };
 
 struct Name { const char *m_name; int m_value; };
@@ -265,6 +267,12 @@ struct Effect : Counted<ID3DXEffect>
 			if (!reader.Take('>') || !(state.m_kind == STATE_VERTEX_SHADER ? m_vertexShaders.count(state.m_name)
 				: state.m_kind == STATE_PIXEL_SHADER ? m_pixelShaders.count(state.m_name) : m_textures.count(state.m_name)))
 				return false;
+			switch (state.m_kind)
+			{
+			case STATE_VERTEX_SHADER: state.m_place = &m_vertexShaders[state.m_name]; break;
+			case STATE_PIXEL_SHADER: state.m_place = &m_pixelShaders[state.m_name]; break;
+			default: state.m_place = &m_textures[state.m_name]; break;
+			}
 		}
 		else if (name == "vertexshaderconstantf" || name == "pixelshaderconstantf")
 		{
@@ -347,7 +355,12 @@ struct Effect : Counted<ID3DXEffect>
 	}
 	HRESULT SetTexture(D3DXHANDLE name, IDirect3DBaseTexture9 *value)
 	{
-		auto found = name ? m_textures.find(name) : m_textures.end();
+		// Mostly it is a handle, and there are few textures
+		auto found = m_textures.begin();
+		while (found != m_textures.end() && found->first.c_str() != name)
+			++found;
+		if (found == m_textures.end() && name)
+			found = m_textures.find(name);
 		if (found == m_textures.end())
 			return D3DERR_INVALIDCALL;
 		if (value)
@@ -366,15 +379,16 @@ struct Effect : Counted<ID3DXEffect>
 		m_saved.clear();
 		for (const Pass &pass : m_passes)
 		{
-			for (State state : pass.m_states)
+			for (const State &state : pass.m_states)
 			{
+				SavedState saved = { state.m_kind == STATE_SAMPLER, state.m_type, state.m_index, 0 };
 				if (state.m_kind == STATE_RENDER)
-					m_device->GetRenderState((D3DRENDERSTATETYPE)state.m_type, &state.m_value);
+					m_device->GetRenderState((D3DRENDERSTATETYPE)state.m_type, &saved.m_value);
 				else if (state.m_kind == STATE_SAMPLER)
-					m_device->GetSamplerState(state.m_index, (D3DSAMPLERSTATETYPE)state.m_type, &state.m_value);
+					m_device->GetSamplerState(state.m_index, (D3DSAMPLERSTATETYPE)state.m_type, &saved.m_value);
 				else
 					continue;
-				m_saved.push_back(state);
+				m_saved.push_back(saved);
 			}
 		}
 		return D3D_OK;
@@ -390,8 +404,13 @@ struct Effect : Counted<ID3DXEffect>
 	HRESULT EndPass() { return D3D_OK; }
 	HRESULT End()
 	{
-		for (const State &state : m_saved)
-			Apply(state);
+		for (const SavedState &state : m_saved)
+		{
+			if (state.m_isSampler)
+				m_device->SetSamplerState(state.m_index, (D3DSAMPLERSTATETYPE)state.m_type, state.m_value);
+			else
+				m_device->SetRenderState((D3DRENDERSTATETYPE)state.m_type, state.m_value);
+		}
 		return D3D_OK;
 	}
 	HRESULT OnLostDevice() { return D3D_OK; }
@@ -403,9 +422,9 @@ struct Effect : Counted<ID3DXEffect>
 		{
 		case STATE_RENDER: m_device->SetRenderState((D3DRENDERSTATETYPE)state.m_type, state.m_value); break;
 		case STATE_SAMPLER: m_device->SetSamplerState(state.m_index, (D3DSAMPLERSTATETYPE)state.m_type, state.m_value); break;
-		case STATE_TEXTURE: m_device->SetTexture(state.m_index, m_textures[state.m_name]); break;
-		case STATE_VERTEX_SHADER: m_device->SetVertexShader(m_vertexShaders[state.m_name]); break;
-		case STATE_PIXEL_SHADER: m_device->SetPixelShader(m_pixelShaders[state.m_name]); break;
+		case STATE_TEXTURE: m_device->SetTexture(state.m_index, *(IDirect3DBaseTexture9 **)state.m_place); break;
+		case STATE_VERTEX_SHADER: m_device->SetVertexShader(*(IDirect3DVertexShader9 **)state.m_place); break;
+		case STATE_PIXEL_SHADER: m_device->SetPixelShader(*(IDirect3DPixelShader9 **)state.m_place); break;
 		case STATE_VERTEX_CONSTANT: m_device->SetVertexShaderConstantF(state.m_index, state.m_vector, 1); break;
 		case STATE_PIXEL_CONSTANT: m_device->SetPixelShaderConstantF(state.m_index, state.m_vector, 1); break;
 		}
@@ -417,7 +436,7 @@ struct Effect : Counted<ID3DXEffect>
 	std::map<std::string, IDirect3DVertexShader9 *> m_vertexShaders;
 	std::map<std::string, IDirect3DPixelShader9 *> m_pixelShaders;
 	std::vector<Pass> m_passes;
-	std::vector<State> m_saved;
+	std::vector<SavedState> m_saved;
 };
 }
 
