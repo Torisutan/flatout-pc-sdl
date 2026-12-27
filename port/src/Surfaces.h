@@ -6,7 +6,7 @@
 #include <vector>
 #include "ShaderCode.h"
 
-enum SurfaceKind { SURFACE_GROUND, NUM_SURFACES };
+enum SurfaceKind { SURFACE_GROUND, SURFACE_PAINTED, NUM_SURFACES };
 // In the order of the numbers in surfaces.glsl
 struct SurfaceSettings
 {

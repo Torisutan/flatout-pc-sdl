@@ -31,7 +31,7 @@ make()
 printf '#version 450\nvoid main()\n{\n\tgl_Position = vec4(gl_VertexIndex == 1 ? 3.0 : -1.0, gl_VertexIndex == 2 ? 3.0 : -1.0, 0.0, 1.0);\n}\n' > "$work/s_screenVertexCode.vert"
 make occlusion.glsl s_occlusionText s_screenVertexCode.vert s_findCode:FIND s_useCode:USE > "$work/occlusion.h"
 make glow.glsl s_glowText s_glowFirstCode:FIRST s_glowDownCode:DOWN s_glowUpCode:UP s_glowLastCode:LAST > "$work/glow.h"
-make surfaces.glsl s_surfacesText s_groundCode:GROUND $'s_groundMirrorCode:GROUND\n#define MIRRORS' > "$work/surfaces.h"
+make surfaces.glsl s_surfacesText s_groundCode:GROUND $'s_groundMirrorCode:GROUND\n#define MIRRORS' s_paintedCode:PAINTED $'s_paintedMirrorCode:PAINTED\n#define MIRRORS' > "$work/surfaces.h"
 mv "$work/occlusion.h" OcclusionShaders.h
 mv "$work/glow.h" GlowShaders.h
 mv "$work/surfaces.h" SurfaceShaders.h

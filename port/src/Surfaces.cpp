@@ -10,28 +10,30 @@
 static const char *const s_ground = "	t0.xyzw = (texture(s0, t0.xy)).xyzw;\n	t1.xyzw = (texture(s1, t1.xy)).xyzw;\n	r0.xyzw = (t0 * t1).xyzw;\n";
 static const char *const s_glare = "	r0.xyz = (clamp(v0 * r0.wwww + r0, 0.0, 1.0)).xyz;\n";
 
+static const char *const s_painted = "	t0.xyzw = (texture(s0, t0.xy)).xyzw;\n	pairA = clamp((t0 * v0) * 2.0, 0.0, 1.0);\n	pairB = t0 * v0;\n	r0.xyz = pairA.xyz;\n	r0.w = pairB.w;\n";
+
 static const struct { const char *m_name; bool m_isWhole; } s_settings[] =
 {
 	{ "GLARE", true }, { "HAS_BUMPS", true }, { "SHINES", true }, { "BUMPS", false }, { "SHIFT", false }, { "ROUGHNESS", false }, { "REFLECTANCE", false }, { "EDGE", false }, { "MIRROR", false }
 };
+static const float RELIEF_BUMPS = 0.02f, RELIEF_SHIFT = 0.03f;		// meters
 static const int NUM_SETTINGS = sizeof(s_settings) / sizeof(s_settings[0]);
 static_assert(sizeof(SurfaceSettings) == NUM_SETTINGS * 4, "a setting without a name");
-static const char *const s_kinds[NUM_SURFACES] = { "GROUND" };
+static const char *const s_kinds[NUM_SURFACES] = { "GROUND", "PAINTED" };
 
 bool FindSurface(const ShaderCode &code, unsigned int cubes, bool alphaTest, int receiver, bool relief, int material, bool mirror, Surface &surface)
 {
-	if (receiver != SHADOWS_GROUND)
+	if (receiver != SHADOWS_GROUND && receiver != SHADOWS_PAINTED)
 		return false;
 	surface = Surface();
+	surface.m_kind = receiver == SHADOWS_GROUND ? SURFACE_GROUND : SURFACE_PAINTED;
 	std::string body = WriteShaderBody(code, cubes);
-	if (body == std::string(s_ground) + s_glare && !alphaTest)
-		surface.m_settings.m_glare = 1;
-	else if (body != s_ground || alphaTest)
+	surface.m_settings.m_glare = receiver == SHADOWS_GROUND && body == std::string(s_ground) + s_glare;
+	if (alphaTest || (!surface.m_settings.m_glare && body != (receiver == SHADOWS_GROUND ? s_ground : s_painted)))
 	{
 		fprintf(stderr, "surfaces: not known, stays as in the original:\n%s", body.c_str());
 		return false;
 	}
-	surface.m_kind = SURFACE_GROUND;
 	SurfaceSettings &settings = surface.m_settings;
 	if (relief)
 	{
@@ -72,7 +74,8 @@ std::vector<unsigned int> MakeSpirvSurface(const Surface &surface)
 {
 	static const struct { const unsigned int *m_words; size_t m_size; } codes[NUM_SURFACES][2] =
 	{
-		{ { s_groundCode, sizeof(s_groundCode) }, { s_groundMirrorCode, sizeof(s_groundMirrorCode) } }
+		{ { s_groundCode, sizeof(s_groundCode) }, { s_groundMirrorCode, sizeof(s_groundMirrorCode) } },
+		{ { s_paintedCode, sizeof(s_paintedCode) }, { s_paintedMirrorCode, sizeof(s_paintedMirrorCode) } }
 	};
 	const auto &code = codes[surface.m_kind][surface.m_mirrors];
 	std::vector<unsigned int> words(code.m_words, code.m_words + code.m_size / 4), numbers(words[3], ~0u);		// the setting for each result

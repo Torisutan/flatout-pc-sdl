@@ -1,6 +1,6 @@
 // What the options of the picture make of the surfaces of a race, one source for all renderers. Surfaces.cpp chooses the kind for a shader of the game and gives the settings.
 // OpenGL gets this text, with the settings as constants before it. For Vulkan tools/shaders.sh compiles it, and Surfaces.cpp writes the settings into the finished words.
-// Kinds: GROUND. MIRRORS is defined when the surroundings are there and can be seen in the surface.
+// Kinds: GROUND, PAINTED. MIRRORS is defined when the surroundings are there and can be seen in the surface.
 #ifdef VULKAN
 layout(constant_id = 0) const int GLARE = 0;			// the colour of the vertices is a shine on the texture
 layout(constant_id = 1) const int HAS_BUMPS = 0;		// the normal is wanted, for bumps or for the shine
@@ -25,15 +25,17 @@ const float BUMPS_END = 60.0, MOST_SHINE = 8.0, MIRROR_BLUR = 5.0;
 
 FROM(0) vec4 d0;
 FROM(2) vec4 c0t;
-FROM(3) vec4 c1t;
 TEXTURE(0) sampler2D s0;
+#ifdef GROUND
+FROM(3) vec4 c1t;
 TEXTURE(1) sampler2D s1;
+TEXTURE(5) sampler2D sunMap;
+#endif
 #ifdef VULKAN
 TEXTURE(4) sampler2DShadow shadowMaps;		// all maps in one picture
 #else
 uniform sampler2DArrayShadow shadowMaps;
 #endif
-TEXTURE(5) sampler2D sunMap;
 #ifdef MIRRORS
 TEXTURE(6) samplerCube surroundings;
 #endif
@@ -179,14 +181,17 @@ vec3 AddShine(vec3 lit, vec3 normal, vec3 view, float sunlit)
 	return lit;
 }
 
+// Without them the surface is flat, and nothing asks for the directions
+Bumps GetNoBumps() { return Bumps(vec3(0.0), vec3(0.0), vec3(0.0), 1.0, 1.0); }
+// A picture of 8 bits a colour does the same by itself, one of 16 does not (glow.h)
+vec4 Finish(vec4 lit) { return vec4(clamp(lit.xyz, 0.0, 16.0), clamp(lit.w, 0.0, 1.0)); }
+
 #ifdef GROUND
 // Texture 0 is the light map, its alpha says how much of the sun the painters let through: that goes and the new one comes
 void main()
 {
 	Pixel here = GetPixel();
-	Bumps bumps;
-	bumps.m_flat = bumps.m_rough = bumps.m_view = vec3(0.0);
-	bumps.m_sun = bumps.m_sky = 1.0;
+	Bumps bumps = GetNoBumps();
 	vec2 at = c1t.xy;
 	if (HAS_BUMPS != 0)
 		bumps = GetBumps(s1, at, here);
@@ -201,7 +206,25 @@ void main()
 	lit.xyz *= (GetSky(here.m_place) * bumps.m_sky + strength * bumps.m_sun * sunlit) / (1.0 + strength * painted.w);
 	if (SHINES != 0)
 		lit.xyz = AddShine(lit.xyz, bumps.m_rough, bumps.m_view, sunlit);
-	// A picture of 8 bits a colour does the same by itself, one of 16 does not (glow.h)
-	color = vec4(clamp(lit.xyz, 0.0, 16.0), clamp(lit.w, 0.0, 1.0));
+	color = Finish(lit);
+}
+#endif
+
+#ifdef PAINTED
+// The light is in the colours of the vertices. So the shadow of the track itself is there already, and only what moves takes something away, where the sun gets to
+void main()
+{
+	Pixel here = GetPixel();
+	Bumps bumps = GetNoBumps();
+	vec2 at = c0t.xy;
+	if (HAS_BUMPS != 0)
+		bumps = GetBumps(s0, at, here);
+	vec4 seen = texture(s0, at), lit = vec4(clamp((seen.xyz * d0.xyz) * 2.0, 0.0, 1.0), seen.w * d0.w);
+	float still = GetSun(here.m_place, 0, 3, 1.0), moving = GetSun(here.m_place, 3, 2, 1.0), sunlit = mix(min(still, moving), 1.0, here.m_far);
+	still *= 1.0 - here.m_far;
+	lit.xyz *= (GetSky(here.m_place) * bumps.m_sky + sunlight.xyz * bumps.m_sun * min(still, moving)) / (1.0 + sunlight.xyz * still);
+	if (SHINES != 0)
+		lit.xyz = AddShine(lit.xyz, bumps.m_rough, bumps.m_view, sunlit);
+	color = Finish(lit);
 }
 #endif
