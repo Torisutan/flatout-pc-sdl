@@ -4,6 +4,7 @@
 // In a list of its own it came too late for the first stage of the Raspberry Pi 4 (V3DV of Mesa 26.2), which then missed the newest vertices. When something is
 // overwritten that a draw of the same picture still reads, it gets new memory.
 #include <map>
+#include <set>
 #include <stdio.h>
 #include <string.h>
 #include "Pictures.h"
@@ -31,7 +32,7 @@ void ShowError(const char *what)
 struct Uploader
 {
 	enum { SIZE = 8 << 20, ROOM = 128 << 10 };
-	struct Copy { SDL_GPUTransferBuffer *m_from; SDL_GPUBuffer *m_to; Uint32 m_place, m_offset, m_size, m_room; };
+	struct Copy { SDL_GPUTransferBuffer *m_from; SDL_GPUBuffer *m_to; Uint32 m_place, m_offset, m_size, m_room; bool m_isNew; };
 
 	SDL_GPUCopyPass *GetPass()
 	{
@@ -56,7 +57,7 @@ struct Uploader
 		{
 			SDL_GPUTransferBufferLocation from = { copy.m_from, copy.m_place };
 			SDL_GPUBufferRegion to = { copy.m_to, copy.m_offset, copy.m_size };
-			SDL_UploadToGPUBuffer(GetPass(), &from, &to, false);
+			SDL_UploadToGPUBuffer(GetPass(), &from, &to, copy.m_isNew);
 			Release(copy.m_from);
 		}
 		m_copies.clear();
@@ -101,8 +102,8 @@ struct Uploader
 		return m_buffer;
 	}
 	// A part of a buffer. The game fills some of them bit by bit, and as every copy is a job of its own on some cards, what follows on the last part joins it.
-	// last: the number of the last copy for the same buffer, valid in picture
-	void PutBuffer(SDL_GPUBuffer *buffer, const char *memory, Uint32 from, Uint32 to, Uint32 &last, unsigned int &picture)
+	// last: the number of the last copy for the same buffer, valid in picture. isNew: nothing of what it had is needed, but the card may still read it for the picture before
+	void PutBuffer(SDL_GPUBuffer *buffer, const char *memory, Uint32 from, Uint32 to, Uint32 &last, unsigned int &picture, bool isNew)
 	{
 		if (picture == m_picture && last < m_copies.size() && m_copies[last].m_to == buffer)
 		{
@@ -115,7 +116,7 @@ struct Uploader
 				return;
 			}
 		}
-		Copy copy = { NULL, buffer, 0, from, to - from, ROOM };
+		Copy copy = { NULL, buffer, 0, from, to - from, ROOM, isNew };
 		copy.m_from = Put(memory + from, copy.m_size, copy.m_place, ROOM);
 		if (copy.m_from != m_buffer)
 			copy.m_room = 0;
@@ -166,6 +167,56 @@ void FreeOld()
 	s_oldTextures.clear();
 }
 
+// Buffers that the game has discarded, for the next of the same size: it discards two in every picture. SDL takes memory of 16 or 64 MB at once when the last one is full
+// and then moves what is there together, which takes up to 100 ms on a Raspberry Pi 4
+class BufferPool
+{
+public:
+	// For the draws of this picture it stays as it is, only the next ones may have it
+	void Put(SDL_GPUBuffer *buffer, SDL_GPUBufferUsageFlags usage, Uint32 size)
+	{
+		if (buffer)
+			m_buffers.push_back({ buffer, usage, size, m_picture });
+	}
+	SDL_GPUBuffer *Take(SDL_GPUBufferUsageFlags usage, Uint32 size)
+	{
+		for (size_t i = 0; i < m_buffers.size(); i++)
+		{
+			Entry entry = m_buffers[i];
+			if (entry.m_usage != usage || entry.m_size != size || entry.m_picture == m_picture)
+				continue;
+			m_buffers.erase(m_buffers.begin() + i);
+			return entry.m_buffer;
+		}
+		return NULL;
+	}
+	void EndPicture()
+	{
+		m_picture++;
+		size_t kept = 0;
+		for (const Entry &entry : m_buffers)
+		{
+			if (m_picture - entry.m_picture < LONGEST)
+				m_buffers[kept++] = entry;
+			else
+				SDL_ReleaseGPUBuffer(s_gpu, entry.m_buffer);
+		}
+		m_buffers.resize(kept);
+	}
+	void Close()
+	{
+		for (const Entry &entry : m_buffers)
+			SDL_ReleaseGPUBuffer(s_gpu, entry.m_buffer);
+		m_buffers.clear();
+	}
+
+private:
+	enum { LONGEST = 120 };		// pictures without use
+	struct Entry { SDL_GPUBuffer *m_buffer; SDL_GPUBufferUsageFlags m_usage; Uint32 m_size; unsigned int m_picture; };
+	std::vector<Entry> m_buffers;
+	unsigned int m_picture = 0;
+} s_bufferPool;
+
 template <class T> struct GpuBuffer : MemoryBuffer<T>
 {
 	GpuBuffer(UINT size, SDL_GPUBufferUsageFlags usage) : MemoryBuffer<T>(size), m_usage(usage) {}
@@ -174,17 +225,20 @@ template <class T> struct GpuBuffer : MemoryBuffer<T>
 	void Use()
 	{
 		Uint32 size = (Uint32)this->m_memory.size();
-		bool made = !m_buffer;
+		bool made = !m_buffer, isNew = false;
 		if (!made && this->m_changedFrom >= this->m_changedTo)
 			return;
 		// As in GlRenderer: a part that nothing reads yet is written at once, else everything moves to new memory
 		if (made || this->m_discarded || this->m_overwritten)
 		{
-			Free(m_buffer);
 			SDL_GPUBufferCreateInfo info = {};
 			info.usage = m_usage;
 			info.size = max(size, (Uint32)4);
-			m_buffer = SDL_CreateGPUBuffer(s_gpu, &info);
+			s_bufferPool.Put(m_buffer, m_usage, info.size);
+			m_buffer = s_bufferPool.Take(m_usage, info.size);
+			isNew = m_buffer != NULL;
+			if (!m_buffer)
+				m_buffer = SDL_CreateGPUBuffer(s_gpu, &info);
 			if (!m_buffer)
 				ShowError("no buffer");
 			m_version = ++s_lastVersion;
@@ -196,7 +250,7 @@ template <class T> struct GpuBuffer : MemoryBuffer<T>
 			s_counts.m_overwritten += !made;
 		}
 		if (this->m_changedFrom < this->m_changedTo && m_buffer)
-			s_uploader.PutBuffer(m_buffer, this->m_memory.data(), this->m_changedFrom, this->m_changedTo, m_lastCopy, m_copyPicture);
+			s_uploader.PutBuffer(m_buffer, this->m_memory.data(), this->m_changedFrom, this->m_changedTo, m_lastCopy, m_copyPicture, isNew);
 		this->m_changedFrom = ~0u;
 		this->m_changedTo = 0;
 		this->m_discarded = this->m_overwritten = false;
@@ -209,14 +263,31 @@ template <class T> struct GpuBuffer : MemoryBuffer<T>
 typedef GpuBuffer<IDirect3DVertexBuffer9> GpuVertexBuffer;
 typedef GpuBuffer<IDirect3DIndexBuffer9> GpuIndexBuffer;
 
+struct GpuTexture;
+std::set<GpuTexture *> &s_textures = *new std::set<GpuTexture *>;	// also there when the last one goes at the end of the program
 struct GpuTexture
 {
 	GpuTexture(SurfaceLevels &levels, bool cube) : m_levels(levels), m_cube(cube)
 	{
 		for (MemorySurface *surface : levels.m_surfaces)
 			surface->m_owner = this;
+		s_textures.insert(this);
 	}
-	~GpuTexture() { Free(m_texture); }
+	~GpuTexture()
+	{
+		s_textures.erase(this);
+		Free(m_texture);
+	}
+	// While something is loaded anyway: what was not drawn yet would else hold up the race when it is first seen, like the dust
+	static void UseAll()
+	{
+		for (GpuTexture *texture : s_textures)
+		{
+			const D3DSURFACE_DESC &desc = texture->m_levels.m_surfaces[0]->m_desc;
+			if (!texture->m_texture && !(desc.Usage & (D3DUSAGE_RENDERTARGET | D3DUSAGE_DYNAMIC)) && desc.Pool != D3DPOOL_SYSTEMMEM)
+				texture->Use();
+		}
+	}
 	void Use()
 	{
 		bool made = !m_texture;
@@ -566,6 +637,7 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 		for (auto &entry : m_samplers)
 			SDL_ReleaseGPUSampler(s_gpu, entry.second);
 		s_uploader.Close();
+		s_bufferPool.Close();
 		s_opened = false;
 		g_pictureDevice = NULL;
 	}
@@ -638,6 +710,7 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 		if (!SDL_SubmitGPUCommandBuffer(Finish()))
 			ShowError("draw");
 		FreeOld();
+		s_bufferPool.EndPicture();
 	}
 	// The picture that is drawn into, bound until something else is. clear: D3DCLEAR_ flags
 	bool BeginPass(DWORD clear = 0, D3DCOLOR color = 0, float z = 1)
@@ -697,6 +770,9 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 
 	HRESULT Present(const RECT *, const RECT *, HWND, const RGNDATA *)
 	{
+		static Uint64 last;
+		if (SDL_GetTicks() - last > 150)
+			GpuTexture::UseAll();
 		Resolve();
 		Submit();
 		// Before the window is touched: its next buffer may only be free when the screen has shown the last one
@@ -747,6 +823,7 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 		}
 		else if (!SDL_SubmitGPUCommandBuffer(commands))
 			ShowError("picture");
+		last = SDL_GetTicks();
 		static const bool on = getenv("FLATOUT_STATS") != NULL;
 		Counts &c = s_counts;
 		if (++c.m_pictures == 100)
