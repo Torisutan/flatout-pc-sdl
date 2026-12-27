@@ -130,14 +130,15 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
         The shaders of the original stay, with the highlight of the sun in the alpha of the cube. Checked: cars as pure mirrors show the sky, trees and road where they are; OpenGL and Vulkan the same
         but for single pixels; splitscreen; 15 of 15 recordings equal and the simulation the same with it on and off; ASan and UBSan clean with both,
         also over two whole races in a row; Windows build 15 of 15 under Wine. Speed on a PC at 1280x720 with dynamic shadows: 671 pictures a second without, 300 with (one race each, on a busy PC; later 473 with)
-    - [ ] Cars of others show what is around the car of the player, and in the menu they keep the picture
+    - [x] Not built: a cube for each of the other cars. They show what is around the car of the player. Tried with that cube 12 meters away from where it belongs: between 0.2 and 0.7 % of the
+          pixels change by more than 16 of 255, in five pictures of a forest, a race track and a derby, and side by side nobody could tell. In the menu the cars keep the picture
   - [x] Surfaces with depth ("Rough surfaces", on by default but on small ARM boards), for everything that is lit by a light map or by its colours: ground, walls, buildings, trunks. The game has no normal
         maps, so the brightness of its textures is the height (`GetRelief` in `port/src/GlShader.cpp`). Normals and tangents come from the place of the pixels in the world, which the dynamic shadows
         calculate anyway, so it needs those. The sun lights the bumps, and the texture moves with the direction of the view (parallax, one step). Not on leaves and fences, cars and loose things.
         Checked: forest, racing, winter, derby, stunt and splitscreen; OpenGL and Vulkan the same but for single pixels, with and without antialiasing and supersampling; with it off no pixel
         changes; 15 of 15 recordings equal, the simulation the same with it on and off; all 1913 variants of the shaders with `spirv-val`; ASan and UBSan clean; Windows build 15 of 15 under Wine.
         Speed on a PC that others used too, at 2560x1440 with supersampling: 101 and 100 pictures a second without, 99 and 86 with (one race each, the last one with a stop of 84 ms)
-    - [ ] Better maps from a folder of the player, for those who paint some
+    - [ ] Better maps from a folder of the player. Waits for somebody who paints some
   - [x] Physically based materials ("Materials", on by default but on small ARM boards). The names of the textures tell what a surface is made of (`port/src/Materials.cpp`): tarmac, wet road, ice, snow,
         metal, plastic; everything else stays as it was. The shine of the sun is calculated from roughness and reflectance (GGX), with the bumps of the rough surfaces and in the shadows of the sun.
         Wet road, ice and metal mirror the cube of the reflections, which is right around the car of the player and only roughly further away. In the paint, the alpha of the texture says how polished
