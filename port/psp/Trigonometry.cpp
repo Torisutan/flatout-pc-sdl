@@ -244,6 +244,13 @@ float FastMultiply(double a, float b)
 	memcpy(&x, &a, 8);
 	u32 y = GetBits(b), sign = ((u32)(x >> 32) ^ y) & 0x80000000;
 	int ea = (int)(x >> 52 & 0x7FF), eb = y >> 23 & 0xFF, exponent = ea - 1023 + eb;
+	if (((!(y << 1)) && ea != 0x7FF) || (!(x << 1) && eb != 0xFF))
+	{
+		// Times zero, more than 50 times in a step of a race
+		float zero;
+		memcpy(&zero, &sign, 4);
+		return zero;
+	}
 	if (!ea || !eb || eb == 0xFF || ea == 0x7FF || exponent < 1 || exponent > 253)
 		return (float)(a * (double)b);
 	u64 m = (x & 0xFFFFFFFFFFFFFull) | 0x10000000000000ull;		// 53 bits

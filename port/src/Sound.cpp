@@ -115,11 +115,11 @@ template <class Function> static signed char ForChannel(int handle, Function fun
 	return channel != NULL;
 }
 
-// Gains and speed, all numbers cut to integers where FMOD does it
-static double UpdateChannel(Channel &channel)
+// The gains, all numbers cut to integers where FMOD does it. Returns how much faster it is by its movement
+static float UpdateChannel(Channel &channel)
 {
 	int volume = channel.m_volume, pan = channel.m_pan;
-	double speed = (double)channel.m_frequency / (s_mixRate << channel.m_source->m_shift);
+	float speed = 1.0f;
 	if (!channel.m_absolute)
 		volume = volume * s_masterVolume / 255;
 	if (!(channel.m_sample->m_mode & FSOUND_2D))
@@ -141,7 +141,7 @@ static double UpdateChannel(Channel &channel)
 				pan = std::min(255, 128 + (int)(128.001f * Dot(way, listener->m_right) / distance));
 			// the change of the distance since a second ago
 			float change = Length(way - (channel.m_velocity - listener->m_velocity)) - distance;
-			speed *= std::max(0.01f, 1.0f + change / 340.0f);
+			speed = std::max(0.01f, 1.0f + change / 340.0f);
 		}
 	}
 	int left = 255, right = 255;		// FSOUND_STEREOPAN
@@ -160,7 +160,8 @@ static void MixChannel(Channel &channel, float *buffer, int count)
 {
 	SoundSource &source = *channel.m_source;
 	bool loop = channel.m_sample->m_mode & FSOUND_LOOP_NORMAL;
-	unsigned long long step = (unsigned long long)(UpdateChannel(channel) * 4294967296.0);
+	const float speed = UpdateChannel(channel);
+	unsigned long long step = (unsigned long long)((double)channel.m_frequency / (s_mixRate << source.m_shift) * speed * 4294967296.0);
 	unsigned int end = loop ? source.m_loopEnd : source.m_length;
 	if (channel.m_gain[0] != channel.m_reached[0] || channel.m_gain[1] != channel.m_reached[1])
 	{
@@ -202,13 +203,30 @@ static void MixChannel(Channel &channel, float *buffer, int count)
 	}
 }
 #else
+// Samples of the source for one of the mixer, with 32 bits behind the point. The processor of the PSP has no double numbers, and divides 32 bits at a time
+static unsigned long long GetStep(int frequency, unsigned int rate, float speed)
+{
+	if (frequency <= 0)
+		return 0;
+	unsigned long long step;
+	if (rate < 65536)
+	{
+		const unsigned int whole = frequency / rate, rest = (frequency % rate) << 16, high = rest / rate, low = ((rest % rate) << 16) / rate;
+		step = (unsigned long long)whole << 32 | high << 16 | low;
+	}
+	else
+		step = ((unsigned long long)frequency << 32) / rate;
+	if (speed == 1.0f)
+		return step;
+	return (step >> 8) * (unsigned int)(int)(std::min(speed, 100.0f) * 16777216.0f) >> 16;
+}
 // The same with integers and for a run of samples at a time. Louder and quieter goes in stairs of 4 samples
 static void MixChannel(Channel &channel, int *buffer, int count)
 {
 	SoundSource &source = *channel.m_source;
 	bool loop = channel.m_sample->m_mode & FSOUND_LOOP_NORMAL;
 	// 32 bits behind the point from run to run, or loops that belong together drift apart. 16 are enough within one
-	unsigned long long exactStep = (unsigned long long)(UpdateChannel(channel) * 4294967296.0);
+	unsigned long long exactStep = GetStep(channel.m_frequency, s_mixRate << source.m_shift, UpdateChannel(channel));
 	unsigned int step = (unsigned int)(exactStep >> 16), end = loop ? source.m_loopEnd : source.m_length;
 	if (!step)
 		return;
