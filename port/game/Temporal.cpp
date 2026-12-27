@@ -17,7 +17,7 @@ namespace
 const float SHIFT = 0.6f;				// of a pixel. The samples of antialiasing are spread over the whole pixel already
 const float FARTHEST = 5.0f;			// meters, a longer way is a jump
 const float CAMERA_FARTHEST = 12.0f;	// the same for the camera
-const int NUM_SHIFTS = 8, MAX_VIEWS = 4;
+const int NUM_SHIFTS = 8 /* more when it is made larger */, MAX_VIEWS = 4;
 
 struct Square { double m[4][4]; };
 struct View
@@ -37,7 +37,7 @@ typedef std::map<const void *, Matrix> Places;		// by the address of the matrix,
 Places &s_places = *new Places, &s_placesBefore = *new Places;
 DrawLists *s_lists;
 
-bool IsWanted() { return GetPortOption(OPTION_CALM) > 0.0f; }
+bool IsWanted() { return GetPortOption(OPTION_CALM) > 0.0f || PortGetSceneSize() < 1.0f; }
 
 Square Multiply(const Square &a, const Square &b)
 {
@@ -181,6 +181,14 @@ void DrawMoving(DrawList &from, int layer, const TemporalValues &camera, const S
 
 }
 
+float PortGetSceneSize() { return min(max(GetPortOption(OPTION_SCALE), 0.25f), 1.0f); }
+
+void PortBeginScene()
+{
+	if (s_works && PortGetSceneSize() < 1.0f)
+		g_direct3DDevice->SetSceneSize(PortGetSceneSize());
+}
+
 void PortShiftPicture(CameraView **views, int numViews)
 {
 	s_isDrawn = false;
@@ -191,6 +199,7 @@ void PortShiftPicture(CameraView **views, int numViews)
 		return;
 	}
 	s_picture++;
+	const float wider = (float)g_presentParameters.BackBufferWidth / g_renderDevice->m_width;		// the game counts in 4 to 3
 	for (int i = 0; i < numViews && i < MAX_VIEWS; i++)
 	{
 		View &view = s_views[i];
@@ -198,10 +207,11 @@ void PortShiftPicture(CameraView **views, int numViews)
 		view.m_volume = volume;
 		view.m_place = views[i]->m_worldMatrix;
 		view.m_toScreen = GetToScreen(view.m_place, volume);
-		const float scale = GetPortOption(OPTION_SCALE) > 1.0f ? 2.0f : 1.0f;
+		const float scale = GetPortOption(OPTION_SCALE) > 1.0f ? 2.0f : PortGetSceneSize();
+		const unsigned int number = s_picture % (unsigned int)(NUM_SHIFTS / min(scale * scale, 1.0f)) + 1;
 		const RaceViewport &place = g_race->m_viewports[i];
-		view.m_shift[0] = (GetPart(s_picture % NUM_SHIFTS + 1, 2) - 0.5f) * shift / (place.m_width * scale);
-		view.m_shift[1] = (GetPart(s_picture % NUM_SHIFTS + 1, 3) - 0.5f) * shift / (place.m_height * scale);
+		view.m_shift[0] = (GetPart(number, 2) - 0.5f) * shift / (place.m_width * wider * scale);
+		view.m_shift[1] = (GetPart(number, 3) - 0.5f) * shift / (place.m_height * scale);
 		float right = (volume.m_right - volume.m_left) * view.m_shift[0], down = (volume.m_top - volume.m_bottom) * view.m_shift[1];
 		volume.m_left += right;
 		volume.m_right += right;
@@ -286,4 +296,14 @@ void PortMixPictures(SceneRenderer *renderer, CameraView **views, int numViews)
 		s_viewsBefore[i] = s_views[i];
 	}
 	s_numViewsBefore = numViews;
+	if (PortGetSceneSize() >= 1.0f)
+		return;
+	g_direct3DDevice->SetSceneSize(1.0f);
+	renderer->m_viewport = -1;
+	// The depth belongs to the small picture
+	for (int i = 0; i < numViews && i < MAX_VIEWS; i++)
+	{
+		renderer->SetViewport(i, views[i]);
+		g_direct3DDevice->Clear(0, NULL, D3DCLEAR_ZBUFFER, 0, 1.0f, 0);
+	}
 }

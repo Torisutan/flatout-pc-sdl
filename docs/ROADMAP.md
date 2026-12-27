@@ -175,6 +175,11 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
         that hardly moves the error is 28 percent smaller and all detail stays. About 0.6 to 1 ms on an RX 9060 XT at 1920x1080 in OpenGL.
         Checked: all kinds of track and splitscreen, OpenGL and Vulkan the same but for single pixels; with it off no pixel changes; 15 of 15 recordings equal with it on and off; ASan and UBSan clean. Not checked:
         a Raspberry Pi, Windows.
+  - [x] The race drawn smaller and made larger over time ("Drawn size" 2/3 and 1/2, the old "Supersampling" is its 2x2). The viewports of the race become smaller (`SetSceneSize`), the step that mixes the pictures writes them at
+        the full size, and glow, gauges and texts come after that. Own code, nothing of FSR. In a forest at 3840x2160 with everything on an RX 9060 XT needs 17.7 ms for a picture, 13.0 with 2/3 and 11.0 with 1/2
+        (OpenGL). While driving at 1280x720 the picture has 0.54 and 0.52 of the fine detail of 2x2 supersampling, 0.71 at full size, and one of half the size that is stretched 0.40; its error is no smaller than that of the
+        stretched one. A Raspberry Pi 4 gets slower with it (17 pictures a second instead of about 30 at 1280x720), as the passes for it cost more than they save.
+        Checked: all kinds of track and splitscreen in both renderers; the original look does not change; 15 of 15 recordings equal with it on and off; ASan and UBSan clean. Not checked: Windows.
   - [x] Bright light that glows, with more range than 8 bits a colour ("Bright light", on by default but on small ARM boards). The picture has 16 bits a colour and keeps what is brighter than white;
         before the instruments are drawn that goes through five smaller pictures and back over it, each view of a splitscreen for itself (`port/src/glow.glsl`). How bright something is counts as the eye
         sees it, otherwise a blue sky glows as well. Checked: forest, racing, winter, derby, stunt and splitscreen; OpenGL and Vulkan the same but for single pixels, with and without

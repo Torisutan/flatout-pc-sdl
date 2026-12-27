@@ -709,10 +709,10 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		gl.GetIntegerv(GL_MAX_RENDERBUFFER_SIZE, &largest);
 		m_scale = (GLint)max(width, height) * GetScreenScale() <= largest ? GetScreenScale() : 1;
 		g_linearLight = GetPortOption(OPTION_LIGHT) > 0.0f;
-		m_wide = g_linearLight || GetPortOption(OPTION_GLOW) > 0.0f || GetPortOption(OPTION_CALM) > 0.0f;
+		m_wide = g_linearLight || GetPortOption(OPTION_GLOW) > 0.0f || GetPortOption(OPTION_CALM) > 0.0f || GetPortOption(OPTION_SCALE) < 1.0f;
 		m_relief = GetPortOption(OPTION_RELIEF) > 0.0f;
 		for (GLuint sampler : m_samplers)
-			gl.SamplerParameterf(sampler, GL_TEXTURE_LOD_BIAS, GetPortOption(OPTION_CALM) > 0.0f ? CALM_LEVELS : 0.0f);
+			gl.SamplerParameterf(sampler, GL_TEXTURE_LOD_BIAS, GetPortOption(OPTION_CALM) > 0.0f || GetPortOption(OPTION_SCALE) < 1.0f ? GetCalmLevels(GetPortOption(OPTION_SCALE)) : 0.0f);
 		m_materials = GetPortOption(OPTION_MATERIALS) > 0.0f;
 		int samples = LimitSamples(GetSamples(m_parameters.MultiSampleType), width * m_scale, height * m_scale);
 		m_screen = new GlSurface(width, height, m_parameters.BackBufferFormat, D3DUSAGE_RENDERTARGET, samples, m_scale, m_wide);
@@ -744,6 +744,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		m_viewport.Width = m_parameters.BackBufferWidth;
 		m_viewport.Height = m_parameters.BackBufferHeight;
 		m_viewport.MaxZ = 1.0f;
+		m_wantedViewport = m_viewport;
 		m_targetChanged = m_viewportChanged = true;
 	}
 
@@ -908,6 +909,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		m_viewport.Height = desc.Height;
 		m_viewport.MinZ = 0.0f;
 		m_viewport.MaxZ = 1.0f;
+		m_wantedViewport = m_viewport;
 		m_targetChanged = m_viewportChanged = true;
 		return D3D_OK;
 	}
@@ -972,8 +974,24 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		GetGlTexture(texture)->Use();
 		gl.GenerateMipmap(GetGlTexture(texture)->m_target);
 	}
-	HRESULT SetViewport(const D3DVIEWPORT9 *viewport) { m_viewport = *viewport; m_viewportChanged = true; return D3D_OK; }
-	HRESULT GetViewport(D3DVIEWPORT9 *viewport) { *viewport = m_viewport; return D3D_OK; }
+	// m_viewport is where it really goes on the screen: with SetSceneSize a smaller part of what the game wants
+	HRESULT SetViewport(const D3DVIEWPORT9 *viewport)
+	{
+		m_wantedViewport = m_viewport = *viewport;
+		m_viewportChanged = true;
+		if (m_sceneSize < 1.0f && m_target == m_screen)
+		{
+			m_viewport.X = (DWORD)(viewport->X * m_sceneSize + 0.5f);
+			m_viewport.Y = (DWORD)(viewport->Y * m_sceneSize + 0.5f);
+			m_viewport.Width = (DWORD)((viewport->X + viewport->Width) * m_sceneSize + 0.5f) - m_viewport.X;
+			m_viewport.Height = (DWORD)((viewport->Y + viewport->Height) * m_sceneSize + 0.5f) - m_viewport.Y;
+		}
+		return D3D_OK;
+	}
+	HRESULT GetViewport(D3DVIEWPORT9 *viewport) { *viewport = m_wantedViewport; return D3D_OK; }
+	void SetSceneSize(float size) { m_sceneSize = size; }
+	// Vertices in pixels of the screen know nothing of the smaller part
+	const D3DVIEWPORT9 &GetPixels() const { return m_onScreen && m_sceneSize < 1.0f ? m_wantedViewport : m_viewport; }
 	HRESULT SetRenderState(D3DRENDERSTATETYPE state, DWORD value)
 	{
 		if (state >= NUM_RENDER_STATES)
@@ -1304,11 +1322,17 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		gl.Clear(GL_DEPTH_BUFFER_BIT);
 		return true;
 	}
-	void SetTemporalValues(TemporalValues values, int scale)
+	static void SetArea(float *area, const D3DVIEWPORT9 &view, int scale)
+	{
+		area[0] = (float)view.X * scale;
+		area[1] = (float)view.Y * scale;
+		area[2] = (float)view.Width * scale;
+		area[3] = (float)view.Height * scale;
+	}
+	void SetTemporalValues(TemporalValues values, const D3DVIEWPORT9 &view, int scale)
 	{
 		FlushDraws();
-		const float area[4] = { (float)m_viewport.X * scale, (float)m_viewport.Y * scale, (float)m_viewport.Width * scale, (float)m_viewport.Height * scale };
-		memcpy(values.m_area, area, sizeof(area));
+		SetArea(values.m_area, view, scale);
 		values.m_look[1] = 1.0f / (m_temporalWidth * m_scale);
 		values.m_look[2] = 1.0f / (m_temporalHeight * m_scale);
 		values.m_look[3] = (float)m_scale;
@@ -1317,7 +1341,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 	}
 	void DrawCameraMotion(const TemporalValues &values)
 	{
-		SetTemporalValues(values, 1);
+		SetTemporalValues(values, m_viewport, 1);
 		m_viewportChanged = true;
 		UseDepthStates();
 		StartScreenDraws();
@@ -1330,7 +1354,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 	}
 	void SetMotion(const TemporalValues &values, bool holes)
 	{
-		SetTemporalValues(values, 1);
+		SetTemporalValues(values, m_viewport, 1);
 		m_motionHoles = holes;
 	}
 	void EndMotion()
@@ -1350,15 +1374,21 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		if (!m_hasHistory)
 			values.m_look[0] = 1.0f;
 		m_hasHistory = true;
-		SetTemporalValues(values, m_scale);
+		SetArea(values.m_before, m_viewport, m_scale);
+		SetTemporalValues(values, m_wantedViewport, m_scale);
 		const int before = MAP_HISTORY + (m_history ^ 1), now = MAP_HISTORY + m_history;
-		const int left = m_viewport.X * m_scale, top = m_viewport.Y * m_scale, width = m_viewport.Width * m_scale, height = m_viewport.Height * m_scale;
+		const D3DVIEWPORT9 &view = m_wantedViewport;
+		const int left = view.X * m_scale, top = view.Y * m_scale, width = view.Width * m_scale, height = view.Height * m_scale;
 		StartScreenDraws();
-		gl.Disable(GL_SCISSOR_TEST);
-		gl.BindFramebuffer(GL_READ_FRAMEBUFFER, m_screenFrame);
-		gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, m_temporalFrames[MAP_NEW]);
-		gl.BlitFramebuffer(left, top, left + width, top + height, left, top, left + width, top + height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
-		gl.Enable(GL_SCISSOR_TEST);
+		if (isFirst)	// all views at once: a large one covers small ones that are not done yet
+		{
+			const int right = m_temporalWidth * m_scale, bottom = m_temporalHeight * m_scale;
+			gl.Disable(GL_SCISSOR_TEST);
+			gl.BindFramebuffer(GL_READ_FRAMEBUFFER, m_screenFrame);
+			gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, m_temporalFrames[MAP_NEW]);
+			gl.BlitFramebuffer(0, 0, right, bottom, 0, 0, right, bottom, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+			gl.Enable(GL_SCISSOR_TEST);
+		}
 		gl.Viewport(left, top, width, height);
 		gl.Scissor(left, top, width, height);
 		gl.ActiveTexture(GL_TEXTURE0 + HISTORY_UNIT);
@@ -1579,8 +1609,8 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		float (*constants)[4] = (float (*)[4])s_collector.Allocate(size, place);
 		memcpy(constants, m_pixelConstants, sizeof(m_pixelConstants));
 		float *others = constants[NUM_PIXEL_CONSTANTS];
-		others[0] = 1.0f / m_viewport.Width;
-		others[1] = 1.0f / m_viewport.Height;
+		others[0] = 1.0f / GetPixels().Width;
+		others[1] = 1.0f / GetPixels().Height;
 		others[2] = (float)GetAlphaFunction();
 		others[3] = (float)GetAlphaReference();
 		memcpy(constants + NUM_PIXEL_CONSTANTS + 1, m_vertexConstants, m_program->m_numVertexConstants * 16);
@@ -1931,7 +1961,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 			gl.Uniform1i(program.m_alphaFunction, program.m_lastAlphaFunction = function);
 		if (program.m_lastAlphaReference != reference)
 			gl.Uniform1f(program.m_alphaReference, program.m_lastAlphaReference = reference);
-		float pixel[2] = { 1.0f / m_viewport.Width, 1.0f / m_viewport.Height };
+		float pixel[2] = { 1.0f / GetPixels().Width, 1.0f / GetPixels().Height };
 		if (memcmp(pixel, program.m_lastPixel, sizeof(pixel)))
 		{
 			gl.Uniform2f(program.m_pixel, pixel[0], pixel[1]);
@@ -1945,6 +1975,8 @@ struct GlDevice : Counted<IDirect3DDevice9>
 	GlSurface *m_screen = NULL, *m_mixed = NULL, *m_small = NULL;	// the last one to read a picture that was drawn larger
 	GLuint m_smallFrame = 0;
 	int m_scale = 1;
+	float m_sceneSize = 1.0f;
+	D3DVIEWPORT9 m_wantedViewport = {};
 	GLuint m_vertexArray = 0, m_drawFrame = 0, m_screenFrame = 0, m_mixedFrame = 0, m_samplers[NUM_SAMPLERS];
 	IDirect3DSurface9 *m_target = NULL, *m_depth = NULL;
 	D3DVIEWPORT9 m_viewport = {};

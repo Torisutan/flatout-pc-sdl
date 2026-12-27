@@ -65,6 +65,7 @@ void main()
 #endif
 #ifdef MIX
 const float SHARE = 0.06, STILL_SHARE = 0.02;		// of the new picture
+const float NARROW = 1.5, TRUST = 0.1;		// when it is smaller, in pixels of the large one
 // Light much brighter than white counts less, or a single such pixel stays for long
 vec3 Press(vec3 c) { return c / (1.0 + max(max(c.x, c.y), c.z)); }
 vec3 Release(vec3 c) { return c / max(1.0 - max(max(c.x, c.y), c.z), 0.01); }
@@ -81,13 +82,19 @@ vec3 ReadSharp(vec2 at)
 }
 void main()
 {
-	ivec2 p = ivec2(gl_FragCoord.xy), from = ivec2(area.xy), to = from + ivec2(area.zw) - 1;
-	// The place of the pixel in the picture is moved: those around count by how close they are to where it would be
-	vec2 moved = shift.xy * area.zw;
-	float weight = exp(-20.0 * dot(moved, moved)), weights = weight;
+	// The new picture may be smaller, and the place of its pixels is moved: those around count by how close they are to where this one would be
+	vec4 source = before[0];
+	vec2 larger = area.zw / source.zw, place = (gl_FragCoord.xy - 0.5 - area.xy) / larger + source.xy, moved = shift.xy * source.zw, nearest = floor(place - moved + 0.5);
+	ivec2 p = ivec2(nearest), from = ivec2(source.xy), to = from + ivec2(source.zw) - 1;
+	p = clamp(p, from, to);
+	bool isSmaller = larger.x > 1.01;
+	float narrow = isSmaller ? NARROW : 20.0;
+	moved = nearest + moved - place;
+	vec2 away = moved * larger;
+	float weight = exp(-narrow * dot(away, away)), weights = weight, trust = isSmaller ? exp(-TRUST * dot(away, away)) : 1.0;
 	vec3 now = Press(texelFetch(first, p, 0).xyz), near = now * weight, least = now, most = now, sum = now, squares = now * now;
 	// The edge of a thing moves with it, so what counts is the closest around the pixel
-	ivec2 q = ivec2(gl_FragCoord.xy / look.w), mapFrom = ivec2(area.xy / look.w), mapTo = ivec2((area.xy + area.zw) / look.w) - 1;
+	ivec2 q = ivec2(vec2(p) / look.w), mapFrom = ivec2(source.xy / look.w), mapTo = ivec2((source.xy + source.zw) / look.w) - 1;
 	vec4 way = texelFetch(third, q, 0);
 	float distance = way.z, distanceBefore = way.w;
 	vec2 ownWay = way.xy;
@@ -99,7 +106,8 @@ void main()
 		vec3 other = Press(texelFetch(first, clamp(p + side, from, to), 0).xyz);
 		least = min(least, other);
 		most = max(most, other);
-		weight = exp(-20.0 * dot(vec2(side) + moved, vec2(side) + moved));
+		away = (vec2(side) + moved) * larger;
+		weight = exp(-narrow * dot(away, away));
 		near += other * weight;
 		weights += weight;
 		sum += other;
@@ -108,7 +116,11 @@ void main()
 		if (otherWay.z < min(way.z, distance * 0.9))		// not along a surface, whose own way is the right one
 			way = otherWay;
 	}
+	if (isSmaller)
+		now = near / weights;
 	vec2 at = gl_FragCoord.xy + way.xy * area.zw;
+	from = ivec2(area.xy);
+	to = from + ivec2(area.zw) - 1;
 	// Hidden in the last picture behind something that was closer: the picture before keeps the distance of each pixel
 	ivec2 own = ivec2(floor(gl_FragCoord.xy + ownWay * area.zw - 0.5));
 	float farthest = 0.0;
@@ -129,6 +141,6 @@ void main()
 	float excess = max(max(off.x, off.y), off.z);
 	then = middle + (then - middle) / max(excess, 1.0);
 	float share = mix(STILL_SHARE, SHARE, moves) + clamp(pixels * 0.1, 0.0, 1.0) * (0.2 + 0.4 * clamp(excess - 1.0, 0.0, 1.0));
-	color = vec4(Release(mix(then, near / weights, share)), min(distance, 1000.0));
+	color = vec4(Release(mix(then, near / weights, share * trust)), min(distance, 1000.0));
 }
 #endif

@@ -419,6 +419,7 @@ struct IDirect3DDevice9 : IUnknown
 	virtual bool BeginDepthMap() { return false; }
 	virtual void EndDepthMap() {}
 	virtual void DrawOcclusion(const OcclusionValues &) {}
+	virtual void SetSceneSize(float) {}						// less than 1: viewports of the screen are that much smaller, until MixPictures has made the picture large
 	virtual bool BeginMotion() { return false; }				// see temporal.h: after EndDepthMap, then for each viewport the camera and with SetMotion what is drawn next
 	virtual void DrawCameraMotion(const TemporalValues &) {}
 	virtual void SetMotion(const TemporalValues &, bool) {}	// true: with holes where the texture has them, and not in the depth

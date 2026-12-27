@@ -712,7 +712,7 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 		m_scale = max(width, height) * GetScreenScale() <= 16384 ? GetScreenScale() : 1;		// every card with Vulkan of today has that size
 		s_relief = GetPortOption(OPTION_RELIEF) > 0.0f;
 		s_materials = GetPortOption(OPTION_MATERIALS) > 0.0f;
-		m_wide = (GetPortOption(OPTION_LIGHT) > 0.0f || GetPortOption(OPTION_GLOW) > 0.0f || GetPortOption(OPTION_CALM) > 0.0f) && SDL_GPUTextureSupportsFormat(s_gpu, GetColorFormat(true), SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER);
+		m_wide = (GetPortOption(OPTION_LIGHT) > 0.0f || GetPortOption(OPTION_GLOW) > 0.0f || GetPortOption(OPTION_CALM) > 0.0f || GetPortOption(OPTION_SCALE) < 1.0f) && SDL_GPUTextureSupportsFormat(s_gpu, GetColorFormat(true), SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER);
 		g_linearLight = m_wide && GetPortOption(OPTION_LIGHT) > 0.0f;
 		SDL_GPUSampleCount samples = GetSamples((D3DMULTISAMPLE_TYPE)LimitSamples(m_parameters.MultiSampleType, width * m_scale, height * m_scale));
 		m_screen = new GpuSurface(width, height, m_parameters.BackBufferFormat, D3DUSAGE_RENDERTARGET, samples, m_scale, m_wide);
@@ -728,6 +728,7 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 		m_viewport.Width = width;
 		m_viewport.Height = height;
 		m_viewport.MaxZ = 1.0f;
+		m_wantedViewport = m_viewport;
 	}
 
 	HRESULT TestCooperativeLevel() { return D3D_OK; }
@@ -1042,10 +1043,16 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 		m_key.m_samples = SDL_GPU_SAMPLECOUNT_1;
 		return true;
 	}
-	TemporalValues FillTemporal(TemporalValues values, int scale) const
+	static void SetArea(float *area, const D3DVIEWPORT9 &view, int scale)
 	{
-		const float area[4] = { (float)m_viewport.X * scale, (float)m_viewport.Y * scale, (float)m_viewport.Width * scale, (float)m_viewport.Height * scale };
-		memcpy(values.m_area, area, sizeof(area));
+		area[0] = (float)view.X * scale;
+		area[1] = (float)view.Y * scale;
+		area[2] = (float)view.Width * scale;
+		area[3] = (float)view.Height * scale;
+	}
+	TemporalValues FillTemporal(TemporalValues values, const D3DVIEWPORT9 &view, int scale) const
+	{
+		SetArea(values.m_area, view, scale);
 		values.m_look[1] = 1.0f / (m_temporalWidth * m_scale);
 		values.m_look[2] = 1.0f / (m_temporalHeight * m_scale);
 		values.m_look[3] = (float)m_scale;
@@ -1053,14 +1060,14 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 	}
 	void DrawCameraMotion(const TemporalValues &values)
 	{
-		DrawOnScreen(m_temporalShaders[TEMPORAL_CAMERA], FillTemporal(values, 1), m_viewport, m_depthMap, m_noTexture->m_texture, m_pointSampler, REPLACE, true, true);
+		DrawOnScreen(m_temporalShaders[TEMPORAL_CAMERA], FillTemporal(values, m_viewport, 1), m_viewport, m_depthMap, m_noTexture->m_texture, m_pointSampler, REPLACE, true, true);
 		ForgetBound();
 	}
 	void SetMotion(const TemporalValues &wanted, bool holes)
 	{
 		m_pipelineChanged |= holes != m_motionHoles;
 		m_motionHoles = holes;
-		TemporalValues values = FillTemporal(wanted, 1);
+		TemporalValues values = FillTemporal(wanted, m_viewport, 1);
 		m_list.AddData(Command::SHADOW_DATA, &values, sizeof(values));
 	}
 	void EndMotion()
@@ -1074,17 +1081,19 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 			return;
 		if (isFirst)
 			m_history ^= 1;
-		TemporalValues values = FillTemporal(wanted, m_scale);
+		TemporalValues values = FillTemporal(wanted, m_wantedViewport, m_scale);
+		SetArea(values.m_before, m_viewport, m_scale);
 		if (!m_hasHistory)
 			values.m_look[0] = 1.0f;
 		m_hasHistory = true;
-		D3DVIEWPORT9 place = m_viewport;
+		D3DVIEWPORT9 place = m_wantedViewport;
 		place.X *= m_scale;
 		place.Y *= m_scale;
 		place.Width *= m_scale;
 		place.Height *= m_scale;
 		SDL_GPUTexture *before = m_temporalMaps[MAP_HISTORY + (m_history ^ 1)], *now = m_temporalMaps[MAP_HISTORY + m_history];
-		Resolve();
+		if (isFirst)	// all views at once: a large one covers small ones that are not done yet
+			Resolve();
 		StartMapPass(now, SDL_GPU_LOADOP_LOAD);
 		DrawOnScreen(m_temporalShaders[TEMPORAL_MIX], values, place, m_mixed->m_texture, before, m_glowSampler, REPLACE, false, true, m_temporalMaps[MAP_MOTION]);
 		m_list.Add(Command::END);
@@ -1507,6 +1516,7 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 		m_viewport.Height = desc.Height;
 		m_viewport.MinZ = 0.0f;
 		m_viewport.MaxZ = 1.0f;
+		m_wantedViewport = m_viewport;
 		m_viewportChanged = true;
 		return D3D_OK;
 	}
@@ -1619,8 +1629,24 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 		GetGpuTexture(texture)->Use();
 		m_list.Add(Command::SMALLER_LEVELS, GetGpuTexture(texture)->m_texture);
 	}
-	HRESULT SetViewport(const D3DVIEWPORT9 *viewport) { m_viewport = *viewport; m_viewportChanged = true; return D3D_OK; }
-	HRESULT GetViewport(D3DVIEWPORT9 *viewport) { *viewport = m_viewport; return D3D_OK; }
+	// m_viewport is where it really goes on the screen: with SetSceneSize a smaller part of what the game wants
+	HRESULT SetViewport(const D3DVIEWPORT9 *viewport)
+	{
+		m_wantedViewport = m_viewport = *viewport;
+		m_viewportChanged = true;
+		if (m_sceneSize < 1.0f && m_target == m_screen)
+		{
+			m_viewport.X = (DWORD)(viewport->X * m_sceneSize + 0.5f);
+			m_viewport.Y = (DWORD)(viewport->Y * m_sceneSize + 0.5f);
+			m_viewport.Width = (DWORD)((viewport->X + viewport->Width) * m_sceneSize + 0.5f) - m_viewport.X;
+			m_viewport.Height = (DWORD)((viewport->Y + viewport->Height) * m_sceneSize + 0.5f) - m_viewport.Y;
+		}
+		return D3D_OK;
+	}
+	HRESULT GetViewport(D3DVIEWPORT9 *viewport) { *viewport = m_wantedViewport; return D3D_OK; }
+	void SetSceneSize(float size) { m_sceneSize = size; }
+	// Vertices in pixels of the screen know nothing of the smaller part
+	const D3DVIEWPORT9 &GetPixels() const { return m_onScreen && m_sceneSize < 1.0f ? m_wantedViewport : m_viewport; }
 	HRESULT SetRenderState(D3DRENDERSTATETYPE state, DWORD value)
 	{
 		if (state >= NUM_RENDER_STATES)
@@ -1886,7 +1912,7 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 		info.mipmap_mode = states[D3DSAMP_MIPFILTER] >= D3DTEXF_LINEAR ? SDL_GPU_SAMPLERMIPMAPMODE_LINEAR : SDL_GPU_SAMPLERMIPMAPMODE_NEAREST;
 		info.max_lod = states[D3DSAMP_MIPFILTER] == D3DTEXF_NONE ? 0.25f : 1000.0f;	// the largest level alone, but still with both filters
 		info.enable_anisotropy = states[D3DSAMP_MINFILTER] == D3DTEXF_ANISOTROPIC && states[D3DSAMP_MAXANISOTROPY] > 1;
-		info.mip_lod_bias = m_wide && GetPortOption(OPTION_CALM) > 0.0f ? CALM_LEVELS : 0.0f;
+		info.mip_lod_bias = m_wide && (GetPortOption(OPTION_CALM) > 0.0f || GetPortOption(OPTION_SCALE) < 1.0f) ? GetCalmLevels(GetPortOption(OPTION_SCALE)) : 0.0f;
 		info.max_anisotropy = (float)min(states[D3DSAMP_MAXANISOTROPY], (DWORD)16);
 		sampler = SDL_CreateGPUSampler(s_gpu, &info);
 		if (!sampler)
@@ -1905,12 +1931,6 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 			place.Height *= m_scale;
 		}
 		m_list.AddData(Command::VIEWPORT, &place, sizeof(place));
-		float pixel[2] = { 1.0f / m_viewport.Width, 1.0f / m_viewport.Height };
-		if (memcmp(m_vertexData[0], pixel, sizeof(pixel)))
-		{
-			memcpy(m_vertexData[0], pixel, sizeof(pixel));
-			m_vertexPushed = false;
-		}
 		m_viewportChanged = false;
 	}
 
@@ -2016,6 +2036,12 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 		}
 		if (m_viewportChanged)
 			UseViewport();
+		const float pixel[2] = { 1.0f / GetPixels().Width, 1.0f / GetPixels().Height };
+		if (memcmp(m_vertexData[0], pixel, sizeof(pixel)))
+		{
+			memcpy(m_vertexData[0], pixel, sizeof(pixel));
+			m_vertexPushed = false;
+		}
 		if (m_boundVertices != vertices->m_version)
 		{
 			m_list.Add(Command::VERTICES, vertices->m_buffer, m_streamOffset, 0, 0, m_noInput->m_buffer);
@@ -2080,6 +2106,8 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 	SDL_GPUFence *m_shown = NULL;		// only without a window
 	GpuSurface *m_screen = NULL, *m_mixed = NULL, *m_noWindow = NULL;
 	int m_scale = 1;
+	float m_sceneSize = 1.0f;
+	D3DVIEWPORT9 m_wantedViewport = {};
 	IDirect3DSurface9 *m_target = NULL, *m_depth = NULL;
 	D3DVIEWPORT9 m_viewport = {};
 	DWORD m_states[NUM_RENDER_STATES] = {}, m_samplerStates[NUM_SAMPLERS][NUM_SAMPLER_STATES] = {};

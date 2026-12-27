@@ -49,7 +49,7 @@ The same for every gamepad and for all players in splitscreen, by the names on a
 
 ## Picture
 
-The first start chooses the best but for supersampling: the size of the desktop, all antialiasing and filtering, the longest draw distance and shadows of everything. On a Raspberry Pi and other small ARM boards it is the
+The first start chooses the best but for the drawn size of 2x2: the size of the desktop, all antialiasing and filtering, the longest draw distance and shadows of everything. On a Raspberry Pi and other small ARM boards it is the
 picture of the original. If it is too slow, start with `-setup`: a smaller size and less antialiasing help first, then the choices under "Picture". The value of the original is always among them.
 
 | | |
@@ -60,7 +60,7 @@ picture of the original. If it is too slow, start with `-setup`: a smaller size 
 | Pictures per second | a limit saves power |
 | Vertical sync | off: the picture may tear |
 | Renderer | OpenGL 3.3: for a graphics driver that shows wrong pictures with OpenGL 4.6, which is used where it is there. Vulkan: new, and little tested yet, but faster on a Raspberry Pi 4 |
-| Supersampling | 2x2: drawn with twice the width and height and scaled down. The finest picture, for fast graphics cards only |
+| Drawn size | 2x2: drawn with twice the width and height and scaled down. The finest picture, for fast graphics cards only. 2/3 and 1/2: the race is drawn smaller and made larger from several pictures, for large screens such as 4K when the other options are too slow; it is softer while driving, gauges and texts stay sharp. Not for a Raspberry Pi, where the plain picture is faster. Changes with the next start |
 | Flying pieces | splinters in the colour of the car, sparks, glass, dirt, water and smoke hit the track, the cars and what stands around, and more pieces stay on the track for a while. Off: as in the original |
 | Dynamic shadows | everything throws a shadow on everything: cars, trees, buildings, loose things, pieces and smoke. Costs about as much as the whole rest of the picture. Off: the painted shadows of the track and one for each car, as in the original |
 | Reflections | Surroundings: paint and windows of the cars show what is really around them. Original: a picture of a landscape, the same all over a track |

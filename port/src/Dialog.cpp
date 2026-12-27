@@ -301,7 +301,10 @@ void Draw(Painter &painter, Dialog &dialog)
 			continue;
 		}
 		if (active)
-			painter.Fill(LEFT - 10, row.m_y, WIDTH - 2 * LEFT + 20, ROW_HEIGHT, BAR);
+		{
+			const int height = i + 1 < (int)dialog.m_rows->size() ? std::clamp((*dialog.m_rows)[i + 1].m_y - row.m_y, 10, ROW_HEIGHT) : ROW_HEIGHT;		// rows may be closer
+			painter.Fill(LEFT - 10, row.m_y + (ROW_HEIGHT - height) / 2, WIDTH - 2 * LEFT + 20, height, BAR);
+		}
 		Uint32 color = active ? BRIGHT : dialog.IsUsable(i) ? NORMAL : DIM;
 		if (row.m_kind == BUTTON)
 		{
