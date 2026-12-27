@@ -99,6 +99,9 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
           of a derby and a race with and without them get darker only; OpenGL 3.3 and 4.6 give the same; 15 of 15 recordings equal, the simulation of a derby and a race the same with it on and off
     - [ ] The edge where the sharp map of moving things goes over into the coarse one can be seen in the shadow of smoke
     - [ ] Cars in the shade of trees have nothing dark under them any more, which the picture of the original gave them: needs the contact with the ground of the next point, at least under cars
+    - [x] The maps of the track are drawn again only when the camera has come a fifth of their size further, and moving things only into maps of their own. Halves the draws in a derby
+    - [x] Nets and panes let a part of the light through, like smoke; what the camera cannot see throws shadows too. Shade on the wall of a derby as painted. 15 of 15 recordings equal, the simulation of
+          a derby and a race the same with it on and off
     - [ ] The option, splitscreen, Vulkan, and how fast it is
   - [ ] Darker corners and contacts with the ground (ambient occlusion)
   - [ ] Reflections of the surroundings on the cars, instead of a fixed picture

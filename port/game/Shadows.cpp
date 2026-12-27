@@ -56,8 +56,10 @@ void SetLightView(CameraView &light, const Matrix &sun, const CameraView *view, 
 
 void DrawMoving(DrawLists *lists)
 {
+	lists->DrawLayer(0);
 	lists->DrawLayer(1);
 	lists->DrawLayer(2);
+	lists->DrawLayer(6);
 	lists->DrawSkins(SKIN_LAYER);
 }
 
@@ -65,8 +67,11 @@ void DrawStill(DrawLists *lists, const TrackObjects *objects)
 {
 	lists->DrawLayer(3);
 	lists->DrawLayer(0);
+	lists->DrawLayer(1);
+	g_direct3DDevice->SetRenderState(D3DRS_PORT_SHADOWS, SHADOWS_SOFT);		// nets and panes
 	lists->DrawLayer(6);
 	lists->DrawLayer(19);
+	g_direct3DDevice->SetRenderState(D3DRS_PORT_SHADOWS, SHADOWS_NONE);
 	if (!objects)
 		return;
 	lists->DrawWithMaterial(10, objects->m_trunkMaterials[0]);
@@ -80,6 +85,39 @@ void DrawStill(DrawLists *lists, const TrackObjects *objects)
 
 ShadowValues s_values;
 bool s_drawn;
+
+enum
+{
+	TRACK_PART = 11,		// SceneNode::m_unk4
+	TREE = 12,
+	OBJECT = 6				// also in the largest map of the track, because those of moving things end nearer. Where it lies is only seen from there on
+};
+
+// The track does not move, so its maps are drawn again only when the camera has come a part of their size further
+struct StillMap
+{
+	std::string m_track;
+	Vector3 m_center, m_sun;
+	float m_drawDistance;
+};
+StillMap s_stillMaps[NUM_STATIC_MAPS];
+
+bool IsStillGood(int map, const Matrix &sun, const CameraView *view)
+{
+	StillMap &still = s_stillMaps[map];
+	const Vector3 &direction = *(const Vector3 *)sun.m[2];
+	Vector3 center = *(const Vector3 *)view->m_worldMatrix.m[3] + *(const Vector3 *)view->m_worldMatrix.m[2] * (HALF_SIZES[map] * 0.75f);
+	const char *track = g_scene->m_path.c_str();
+	float limit = HALF_SIZES[map] * 0.2f;
+	if (g_direct3DDevice->HasShadowMap(map) && still.m_track == track && still.m_drawDistance == g_drawDistance
+		&& (still.m_center - center).LengthSquared() < limit * limit && (still.m_sun - direction).LengthSquared() < 1.0e-8f)
+		return true;
+	still.m_track = track;
+	still.m_center = center;
+	still.m_sun = direction;
+	still.m_drawDistance = g_drawDistance;
+	return false;
+}
 
 // DXT3: 4 bits of alpha for each pixel, then two colours with 5, 6 and 5 bits and 2 bits for each pixel between them. To red, green, blue and alpha
 void ReadBlock(const unsigned char *block, unsigned char *pixels, int width)
@@ -240,6 +278,8 @@ void PortDrawShadowMaps(SceneRenderer *renderer, const CameraView *view)
 	g_shadowMapDepth = ABOVE;
 	for (int map = 0; map < NUM_SHADOW_MAPS; map++)
 	{
+		if (map < NUM_STATIC_MAPS && IsStillGood(map, sun, view))
+			continue;
 		SetLightView(light, sun, view, HALF_SIZES[map]);
 		if (FAILED(g_direct3DDevice->BeginShadowMap(map, MAP_SIZE)))
 			break;
@@ -252,7 +292,12 @@ void PortDrawShadowMaps(SceneRenderer *renderer, const CameraView *view)
 		lists->Clear();
 		VisibleSector *visible = (VisibleSector *)renderer->m_visible.m_begin;
 		for (int count = renderer->m_visible.GetCount(); count > 0; count--, visible++)
-			visible->m_node->Draw(&light, visible->m_planes, lists->m_lists);
+		{
+			int type = visible->m_node->m_unk4;
+			bool still = type == TRACK_PART || type == TREE;
+			if (still == (map < NUM_STATIC_MAPS) || (type == OBJECT && map == NUM_STATIC_MAPS - 1))
+				visible->m_node->Draw(&light, visible->m_planes, lists->m_lists);
+		}
 		if (!map)
 			FindSun(lists->m_lists[3]);
 		if (map < NUM_STATIC_MAPS)

@@ -936,6 +936,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		gl.ActiveTexture(GL_TEXTURE0 + s_unit);
 	}
 	bool HasShadowMaps() const { return true; }
+	bool HasShadowMap(UINT map) const { return (m_drawnMaps & 1u << map) != 0; }
 	HRESULT BeginShadowMap(UINT map, UINT size)
 	{
 		FlushDraws();
@@ -958,6 +959,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		if (!m_inShadowMap)
 			m_viewportBefore = m_viewport;
 		m_inShadowMap = true;
+		m_drawnMaps |= 1u << map;
 		m_viewport.X = m_viewport.Y = 0;
 		m_viewport.Width = m_viewport.Height = size;
 		gl.BindFramebuffer(GL_FRAMEBUFFER, m_shadowFrame);
@@ -1339,6 +1341,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 	Program *m_program = NULL;
 	GLuint m_shadowFrame = 0, m_shadowMaps = 0, m_shadowBuffer = 0, m_sunMap = 0;
 	bool m_inShadowMap = false;
+	unsigned int m_drawnMaps = 0;
 	D3DVIEWPORT9 m_viewportBefore = {};
 };
 }

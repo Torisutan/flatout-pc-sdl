@@ -171,7 +171,7 @@ void ActiveNodes::FindVisibleSectors()
 		leaf++;
 		do
 		{
-			if (IsSectorOn(box->m_index))
+			if (IsSectorOn(box->m_index) || g_drawsShadowMap)	// port: what the camera cannot see throws shadows too
 			{
 				unsigned int crossed;
 				if (m_frustum.TestBox(box->m_center, box->m_halfSize, planes, crossed))
