@@ -65,7 +65,7 @@ if(NOT STRICT)
 endif()
 target_compile_options(game PRIVATE -fshort-wchar $<$<COMPILE_LANGUAGE:CXX>:-std=gnu++98>
 	$<$<AND:$<COMPILE_LANGUAGE:CXX>,$<CXX_COMPILER_ID:GNU>>:-fpermissive>
-	$<$<AND:$<COMPILE_LANGUAGE:CXX>,$<CXX_COMPILER_ID:Clang>>:-Wno-error=address-of-temporary>
+	$<$<AND:$<COMPILE_LANGUAGE:CXX>,$<CXX_COMPILER_ID:Clang,AppleClang>>:-Wno-error=address-of-temporary>
 )
 target_precompile_headers(game PRIVATE $<$<COMPILE_LANGUAGE:CXX>:${CMAKE_CURRENT_SOURCE_DIR}/port/include/compat.h>)
 

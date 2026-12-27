@@ -14,7 +14,9 @@ enum
 	MAX_GROUP_TEXTURES = 1024
 };
 
+#ifndef __APPLE__	// port: declared by its ctype.h in another way
 extern "C" int tolower(int c);	// 0x005ea5c5
+#endif
 
 // name: inferred
 struct TextureGroup
