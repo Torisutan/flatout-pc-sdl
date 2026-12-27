@@ -59,6 +59,12 @@ void ListDone(int)
 	if (s_isPending)
 		Show();
 }
+// The shadows of cars are drawn into textures, for which the chip needs its own memory. Behind the pictures and the depth 144 KB are left: two textures of 128 and
+// ten of 64 pixels, with 16 bits. They are only good for one picture, in which the first ones to be drawn get the large ones
+enum { TARGETS = SCREEN_SIZE * NUM_PICTURES + ROW * HEIGHT * 2, NUM_LARGE_TARGETS = 2, NUM_TARGETS = 12, LARGE_TARGET = 128, SMALL_TARGET = 64 };
+int s_numTargets;
+unsigned int s_targetPicture = 1;
+
 // The game goes on while the chip draws the rest of a picture. Whatever touches memory that the chip may read, or draws again, comes here first
 void FinishPicture();
 
@@ -325,6 +331,8 @@ void FinishPicture()
 		sceDisplayWaitVblankStart();
 	s_picture = (s_picture + 1) % NUM_PICTURES;
 	s_spareUsed = 0;
+	s_numTargets = 0;
+	s_targetPicture++;
 	s_pages.PictureDone();
 	PictureDrawn();
 	sceGuStart(GU_DIRECT, s_list);
@@ -591,6 +599,8 @@ struct Texture : MemoryTexture
 	Texture(UINT width, UINT height, UINT levels, DWORD usage, D3DFORMAT format, D3DPOOL pool) : MemoryTexture(width, height, levels, usage, format, pool)
 	{
 		m_isTarget = usage & D3DUSAGE_RENDERTARGET;
+		if (m_isTarget)
+			m_levels.Get(0)->m_owner = this;
 		// One of 2048 pixels is the map of a whole track, with the light and the color of the ground
 		const UINT largest = max(width, height) >= 2048 ? LARGEST_MAP : LARGEST_TEXTURE;
 		while (m_level + 1 < m_levels.m_count && max(m_levels.Get(m_level)->m_desc.Width, m_levels.Get(m_level)->m_desc.Height) > largest)
@@ -645,7 +655,13 @@ struct Texture : MemoryTexture
 	bool Use(bool needsAlpha, bool isDisplay)
 	{
 		if (m_isTarget)
-			return false;
+		{
+			if (m_targetPicture != s_targetPicture)
+				return false;
+			sceGuTexMode(GU_PSM_5650, 0, 0, 0);
+			sceGuTexImage(0, m_width, m_width, m_width, (char *)sceGeEdramGetAddr() + m_targetPlace);
+			return true;
+		}
 		if (!m_isReady && !Convert())
 			return false;
 		bool isSmall = s_pages.m_isFull && !isDisplay && m_smallPiece.m_size, isPlain = !isSmall && !needsAlpha && m_plainPiece.m_size;
@@ -678,6 +694,19 @@ struct Texture : MemoryTexture
 		sceGuTexMode(isPlain ? GU_PSM_DXT1 : m_format, 0, 0, 0);
 		const int width = m_width >> isSmall;
 		sceGuTexImage(0, width, m_height >> isSmall, width, piece.m_size ? piece.m_memory : m_data.data());
+		return true;
+	}
+	// Somewhere to draw to. False: it was not begun with a Clear in this picture, or there were too many
+	bool FindTarget(bool isNew)
+	{
+		if (m_targetPicture == s_targetPicture)
+			return true;
+		if (!isNew || s_numTargets == NUM_TARGETS)
+			return false;
+		const int number = s_numTargets++, numSmall = number - NUM_LARGE_TARGETS;
+		m_targetPicture = s_targetPicture;
+		m_width = m_height = numSmall < 0 ? LARGE_TARGET : SMALL_TARGET;
+		m_targetPlace = TARGETS + (numSmall < 0 ? number * LARGE_TARGET * LARGE_TARGET * 2 : NUM_LARGE_TARGETS * LARGE_TARGET * LARGE_TARGET * 2 + numSmall * SMALL_TARGET * SMALL_TARGET * 2);
 		return true;
 	}
 	// The same blocks, only in another order
@@ -822,6 +851,7 @@ struct Texture : MemoryTexture
 	UINT m_level = 0;
 	int m_width = 0, m_height = 0, m_format = 0;
 	bool m_isTarget = false, m_isReady = false;
+	unsigned int m_targetPicture = 0, m_targetPlace = 0;		// see FindTarget
 	std::vector<char> m_data;
 	enum { SMALLEST_IN_FILE = 2 << 10, LARGEST_IN_FILE = 128 << 10 };
 	PageFile::Piece m_piece;		// when it is in the file, with a size
@@ -839,6 +869,10 @@ struct Layout
 	int m_position = -1, m_normal = -1, m_color = -1, m_coordinate = -1, m_second = -1, m_size = 0, m_type = 0;
 	bool m_isOnScreen = false;
 };
+int GetFloatFormat(const Layout &layout)
+{
+	return GU_VERTEX_32BITF | GU_TRANSFORM_3D | (layout.m_normal >= 0 ? GU_NORMAL_32BITF : 0) | (layout.m_color >= 0 ? GU_COLOR_8888 : 0) | (layout.m_coordinate >= 0 ? GU_TEXTURE_32BITF : 0);
+}
 Layout ReadLayout(const VertexDeclaration &declaration)
 {
 	Layout layout;
@@ -859,7 +893,7 @@ Layout ReadLayout(const VertexDeclaration &declaration)
 		else
 			layout.m_isOnScreen = true;
 	}
-	layout.m_type = GU_VERTEX_32BITF | GU_TRANSFORM_3D | (layout.m_normal >= 0 ? GU_NORMAL_32BITF : 0) | (layout.m_color >= 0 ? GU_COLOR_8888 : 0) | (layout.m_coordinate >= 0 ? GU_TEXTURE_32BITF : 0);
+	layout.m_type = GetFloatFormat(layout);
 	return layout;
 }
 
@@ -987,6 +1021,7 @@ Layout ReadFormat(DWORD format)
 	if (count > 1)
 		layout.m_second = layout.m_size + 8;
 	layout.m_size += count * 8;
+	layout.m_type = GetFloatFormat(layout);
 	return layout;
 }
 // As the chip reads them, when they cannot be packed
@@ -1331,8 +1366,27 @@ struct GeDevice : NullDevice
 		return D3D_OK;
 	}
 
+	Texture *GetTarget() const { return m_target != m_screen ? (Texture *)((MemorySurface *)m_target)->m_owner : NULL; }
 	void UseViewport()
 	{
+		if (const Texture *target = GetTarget())
+		{
+			// Every time, as a new list starts with the picture. One pixel around it stays as it is when the game wants that, or the shadow would have no end
+			const int size = target->m_width, edge = m_viewport.X ? 1 : 0;
+			sceGuDrawBufferList(GU_PSM_5650, (void *)target->m_targetPlace, size);
+			sceGuViewport(2048 - WIDTH / 2 + size / 2, 2048 - HEIGHT / 2 + size / 2, size - edge * 2, size - edge * 2);
+			sceGuScissor(edge, edge, size - edge, size - edge);
+			m_isOnTarget = true;
+			return;
+		}
+		if (m_isOnTarget)
+		{
+			m_isOnTarget = false;
+			sceGuTexSync();
+			sceGuTexFlush();		// the chip may still have what was in the same place in the last picture
+			sceGuDrawBufferList(GU_PSM_8888, (void *)(s_picture * SCREEN_SIZE), ROW);
+			m_viewportChanged = true;
+		}
 		if (!m_viewportChanged)
 			return;
 		m_viewportChanged = false;
@@ -1343,9 +1397,9 @@ struct GeDevice : NullDevice
 	}
 	HRESULT Clear(DWORD, const RECT *, DWORD flags, D3DCOLOR color, float z, DWORD)
 	{
-		if (m_target != m_screen)
-			return D3D_OK;
 		FinishPicture();
+		if (m_target != m_screen && (!GetTarget() || !GetTarget()->FindTarget(true)))
+			return D3D_OK;
 		UseViewport();
 		sceGuClearColor(SwapColor(color));
 		sceGuClearDepth((int)(z * 65535.0f));
@@ -2099,6 +2153,11 @@ struct GeDevice : NullDevice
 
 	void UseTexture(const Texture *texture)
 	{
+		// A shadow lies exactly on the ground, which has other triangles and rounded corners. With 16 bits of depth it has to be a bit nearer
+		const bool isRaised = texture && texture->m_isTarget;
+		if (isRaised != m_isRaised)
+			sceGuDepthOffset(isRaised ? -4 : 0);
+		m_isRaised = isRaised;
 		Switch(GU_TEXTURE_2D, texture != NULL);
 		if (texture)
 		{
@@ -2146,7 +2205,7 @@ struct GeDevice : NullDevice
 		const Layout &layout = m_declaration->m_layout;
 		Texture *texture = m_pixelShader->m_hasTexture && m_texture && m_texture->GetType() == D3DRTYPE_TEXTURE ? (Texture *)m_texture : NULL;
 		const Skin *skin = NULL;
-		if (texture && m_vertices->m_canBeKept && IsModel(layout) && layout.m_color >= 0 && (type == D3DPT_TRIANGLELIST || type == D3DPT_TRIANGLESTRIP))
+		if ((texture || !m_pixelShader->m_hasTexture) && m_vertices->m_canBeKept && IsModel(layout) && layout.m_color >= 0 && (type == D3DPT_TRIANGLELIST || type == D3DPT_TRIANGLESTRIP))
 			skin = FindSkin(layout, type, firstVertex, firstIndex, count);
 		if (!skin)
 		{
@@ -2171,7 +2230,7 @@ struct GeDevice : NullDevice
 		}
 		if (FindPlace(box) == PLACE_OUTSIDE)
 			return D3D_OK;
-		if (!texture->Use(m_states[D3DRS_ALPHABLENDENABLE] || m_states[D3DRS_ALPHATESTENABLE], false))
+		if (texture && !texture->Use(m_states[D3DRS_ALPHABLENDENABLE] || m_states[D3DRS_ALPHATESTENABLE], false))
 		{
 			s_counts.m_skipped++;
 			return D3D_OK;
@@ -2206,12 +2265,14 @@ struct GeDevice : NullDevice
 	{
 		FinishPicture();
 		s_counts.m_draws++;
-		if (m_target != m_screen || !m_declaration || !m_vertices || !m_vertexShader || !m_pixelShader || (m_vertexShader->m_isSkinned && !isIndexed) || (isIndexed && !m_indices))
+		const bool isTarget = m_target != m_screen;
+		if ((isTarget && (!GetTarget() || !GetTarget()->FindTarget(false))) || !m_declaration || !m_vertices || !m_vertexShader || !m_pixelShader || (m_vertexShader->m_isSkinned && !isIndexed) || (isIndexed && !m_indices))
 		{
 			s_counts.m_skipped++;
 			return D3D_OK;
 		}
-		const Layout &layout = m_declaration->m_layout;
+		// A shadow only takes the positions of what is there for another shader
+		const Layout targetLayout = isTarget ? ReadFormat(m_vertices->m_format) : Layout(), &layout = isTarget ? targetLayout : m_declaration->m_layout;
 		Texture *texture = m_pixelShader->m_hasTexture && m_texture && m_texture->GetType() == D3DRTYPE_TEXTURE ? (Texture *)m_texture : NULL;
 		const bool needsAlpha = m_states[D3DRS_ALPHABLENDENABLE] || m_states[D3DRS_ALPHATESTENABLE];
 		const bool isDisplay = !m_constants[3][0] && !m_constants[3][1] && !m_constants[3][2];		// text and gauges, they have to stay sharp
@@ -2354,7 +2415,7 @@ struct GeDevice : NullDevice
 
 	enum { NUM_STATES = 256, NUM_SAMPLER_STATES = 16, NUM_CONSTANTS = 96 };
 	DWORD m_states[NUM_STATES] = {}, m_sampler[NUM_SAMPLER_STATES] = {};
-	bool m_statesChanged = true, m_viewportChanged = true;
+	bool m_statesChanged = true, m_viewportChanged = true, m_isOnTarget = false, m_isRaised = false;
 	alignas(16) float m_constants[NUM_CONSTANTS][4] = {};		// for the vector unit
 	float m_pixelConstants[8][4] = {};
 	IDirect3DSurface9 *m_screen;

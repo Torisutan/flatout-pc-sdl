@@ -52,6 +52,44 @@ static CarShadow **GetFirstShadow(bool canBeDynamic)
 	return GetPortOption(OPTION_SHADOWS) > 0.0f && !(canBeDynamic && PortHasDynamicShadows()) ? g_carShadows.Begin() : g_carShadows.End();
 }
 
+// port: draws the cars into the textures of their shadows. The PSP has no room for all in the same size: the nearest ones come first, without those that cannot be seen
+static void DrawShadowTextures(const CameraView *view, bool canBeDynamic)
+{
+#ifdef __PSP__
+	enum { MOST = 12 };
+	const float farthest = 80.0f;
+	CarShadow *shadows[MOST];
+	float distances[MOST];
+	int count = 0;
+	for (CarShadow **shadow = GetFirstShadow(canBeDynamic); shadow != g_carShadows.End(); shadow++)
+	{
+		if (!(*shadow)->m_textureCall.m_numVertices)
+			continue;
+		Vector3 way = ((*shadow)->m_bounds.m_min + (*shadow)->m_bounds.m_max) * 0.5f - *(const Vector3 *)view->m_worldMatrix.m[3];
+		const float distance = way.Length();
+		if (distance > farthest || way.Dot(*(const Vector3 *)view->m_worldMatrix.m[2]) < -5.0f)
+			continue;
+		int place = count < MOST ? count++ : MOST;
+		for (; place > 0 && distances[place - 1] > distance; place--)
+		{
+			if (place == MOST)
+				continue;
+			shadows[place] = shadows[place - 1];
+			distances[place] = distances[place - 1];
+		}
+		if (place == MOST)
+			continue;
+		shadows[place] = *shadow;
+		distances[place] = distance;
+	}
+	for (int i = 0; i < count; i++)
+		shadows[i]->DrawTexture();
+#else
+	for (CarShadow **shadow = GetFirstShadow(canBeDynamic); shadow != g_carShadows.End(); shadow++)
+		(*shadow)->DrawTexture();
+#endif
+}
+
 // FUNCTION: FLATOUT 0x0047bf60
 // name: inferred - constructor
 SceneRenderer::SceneRenderer()
@@ -193,8 +231,7 @@ void SceneRenderer::DrawRace(CameraView **views, int drawArrows, const float *fo
 	device->SaveRenderTarget();
 	device->SetState(2, 0);
 	device->SetState(3, 8);
-	for (CarShadow **shadow = GetFirstShadow(true); shadow != g_carShadows.End(); shadow++)
-		(*shadow)->DrawTexture();
+	DrawShadowTextures(views[0], true);	// port
 	PortDrawShadowMaps(this, views, numViewports);	// port
 	Car *followed[4];	// port
 	for (i = 0; i < numViewports; i++)
@@ -492,8 +529,7 @@ void SceneRenderer::Draw(CameraView **views)
 	device->SaveRenderTarget();
 	device->SetState(2, 0);
 	device->SetState(3, 8);
-	for (CarShadow **shadow = GetFirstShadow(false); shadow != g_carShadows.End(); shadow++)
-		(*shadow)->DrawTexture();
+	DrawShadowTextures(view, false);	// port
 	device->RestoreRenderTarget();
 	g_displayAdapter->Clear(0, 1.0f, CLEAR_COLOR | CLEAR_DEPTH);
 	device->SetState(2, 1);

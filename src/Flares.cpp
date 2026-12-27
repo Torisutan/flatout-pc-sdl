@@ -187,6 +187,9 @@ void Flares::Unk4c7500(const CameraView *view, DrawLists *lists, VisibleList *vi
 	if (m_direction.Dot(*(const Vector3 *)view->m_worldMatrix.m[2]) < -0.001f)
 		return;
 	m_unk594 = 1;
+#ifdef __PSP__
+	return;		// port: the renderer cannot draw the texture that says how much of the sun is hidden
+#endif
 
 	Matrix &matrix = m_view.m_matrix;
 	Vector3 &side = *(Vector3 *)matrix.m[0];

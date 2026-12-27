@@ -260,7 +260,9 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
   - [ ] Fewer triangles: with a quarter of the draw distance (the standard there now) a picture of a race has about 110000 in 520 draws instead of 210000 in 1560, still too many by about five times
   - [ ] What a picture needs of the processor besides the steps: 45 to 56 ms at 25 pictures a second, about 10 are the goal. A step takes 1.6 ms. The emulator does not say how long the chip needs to draw
   - [ ] The sound chip for 32 packed sounds instead of the mixer, and the music, which is off: a song needs 4 MB, it has to be read piece by piece
-  - [ ] Drivers and spectators, reflections of the cars, shadows, pictures that the game draws for itself
+  - [x] Shadows of the cars and of the flying driver: drawn into the 144 KB that are left of the chip's own memory, the two nearest with 128x128 pixels, ten more with 64x64, up to 80 m away.
+        Checked in the emulator: two races against Linux, a derby, a long jump with the memory of a PSP-1000; no measurable time; 15 of 15 recordings equal. How fast the real chip draws them is open
+  - [ ] Spectators, reflections of the cars, how much of the sun is hidden (its glare)
   - [ ] Other tracks, a whole race and going back to the menu within the memory; replays end after two minutes instead of ten
   - [x] Controls (`port/psp/Controls.cpp`), saved games, HOME and `EBOOT.PBP`. In the emulator a quick race can be played from the menu with nothing but the pad, also with the memory of a PSP-1000. Until then only the recordings had run, which hid three things: a buffer that was packed while the loading screen moved (a crash), and the pictures for reflections that nothing draws there (26 seconds before the menu and 17 at the start of a race)
   - [x] Circle closes the pause menu, triangle deletes a profile, and the menus show the signs of the PSP's buttons, which `--psp-data` cuts out of a picture of the user's own copy
