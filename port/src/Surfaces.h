@@ -6,17 +6,21 @@
 #include <vector>
 #include "ShaderCode.h"
 
-enum SurfaceKind { SURFACE_GROUND, SURFACE_PAINTED, NUM_SURFACES };
+enum SurfaceKind { SURFACE_GROUND, SURFACE_PAINTED, SURFACE_THING, SURFACE_PAINT, NUM_SURFACES };
 // In the order of the numbers in surfaces.glsl
 struct SurfaceSettings
 {
 	int m_glare, m_hasBumps, m_shines;
 	float m_bumps, m_shift, m_roughness, m_reflectance, m_edge, m_mirror;
+	int m_doubled;
+	int m_alphaFunction;		// these two only for Vulkan, OpenGL has them as uniforms
+	float m_alphaReference;
 };
 struct Surface
 {
 	SurfaceKind m_kind;
 	bool m_mirrors;		// reads the surroundings
+	bool m_hasHoles;	// the alpha test, never together with the first
 	SurfaceSettings m_settings;
 };
 // False: the translated shader is needed. The arguments are those of WritePixelShader

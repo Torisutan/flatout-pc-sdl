@@ -12,35 +12,66 @@ static const char *const s_glare = "	r0.xyz = (clamp(v0 * r0.wwww + r0, 0.0, 1.0
 
 static const char *const s_painted = "	t0.xyzw = (texture(s0, t0.xy)).xyzw;\n	pairA = clamp((t0 * v0) * 2.0, 0.0, 1.0);\n	pairB = t0 * v0;\n	r0.xyz = pairA.xyz;\n	r0.w = pairB.w;\n";
 
+static const std::string s_plain = "	t0.xyzw = (texture(s0, t0.xy)).xyzw;\n	r0.xyzw = (t0 * v0).xyzw;\n";		// no light in it
+#define PAIR(a, b) "	pairA = " a ";\n	pairB = " b ";\n"
+static const std::string s_thingStart = "	t0.xyzw = (texture(s0, t0.xy)).xyzw;\n	t1.xyzw = (texture(s1, t1.xyz)).xyzw;\n", s_thingEnd = "	r0.xyz = pairA.xyz;\n	r0.w = pairB.w;\n";
+static const std::string s_thing = s_thingStart + PAIR("clamp(t1.wwww * pc[2] + v0, 0.0, 1.0)", "t0.wwww") + s_thingEnd + "	r0.xyz = (r0 * t0).xyz;\n";
+static const std::string s_doubledThing = s_thingStart + PAIR("(t1.wwww * pc[2] + v0) * 0.5", "t0.wwww") + s_thingEnd + "	r0.xyz = (clamp((r0 * t0) * 2.0, 0.0, 1.0)).xyz;\n";
+static const std::string s_paint = s_thingStart + "	t2.xyzw = (texture(s2, t2.xy)).xyzw;\n	t3.xyzw = (texture(s3, t3.xyz)).xyzw;\n	r0.xyzw = (v1.wwww * (t2 - t0) + t0).xyzw;\n"
+	PAIR("(t3.wwww * pc[2] + v0) * 0.5", "r0.wwww * t1.wwww") "	r1.xyz = pairA.xyz;\n	t1.w = pairB.w;\n"
+	PAIR("(pc[2] * t1.wwww) * 0.5", "clamp(r0.wwww * v0.wwww, 0.0, 1.0)") "	t2.xyz = pairA.xyz;\n	r1.w = pairB.w;\n"
+	"	r0.xyz = (clamp((r0 * r1 + t2) * 2.0, 0.0, 1.0)).xyz;\n	r0.xyz = (r1.wwww * (t1 - r0) + r0).xyz;\n";
+
 static const struct { const char *m_name; bool m_isWhole; } s_settings[] =
 {
-	{ "GLARE", true }, { "HAS_BUMPS", true }, { "SHINES", true }, { "BUMPS", false }, { "SHIFT", false }, { "ROUGHNESS", false }, { "REFLECTANCE", false }, { "EDGE", false }, { "MIRROR", false }
+	{ "GLARE", true }, { "HAS_BUMPS", true }, { "SHINES", true }, { "BUMPS", false }, { "SHIFT", false }, { "ROUGHNESS", false }, { "REFLECTANCE", false }, { "EDGE", false }, { "MIRROR", false },
+	{ "DOUBLED", true }, { "alphaFunction", true }, { "alphaReference", false }
 };
 static const float RELIEF_BUMPS = 0.02f, RELIEF_SHIFT = 0.03f;		// meters
 static const int NUM_SETTINGS = sizeof(s_settings) / sizeof(s_settings[0]);
 static_assert(sizeof(SurfaceSettings) == NUM_SETTINGS * 4, "a setting without a name");
-static const char *const s_kinds[NUM_SURFACES] = { "GROUND", "PAINTED" };
+static const int NUM_FIXED_SETTINGS = NUM_SETTINGS - 2;		// without the alpha test
+static const char *const s_kinds[NUM_SURFACES] = { "GROUND", "PAINTED", "THING", "PAINT" };
 
 bool FindSurface(const ShaderCode &code, unsigned int cubes, bool alphaTest, int receiver, bool relief, int material, bool mirror, Surface &surface)
 {
-	if (receiver != SHADOWS_GROUND && receiver != SHADOWS_PAINTED)
+	if (receiver == SHADOWS_NONE || receiver >= SHADOWS_EDGES)
 		return false;
 	surface = Surface();
-	surface.m_kind = receiver == SHADOWS_GROUND ? SURFACE_GROUND : SURFACE_PAINTED;
 	std::string body = WriteShaderBody(code, cubes);
-	surface.m_settings.m_glare = receiver == SHADOWS_GROUND && body == std::string(s_ground) + s_glare;
-	if (alphaTest || (!surface.m_settings.m_glare && body != (receiver == SHADOWS_GROUND ? s_ground : s_painted)))
+	bool isKnown;
+	if (receiver == SHADOWS_LIT)
+	{
+		if (body == s_plain)
+			return false;
+		surface.m_kind = body == s_paint ? SURFACE_PAINT : SURFACE_THING;
+		surface.m_settings.m_doubled = body == s_doubledThing;
+		surface.m_hasHoles = alphaTest;
+		isKnown = surface.m_kind == SURFACE_PAINT ? !alphaTest : surface.m_settings.m_doubled || body == s_thing;
+	}
+	else
+	{
+		surface.m_kind = receiver == SHADOWS_GROUND ? SURFACE_GROUND : SURFACE_PAINTED;
+		surface.m_settings.m_glare = receiver == SHADOWS_GROUND && body == std::string(s_ground) + s_glare;
+		isKnown = !alphaTest && (surface.m_settings.m_glare || body == (receiver == SHADOWS_GROUND ? s_ground : s_painted));
+	}
+	if (!isKnown)
 	{
 		fprintf(stderr, "surfaces: not known, stays as in the original:\n%s", body.c_str());
 		return false;
 	}
 	SurfaceSettings &settings = surface.m_settings;
+	if (surface.m_kind == SURFACE_PAINT)
+	{
+		settings.m_shines = material != 0;
+		return true;
+	}
 	if (relief)
 	{
 		settings.m_bumps = RELIEF_BUMPS;
 		settings.m_shift = RELIEF_SHIFT;
 	}
-	if (material && g_materials[material - 1].m_reflectance > 0.0f)
+	if (material && !alphaTest && g_materials[material - 1].m_reflectance > 0.0f)
 	{
 		const MaterialValues &values = g_materials[material - 1];
 		settings.m_shines = 1;
@@ -56,9 +87,9 @@ bool FindSurface(const ShaderCode &code, unsigned int cubes, bool alphaTest, int
 
 std::string WriteSurfaceShader(const Surface &surface)
 {
-	std::string text = std::string("#define ") + s_kinds[surface.m_kind] + "\n" + (surface.m_mirrors ? "#define MIRRORS\n" : "");
+	std::string text = std::string("#define ") + s_kinds[surface.m_kind] + "\n" + (surface.m_mirrors ? "#define MIRRORS\n" : "") + (surface.m_hasHoles ? "#define HOLES\n" : "");
 	const char *settings = (const char *)&surface.m_settings;
-	for (int i = 0; i < NUM_SETTINGS; i++)
+	for (int i = 0; i < NUM_FIXED_SETTINGS; i++)
 	{
 		int whole;
 		float number;
@@ -72,12 +103,14 @@ std::string WriteSurfaceShader(const Surface &surface)
 // The interface of SDL cannot give settings to a shader (specialization constants), but their values stand in the words: OpDecorate says which number a constant has
 std::vector<unsigned int> MakeSpirvSurface(const Surface &surface)
 {
-	static const struct { const unsigned int *m_words; size_t m_size; } codes[NUM_SURFACES][2] =
+	static const struct { const unsigned int *m_words; size_t m_size; } codes[NUM_SURFACES][3] =
 	{
 		{ { s_groundCode, sizeof(s_groundCode) }, { s_groundMirrorCode, sizeof(s_groundMirrorCode) } },
-		{ { s_paintedCode, sizeof(s_paintedCode) }, { s_paintedMirrorCode, sizeof(s_paintedMirrorCode) } }
+		{ { s_paintedCode, sizeof(s_paintedCode) }, { s_paintedMirrorCode, sizeof(s_paintedMirrorCode) } },
+		{ { s_thingCode, sizeof(s_thingCode) }, { s_thingMirrorCode, sizeof(s_thingMirrorCode) }, { s_thingHolesCode, sizeof(s_thingHolesCode) } },
+		{ { s_paintCode, sizeof(s_paintCode) } }
 	};
-	const auto &code = codes[surface.m_kind][surface.m_mirrors];
+	const auto &code = codes[surface.m_kind][surface.m_hasHoles ? 2 : surface.m_mirrors];
 	std::vector<unsigned int> words(code.m_words, code.m_words + code.m_size / 4), numbers(words[3], ~0u);		// the setting for each result
 	enum { HEADER = 5, OpSpecConstant = 50, OpDecorate = 71, SpecId = 1 };
 	for (size_t i = HEADER; i < words.size() && words[i] >> 16; i += words[i] >> 16)

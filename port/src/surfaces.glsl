@@ -1,6 +1,6 @@
 // What the options of the picture make of the surfaces of a race, one source for all renderers. Surfaces.cpp chooses the kind for a shader of the game and gives the settings.
 // OpenGL gets this text, with the settings as constants before it. For Vulkan tools/shaders.sh compiles it, and Surfaces.cpp writes the settings into the finished words.
-// Kinds: GROUND, PAINTED. MIRRORS is defined when the surroundings are there and can be seen in the surface.
+// Kinds: GROUND, PAINTED, THING, PAINT. MIRRORS is defined when the surroundings are there and can be seen in the surface, HOLES when it has the alpha test.
 #ifdef VULKAN
 layout(constant_id = 0) const int GLARE = 0;			// the colour of the vertices is a shine on the texture
 layout(constant_id = 1) const int HAS_BUMPS = 0;		// the normal is wanted, for bumps or for the shine
@@ -11,17 +11,28 @@ layout(constant_id = 5) const float ROUGHNESS = 1.0;	// MaterialValues in materi
 layout(constant_id = 6) const float REFLECTANCE = 0.0;
 layout(constant_id = 7) const float EDGE = 0.0;
 layout(constant_id = 8) const float MIRROR = 0.0;
+layout(constant_id = 9) const int DOUBLED = 0;			// the light may be twice as bright as white
+layout(constant_id = 10) const int alphaFunction = 8;	// D3DCMPFUNC
+layout(constant_id = 11) const float alphaReference = 0.0;
 #define FROM(number) layout(location = number) in
 #define TEXTURE(number) layout(set = 2, binding = number) uniform
 #define BLOCK(number) layout(std140, set = 3, binding = number) uniform
 layout(location = 0) out vec4 color;
+BLOCK(0) Constants
+{
+	vec4 port;
+	vec4 pc[8];		// of the shader of the game: 2 is the light of the sun where this thing is
+};
 #else
 #define FROM(number) in
 #define TEXTURE(number) uniform
 #define BLOCK(number) layout(std140) uniform
 out vec4 color;
+uniform vec4 pc[8];
+uniform int alphaFunction;
+uniform float alphaReference;
 #endif
-const float BUMPS_END = 60.0, MOST_SHINE = 8.0, MIRROR_BLUR = 5.0;
+const float BUMPS_END = 60.0, MOST_SHINE = 8.0, MIRROR_BLUR = 5.0, PAINT_BLUR = 4.0, PAINT_COAT = 0.05;
 
 FROM(0) vec4 d0;
 FROM(2) vec4 c0t;
@@ -30,6 +41,17 @@ TEXTURE(0) sampler2D s0;
 FROM(3) vec4 c1t;
 TEXTURE(1) sampler2D s1;
 TEXTURE(5) sampler2D sunMap;
+#endif
+#if defined(THING) || defined(PAINT)
+FROM(3) vec4 c1t;
+TEXTURE(1) samplerCube s1;
+#endif
+#ifdef PAINT
+FROM(1) vec4 d1;
+FROM(4) vec4 c2t;
+FROM(5) vec4 c3t;
+TEXTURE(2) sampler2D s2;
+TEXTURE(3) samplerCube s3;
 #endif
 #ifdef VULKAN
 TEXTURE(4) sampler2DShadow shadowMaps;		// all maps in one picture
@@ -104,6 +126,12 @@ float GetSky(vec3 place)
 		sum += ReadMap(5, middle + (vec2(float(i % 4), float(i / 4)) - 1.5) * under.x, p.z + height * under.y);
 	}
 	return 1.0 - under.z * (1.0 - sum / 16.0) * clamp((0.99 - edge) * 10.0, 0.0, 1.0);
+}
+// Past what moves. The largest map of the track has loose things too, where those of moving things end
+float GetMovingSun(vec3 place)
+{
+	float moving = GetSun(place, 3, 2, -1.0);
+	return moving < 0.0 ? GetSun(place, 2, 1, 1.0) : moving;
 }
 vec3 GetSunDirection() { return -normalize(vec3(toLight[0][0].z, toLight[0][1].z, toLight[0][2].z)); }
 
@@ -198,9 +226,7 @@ void main()
 	vec4 painted = texture(s0, c0t.xy), lit = painted * texture(s1, at);
 	if (GLARE != 0)
 		lit.xyz = clamp(d0.xyz * lit.w + lit.xyz, 0.0, 1.0);
-	float still = GetSun(here.m_place, 0, 3, painted.w), moving = GetSun(here.m_place, 3, 2, -1.0);
-	if (moving < 0.0)		// the largest map of the track has loose things too, where those of moving things end
-		moving = GetSun(here.m_place, 2, 1, 1.0);
+	float still = GetSun(here.m_place, 0, 3, painted.w), moving = GetMovingSun(here.m_place);
 	float sunlit = mix(min(still, moving), painted.w, here.m_far);
 	vec3 strength = textureLod(sunMap, c0t.xy, 0.0).xyz;
 	lit.xyz *= (GetSky(here.m_place) * bumps.m_sky + strength * bumps.m_sun * sunlit) / (1.0 + strength * painted.w);
@@ -226,5 +252,70 @@ void main()
 	if (SHINES != 0)
 		lit.xyz = AddShine(lit.xyz, bumps.m_rough, bumps.m_view, sunlit);
 	color = Finish(lit);
+}
+#endif
+
+#if defined(THING) || defined(PAINT)
+// Lit when they are drawn: the game says how much of the sun there is where the thing stands, and 0.2 of it are always there. Now each pixel has its own
+float GetSunOnThing(Pixel here)
+{
+	float painted = clamp((pc[2].y / max(light.y, 0.001) - 0.2) / 0.8, 0.0, 1.0);
+	return mix(min(GetSun(here.m_place, 0, 3, painted), GetMovingSun(here.m_place)), painted, here.m_far);
+}
+// Vulkan always mixes the pixels at the edges of a cube with those of the next side, Direct3D 9 never. So nothing is read closer to an edge than half a pixel
+vec3 StayOnSide(samplerCube picture, vec3 at)
+{
+#ifdef VULKAN
+	vec3 sizes = abs(at);
+	float largest = max(max(sizes.x, sizes.y), sizes.z), limit = largest * (1.0 - 1.0 / float(textureSize(picture, 0).x));
+	return mix(clamp(at, -limit, limit), at, greaterThanEqual(sizes, vec3(largest)));
+#else
+	return at;
+#endif
+}
+#endif
+
+#ifdef THING
+// Loose things, drivers and parts of the cars. Texture 1 says in its alpha how much of the sun a normal gets
+void main()
+{
+	vec4 seen = texture(s0, c0t.xy);
+	float facing = texture(s1, StayOnSide(s1, c1t.xyz)).w;
+#ifdef HOLES
+	// The test compares the 8 bits that the picture gets
+	float a = floor(clamp(seen.w, 0.0, 1.0) * 255.0 + 0.5);
+	if (alphaFunction != 8 && !(alphaFunction == 5 ? a > alphaReference : alphaFunction == 7 ? a >= alphaReference : alphaFunction == 2 ? a < alphaReference
+		: alphaFunction == 4 ? a <= alphaReference : alphaFunction == 3 ? a == alphaReference : alphaFunction == 6 ? a != alphaReference : false))
+		discard;
+#endif
+	Pixel here = GetPixel();
+	float sunlit = GetSunOnThing(here);
+	vec3 sun = light.xyz * (0.2 + 0.8 * sunlit);
+	vec4 lit = vec4(DOUBLED != 0 ? clamp(((facing * sun + d0.xyz) * 0.5 * seen.xyz) * 2.0, 0.0, 1.0) : clamp(facing * sun + d0.xyz, 0.0, 1.0) * seen.xyz, seen.w);
+	if (SHINES != 0)
+		lit.xyz = AddShine(lit.xyz, normalize(c1t.xyz), normalize(camera[3].xyz - here.m_place), sunlit);
+	color = Finish(lit);
+}
+#endif
+
+#ifdef PAINT
+// Texture 1 is what the car mirrors, with the shine of the sun in its alpha. Dull paint shows it blurred and has a wide shine, polished one the opposite.
+// Half of the angle to what is mirrored is that of the normal
+vec4 GetPaint(float polished, vec3 at)
+{
+	vec4 seen = texture(s1, StayOnSide(s1, at), (1.0 - polished) * PAINT_BLUR);
+	float rough = mix(0.5, 0.15, polished), a2 = rough * rough * rough * rough;
+	float straight = 0.5 + 0.5 * dot(normalize(at), GetSunDirection()), spread = straight * (a2 - 1.0) + 1.0;
+	return vec4(seen.xyz, seen.w * 0.7 + min(PAINT_COAT * a2 / (spread * spread * (rough * 2.0 + 1.0)), MOST_SHINE));
+}
+// The paint of the cars: texture 0 new, 2 damaged, with the alpha of the second colour between them. Their alpha is how polished they are, 3 is as 1 for a thing
+void main()
+{
+	vec4 fresh = texture(s0, c0t.xy), damaged = texture(s2, c2t.xy), seen = d1.w * (damaged - fresh) + fresh;
+	vec4 mirrored = SHINES != 0 ? GetPaint(clamp(fresh.w, 0.0, 1.0), c1t.xyz) : texture(s1, StayOnSide(s1, c1t.xyz));
+	float facing = texture(s3, StayOnSide(s3, c3t.xyz)).w;
+	vec3 sun = light.xyz * (0.2 + 0.8 * GetSunOnThing(GetPixel()));
+	vec3 lit = clamp((seen.xyz * ((facing * sun + d0.xyz) * 0.5) + sun * (seen.w * mirrored.w) * 0.5) * 2.0, 0.0, 1.0);
+	color = Finish(vec4(clamp(seen.w * d0.w, 0.0, 1.0) * (mirrored.xyz - lit) + lit, seen.w));
 }
 #endif

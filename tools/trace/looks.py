@@ -35,7 +35,7 @@ SCENES = {
 }
 LOOKS = ('original', 'gl', 'vulkan')
 NOT_LOOKS = ('limit', 'vsync', 'renderer', 'smooth')
-# Leaves behind each other are drawn in the order of their places in memory, which are others at every start without this
+# With the same places in memory at every start fewer pictures differ by chance: a bush in stunt240 has two versions, why is not known
 FIXED = ['setarch', '-R'] if shutil.which('setarch') else []
 SPLIT = '''GameFlow.SetNumSplitScreenPlayers(2)
 GameFlow.SetGameMode("SPLITSCREEN")'''

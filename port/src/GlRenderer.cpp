@@ -1627,7 +1627,9 @@ struct GlDevice : Counted<IDirect3DDevice9>
 			gl.Uniform1i(gl.GetUniformLocation(made, "surroundings"), SURROUNDINGS_UNIT);
 			gl.Uniform1i(gl.GetUniformLocation(made, "shadowMaps"), SHADOW_UNIT);
 			gl.Uniform1i(gl.GetUniformLocation(made, "sunMap"), SUN_UNIT);
-			gl.UniformBlockBinding(made, gl.GetUniformBlockIndex(made, "Shadows"), SHADOW_BLOCK);
+			GLuint block = gl.GetUniformBlockIndex(made, "Shadows");
+			if (block != GL_INVALID_INDEX)		// a surface without light in its shader has none
+				gl.UniformBlockBinding(made, block, SHADOW_BLOCK);
 		}
 		return program;
 	}

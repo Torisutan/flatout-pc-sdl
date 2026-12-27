@@ -55,7 +55,7 @@ The game draws with Direct3D 9 and with effect files of D3DX (`data/shader/*.sha
 | `ShaderCode` | the assembly of the shaders (`vs.1.1`, `ps.1.1`) as a list of instructions |
 | `Pictures` | picture formats, with reading and writing of DXT |
 | `GlRenderer.cpp`, `GlShader` | OpenGL 3.3, or 3.1 with samplers. Only these files know OpenGL |
-| `surfaces.glsl`, `Surfaces.cpp` | The shaders of the options for the picture, one source for OpenGL and Vulkan. They take the place of the translated ones, so far for the ground, walls and trunks; the others still get their effects added by `GlShader` and `SpirvShader`. After a change run `tools/shaders.sh` |
+| `surfaces.glsl`, `Surfaces.cpp` | The shaders of the options for the picture, one source for OpenGL and Vulkan. They take the place of the translated ones for the ground, walls, trunks, loose things and cars. Only soft smoke and the holes in shadow maps are still added to the translated ones, by `GlShader` and `SpirvShader`. After a change run `tools/shaders.sh` |
 | `GpuRenderer.cpp`, `SpirvShader` | Vulkan with the GPU interface of SDL. Only when chosen, and OpenGL takes over when there is no Vulkan. `FLATOUT_GPU_DEBUG=1` turns on the checks of SDL |
 | `NullRenderer.cpp` | draws nothing, for comparing the simulation |
 
