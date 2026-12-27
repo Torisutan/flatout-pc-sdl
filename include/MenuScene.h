@@ -32,6 +32,7 @@ public:
 	void Load(GUI *gui, LoadingScreen *loadingScreen);	// 0x00465320
 	void Unload();					// 0x00465910
 	void Update(float frameTime);	// 0x00465a50
+	void PlaceCamera(float time);	// port: the end of Update, time is m_unk18 of the GUI
 	void Draw();					// 0x00466430
 	void LoadCar(int car, int skin);	// 0x00466620
 	void StartFadeOff();

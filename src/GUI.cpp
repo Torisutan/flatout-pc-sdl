@@ -24,6 +24,7 @@
 #include "Texture.h"
 #include "VideoPlayer.h"
 #include "Window.h"
+#include "options.h"	// port
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -549,7 +550,16 @@ int GUI::MenuLoop()
 			{
 				device->SetState(2, 1);
 				device->SetState(3, 4);
-				m_menuScene->Draw();
+				if (m_menuScene->m_loaded && s_restTime && GetPortOption(OPTION_SMOOTH) != 0.0f)
+				{
+					// port: time goes in steps of 10 ms, the picture shows the camera where it is now
+					Matrix exact = m_menuScene->m_camera->m_matrix;
+					m_menuScene->PlaceCamera(m_unk18 + s_restTime * 0.001f);
+					m_menuScene->Draw();
+					m_menuScene->m_camera->m_matrix = exact;
+				}
+				else
+					m_menuScene->Draw();
 			}
 			else
 				device->Clear(0, 1.0f, CLEAR_COLOR | CLEAR_DEPTH);

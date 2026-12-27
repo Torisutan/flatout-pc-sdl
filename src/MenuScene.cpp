@@ -362,7 +362,11 @@ void MenuScene::Update(float frameTime)
 		else
 			m_fade = (m_fadeTarget - m_fadeStart) * part + m_fadeStart;
 	}
+	PlaceCamera(m_gui->m_unk18);
+}
 
+void MenuScene::PlaceCamera(float time)
+{
 	Vector3 &right = *(Vector3 *)m_camera->m_matrix.m[0];
 	Vector3 &up = *(Vector3 *)m_camera->m_matrix.m[1];
 	Vector3 &front = *(Vector3 *)m_camera->m_matrix.m[2];
@@ -373,7 +377,7 @@ void MenuScene::Update(float frameTime)
 	Vector3 above(side, height, side);
 	if (m_coordinateMode == 0)
 	{
-		position = m_spline.GetPoint((cosf(m_gui->m_unk18 * 0.31415927f - 1.5707964f) + 1.0f) * 0.5f);
+		position = m_spline.GetPoint((cosf(time * 0.31415927f - 1.5707964f) + 1.0f) * 0.5f);
 		TransformPoint(*(Vector3 *)m_camera->m_matrix.m[3], position, m_targetMatrix);
 		TransformPoint(target, m_cameraTargetOffset, m_targetMatrix);
 	}
