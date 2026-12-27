@@ -64,14 +64,92 @@ void SectorTree::Load(const char *name)
 	free(groups);
 }
 
+#ifdef __PSP__	// port: a lookup needs few of the nodes, and the next one mostly the same
+class NodePages
+{
+public:
+	const PackedCellNode *Get(const VisibilitySet *set, unsigned int index)
+	{
+		if (m_place != set->m_nodesPlace)
+			Forget(set->m_nodesPlace);
+		unsigned int number = index / NODES, oldest = 0;
+		if ((index + 1) * sizeof(PackedCellNode) > set->m_nodesSize)
+			return NULL;
+		m_time++;
+		for (unsigned int i = 0; i < COUNT; i++)
+		{
+			if (m_pages[i].m_number == (int)number)
+			{
+				m_pages[i].m_time = m_time;
+				return &m_pages[i].m_nodes[index % NODES];
+			}
+			if (m_pages[i].m_time < m_pages[oldest].m_time)
+				oldest = i;
+		}
+		Page &page = m_pages[oldest];
+		unsigned int start = number * sizeof(page.m_nodes), size = set->m_nodesSize - start;
+		if (size > sizeof(page.m_nodes))
+			size = sizeof(page.m_nodes);
+		bool isRead = GetDataFile().Read(set->m_nodesPlace + start, page.m_nodes, size);
+		page.m_number = isRead ? (int)number : -1;
+		page.m_time = isRead ? m_time : 0;
+		return isRead ? &page.m_nodes[index % NODES] : NULL;
+	}
+	void Forget(unsigned int place)
+	{
+		m_place = place;
+		for (int i = 0; i < COUNT; i++)
+		{
+			m_pages[i].m_number = -1;
+			m_pages[i].m_time = 0;
+		}
+	}
+
+private:
+	enum { NODES = 32, COUNT = 64 };
+	struct Page
+	{
+		int m_number;
+		unsigned int m_time;
+		PackedCellNode m_nodes[NODES];
+	};
+	Page m_pages[COUNT];
+	unsigned int m_place, m_time;
+};
+static NodePages s_nodePages;
+void ForgetNodes() { s_nodePages.Forget(TempFile::NOWHERE); }
+#endif
+
 // FUNCTION: FLATOUT 0x004d1790
 // name: inferred - goes down the tree to the cell of a point
 int FindCell(const VisibilitySet *set, const Vector3 &point)
 {
-	if (!set->m_nodes || point.x < set->m_min.x || point.x > set->m_max.x || point.y < set->m_min.y || point.y > set->m_max.y
+#ifdef __PSP__	// port
+	bool hasNodes = set->m_nodes || set->m_nodesSize;
+#else
+	bool hasNodes = set->m_nodes != NULL;
+#endif
+	if (!hasNodes || point.x < set->m_min.x || point.x > set->m_max.x || point.y < set->m_min.y || point.y > set->m_max.y
 		|| point.z < set->m_min.z || point.z > set->m_max.z)
 		return NO_CELL;
 	unsigned int cell;
+#ifdef __PSP__	// port
+	if (!set->m_nodes)
+	{
+		const PackedCellNode *node = s_nodePages.Get(set, 0);
+		while (node && !(node->m_cell & CELL_LEAF))
+		{
+			float x = node->m_normal[0] * (1.0f / 32767.0f);
+			float y = node->m_normal[1] * (1.0f / 32767.0f);
+			float z = node->m_normal[2] * (1.0f / 32767.0f);
+			if (x * point.x + y * point.y + z * point.z + node->m_distance <= 0.0f)
+				node = s_nodePages.Get(set, node->m_children[0] - 1);
+			else
+				node = s_nodePages.Get(set, node->m_children[1] - 1);
+		}
+		return node ? node->m_cell & NO_CELL : NO_CELL;
+	}
+#endif
 	if (set->m_flags & 1)
 	{
 		const PackedCellNode *nodes = (const PackedCellNode *)set->m_nodes;

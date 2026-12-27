@@ -20,58 +20,14 @@ PointerList<CarState *> ControlTrack::s_buffers(8);
 int MotionTrack::s_firstBuffer;
 int MotionTrack::s_maxFrames;
 int MotionTrack::s_usedBuffers;
-PointerList<MotionFrame *> MotionTrack::s_buffers(8);
-
-// FUNCTION: FLATOUT 0x00433b00
-// name: inferred - ten frames per second for every buffer, adds the buffers that are missing
-void AllocateReplayBuffers(int numControlBuffers, int controlSeconds, int numMotionBuffers, int motionSeconds)
-{
-	int i;
-	int controlFrames = controlSeconds * 10;
-	ControlTrack::s_maxFrames = controlFrames;
-	ControlTrack::s_usedBuffers = 0;
-	int motionFrames = motionSeconds * 10;
-	MotionTrack::s_maxFrames = motionFrames;
-	MotionTrack::s_usedBuffers = 0;
-	for (i = ControlTrack::s_buffers.GetCount(); i < numControlBuffers; i++)
 #ifdef __PSP__
-		ControlTrack::s_buffers.Add(new ControlFrames(controlFrames));	// port
+PointerList<MotionFrames *> MotionTrack::s_buffers(8);
 #else
-		ControlTrack::s_buffers.Add((CarState *)malloc(controlFrames * sizeof(CarState)));
+PointerList<MotionFrame *> MotionTrack::s_buffers(8);
 #endif
-	for (i = MotionTrack::s_buffers.GetCount(); i < numMotionBuffers; i++)
-		MotionTrack::s_buffers.Add((MotionFrame *)malloc(motionFrames * sizeof(MotionFrame)));
-}
 
-// FUNCTION: FLATOUT 0x00433c90
-// name: inferred - releases all buffers and empties both lists
-void FreeReplayBuffers()
-{
 #ifdef __PSP__	// port
-	for (int i = ControlTrack::s_firstBuffer; i < ControlTrack::s_buffers.GetCount(); i++)
-		delete ControlTrack::s_buffers[i];
-	ControlTrack::s_buffers.Clear();
-#else
-	FreeBuffers(ControlTrack::s_buffers, ControlTrack::s_firstBuffer);
-#endif
-	FreeBuffers(MotionTrack::s_buffers, MotionTrack::s_firstBuffer);
-}
-
-// FUNCTION: FLATOUT 0x00433d20
-// name: inferred - takes the next free buffer when the track has none
-void ControlTrack::Allocate()
-{
-	if (!m_frames && s_usedBuffers < s_buffers.GetCount())
-	{
-		m_frames = s_buffers[s_usedBuffers++];
-		m_current = m_frames;
-		m_maxFrames = s_maxFrames;
-		m_numFrames = 0;
-	}
-}
-
-#ifdef __PSP__	// port: the frames are in a file
-ControlFrames::ControlFrames(int numFrames)
+template <class T, int BLOCK> FrameFile<T, BLOCK>::FrameFile(int numFrames)
 {
 	m_numBlocks = (numFrames + BLOCK - 1) / BLOCK;
 	m_places = new unsigned int[m_numBlocks];
@@ -80,14 +36,14 @@ ControlFrames::ControlFrames(int numFrames)
 	m_loaded[0] = m_loaded[1] = -1;
 	m_isChanged[0] = m_isChanged[1] = false;
 }
-ControlFrames::~ControlFrames()
+template <class T, int BLOCK> FrameFile<T, BLOCK>::~FrameFile()
 {
 	for (int i = 0; i < m_numBlocks; i++)
 		if (m_places[i] != TempFile::NOWHERE)
 			GetDataFile().Remove(m_places[i], sizeof(m_blocks[0]));
 	delete[] m_places;
 }
-CarState *ControlFrames::Get(int index)
+template <class T, int BLOCK> T *FrameFile<T, BLOCK>::Get(int index)
 {
 	int number = index / BLOCK, slot = number & 1;
 	if (m_loaded[slot] != number)
@@ -111,7 +67,64 @@ CarState *ControlFrames::Get(int index)
 	}
 	return &m_blocks[slot][index % BLOCK];
 }
+#endif
 
+// FUNCTION: FLATOUT 0x00433b00
+// name: inferred - ten frames per second for every buffer, adds the buffers that are missing
+void AllocateReplayBuffers(int numControlBuffers, int controlSeconds, int numMotionBuffers, int motionSeconds)
+{
+	int i;
+	int controlFrames = controlSeconds * 10;
+	ControlTrack::s_maxFrames = controlFrames;
+	ControlTrack::s_usedBuffers = 0;
+	int motionFrames = motionSeconds * 10;
+	MotionTrack::s_maxFrames = motionFrames;
+	MotionTrack::s_usedBuffers = 0;
+	for (i = ControlTrack::s_buffers.GetCount(); i < numControlBuffers; i++)
+#ifdef __PSP__
+		ControlTrack::s_buffers.Add(new ControlFrames(controlFrames));	// port
+#else
+		ControlTrack::s_buffers.Add((CarState *)malloc(controlFrames * sizeof(CarState)));
+#endif
+	for (i = MotionTrack::s_buffers.GetCount(); i < numMotionBuffers; i++)
+#ifdef __PSP__
+		MotionTrack::s_buffers.Add(new MotionFrames(motionFrames));	// port
+#else
+		MotionTrack::s_buffers.Add((MotionFrame *)malloc(motionFrames * sizeof(MotionFrame)));
+#endif
+}
+
+// FUNCTION: FLATOUT 0x00433c90
+// name: inferred - releases all buffers and empties both lists
+void FreeReplayBuffers()
+{
+#ifdef __PSP__	// port
+	for (int i = ControlTrack::s_firstBuffer; i < ControlTrack::s_buffers.GetCount(); i++)
+		delete ControlTrack::s_buffers[i];
+	ControlTrack::s_buffers.Clear();
+	for (int i = MotionTrack::s_firstBuffer; i < MotionTrack::s_buffers.GetCount(); i++)
+		delete MotionTrack::s_buffers[i];
+	MotionTrack::s_buffers.Clear();
+#else
+	FreeBuffers(ControlTrack::s_buffers, ControlTrack::s_firstBuffer);
+	FreeBuffers(MotionTrack::s_buffers, MotionTrack::s_firstBuffer);
+#endif
+}
+
+// FUNCTION: FLATOUT 0x00433d20
+// name: inferred - takes the next free buffer when the track has none
+void ControlTrack::Allocate()
+{
+	if (!m_frames && s_usedBuffers < s_buffers.GetCount())
+	{
+		m_frames = s_buffers[s_usedBuffers++];
+		m_current = m_frames;
+		m_maxFrames = s_maxFrames;
+		m_numFrames = 0;
+	}
+}
+
+#ifdef __PSP__	// port: the frames are in a file
 // As the original below, with the number of a frame instead of its address
 void ControlTrack::Update(Car *car, int time)
 {
@@ -285,11 +298,26 @@ void MotionTrack::Update(Ragdoll *ragdoll, int time)
 		if (!ragdoll->m_isSimulated || m_numFrames >= m_maxFrames)
 			return;
 		int lastTime = time - 100;
+#ifdef __PSP__	// port: with the number of a frame, see ControlTrack::Update
+		if (!m_frames)
+			return;
+		if (m_numFrames)
+			lastTime = m_lastTime;
+#else
 		MotionFrame *frame = m_current;
 		if (frame != m_frames)
 			lastTime = frame[-1].m_time;
+#endif
 		if (time - lastTime < 100)
 			return;
+#ifdef __PSP__
+		MotionFrame *frame = m_frames->Get(m_numFrames);
+		if (!frame)
+		{
+			m_maxFrames = m_numFrames;
+			return;
+		}
+#endif
 		int numBodies = ragdoll->m_numBodies;
 		RigidBody *body = ragdoll->m_bodies;
 		for (int i = 0; i < numBodies; i++, body++)
@@ -310,14 +338,36 @@ void MotionTrack::Update(Ragdoll *ragdoll, int time)
 			SET_BITS(frame->m_angularSpeeds[i], 14, 12, LIMIT_TO_BITS(RANGE_TO_UNIT(body->m_unk120.y, -20.0f, 20.0f) * 4095.0f, 4095.0f))
 			SET_BITS(frame->m_angularSpeeds[i], 26, 14, LIMIT_TO_BITS(RANGE_TO_UNIT(body->m_unk120.z, -20.0f, 20.0f) * 16383.0f, 16383.0f))
 		}
+#ifdef __PSP__
+		frame->m_time = time;
+		m_frames->SetChanged(m_numFrames);
+		m_lastTime = time;
+		m_lastIndex = m_numFrames;
+#else
 		m_current->m_time = time;
 		m_last = m_current;
 		m_current++;
+#endif
 		m_time = time;
 		m_numFrames++;
 	}
 	else
 	{
+#ifdef __PSP__
+		if (!m_frames)
+			return;
+		if (m_index < 0)
+			m_index = 0;
+		MotionFrame *next = NULL;
+		while (m_index + 1 <= m_lastIndex && (next = m_frames->Get(m_index + 1)) && next->m_time <= time)
+		{
+			m_index++;
+			next = NULL;
+		}
+		MotionFrame *frame = m_frames->Get(m_index);
+		if (!frame)
+			return;
+#else
 		if (!m_current)
 		{
 			m_current = m_frames;
@@ -333,6 +383,7 @@ void MotionTrack::Update(Ragdoll *ragdoll, int time)
 		if (next > m_last)
 			next = NULL;
 		MotionFrame *frame = m_current;
+#endif
 		if (frame->m_time == time)
 		{
 			int numBodies = ragdoll->m_numBodies;
@@ -376,7 +427,12 @@ void MotionTrack::Update(Ragdoll *ragdoll, int time)
 				body->m_unk120 = angularSpeed;
 			}
 		}
+#ifdef __PSP__
+		else if (!next)
+			m_index = -1;
+#else
 		else if (!next)
 			m_current = NULL;
+#endif
 	}
 }

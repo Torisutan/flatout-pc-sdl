@@ -8,6 +8,7 @@
 #include "shadows.h"	// port
 #ifdef __PSP__
 #include "tempfile.h"
+void ForgetNodes();		// see SectorTree.cpp
 #endif
 
 VisibleSector **g_visibleSectors;
@@ -38,6 +39,9 @@ ActiveNodes::~ActiveNodes()
 #ifdef __PSP__	// port
 	if (m_visibility && !m_visibility->m_bits)
 		GetDataFile().Remove(m_visibility->m_bitsPlace, m_visibility->m_bitsSize);
+	if (m_visibility && !m_visibility->m_nodes && m_visibility->m_nodesSize)
+		GetDataFile().Remove(m_visibility->m_nodesPlace, m_visibility->m_nodesSize);
+	ForgetNodes();
 #endif
 	free(m_visibility);
 	free(m_visibleSectors);
@@ -65,17 +69,31 @@ void ActiveNodes::LoadVisibility(const char *name)
 		data += sizeof(VisibilitySet);
 		file.Read(data, size);
 		file.Close();
-#ifdef __PSP__	// port: most of it are the bits at the end, and one row of them is needed at a time
-		const unsigned int bitsStart = ((const unsigned int *)data)[5];
-		unsigned int place = TempFile::NOWHERE;
+#ifdef __PSP__	// port: the bits at the end and the nodes at the start go into a file. One row of the bits and few of the nodes are needed at a time
+		unsigned int *places = (unsigned int *)data;
+		const unsigned int bitsStart = places[5], nodesStart = places[2], nodesEnd = places[0];
+		unsigned int place = TempFile::NOWHERE, nodesPlace = TempFile::NOWHERE, end = size;
 		bool isLast = bitsStart < (unsigned int)size;
 		for (int i = 0; i < 5; i++)
-			isLast = isLast && ((const unsigned int *)data)[i] < bitsStart;
+			isLast = isLast && places[i] < bitsStart;
 		if (isLast)
 			place = GetDataFile().Write(data + bitsStart, size - bitsStart);
 		if (place != TempFile::NOWHERE)
+			end = bitsStart;
+		const unsigned int flags = places[6 + (offsetof(VisibilitySet, m_flags) - offsetof(VisibilitySet, m_unk18)) / sizeof(int)];
+		if (place != TempFile::NOWHERE && (flags & 1) && nodesStart < nodesEnd && nodesEnd <= places[1])
+			nodesPlace = GetDataFile().Write(data + nodesStart, nodesEnd - nodesStart);
+		if (nodesPlace != TempFile::NOWHERE)
 		{
-			set = (VisibilitySet *)realloc(set, sizeof(VisibilitySet) + bitsStart);
+			// The rows and columns behind them move to their place
+			memmove(data + nodesStart, data + nodesEnd, end - nodesEnd);
+			places[0] -= nodesEnd - nodesStart;
+			places[1] -= nodesEnd - nodesStart;
+			end -= nodesEnd - nodesStart;
+		}
+		if (end < (unsigned int)size)
+		{
+			set = (VisibilitySet *)realloc(set, sizeof(VisibilitySet) + end);
 			m_visibility = set;
 			data = (char *)(set + 1);
 		}
@@ -93,6 +111,13 @@ void ActiveNodes::LoadVisibility(const char *name)
 			set->m_bits = NULL;
 			set->m_bitsPlace = place;
 			set->m_bitsSize = size - bitsStart;
+		}
+		set->m_nodesPlace = nodesPlace;
+		set->m_nodesSize = 0;
+		if (nodesPlace != TempFile::NOWHERE)
+		{
+			set->m_nodes = NULL;
+			set->m_nodesSize = nodesEnd - nodesStart;
 		}
 #endif
 		memcpy(set->m_unk18, offsets + 6, sizeof(VisibilitySet) - offsetof(VisibilitySet, m_unk18));

@@ -32,7 +32,7 @@ extern "C"
 PSP_MODULE_INFO("FlatOut", 0, 0, 2);
 PSP_MAIN_THREAD_ATTR(PSP_THREAD_ATTR_USER | PSP_THREAD_ATTR_VFPU);
 PSP_MAIN_THREAD_STACK_SIZE_KB(512);
-PSP_HEAP_SIZE_KB(-768);		// all but what other threads and the system need. The stack of this one is taken already
+PSP_HEAP_SIZE_KB(-512);		// all but what other threads and the system need. The stack of this one is taken already
 
 // There is no environment, so its variables are lines such as NAME=value in flatout.env next to the program
 __attribute__((constructor(101))) static void ReadEnvironment()

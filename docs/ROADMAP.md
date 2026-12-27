@@ -231,7 +231,8 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
   - [x] Sounds and the table of what can be seen from where are in a second file (`data.tmp`), 0.6 MB of sounds stay in memory. 19.9 MB in a race, 13.8 in a derby
   - [x] Equal cars share the points of their dents and their indices, lists get memory when they are used, sounds are packed without copies. 18.8 MB in a race, 12.9 in a derby
   - [x] More of the track is packed, and the recording for the replay is in a file. All 14 recorded tracks run with the memory of a PSP-1000 in the emulator, without a failed allocation (18.2 MB of 18.7 at most)
-  - [ ] The same for the tracks without a recording, and for several races in a row
+  - [x] The same for the tracks without a recording: 600 steps on all but track 21, which stops on Linux too, and 1700 on the four that need most. The tree of the visible sectors and the whole recording for the replay are in a file
+  - [ ] Several races in a row, and the replay itself, with the memory of a PSP-1000
   - [ ] The second processor (Media Engine) for the sound mixer first, then perhaps for the preparation of a picture, with https://github.com/mcidclan/psp-media-engine-custom-core (MIT, its author has to be
         named). It has its own cache and can't call the system. Without it, everything has to go on working on the main one
   - [ ] Fewer triangles: with a quarter of the draw distance (the standard there now) a picture of a race has about 110000 in 520 draws instead of 210000 in 1560, still too many by about five times
