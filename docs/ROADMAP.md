@@ -186,5 +186,7 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
   - [x] What could make the simulation different: 15 of 15 recordings equal with clang and libc++ on Linux, sorting as in the original instead of that of the system
   - [x] The math functions of macOS give the same results as those of Linux, Wine and the Raspberry Pi: 21 million values, rounded as the game does it (`tools/trace/math.cpp`)
   - [ ] The 15 recordings on a Mac, then a window, sound and a gamepad. Needs a Mac with the files of the game
-  - [ ] A package. Without a paid signature of Apple, macOS warns when it is opened
+  - [x] A package (`tools/package-macos.sh`), built by GitHub for every commit: `FlatOut SDL.app` for the chips of Apple and of Intel, from macOS 11 on, with SDL3 inside. Checked on GitHub's Mac: it starts
+        on both kinds of chips (Intel through Rosetta), says when the game is missing, looks for it next to itself and needs nothing but the libraries of the system. Without a paid signature of Apple,
+        macOS warns when it is opened. Not seen: its window
 - **Other systems**: more ARM machines, then consoles such as Wii and PSP, which need other renderers and, for the Wii, the other byte order

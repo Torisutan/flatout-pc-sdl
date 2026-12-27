@@ -29,7 +29,7 @@ You need your own copy of the game. There are no game files in this repo.
 - [x] Splitscreen, which the original has in its files but never finished
 - [x] 64-bit Linux, also on ARM
 - [x] 64-bit Windows
-- [ ] macOS: builds and starts, a race on a Mac was not tried yet
+- [ ] macOS: builds, starts and has a package, a race on a Mac was not tried yet
 - [x] Multiplayer in the local network
 - [x] A package for Linux
 
@@ -45,7 +45,7 @@ ninja -C build
 build/flatout --data FOLDER_OF_THE_GAME
 ```
 
-Without `--data` it looks for the game itself. `tools/package.sh` and `tools/package-windows.sh` make the packages of the releases, GitHub runs it for every commit. `-DSTRICT=ON` shows all warnings, see
+Without `--data` it looks for the game itself. `tools/package.sh`, `tools/package-windows.sh` and `tools/package-macos.sh` make the packages of the releases, GitHub runs it for every commit. `-DSTRICT=ON` shows all warnings, see
 [docs/COMPILER_WARNINGS.md](docs/COMPILER_WARNINGS.md).
 
 On macOS: `brew install cmake ninja sdl3`, then the same.
