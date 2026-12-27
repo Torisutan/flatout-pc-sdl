@@ -1593,6 +1593,11 @@ struct GeDevice : NullDevice
 		const bool isShort = m_vertices->m_isShort;
 		const int place = isShort ? GetShortPosition(layout) : (layout.m_coordinate >= 0 ? 8 : 0) + (layout.m_color >= 0 ? 4 : 0) + (layout.m_normal >= 0 ? 12 : 0);
 		LoadPlanes();
+		// Triangles next to each other have the same corners, so what was found last is kept
+		enum { NUM_KNOWN = 64 };
+		UINT known[NUM_KNOWN];
+		unsigned int knownPlanes[NUM_KNOWN];
+		memset(known, 0xFF, sizeof(known));
 		for (UINT i = 0; i < count; i++)
 		{
 			UINT numbers[3] = { i * 3, i * 3 + 1, i * 3 + 2 };
@@ -1614,7 +1619,13 @@ struct GeDevice : NullDevice
 			{
 				if (indices)
 					numbers[k] = indices[numbers[k]];
-				unsigned int behind = FindPlanes(vertices + numbers[k] * size + place, isShort);
+				const UINT number = numbers[k], slot = number % NUM_KNOWN;
+				if (known[slot] != number)
+				{
+					known[slot] = number;
+					knownPlanes[slot] = FindPlanes(vertices + number * size + place, isShort);
+				}
+				const unsigned int behind = knownPlanes[slot];
 				crossed |= behind;
 				outside &= behind;
 			}

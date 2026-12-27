@@ -109,6 +109,25 @@ protected:
 	}
 
 private:
+	// What Advance does for each step and code without its sign: how far the sample moves, and where the row of the next step is
+	struct Move { unsigned short m_change, m_next; };
+	struct Moves
+	{
+		Moves()
+		{
+			for (int index = 0; index < 89; index++)
+				for (int code = 0; code < 8; code++)
+				{
+					int sample = 0, next = index;
+					Advance(code, sample, next);
+					// The largest steps go further than a sample, but no further than an unsigned short
+					int step = s_steps[index], change = (step >> 3) + (code & 4 ? step : 0) + (code & 2 ? step >> 1 : 0) + (code & 1 ? step >> 2 : 0);
+					m_moves[index * 8 + code].m_change = change;
+					m_moves[index * 8 + code].m_next = next * 8;
+				}
+		}
+		Move m_moves[89 * 8];
+	};
 	struct Block { unsigned int m_number = 0xFFFFFFFF; short m_samples[2][BLOCK_SAMPLES]; };
 
 	void Decode(Block &block, unsigned int number)
@@ -120,17 +139,27 @@ private:
 			return;
 		}
 		block.m_number = number;
+		static const Moves s_moves;
+		const Move *moves = s_moves.m_moves;
 		for (int side = 0; side < m_channels; side++)
 		{
 			const unsigned char *head = data + side * 4;
-			int sample = (short)Read16(head), index = std::min<int>(head[2], 88);
-			block.m_samples[side][0] = sample;
-			for (int i = 1; i < BLOCK_SAMPLES; i++)
+			int sample = (short)Read16(head);
+			unsigned int row = std::min<int>(head[2], 88) * 8;
+			short *to = block.m_samples[side], *end = to + BLOCK_SAMPLES;
+			*to++ = sample;
+			// 8 samples in 4 bytes, and only 7 in the last ones
+			for (const unsigned char *from = head + 4 * m_channels; to < end; from += 4 * m_channels)
 			{
-				int nibble = i - 1;
-				int code = data[(1 + nibble / 8) * 4 * m_channels + side * 4 + nibble % 8 / 2] >> (nibble & 1) * 4 & 15;
-				Advance(code, sample, index);
-				block.m_samples[side][i] = sample;
+				unsigned int codes = Read32(from);
+				for (int left = std::min<int>(8, end - to); left > 0; left--, codes >>= 4)
+				{
+					const Move &move = moves[row + (codes & 7)];
+					const int change = move.m_change;
+					row = move.m_next;
+					sample = codes & 8 ? std::max(-32768, sample - change) : std::min(32767, sample + change);
+					*to++ = sample;
+				}
 			}
 		}
 	}

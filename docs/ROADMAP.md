@@ -238,7 +238,8 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
     memory and left no room in one piece. Blocks of up to 256 bytes now are in a place of their own (`port/psp/SmallBlocks.cpp`), and the menu takes 7.0 instead of 9.5 MB, as `psp.bfs` has its pictures
     with 512 x 384 pixels and the skins of the cars without the level that the PSP cannot draw (295 instead of 191 MB on the memory stick)
   - [x] Pictures that fill the screen, such as the backgrounds of the menu, are no longer slanted: the chip only knows textures with powers of two
-  - [ ] The replay with the memory of a PSP-1000
+  - [x] The replay with the memory of a PSP-1000 in the emulator: a whole race and a minute of its replay, all 29924 steps equal to Linux
+  - [x] Sounds are unpacked with a table, and what is known about a corner of a triangle is kept for the next ones: a tenth less time for the processor in the emulator
   - [ ] The second processor (Media Engine) for the sound mixer first, then perhaps for the preparation of a picture, with https://github.com/mcidclan/psp-media-engine-custom-core (MIT, its author has to be
         named). It has its own cache and can't call the system. Without it, everything has to go on working on the main one
   - [ ] Fewer triangles: with a quarter of the draw distance (the standard there now) a picture of a race has about 110000 in 520 draws instead of 210000 in 1560, still too many by about five times

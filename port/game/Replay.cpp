@@ -7,7 +7,7 @@
 //
 // FO_RACES=N drives N whole races from the start to the results and back to the menu instead of the input script: it holds the keys that
 // lead the car along the line of the computer drivers, presses Enter in the menus of the race and writes down their states and the memory in use.
-// FO_SCRIPT runs again for every race.
+// FO_SCRIPT runs again for every race. FO_WATCH=N shows N pictures of each replay instead of leaving it at once.
 //
 // FO_DRIVE=1 is for a game with picture, sound and menus as usual, as network games are: it only drives the car in the race and writes down
 // the states of its menu.
@@ -293,8 +293,15 @@ static void DriveRaces()
 			fprintf(stderr, "replay: step %u, time %d, menu %d, lap %d\n", s_step, g_race->m_unk1E24C, state, g_race->GetLocalPlayer(0)->m_unk448);
 		frames = state == lastState ? frames + 1 : 0;
 		lastState = state;
+		static const int watched = getenv("FO_WATCH") ? atoi(getenv("FO_WATCH")) : 0;
+		static bool hasWatched;
+		hasWatched = (hasWatched || state == INGAMEMENU_REPLAY) && state != INGAMEMENU_COUNTDOWN;
 		if (state == INGAMEMENU_NONE)
 			ChooseDriverKeys(keys);
+		else if (state == INGAMEMENU_REPLAY && frames < watched)
+			keys[0] = 0;
+		else if (state == INGAMEMENU_STUNT_FINISH && watched && !hasWatched && frames >= 6 && frames <= 8)
+			keys[0] = VK_DOWN;		// to the replay
 		else if (frames % 20 > 16)
 			keys[0] = VK_RETURN;
 		else if ((state == INGAMEMENU_AFTER_SAVE || state == INGAMEMENU_REPLAY_QUIT) && frames >= 6 && frames <= 8)
