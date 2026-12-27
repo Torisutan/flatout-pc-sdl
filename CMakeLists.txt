@@ -106,5 +106,11 @@ else()
 	# The package of a system with 64 bits does not name its library for 32 bits, the linker finds it
 	find_path(SDL3_INCLUDE SDL3/SDL.h REQUIRED)
 	target_include_directories(flatout PRIVATE ${SDL3_INCLUDE})
-	target_link_libraries(flatout PRIVATE SDL3)
+	if(APPLE)
+		# Homebrew has its libraries where the linker does not look
+		find_library(SDL3_LIBRARY SDL3 REQUIRED)
+		target_link_libraries(flatout PRIVATE ${SDL3_LIBRARY})
+	else()
+		target_link_libraries(flatout PRIVATE SDL3)
+	endif()
 endif()

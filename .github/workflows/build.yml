@@ -1,7 +1,7 @@
 name: Build
 on:
   push:
-    branches: [main]
+    branches: [main, macos]
     tags: ['v*']
   pull_request:
 permissions:
@@ -60,5 +60,22 @@ jobs:
           ./flatout-sdl.exe --version | tee version.txt
           grep -q "FlatOut SDL" version.txt
           if FO_SCRIPT=none.lua ./flatout-sdl.exe --data nowhere 2> message.txt; then echo "no error without the game"; exit 1; fi
+          cat message.txt
+          grep -q "Cannot open the folder" message.txt
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build on macOS
+        run: |
+          sw_vers; uname -m; clang --version | head -1
+          brew install --quiet sdl3 ninja
+          cmake -G Ninja -S . -B build -DCMAKE_PREFIX_PATH="$(brew --prefix)"
+          ninja -C build -k 0 > build.log 2>&1 || { grep -E "error|Undefined|referenced|ld:" build.log | sort | uniq -c | sort -rn | head -80; exit 1; }
+      - name: The program starts, and says that the game is missing
+        run: |
+          build/flatout --version | tee version.txt
+          grep -q "FlatOut SDL" version.txt
+          if FO_SCRIPT=none.lua build/flatout --data nowhere 2> message.txt; then echo "no error without the game"; exit 1; fi
           cat message.txt
           grep -q "Cannot open the folder" message.txt

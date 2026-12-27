@@ -568,7 +568,11 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 
 	explicit GpuDevice(const D3DPRESENT_PARAMETERS &parameters) : m_parameters(parameters)
 	{
-		fprintf(stderr, "SDL GPU with %s, %s\n", SDL_GetGPUDeviceDriver(s_gpu), SDL_GetStringProperty(SDL_GetGPUDeviceProperties(s_gpu), "SDL.gpu.device.name", "unknown card"));
+		const char *card = "unknown card";
+#if SDL_VERSION_ATLEAST(3, 4, 0)
+		card = SDL_GetStringProperty(SDL_GetGPUDeviceProperties(s_gpu), SDL_PROP_GPU_DEVICE_NAME_STRING, card);
+#endif
+		fprintf(stderr, "SDL GPU with %s, %s\n", SDL_GetGPUDeviceDriver(s_gpu), card);
 		s_opened = true;
 		m_states[D3DRS_ZENABLE] = 1;
 		m_states[D3DRS_ZWRITEENABLE] = 1;
