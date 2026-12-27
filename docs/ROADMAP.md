@@ -77,7 +77,7 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
         which the computer drivers use too. Checked: 15 of 15 recordings equal with it on, off, and on with smooth motion; at most 0.28 ms of work in a step of 40 ms on a fast PC (derby and race);
         ASan and UBSan clean; pictures of a derby with OpenGL and Vulkan. On by default except on ARM with Linux. Not looked at closely: flames, smoke against a car. Not measured on the Raspberry Pi
   - [ ] Splinters in the colour of the car, pieces that land on objects that can be moved
-  - [ ] Wholly dynamic shadows, at the wish of the owner: one system for everything instead of a picture for each car. A choice of its own beside the shadows of the original, first in OpenGL
+  - [x] Wholly dynamic shadows, at the wish of the owner: one system for everything instead of a picture for each car. A choice of its own beside the shadows of the original, first in OpenGL
     - [x] Where the painted shadows are: `lighting/lightmap1_w2.dds` has the light of the ground in its colours and in the alpha how much of the sun gets there. All 45 light maps have it. So the
           painted shadow can be taken out: light * (shade + sun * new) / (shade + sun * alpha). Ground in the sun is 1.2 to 2 times as bright as in the shade, 2.2 to 4.4 in two of the derbies,
           the stunts and the menu (measured at the edges of the shadows, for each colour), so it has to be measured or read for each track
@@ -100,7 +100,8 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
     - [x] Shadows of particles, at the wish of the owner: flying pieces, splinters, stones, glass, dirt, water, and smoke and dust as soft ones that let light through (a pattern of points in the map
           that the averaging takes out again). Not of sparks and flames, which are light themselves, nor of the tumbling splinters of the game that are drawn together with those. Checked: pictures
           of a derby and a race with and without them get darker only; OpenGL 3.3 and 4.6 give the same; 15 of 15 recordings equal, the simulation of a derby and a race the same with it on and off
-    - [ ] The edge where the sharp map of moving things goes over into the coarse one can be seen in the shadow of smoke
+    - [x] Between a sharp and a coarse map there was an edge, seen in the shadow of smoke. Now every pixel changes a little earlier or later. Seen in a race and a derby, OpenGL and Vulkan the same but
+          for single pixels; 15 of 15 recordings equal
     - [x] The ground close under cars and loose things gets less light from the sky, also in the shade, where they seemed to float: a sixth map sees them from below. It goes over softly and ends
           1.2 m above the ground. Seen in a race, a derby and on asphalt; OpenGL and Vulkan the same but for single pixels; 15 of 15 recordings equal, ASan and UBSan clean with both. A car right
           under a bridge also darkens the bridge above it
@@ -115,7 +116,7 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
           the edge of a side. Now OpenGL and Vulkan do so too, and their pictures of a derby are equal but for single pixels
     - [x] On by default, at the wish of the owner for the best picture: 431 instead of 969 pictures a second at 1280x720 on a fast PC (one race each). Not on a Raspberry Pi 4, where OpenGL falls from
           42 to 15 at 640x480 and from 35 to 7 at 1280x720. The row in `flatout-sdl -setup` seen and saved
-    - [ ] Vulkan on the Raspberry Pi 4 could not draw them, as it has pictures of up to 4096x4096 only. The maps are smaller there now, to be measured again
+    - [x] Vulkan on the Raspberry Pi 4 could not draw them, as it has pictures of up to 4096x4096 only. The maps are smaller there now: 14.5 instead of 60 pictures a second at 640x480, 8 at 1280x720
   - [ ] Darker corners and contacts with the ground (ambient occlusion)
   - [ ] Reflections of the surroundings on the cars, instead of a fixed picture
   - [ ] Surfaces with depth (normal maps and parallax), at the wish of the owner. The game has no such maps: either made from its textures when they are loaded, or in a folder of the player with better

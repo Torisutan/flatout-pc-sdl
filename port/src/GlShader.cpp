@@ -158,14 +158,20 @@ std::string WriteScreenVertexShader()
 		+ "	float w = 1.0 / v0.w;\n	oPos = vec4((v0.x * pixel.x * 2.0 - 1.0) * w, (1.0 - v0.y * pixel.y * 2.0) * w, v0.z * w, w);\n	oD0 = v2bgra.zyxw;\n	oT0 = v3;\n	oT1 = v4;\n" + s_vertexEnd;
 }
 
+// From 1/32 to 31/32, another one for each pixel of 4 x 4
+static const char *s_order =
+	"float GetOrder()\n{\n	vec2 p = mod(floor(gl_FragCoord.xy), 4.0), q = floor(p * 0.5);\n	p = mod(p, 2.0);\n"
+	"	return (4.0 * (2.0 * abs(p.x - p.y) + p.y) + 2.0 * abs(q.x - q.y) + q.y + 0.5) / 16.0;\n}\n";
 // Read at 4 x 4 points, because the pattern of SHADOWS_SOFT repeats after 4 and so disappears.
 // The place of a pixel comes from where it is on the screen and how deep, so the vertex shaders stay as they are. y goes down as in Direct3D
 static const char *s_shadowFunctions =
 	"layout(std140) uniform Shadows\n{\n	mat4 camera;\n	mat4 toLight[6];\n	vec4 volume;\n	vec4 viewport;\n	vec4 sunlight;\n	vec4 light;\n	vec4 under;\n};\nuniform sampler2DArrayShadow shadowMaps;\nuniform sampler2D sunMap;\n"
 	"float GetSun(vec3 place, int first, int count, float outside)\n{\n"
+	// Every pixel changes to the next map a little earlier or later, otherwise the edge between a sharp and a coarse one can be seen
+	"	float border = 0.99 - 0.2 * GetOrder();\n"
 	"	for (int i = first; i < first + count; i++)\n	{\n"
 	"		vec3 p = (toLight[i] * vec4(place, 1.0)).xyz;\n"
-	"		if (max(abs(p.x), abs(p.y)) > 0.99 || p.z >= 1.0)\n			continue;\n"
+	"		if (max(abs(p.x), abs(p.y)) > border || p.z >= 1.0)\n			continue;\n"
 	"		vec2 texel = 1.0 / vec2(textureSize(shadowMaps, 0).xy);\n"
 	"		vec2 middle = vec2(0.5 + 0.5 * p.x, 0.5 - 0.5 * p.y) + 0.5 * texel;\n"
 	"		float sum = 0.0;\n"
@@ -198,6 +204,8 @@ std::string WritePixelShader(const ShaderCode &code, unsigned int cubes, bool al
 	std::string text = "in vec4 d0;\nin vec4 d1;\nin vec4 c0t;\nin vec4 c1t;\nin vec4 c2t;\nin vec4 c3t;\nout vec4 color;\nuniform vec4 pc[8];\nuniform int alphaFunction;\nuniform float alphaReference;\n";
 	for (int i = 0; i < NUM_SAMPLERS; i++)
 		text += std::string("uniform ") + (cubes & 1 << i ? "samplerCube" : "sampler2D") + " s" + std::to_string(i) + ";\n";
+	if (receiver)
+		text += s_order;
 	if (receiver && receiver != SHADOWS_SOFT)
 		text += s_shadowFunctions;
 	text += "void main()\n{\n	vec4 v0 = d0, v1 = d1, t0 = c0t, t1 = c1t, t2 = c2t, t3 = c3t;\n	vec4 r0 = vec4(0.0), r1 = vec4(0.0), pairA, pairB;\n";
@@ -218,9 +226,7 @@ std::string WritePixelShader(const ShaderCode &code, unsigned int cubes, bool al
 			"		: alphaFunction == 4 ? a <= alphaReference : alphaFunction == 3 ? a == alphaReference : alphaFunction == 6 ? a != alphaReference : false))\n		discard;\n";
 	// Pictures that face the sun are equally deep everywhere, so each one gets a pattern of its own and several behind each other let less through than one
 	if (receiver == SHADOWS_SOFT)
-		text += "	vec2 p = mod(floor(gl_FragCoord.xy), 4.0), q = floor(p * 0.5);\n	p = mod(p, 2.0);\n"
-			"	float order = 4.0 * (2.0 * abs(p.x - p.y) + p.y) + 2.0 * abs(q.x - q.y) + q.y;\n"
-			"	if (r0.w <= fract((order + 0.5) / 16.0 + fract(gl_FragCoord.z * 7919.0)))\n		discard;\n";
+		text += "	if (r0.w <= fract(GetOrder() + fract(gl_FragCoord.z * 7919.0)))\n		discard;\n";
 	else if (receiver && receiver != SHADOWS_LIT)
 		text += std::string("	float painted = ") + (receiver == SHADOWS_GROUND ? "t0.w" : "1.0") + ";\n" + GetShadowStart(receiver);
 	if (receiver == SHADOWS_GROUND)

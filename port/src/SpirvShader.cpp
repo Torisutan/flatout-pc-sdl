@@ -343,15 +343,30 @@ struct Writer
 		return Math(OpFAdd, Math(OpFAdd, sum, Math(OpFMul, Shadow(row + 2), Repeat(z))), Shadow(row + 3));
 	}
 	Id Choose(Id condition, Id a, Id b) { return Value(OpSelect, m_vector[4], { Value(OpCompositeConstruct, m_vectorBool, { condition, condition, condition, condition }), a, b }); }
+	// As in GlShader.cpp
+	Id GetOrder()
+	{
+		Id place = GetScreenPlace(), p[2], q[2];
+		for (int i = 0; i < 2; i++)
+		{
+			Id in4 = Single(OpFMod, Call(Floor, m_float, { Part(place, i) }), Float(4));
+			q[i] = Call(Floor, m_float, { Single(OpFMul, in4, Float(0.5f)) });
+			p[i] = Single(OpFMod, in4, Float(2));
+		}
+		Id coarse = Single(OpFAdd, Single(OpFMul, Float(2), Call(FAbs, m_float, { Single(OpFSub, p[0], p[1]) })), p[1]);
+		Id fine = Single(OpFAdd, Single(OpFMul, Float(2), Call(FAbs, m_float, { Single(OpFSub, q[0], q[1]) })), q[1]);
+		Id order = Single(OpFAdd, Single(OpFMul, Float(4), coarse), fine);
+		return Single(OpFMul, Single(OpFAdd, order, Float(0.5f)), Float(1 / 16.0f));
+	}
 	// maps: the best one last
 	Id ReadMaps(const std::vector<int> &maps, Id outside)
 	{
-		Id place = 0, tile = 0, found = 0;
+		Id place = 0, tile = 0, found = 0, border = Single(OpFSub, Float(0.99f), Single(OpFMul, Float(0.2f), GetOrder()));
 		for (int map : maps)
 		{
 			Id p = Transform(TO_LIGHT + map * 4, m_place[0], m_place[1], m_place[2]);
 			Id side = Call(FMax, m_float, { Call(FAbs, m_float, { Part(p, 0) }), Call(FAbs, m_float, { Part(p, 1) }) });
-			Id inside = Value(OpLogicalAnd, m_bool, { Value(OpFOrdLessThanEqual, m_bool, { side, Float(0.99f) }), Value(OpFOrdLessThan, m_bool, { Part(p, 2), Float(1) }) });
+			Id inside = Value(OpLogicalAnd, m_bool, { Value(OpFOrdLessThanEqual, m_bool, { side, border }), Value(OpFOrdLessThan, m_bool, { Part(p, 2), Float(1) }) });
 			place = place ? Choose(inside, p, place) : p;
 			tile = tile ? Choose(inside, Shadow(TILES + map), tile) : Shadow(TILES + map);
 			found = found ? Value(OpLogicalOr, m_bool, { inside, found }) : inside;
@@ -485,17 +500,7 @@ struct Writer
 	}
 	void LeaveHoles()
 	{
-		Id place = GetScreenPlace(), p[2], q[2];
-		for (int i = 0; i < 2; i++)
-		{
-			Id in4 = Single(OpFMod, Call(Floor, m_float, { Part(place, i) }), Float(4));
-			q[i] = Call(Floor, m_float, { Single(OpFMul, in4, Float(0.5f)) });
-			p[i] = Single(OpFMod, in4, Float(2));
-		}
-		Id coarse = Single(OpFAdd, Single(OpFMul, Float(2), Call(FAbs, m_float, { Single(OpFSub, p[0], p[1]) })), p[1]);
-		Id fine = Single(OpFAdd, Single(OpFMul, Float(2), Call(FAbs, m_float, { Single(OpFSub, q[0], q[1]) })), q[1]);
-		Id order = Single(OpFAdd, Single(OpFMul, Float(4), coarse), fine);
-		order = Single(OpFMul, Single(OpFAdd, order, Float(0.5f)), Float(1 / 16.0f));
+		Id order = GetOrder(), place = GetScreenPlace();
 		order = Single(OpFAdd, order, Call(Fract, m_float, { Single(OpFMul, Part(place, 2), Float(7919)) }));
 		KillUnless(Value(OpFOrdGreaterThan, m_bool, { Part(Register(FILE_TEMP, 0), 3), Call(Fract, m_float, { order }) }));
 	}
