@@ -49,6 +49,7 @@ struct PathThing
 	const PathMaterial *m_materials;	// as many as the model has. They may change at any time
 	IDirect3DBaseTexture9 *const *m_textures;
 	IDirect3DBaseTexture9 *const *m_damagedTextures;	// NULL for what has only one
+	const float (*m_dirt)[4];			// three, as dirt.h has them, or NULL when it is clean
 };
 // From where a viewport sees the world. A point of the picture is in the direction m_corner + m_right * x + m_down * y, both from 0 to 1
 struct PathView

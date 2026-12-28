@@ -20,6 +20,7 @@ struct ThingValues
 	uint32_t m_firstOpen, m_firstMaterial;
 	float m_placeBefore[4][3];			// in the last picture
 	VkDeviceAddress m_verticesBefore;	// or 0 when they are the same
+	float m_dirt[3][4];					// as in dirt.h
 };
 
 const float WHITE = 1.3f;		// for the curve of the film
@@ -245,8 +246,10 @@ void PathWorld::AddThing(const PathThing &thing)
 	const auto found = m_models.find(thing.m_model);
 	if (found == m_models.end())
 		return;
-	Thing added = { thing.m_object, thing.m_model, {}, thing.m_hiddenFrom, (uint32_t)m_thingMaterials.size() };
+	Thing added = { thing.m_object, thing.m_model, {}, thing.m_hiddenFrom, (uint32_t)m_thingMaterials.size(), {} };
 	memcpy(added.m_place, thing.m_place, sizeof(added.m_place));
+	if (thing.m_dirt)
+		memcpy(added.m_dirt, thing.m_dirt, sizeof(added.m_dirt));
 	m_things.push_back(added);
 	const size_t count = found->second.m_mesh.m_materials.size();
 	m_thingMaterials.insert(m_thingMaterials.end(), thing.m_materials, thing.m_materials + count);
@@ -535,7 +538,7 @@ VkDeviceAddress PathWorld::BuildScene(VkCommandBuffer commands)
 	const auto addModel = [&](const RayModel &model, const float (*place)[3], const float (*placeBefore)[3], uint32_t seenBy, uint32_t firstMaterial)
 	{
 		add(model.m_tree, place, seenBy);
-		ThingValues values = { {}, model.m_vertices, model.m_indices, model.m_triangleMaterials, model.m_firstOpen, firstMaterial, {}, model.m_verticesBefore };
+		ThingValues values = { {}, model.m_vertices, model.m_indices, model.m_triangleMaterials, model.m_firstOpen, firstMaterial, {}, model.m_verticesBefore, {} };
 		memcpy(values.m_place, place, sizeof(values.m_place));
 		memcpy(values.m_placeBefore, placeBefore, sizeof(values.m_placeBefore));
 		things.push_back(values);
@@ -563,6 +566,9 @@ VkDeviceAddress PathWorld::BuildScene(VkCommandBuffer commands)
 		const auto model = m_models.find(thing.m_model);
 		if (model != m_models.end() && model->second.m_tree.m_tree)
 			addModel(model->second, thing.m_place, findBefore(i).m_place, 0xFF & ~thing.m_hiddenFrom, (uint32_t)m_mesh.m_materials.size() + thing.m_firstMaterial);
+		else
+			continue;
+		memcpy(things.back().m_dirt, thing.m_dirt, sizeof(thing.m_dirt));
 	}
 	m_thingsBefore = m_things;
 	const Room values = TakeRoom(things.size() * sizeof(things[0]));

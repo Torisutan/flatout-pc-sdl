@@ -5,6 +5,7 @@
 // constants for what belongs to a car (GetDirt in surfaces.glsl). The game does not use these for cars: DIRT_CONSTANT up, + 1 forward, both with how far the middle of the bottom is from the origin of the world in that
 // direction, + 2 the amounts of mud and snow, how much of the mud is sand, then the same distance to the side
 enum { DIRT_CONSTANT = 3 };
+typedef float DirtValues[3][4];
 const float DIRT_SCALE = 1.0f / 4096.0f;		// for the distances, as constants only hold -1 to 1
 
 class Car;
@@ -14,5 +15,6 @@ void PortDirtyCar(const Car *car);					// in each step
 void PortFindDirtyCars();							// once for a picture
 void PortUseDirt(bool on);							// whether what is drawn next can have dirt
 void PortSetDirt(const Material *material);			// before something is drawn with it
+bool PortGetDirt(const Material *material, DirtValues &values);		// for path tracing: the same three constants, false when it belongs to no car or that is clean
 
 #endif

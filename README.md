@@ -39,7 +39,7 @@ smoke, dust and spray that are lit by the sun. It is an extra choice next to the
 | <img src="docs/pictures/path-ice.jpg" alt="A race on a frozen lake in the snow, path tracing"> | <img src="docs/pictures/path-racing.jpg" alt="The start on the race track, path tracing"> |
 | <img src="docs/pictures/path-rain.jpg" alt="The start in the rain, path tracing"> | <img src="docs/pictures/path-rain-derby.jpg" alt="A derby in the rain in the evening, path tracing"> |
 
-Still missing: drops and dirt on the cars. The goal is 60 pictures a second on a Radeon RX 9060 XT.
+The goal is 60 pictures a second on a Radeon RX 9060 XT.
 
 ## Goals
 

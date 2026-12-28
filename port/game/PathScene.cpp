@@ -1,6 +1,5 @@
 // The world for the path tracer, see pathscene.h
 #include "pathscene.h"
-#include "weather.h"
 #include <map>
 #include <set>
 #include <math.h>
@@ -20,9 +19,11 @@
 #include "Tree.h"
 #include "VectorTools.h"
 #include "daylight.h"
+#include "dirt.h"
 #include "normals.h"
 #include "pieces.h"
 #include "shadows.h"
+#include "weather.h"
 #include "Race.h"
 #include "SkyDome.h"
 
@@ -452,10 +453,14 @@ void TakeNode(const SceneNode *node, Car *const *insideCars, int numViews)
 	materials.resize(numParts);
 	textures.resize(numParts);
 	damagedTextures.resize(numParts);
+	DirtValues dirt;
+	thing.m_dirt = NULL;
 	for (size_t j = 0; j < numParts; j++)
 	{
 		const Material *material = model->m_parts.m_begin[j]->m_material;
 		const Texture *texture = GetTexture(material);
+		if (!thing.m_dirt && PortGetDirt(material, dirt))		// all its parts belong to the same car
+			thing.m_dirt = dirt;
 		materials[j] = GetMaterial(material);
 		textures[j] = texture ? ((const DeviceTexture *)texture)->m_texture : NULL;
 		damagedTextures[j] = material->m_unk8C == SHADER_CAR_PAINT && material->m_unk8 ? ((const DeviceTexture *)material->m_unk8)->m_texture : NULL;
@@ -634,6 +639,7 @@ void PortTakeThings(const ActiveNodes *nodes, Car *const *insideCars, CameraView
 	}
 	TakePieces();
 	TakeSkidMarks();
+	PortFindDirtyCars();
 	const NodeList &list = nodes->m_list;
 	for (i = 0; list.m_leaves && i < list.m_unk28 * list.m_unk28; i++)
 	{

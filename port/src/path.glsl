@@ -53,6 +53,7 @@ struct Thing												// ThingValues in PathWorld.cpp, the first one is the tr
 	uint firstOpen, firstMaterial;
 	mat4x3 placeBefore;			// in the last picture
 	Vertices verticesBefore;	// or 0
+	vec4 dirt[3];				// up and forward of its car, both with a distance, then how much mud and snow and how much of the mud is sand: dirt.h
 };
 layout(buffer_reference, scalar) readonly buffer Things { Thing t[]; };
 struct Lamp { vec3 place; float reach; vec3 direction; float cone; vec3 color; float size, housing; };		// PathLamp in pathscene.h
@@ -318,6 +319,8 @@ bool Follow(vec3 from, vec3 direction, float nearest, float spread, uint seenBy,
 				nearestPane = Hit(false, thing, number, rayQueryGetIntersectionBarycentricsEXT(query, false), rayQueryGetIntersectionTEXT(query, false));
 			continue;
 		}
+		if (keepsWater && (on.material.flags & (GLASS | COLORED)) == GLASS && rayQueryGetIntersectionTEXT(query, false) < nearestPane.distance)		// for the drops on it
+			nearestPane = Hit(false, thing, number, rayQueryGetIntersectionBarycentricsEXT(query, false), rayQueryGetIntersectionTEXT(query, false));
 		if ((on.material.flags & GLASS) != 0u)
 			alpha += (1.0 - alpha) * GetPane(on, thing, number, rayQueryGetIntersectionBarycentricsEXT(query, false), direction);
 		// Half of the rays go through what is half there
@@ -724,6 +727,111 @@ void AddRain(inout Surface on, Hit hit)
 	on.mirrored = max(on.mirrored, vec3(WATER_REFLECTANCE * wet));
 }
 
+// ---- Mud, snow and drops on the cars, as in surfaces.glsl ----
+float GetLump(uvec3 cell)
+{
+	uint x = cell.x * 1597334677u ^ cell.y * 3812015801u ^ cell.z * 2798796415u;
+	x = (x ^ (x >> 15u)) * 2246822519u;
+	return float((x ^ (x >> 13u)) & 0xffffu) / 65535.0;
+}
+float GetLumps(vec3 at)
+{
+	uvec3 low = uvec3(ivec3(floor(at)));
+	vec3 part = fract(at);
+	part *= part * (3.0 - 2.0 * part);
+	vec4 near = vec4(GetLump(low), GetLump(low + uvec3(1u, 0u, 0u)), GetLump(low + uvec3(0u, 1u, 0u)), GetLump(low + uvec3(1u, 1u, 0u)));
+	low.z += 1u;
+	vec4 sides = mix(near, vec4(GetLump(low), GetLump(low + uvec3(1u, 0u, 0u)), GetLump(low + uvec3(0u, 1u, 0u)), GetLump(low + uvec3(1u, 1u, 0u))), part.z);
+	vec2 rows = mix(sides.xy, sides.zw, part.y);
+	return mix(rows.x, rows.y, part.x);
+}
+// size: of a pixel there
+void AddDirt(inout Surface on, vec4 dirt[3], float size)
+{
+	vec3 up = dirt[0].xyz, forward = dirt[1].xyz, right = cross(up, forward);
+	vec3 at = vec3(dot(right, on.place) - dirt[2].w * 4096.0, dot(up, on.place) - dirt[0].w * 4096.0, dot(forward, on.place) - dirt[1].w * 4096.0);
+	// Thrown up from the ground, and the air behind the car carries it to the back
+	float low = 1.0 - smoothstep(0.1, 1.0, at.y) + 0.35 * max(-dot(on.normal, forward), 0.0) - 0.25 * max(dot(on.normal, up), 0.0);
+	vec2 much = dirt[2].xy, start = 1.3 - much * 0.8;
+	if (low * 0.6 + 1.0 < min(start.x, start.y) - 0.22)		// clean whatever the lumps are
+		return;
+	// Each layer is turned, else the cells show as a grid. What is finer than a pixel goes to its mean
+	const mat3 turned = mat3(0.36, 0.48, -0.8, -0.8, 0.6, 0.0, 0.48, 0.64, 0.6);
+	vec3 a = turned * at, b = turned * a, c = turned * b, d = turned * c;
+	float fine = mix(GetLumps(c * 41.0), 0.5, smoothstep(0.012, 0.03, size)), finest = mix(GetLumps(d * 97.0), 0.5, smoothstep(0.005, 0.012, size));
+	float lumps = GetLumps(a * 4.0) * 0.4 + GetLumps(b * 13.0 + 9.0) * 0.28 + fine * 0.2 + finest * 0.12;
+	vec2 share = smoothstep(start - 0.22, start + 0.28, vec2(low * 0.6 + lumps)) * min(much * 6.0, 1.0);
+	float grain = (fine + finest) * 0.5, all = 1.0 - (1.0 - share.x * 0.9) * (1.0 - share.y * 0.88);
+	vec3 mud = mix(vec3(0.27, 0.195, 0.13), vec3(0.45, 0.36, 0.25), dirt[2].z) * (0.7 + 0.6 * grain), white = vec3(0.68, 0.72, 0.77) * (0.85 + 0.3 * grain);
+	on.color = mix(on.color, ToLight(mix(mud, white, share.y)), all);
+	on.rough = mix(on.rough, 0.9, all);
+	on.mirrored *= 1.0 - all;
+}
+// They lie in cells of the texture, so they stay where they are on the car, but are measured in meters. On what is steep some run down. Returns how much of a drop is there
+const float DROP_CELL = 0.06, DROP_TILT = 1.2, DROP_LENS = 0.5, DROP_FINE = 0.005, RUN_CELL = 0.2, RUN_WIDE = 0.008, DROP_ALPHA = 0.3, DROP_BRIGHT = 0.6;		// the last two: on a window, where a drop shows the sky
+float AddDrops(inout Surface on, Triangle under, vec2 at, float size)
+{
+	float open = smoothstep(-0.3, 0.1, on.normal.y), share = clamp(1.5 - 0.5 * size / DROP_FINE, 0.0, 1.0) * open;		// closer together than the pixels they would only flicker
+	float turned = under.uvB.x * under.uvC.y - under.uvC.x * under.uvB.y, water = 0.0, light = 0.0;
+	vec3 tilt = vec3(0.0);
+	if (share > 0.0 && abs(turned) > 1.0e-12)
+	{
+		vec2 uv = under.uvA + under.uvB * at.x + under.uvC * at.y;
+		// How far it is in the world from one end of the texture to the other
+		vec3 alongU = (under.b * under.uvC.y - under.c * under.uvB.y) / turned, alongV = (under.c * under.uvB.x - under.b * under.uvC.x) / turned;
+		vec2 far = vec2(length(alongU), length(alongV));
+		for (uint i = 0u; i < 2u; i++)
+		{
+			vec2 cells = exp2(floor(log2(max(far, vec2(1.0e-6)) / DROP_CELL) + 0.5)), place = uv * cells + float(i) * vec2(0.43, 0.57);
+			ivec2 cell = ivec2(floor(place));
+			vec2 part = fract(place) - 0.3 - 0.4 * vec2(GetPart(cell, i * 5u), GetPart(cell, i * 5u + 1u));
+			float age = fract(values.sky.rain * 0.125 + GetPart(cell, i * 5u + 2u)), large = GetPart(cell, i * 5u + 3u);
+			vec3 way = (alongU * (part.x / cells.x) + alongV * (part.y / cells.y)) / max(DROP_CELL * mix(0.08, 0.26, large * large) * (1.0 - age * age * age), 1.0e-4);
+			float off = length(way), inside = 1.0 - smoothstep(0.8, 1.0, off);
+			tilt += way * (off * inside * DROP_TILT);
+			water = max(water, inside);
+			light -= way.y * inside;
+		}
+		float steep = smoothstep(0.9, 0.7, abs(on.flatNormal.y));
+		if (steep > 0.0)
+		{
+			vec2 cells = exp2(floor(log2(max(far, vec2(1.0e-6)) / RUN_CELL) + 0.5)), place = uv * cells;
+			ivec2 cell = ivec2(floor(place));
+			vec2 part = fract(place) - 0.5;
+			float age = fract(values.sky.rain * mix(0.25, 0.6, GetPart(cell, 11u)) + GetPart(cell, 12u));
+			vec3 fall = normalize(on.flatNormal * on.flatNormal.y - vec3(0.0, 1.0, 0.0)), aside = cross(fall, on.flatNormal);
+			vec3 way = alongU * (part.x / cells.x) + alongV * (part.y / cells.y);
+			float behind = (age - 0.5) * RUN_CELL * 0.7 - dot(way, fall);		// above the drop is its trail
+			float off = dot(way, aside) - (GetPart(cell, 13u) - 0.5) * RUN_CELL * 0.4 - 0.004 * sin(dot(way, fall) * 90.0 + 6.0 * GetPart(cell, 14u));
+			float tail = clamp(1.0 - behind / (RUN_CELL * 0.45), 0.0, 1.0), narrow = RUN_WIDE * (behind < 0.0 ? 1.0 : 0.35 + 0.65 * tail);
+			float inside = (1.0 - smoothstep(0.7, 1.0, length(vec2(off, min(behind, 0.0))) / narrow)) * smoothstep(0.0, 0.3, tail) * steep * smoothstep(1.0, 0.85, age);
+			vec3 leans = (aside * off - fall * min(behind, 0.0)) / narrow;
+			tilt += leans * (inside * DROP_TILT);
+			water = max(water, inside);
+			light -= leans.y * inside;
+		}
+	}
+	// Between them is a film
+	on.color *= max(1.0 - 0.2 * open + light * share * DROP_LENS, 0.2);		// a drop is a lens: the sky is seen at its lower side
+	on.rough = mix(on.rough, min(on.rough, 0.12), max(0.7 * open, water * share));
+	on.mirrored = max(on.mirrored, vec3(0.04 * open));
+	on.normal = normalize(on.normal + tilt * share);
+	return water * share;
+}
+// What lies on a car. Returns how much of a drop is there
+float AddCar(inout Surface on, Hit hit, float spread)
+{
+	if (hit.isPicture || hit.thing == 0u)
+		return 0.0;
+	Triangle under = GetTriangle(hit.thing, hit.number);
+	float size = hit.distance * spread;
+	float water = values.sky.rain > 0.0 && (under.material.flags & (PAINT | GLASS)) != 0u && (under.material.flags & COLORED) == 0u ? AddDrops(on, under, hit.at, size) : 0.0;
+	vec4 dirt[3] = values.world.things.t[hit.thing].dirt;
+	if (dirt[2].x + dirt[2].y > 0.01 && (under.material.flags & GLASS) == 0u)
+		AddDirt(on, dirt, size);
+	return water;
+}
+
 // The mark of a tyre is paint on what lies under it. spread: how much wider the ray gets with each meter
 void AddMark(inout Surface on, vec3 direction, float spread)
 {
@@ -1006,7 +1114,7 @@ vec3 GetLight(uint viewNumber, View view, vec2 at)
 	if (values.world.tree == 0ul)
 		return vec3(0.0);
 	keepsWater = true;
-	nearestWater.distance = nearestMark.distance = FAR;
+	nearestWater.distance = nearestMark.distance = nearestPane.distance = FAR;
 	bool isFound = Trace(view.place, direction, view.near * size, spread, 1u << viewNumber, hit);
 	keepsWater = false;
 	bool isUnderWater = isFound && nearestWater.distance < hit.distance;
@@ -1024,6 +1132,7 @@ vec3 GetLight(uint viewNumber, View view, vec2 at)
 	if (nearestMark.distance < hit.distance)
 		AddMark(on, direction, spread);
 	AddRain(on, hit);
+	AddCar(on, hit, spread);
 	if (isUnderWater)
 	{
 		on.normal = GetWaves(on.place, direction, hit.distance * spread, GetTriangle(hit.thing, hit.number).material.slot);
@@ -1042,6 +1151,16 @@ vec3 GetLight(uint viewNumber, View view, vec2 at)
 		}
 		else
 			on.mirrored = vec3(0.0);
+	}
+	if (values.sky.rain > 0.0 && nearestPane.distance <= hit.distance)
+	{
+		Surface pane = GetSurface(nearestPane, view.place, direction, nearestPane.distance * spread);
+		if (GetRandom() < DROP_ALPHA * AddCar(pane, nearestPane, spread))
+		{
+			on = pane;
+			on.color = vec3(DROP_BRIGHT);
+			on.mirrored = vec3(0.0);
+		}
 	}
 	Collect(on, view.place, direction, spread, matte, mirrored, share, direct, shadow);
 	return (matte * on.color + mirrored * share + (shadow > 0.0 ? vec3(0.0) : direct) + on.glow) * glow.a + glow.rgb;
@@ -1216,6 +1335,7 @@ void main()
 		if (nearestMark.distance < hit.distance)
 			AddMark(on, direction, fine);
 		AddRain(on, hit);
+		AddCar(on, hit, fine);
 		way = GetBefore(hit, view.place + direction * hit.distance) - last.place;
 	}
 	keepsPanes = false;
@@ -1263,7 +1383,10 @@ void main()
 			}
 			else
 			{
+				float drop = AddCar(pane, nearestPane, fine);
 				dirt = ReadTexture(triangle, nearestPane.at, direction, nearestPane.distance * fine, triangle.material.slot).a;
+				pane.color = mix(pane.color, vec3(DROP_BRIGHT), drop);
+				dirt = max(dirt, DROP_ALPHA * drop);
 				mirror = (1.0 - dirt) * GetPane(triangle, nearestPane.thing, nearestPane.number, nearestPane.at, direction);
 				through = 1.0 - dirt - mirror;
 			}

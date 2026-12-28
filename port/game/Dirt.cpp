@@ -47,7 +47,7 @@ std::map<const Car *, Dirt> s_dirt;
 std::map<const Material *, const Car *> s_cars;
 bool s_isUsed = false, s_isSet = false;
 
-bool HasDirt() { return GetPortOption(OPTION_DIRT) > 0.0f && PortHasDynamicShadows(); }
+bool HasDirt() { return GetPortOption(OPTION_DIRT) > 0.0f && (PortHasDynamicShadows() || g_direct3DDevice->HasOwnWorld()); }
 
 void Clear()
 {
@@ -123,27 +123,36 @@ void PortUseDirt(bool on)
 	s_isUsed = on && !s_cars.empty();
 }
 
-void PortSetDirt(const Material *material)
+bool PortGetDirt(const Material *material, DirtValues &values)
 {
-	if (!s_isUsed)
-		return;
 	std::map<const Material *, const Car *>::const_iterator found = s_cars.find(material);
 	if (found == s_cars.end())
-	{
-		Clear();
-		return;
-	}
+		return false;
 	const Car *car = found->second;
 	const Dirt &dirt = s_dirt[car];
 	const Matrix &place = car->m_rootNode->m_worldMatrix;
 	const Vector3 &right = *(const Vector3 *)place.m[0], &up = *(const Vector3 *)place.m[1], &forward = *(const Vector3 *)place.m[2], &origin = *(const Vector3 *)place.m[3];
 	const CenterBox &box = car->m_startBox;
-	const float values[3][4] =
+	const DirtValues now =
 	{
 		{ up.x, up.y, up.z, (GetDistance(up, origin) + box.m_center.y - box.m_halfSize.y) * DIRT_SCALE },
 		{ forward.x, forward.y, forward.z, (GetDistance(forward, origin) + box.m_center.z) * DIRT_SCALE },
 		{ dirt.m_mud, dirt.m_snow, dirt.m_sand, (GetDistance(right, origin) + box.m_center.x) * DIRT_SCALE }
 	};
+	memcpy(values, now, sizeof(values));
+	return dirt.m_mud + dirt.m_snow > 0.0f;
+}
+
+void PortSetDirt(const Material *material)
+{
+	if (!s_isUsed)
+		return;
+	DirtValues values;
+	if (!PortGetDirt(material, values))
+	{
+		Clear();
+		return;
+	}
 	g_direct3DDevice->SetPixelShaderConstantF(DIRT_CONSTANT, values[0], 3);
 	s_isSet = true;
 }

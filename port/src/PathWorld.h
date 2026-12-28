@@ -101,6 +101,7 @@ private:
 		float m_place[4][3];
 		unsigned int m_hiddenFrom;
 		uint32_t m_firstMaterial;
+		float m_dirt[3][4];
 	};
 	void Clear();
 	bool BuildPictures(VkCommandBuffer commands);
