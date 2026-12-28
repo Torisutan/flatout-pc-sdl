@@ -191,6 +191,7 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
         not change, ASan and UBSan clean. Not checked: splitscreen beside water, Windows.
   - [x] The shadows of cars in the derbies and stunts are no longer nearly black. How much brighter the sun is than the shade is measured in the painted light, and there the painters made it 3 to 5 times:
         now at most twice (`MOST_SUN` in `port/game/Shadows.cpp`). The other tracks change by 11 of 255 at most
+  - [ ] Seen by nobody yet: the effects since 0.2.2 on a real Windows PC, on cards of NVIDIA and Intel, and on graphics that are built into the processor. All were made and measured on one Radeon under Linux
   - [x] Defaults for three kinds of computer (`port/src/Cards.cpp`), as laptops got everything that a fast card can draw. Vulkan tells whether there is a graphics card, graphics built into the processor or only
         the processor itself; with the first two, OpenGL is asked which one draws. 15 to 33 ms, only while some options were never chosen. Tested with made-up lists of chips and screens. **Not measured on
         real built-in graphics:** what to leave out there was chosen by what costs most on a Radeon RX 9060 XT

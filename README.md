@@ -14,7 +14,7 @@ You need your own copy of the game. There are no game files in this repo.
 
 ## Pictures
 
-The same moment of the same race. Both sides are drawn by the port: on the left with the settings of the original, in 1024x768, on the right with everything that the port adds, which is the default, in 1920x1080.
+The same moment of the same race. Both sides are drawn by the port: on the left with the settings of the original, in 1024x768, on the right with everything that the port adds, which is the default with a graphics card, in 1920x1080.
 
 | As in the original | With all options of the port |
 |---|---|
