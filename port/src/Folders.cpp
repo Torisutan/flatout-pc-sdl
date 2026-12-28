@@ -252,7 +252,7 @@ static std::string AskForFolder(const std::string &text)
 		return "";
 	const SDL_MessageBoxButtonData buttons[] =
 	{
-		{ SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Quit" }, { SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Choose the folder" }
+		{ SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Quit" }, { SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Choose folder" }		// Windows cuts off longer ones
 	};
 	SDL_MessageBoxData box = {};
 	box.flags = SDL_MESSAGEBOX_INFORMATION;

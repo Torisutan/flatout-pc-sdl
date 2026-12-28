@@ -91,6 +91,9 @@ std::string FindDrawingChip()
 	std::string name;
 	if (!SDL_InitSubSystem(SDL_INIT_VIDEO))
 		return name;
+	// The first question about an option can come while the game opens its own window
+	SDL_Window *windowBefore = SDL_GL_GetCurrentWindow();
+	SDL_GLContext contextBefore = SDL_GL_GetCurrentContext();
 	SDL_Window *window = SDL_CreateWindow("FlatOut", 16, 16, SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
 	SDL_GLContext context = window ? SDL_GL_CreateContext(window) : NULL;
 	typedef const unsigned char *(VULKAN_CALL *GetString)(unsigned int name);		// APIENTRY is the same
@@ -102,6 +105,8 @@ std::string FindDrawingChip()
 		SDL_GL_DestroyContext(context);
 	if (window)
 		SDL_DestroyWindow(window);
+	if (contextBefore)
+		SDL_GL_MakeCurrent(windowBefore, contextBefore);
 	SDL_QuitSubSystem(SDL_INIT_VIDEO);
 	return name;
 }

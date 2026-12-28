@@ -5,6 +5,13 @@
 #include <stdio.h>
 #include <string>
 
+// In a laptop with two graphics chips the drivers of NVIDIA and AMD look for these names, and let OpenGL draw with the fast one
+extern "C"
+{
+	__declspec(dllexport) DWORD NvOptimusEnablement = 1;
+	__declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
+}
+
 int fnmatch(const char *pattern, const char *name, int flags)
 {
 	for (; *pattern; pattern++, name++)
