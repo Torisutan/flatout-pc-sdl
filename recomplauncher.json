@@ -120,10 +120,15 @@
     },
     {
       "id": "scale",
-      "label": "Supersampling",
+      "label": "Drawn Size",
       "group": "Quality",
-      "help": "Draws at twice the width and height. For fast graphics cards only.",
-      "choices": [{"label": "Off", "set": {"scale": "1"}}, {"label": "2x2", "set": {"scale": "2"}}],
+      "help": "2x2 is the finest picture, for fast graphics cards only. 2/3 and 1/2 draw the race smaller and make it larger over time, for large screens when the rest is too slow.",
+      "choices": [
+        {"label": "1/2", "set": {"scale": "0.5"}},
+        {"label": "2/3", "set": {"scale": "0.67"}},
+        {"label": "As the screen", "set": {"scale": "1"}},
+        {"label": "2x2", "set": {"scale": "2"}}
+      ],
       "defaults": {"scale": "1"}
     },
     {
@@ -158,9 +163,13 @@
       "id": "reflections",
       "label": "Reflections",
       "group": "Effects",
-      "help": "Cars mirror what is really around them.",
-      "choices": [{"label": "Original", "set": {"reflections": "0"}}, {"label": "Surroundings", "set": {"reflections": "1"}}],
-      "defaults": {"reflections": "1"}
+      "help": "Cars mirror what is really around them. Also on the ground: ice, wet road and water mirror as well, with dynamic shadows, flicker smoothed over time and realistic materials.",
+      "choices": [
+        {"label": "Original", "set": {"reflections": "0"}},
+        {"label": "Surroundings", "set": {"reflections": "1"}},
+        {"label": "Also on the ground", "set": {"reflections": "2"}}
+      ],
+      "defaults": {"reflections": "2"}
     },
     {
       "id": "occlusion",
@@ -188,12 +197,17 @@
     },
     {
       "id": "relief",
-      "label": "Surfaces with Depth",
+      "label": "Rough Surfaces",
       "group": "Effects",
-      "help": "Bumps in gravel, asphalt, ice and walls. Needs dynamic shadows.",
+      "help": "Bumps in gravel, asphalt, ice and walls, then lumps, then ruts from the wheels in loose ground. Only seen, the cars drive as before. Needs dynamic shadows.",
       "when": {"dynamic": "1"},
-      "choices": [{"label": "Off (original)", "set": {"relief": "0"}}, {"label": "On", "set": {"relief": "1"}}],
-      "defaults": {"relief": "1"}
+      "choices": [
+        {"label": "Original", "set": {"relief": "0"}},
+        {"label": "With depth", "set": {"relief": "1"}},
+        {"label": "Deep", "set": {"relief": "2"}},
+        {"label": "Deep, with ruts", "set": {"relief": "3"}}
+      ],
+      "defaults": {"relief": "3"}
     },
     {
       "id": "materials",
@@ -203,6 +217,93 @@
       "when": {"dynamic": "1"},
       "choices": [{"label": "Off (original)", "set": {"materials": "0"}}, {"label": "On", "set": {"materials": "1"}}],
       "defaults": {"materials": "1"}
+    },
+    {
+      "id": "light",
+      "label": "Light",
+      "group": "Effects",
+      "help": "Stronger sun, contrast as on film. By place: less light from the sky for cars in buildings and under trees. Needs dynamic shadows.",
+      "when": {"dynamic": "1"},
+      "choices": [
+        {"label": "Original", "set": {"light": "0"}},
+        {"label": "Realistic", "set": {"light": "1"}},
+        {"label": "Realistic, by place", "set": {"light": "2"}}
+      ],
+      "defaults": {"light": "2"}
+    },
+    {
+      "id": "lamps",
+      "label": "Brake Lights and Fire",
+      "group": "Effects",
+      "help": "Brake lamps, burning engines and sparks light what is near them. Needs dynamic shadows.",
+      "when": {"dynamic": "1"},
+      "choices": [
+        {"label": "Original", "set": {"lamps": "0"}},
+        {"label": "Light the surroundings", "set": {"lamps": "1"}}
+      ],
+      "defaults": {"lamps": "1"}
+    },
+    {
+      "id": "calm",
+      "label": "Flicker",
+      "group": "Effects",
+      "help": "Edges, leaves, fences and gravel flicker less. A little softer while driving.",
+      "choices": [
+        {"label": "Original", "set": {"calm": "0"}},
+        {"label": "Smoothed over time", "set": {"calm": "1"}}
+      ],
+      "defaults": {"calm": "1"}
+    },
+    {
+      "id": "air",
+      "label": "Air",
+      "group": "Effects",
+      "help": "Sunbeams between trees and houses, and clouds with a body. Needs dynamic shadows.",
+      "when": {"dynamic": "1"},
+      "choices": [
+        {"label": "Original", "set": {"air": "0"}},
+        {"label": "Sunbeams", "set": {"air": "1"}},
+        {"label": "Sunbeams, clouds", "set": {"air": "2"}}
+      ],
+      "defaults": {"air": "2"}
+    },
+    {
+      "id": "weather",
+      "label": "Weather",
+      "group": "Effects",
+      "help": "Snow falls on the winter tracks, and rain on the others if chosen. Rain needs dynamic shadows. Only seen, the cars drive as before.",
+      "choices": [
+        {"label": "Original", "set": {"weather": "0"}},
+        {"label": "Snow in winter", "set": {"weather": "1"}},
+        {"label": "Snow and rain", "set": {"weather": "2"}}
+      ],
+      "defaults": {"weather": "1"}
+    },
+    {
+      "id": "dirt",
+      "label": "Dirty Cars",
+      "group": "Effects",
+      "help": "Mud, sand and snow stick to the cars. Needs dynamic shadows.",
+      "when": {"dynamic": "1"},
+      "choices": [
+        {"label": "Off (original)", "set": {"dirt": "0"}},
+        {"label": "On", "set": {"dirt": "1"}}
+      ],
+      "defaults": {"dirt": "1"}
+    },
+    {
+      "id": "daylight",
+      "label": "Time of Day",
+      "group": "Effects",
+      "help": "Another sun and sky, mostly dusk or sunrise. Needs dynamic shadows.",
+      "when": {"dynamic": "1"},
+      "choices": [
+        {"label": "Original", "set": {"daylight": "0"}},
+        {"label": "Another", "set": {"daylight": "1"}},
+        {"label": "Other clouds", "set": {"daylight": "2"}},
+        {"label": "Changes each race", "set": {"daylight": "3"}}
+      ],
+      "defaults": {"daylight": "0"}
     },
     {
       "id": "setup",

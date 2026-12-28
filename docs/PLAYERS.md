@@ -127,8 +127,7 @@ Games in the local network work, also together with the original version 1.1 (te
 
 ## Known problems
 
-- More options for the graphics are planned for later versions.
-- On a gamepad the prompts still show Enter and Esc.
+- The effects since version 0.2.2 were made and measured with one AMD card on Linux. If something looks wrong, choose OpenGL 3.3 as the renderer or the original value of the effect, and please report it.
 - The version for Windows is new. All recorded races are the same there, but sound, gamepads and network games were only tried with Wine or not at all.
 - Not tested yet: several real gamepads in splitscreen, more than two players in a network game, more than one screen, a real steering wheel.
 - On a Raspberry Pi 4 a race has about 30 pictures per second at 1280 x 720. At 640 x 480 it is about 40, and 55 with Vulkan.
