@@ -526,13 +526,14 @@ void PortBeforeStep()
 	unsigned int header[8] = { s_step, (unsigned int)g_race->m_unk1E24C, s_frame, 0, 2166136261u, 0, 0, PortRandState() };
 	unsigned int left = g_randomLeft;
 	header[3] = 2166136261u;
-	for (int i = 0; i < RANDOM_N; i++)
+	const bool isRecorded = s_out || s_step == 0;		// without a file only the time is measured, and this takes a PSP 0.2 ms a step
+	for (int i = 0; isRecorded && i < RANDOM_N; i++)
 	{
 		unsigned int value = g_randomState[i];
 		header[3] = Hash(header[3], &value, 4);
 	}
 	header[3] = Hash(header[3], &left, 4);
-	for (const ListNode<RigidBody *> *node = active.m_next; node != &active; node = node->m_next)
+	for (const ListNode<RigidBody *> *node = active.m_next; isRecorded && node != &active; node = node->m_next)
 	{
 		const RigidBody *body = node->m_item;
 		header[4] = Hash(header[4], &body->m_matrix, 64);
