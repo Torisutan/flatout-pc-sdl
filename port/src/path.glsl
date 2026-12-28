@@ -1,5 +1,5 @@
 // The picture of the path tracer in passes. The first one collects light, MEASURE finds how bright it is all together and DEVELOP makes numbers for the screen of it.
-// As soon as something moves, LIVE stands in for the first one: a single path for each pixel, mixed with the light that the last pictures had there, and FILTER takes the noise out of that. SHOW draws what it keeps for that as colours (FLATOUT_SEE)
+// As soon as something moves, LIVE stands in for the first one: a single path for each pixel, mixed with the light that the last pictures had there, FILTER takes the noise out of that, and SMOOTH the steps out of edges. SHOW draws what it keeps for that as colours (FLATOUT_SEE)
 // Rays from the camera go on from thing to thing until they find the sky, and each thing asks for the sun. Things are dull, and some have a shine over that
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_nonuniform_qualifier : require
@@ -21,15 +21,18 @@ layout(set = 1, binding = 6, rgba16f) uniform image2D matteLight;
 layout(set = 1, binding = 7, rgba16f) uniform readonly image2D matteLightBefore;
 layout(set = 1, binding = 8, rgba16f) uniform image2D mirroredLight;
 layout(set = 1, binding = 9, rgba16f) uniform readonly image2D mirroredLightBefore;
-layout(set = 1, binding = 10, r16f) uniform image2D nowLight;		// how bright the matte light of this picture alone is
-layout(set = 1, binding = 11, rgba16f) uniform image2D seenMotion;		// by how many pixels it was elsewhere in the last picture, how far away it was then, and whether that was in the view
-layout(set = 1, binding = 12, rgba8) uniform image2D seenColor;		// as numbers for the screen
-layout(set = 1, binding = 13, rgba8) uniform image2D seenMirrored;		// how much is mirrored in this direction, the same. a: how wide the soft edge of the shadow is, 1 are 16 pixels
-// Between the passes of FILTER, in turns. a: how much the matte light still jumps (variance), and how much of the sun is there, -1 for what faces away from it
-layout(set = 1, binding = 14, rgba16f) uniform image2D matteOne;
-layout(set = 1, binding = 15, rgba16f) uniform image2D mirroredOne;
-layout(set = 1, binding = 16, rgba16f) uniform image2D matteOther;
-layout(set = 1, binding = 17, rgba16f) uniform image2D mirroredOther;
+// The whole light of many pictures, through the middle of each pixel. a: how many
+layout(set = 1, binding = 10, rgba16f) uniform writeonly image2D smoothLight;
+layout(set = 1, binding = 11, rgba16f) uniform readonly image2D smoothLightBefore;
+layout(set = 1, binding = 12, r16f) uniform image2D nowLight;		// how bright the matte light of this picture alone is
+layout(set = 1, binding = 13, rgba16f) uniform image2D seenMotion;		// by how many pixels it was elsewhere in the last picture, how far away it was then, and whether that was in the view
+layout(set = 1, binding = 14, rgba8) uniform image2D seenColor;		// as numbers for the screen
+layout(set = 1, binding = 15, rgba8) uniform image2D seenMirrored;		// how much is mirrored in this direction, the same. a: how wide the soft edge of the shadow is, 1 are 16 pixels
+// Between the passes of FILTER, in turns, the first one then holds the whole light for SMOOTH. a: how much the matte light still jumps (variance), and how much of the sun is there, -1 for what faces away from it
+layout(set = 1, binding = 16, rgba16f) uniform image2D matteOne;
+layout(set = 1, binding = 17, rgba16f) uniform image2D mirroredOne;
+layout(set = 1, binding = 18, rgba16f) uniform image2D matteOther;
+layout(set = 1, binding = 19, rgba16f) uniform image2D mirroredOther;
 
 struct Vertex { vec3 place; vec2 uv; uint normal, color; };
 struct Material { uint slot, damagedSlot, flags; float cut; uint mapSlot; float roughness, reflectance, metal; };		// WorldMaterial in PathWorld.h
@@ -80,6 +83,7 @@ layout(buffer_reference, scalar) readonly buffer Values		// PathValues in PathRe
 	uint numViews;
 	View views[4], viewsBefore[4];
 	uint hasBefore;
+	vec2 jitter, jitterBefore;		// where in the pixels the rays go through, from the middle, and where they did in the last picture
 };
 layout(buffer_reference, scalar) buffer Eyes { float bright[4]; };		// for each view, the logarithm to 2 of how bright a picture they are used to
 layout(push_constant) uniform Constants { Values values; Eyes eyes; uint pass; float share; uint show, chance; };		// PassConstants in PathRenderer.cpp. pass: how many went into collected already, or which one of FILTER. share: how much of the new picture the eyes get used to. chance: another number for each picture
@@ -705,7 +709,7 @@ vec4 MixLight(vec3 now, vec4 before, float most)
 	return vec4(mix(before.rgb, min(now, vec3(30000.0)), 1.0 / count), count);
 }
 
-// One path for each pixel, through its middle, and the light of the pictures before. Only the sun on the thing itself is that of now: it has little noise, and the shadows of cars move.
+// One path for each pixel, and the light of the pictures before. Only the sun on the thing itself is that of now: it has little noise, and the shadows of cars move.
 // Measured: more paths for what was hidden before cost half as much again and help little
 void main()
 {
@@ -730,7 +734,7 @@ void main()
 	View view = values.views[viewNumber], last = values.viewsBefore[viewNumber];
 	StartRandom(uvec2(pixel));
 	float size, spread;
-	vec2 at = vec2(uvec2(pixel) - view.area.xy);
+	vec2 at = vec2(uvec2(pixel) - view.area.xy) + values.jitter;
 	vec3 direction = GetRay(view, at / vec2(view.area.zw), size, spread), way = direction;
 	Hit hit;
 	keepsPanes = true;
@@ -755,7 +759,7 @@ void main()
 	{
 		// On what lies flat a pixel reaches far, up to that much is no difference
 		float most = kind == 2.0 ? 0.05 : max(0.01, spread / max(abs(dot(on.normal, direction)), 0.001));
-		GetLightBefore(view, atBefore, farBefore, most, on.normal, kind, matteAll, mirroredAll);
+		GetLightBefore(view, atBefore - values.jitterBefore, farBefore, most, on.normal, kind, matteAll, mirroredAll);
 	}
 	vec3 color = on.color, share = vec3(0.0), direct = vec3(0.0);
 	float rough = on.rough, shadow = 0.0;
@@ -817,7 +821,6 @@ void main()
 // The first one also makes the edges of shadows soft, by how far away is what throws them. The last one puts the picture together
 const uint FILTERS = 5u;			// NUM_FILTERS in PathRenderer.cpp
 const float UNSURE = 0.5;
-const float WORTH = 16.0;			// this many rays, once nothing moves and the still picture begins
 
 vec4 LoadMatte(ivec2 pixel) { return pass == 0u ? imageLoad(matteLight, pixel) : (pass & 1u) != 0u ? imageLoad(matteOne, pixel) : imageLoad(matteOther, pixel); }
 vec4 LoadMirrored(ivec2 pixel) { return pass == 0u ? imageLoad(mirroredLight, pixel) : (pass & 1u) != 0u ? imageLoad(mirroredOne, pixel) : imageLoad(mirroredOther, pixel); }
@@ -829,7 +832,7 @@ Seen GetSeen(View view, ivec2 pixel)
 	Seen seen;
 	float size;
 	seen.far = imageLoad(seenFar, pixel).r;
-	seen.place = GetRay(view, vec2(uvec2(pixel) - view.area.xy) / vec2(view.area.zw), size, seen.spread) * seen.far;
+	seen.place = GetRay(view, (vec2(uvec2(pixel) - view.area.xy) + values.jitter) / vec2(view.area.zw), size, seen.spread) * seen.far;
 	seen.normal = UnpackNormal(normal.xy);
 	seen.rough = normal.z;
 	seen.kind = normal.w;
@@ -973,12 +976,12 @@ void main()
 		if (pass == FILTERS - 1u)
 		{
 			vec3 light = matte.rgb * ToLight(imageLoad(seenColor, pixel).rgb) + mirrored.rgb * ToLight(share.rgb) + imageLoad(collected, pixel).rgb * max(mirrored.a, 0.0);
-			imageStore(collected, pixel, vec4(light, 1.0) * WORTH);
+			imageStore(matteOne, pixel, vec4(min(light, vec3(30000.0)), 1.0));
 			return;
 		}
 	}
 	else if (pass == FILTERS - 1u)
-		imageStore(collected, pixel, vec4(0.0, 0.0, 0.0, 1.0));
+		matte = vec4(0.0);
 	if ((pass & 1u) == 0u)
 	{
 		imageStore(matteOne, pixel, matte);
@@ -989,6 +992,91 @@ void main()
 		imageStore(matteOther, pixel, matte);
 		imageStore(mirroredOther, pixel, mirrored);
 	}
+}
+#elif defined(SMOOTH)
+// Each picture sends its rays through another place of the pixels, and here they come together over time. That makes edges smooth, and leaves half there where they are
+const float WORTH = 16.0;			// this many rays, once nothing moves and the still picture begins
+const float MOST_PICTURES = 8.0, WIDE = 0.9;
+
+// Bright light weighs less, or one bright ray would make steps again. And as brightness and two colours, where a box fits closer
+float exposure;
+vec3 Press(vec3 light)
+{
+	light /= 1.0 + dot(light, BRIGHTNESS) * exposure;
+	return vec3(dot(light, vec3(0.25, 0.5, 0.25)), dot(light, vec3(0.5, 0.0, -0.5)), dot(light, vec3(-0.25, 0.5, -0.25)));
+}
+vec3 Release(vec3 pressed)
+{
+	vec3 light = max(vec3(pressed.x + pressed.y - pressed.z, pressed.x + pressed.z, pressed.x - pressed.y - pressed.z), vec3(0.0));
+	return light / max(1.0 - dot(light, BRIGHTNESS) * exposure, 0.001);
+}
+// Between the pixels, without getting softer each time: Catmull-Rom. a: how many pictures, 0: outside
+vec4 LoadBefore(View view, vec2 at)
+{
+	vec2 first = floor(at), part = at - first;
+	vec2 weights[4] = vec2[4](part * (-0.5 + part * (1.0 - 0.5 * part)), 1.0 + part * part * (-2.5 + 1.5 * part), part * (0.5 + part * (2.0 - 1.5 * part)), part * part * (-0.5 + 0.5 * part));
+	ivec2 most = ivec2(view.area.zw) - 1;
+	vec4 all = vec4(0.0);
+	for (int i = 0; i < 16; i++)
+	{
+		ivec2 way = ivec2(i & 3, i >> 2);
+		vec4 light = imageLoad(smoothLightBefore, ivec2(view.area.xy) + clamp(ivec2(first) + way - 1, ivec2(0), most));
+		all += vec4(Press(light.rgb), light.a) * weights[way.x].x * weights[way.y].y;
+	}
+	return all;
+}
+void main()
+{
+	ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+	if (any(greaterThanEqual(pixel, ivec2(values.size))))
+		return;
+	uint viewNumber = FindView(uvec2(pixel));
+	if (viewNumber == values.numViews)
+	{
+		imageStore(collected, pixel, vec4(0.0, 0.0, 0.0, 1.0));
+		imageStore(smoothLight, pixel, vec4(0.0));
+		return;
+	}
+	View view = values.views[viewNumber];
+	exposure = values.sky.exposure * 0.3;
+	vec3 now = vec3(0.0), sum = vec3(0.0), squares = vec3(0.0);
+	float weights = 0.0, count = 0.0, nearest = imageLoad(seenFar, pixel).r * 0.95;
+	vec4 motion = imageLoad(seenMotion, pixel);
+	nearest = nearest > 0.0 ? nearest : FAR;
+	for (int i = 0; i < 9; i++)
+	{
+		ivec2 way = ivec2(i % 3, i / 3) - 1, other = pixel + way;
+		if (any(lessThan(other, ivec2(view.area.xy))) || any(greaterThanEqual(other, ivec2(view.area.xy + view.area.zw))))
+			continue;
+		vec3 light = Press(imageLoad(matteOne, other).rgb);
+		vec2 away = vec2(way) + values.jitter;
+		float weight = exp(-dot(away, away) * 2.3), far = imageLoad(seenFar, other).r;
+		now += light * weight;
+		weights += weight;
+		sum += light;
+		squares += light * light;
+		count++;
+		// An edge moves with what is in front. Only an edge: on one thing the nearest neighbour is always to the same side, and that adds up
+		if (far > 0.0 && far < nearest)
+		{
+			nearest = far;
+			motion = imageLoad(seenMotion, other);
+		}
+	}
+	now /= weights;
+	vec4 before = vec4(0.0);
+	if (motion.w > 0.0)
+		before = LoadBefore(view, vec2(uvec2(pixel) - view.area.xy) + motion.xy);
+	float pictures = clamp(before.a, 0.0, MOST_PICTURES - 1.0) + 1.0;
+	// What was before has to be like something around here, else something else was there
+	vec3 middle = sum / count, wide = sqrt(max(squares / count - middle * middle, vec3(0.0))) * WIDE;
+	vec3 way = before.xyz - middle, parts = abs(way) / max(wide, vec3(1.0e-5));
+	before.xyz = middle + way / max(max(max(parts.x, parts.y), parts.z), 1.0);
+	vec3 light = min(Release(mix(before.xyz, now, 1.0 / pictures)), vec3(30000.0));
+	if (any(isnan(light)))
+		light = vec3(0.0);
+	imageStore(smoothLight, pixel, vec4(light, pictures));
+	imageStore(collected, pixel, vec4(light, 1.0) * WORTH);
 }
 #elif defined(SHOW)
 // 1: normals, 2: colours, 3: roughness (red) and what is mirrored (green), 4: motion, grey is none, 5: whether the last picture had the same thing where the motion leads.

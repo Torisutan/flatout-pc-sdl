@@ -248,6 +248,7 @@ struct PathValues
 	ViewValues m_views[MAX_VIEWS];
 	ViewValues m_viewsBefore[MAX_VIEWS];	// of the last picture
 	uint32_t m_hasBefore;					// 0: there was none, or with other views
+	float m_jitter[2], m_jitterBefore[2];	// where in the pixels the rays go through
 };
 
 // In path.glsl it is Constants
@@ -258,6 +259,18 @@ struct PassConstants
 	float m_share;
 	uint32_t m_show, m_chance;
 };
+
+// From -0.5 to 0.5, and any few pictures after each other lie well apart (Halton). base: 2 or 3
+float GetJitter(uint32_t picture, uint32_t base)
+{
+	float value = 0.0f, part = 1.0f;
+	for (uint32_t i = picture % 16 + 1; i; i /= base)
+	{
+		part /= base;
+		value += part * (i % base);
+	}
+	return value - 0.5f;
+}
 
 // What one pass wrote, for the next one
 void WaitForPass(VkCommandBuffer commands)
@@ -579,7 +592,12 @@ struct PathDevice : NullDevice
 		m_timer.Begin("trees");
 		const bool isRepeated = m_isShown && m_hasSeen;		// the same once more, as for a screenshot: what was before it stays
 		bool hasChanged;
-		PathValues values = { m_world.Update(commands, hasChanged), m_world.GetSky(), { m_picture.m_width, m_picture.m_height }, (GetClock() % 1000000) * 0.001f, (uint32_t)m_views.size(), {}, {}, 0 };
+		PathValues values = { m_world.Update(commands, hasChanged), m_world.GetSky(), { m_picture.m_width, m_picture.m_height }, (GetClock() % 1000000) * 0.001f, (uint32_t)m_views.size(), {}, {}, 0, {}, {} };
+		for (int i = 0; i < 2; i++)
+		{
+			values.m_jitter[i] = GetJitter(m_numPictures + 1, i + 2);		// if it gets live
+			values.m_jitterBefore[i] = GetJitter(m_numPictures, i + 2);
+		}
 		std::copy(m_views.begin(), m_views.end(), values.m_views);
 		values.m_hasBefore = m_hasSeen && m_viewsBefore.size() == m_views.size();
 		for (size_t i = 0; i < m_views.size() && values.m_hasBefore; i++)
@@ -635,6 +653,9 @@ struct PathDevice : NullDevice
 				vk.CmdPushConstants(commands, m_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(constants), &constants);
 				vk.CmdDispatch(commands, width, height, 1);
 			}
+			WaitForPass(commands);
+			vk.CmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, m_passes[SMOOTH]);
+			vk.CmdDispatch(commands, width, height, 1);
 		}
 		else if (m_numPasses < MAX_PASSES && (!isRepeated || m_isClean))		// else it is without noise, or only wanted once more
 		{
@@ -680,7 +701,7 @@ struct PathDevice : NullDevice
 		m_numPasses = 0;
 		static const VkFormat formats[NUM_SEEN] = { VK_FORMAT_R32_SFLOAT, VK_FORMAT_R32_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT,
 			VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT,
-			VK_FORMAT_R16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R8G8B8A8_UNORM,
+			VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R8G8B8A8_UNORM,
 			VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT };
 		for (int i = 0; i < NUM_SEEN; i++)
 			m_seen[i].Create(m_parameters.BackBufferWidth, m_parameters.BackBufferHeight, formats[i], VK_IMAGE_USAGE_STORAGE_BIT);
@@ -735,7 +756,7 @@ struct PathDevice : NullDevice
 		layout.pushConstantRangeCount = 1;
 		layout.pPushConstantRanges = &values;
 		CheckVulkan(vk.CreatePipelineLayout(g_card.m_device, &layout, NULL, &m_layout), "vkCreatePipelineLayout");
-		static const struct { const unsigned int *m_words; size_t m_size; } codes[NUM_PASSES] = { { s_pathCode, sizeof(s_pathCode) }, { s_liveCode, sizeof(s_liveCode) }, { s_filterCode, sizeof(s_filterCode) },
+		static const struct { const unsigned int *m_words; size_t m_size; } codes[NUM_PASSES] = { { s_pathCode, sizeof(s_pathCode) }, { s_liveCode, sizeof(s_liveCode) }, { s_filterCode, sizeof(s_filterCode) }, { s_smoothCode, sizeof(s_smoothCode) },
 			{ s_measureCode, sizeof(s_measureCode) }, { s_developCode, sizeof(s_developCode) }, { s_showCode, sizeof(s_showCode) } };
 		for (int i = 0; i < NUM_PASSES; i++)
 		{
@@ -759,7 +780,7 @@ struct PathDevice : NullDevice
 	Frame m_frames[NUM_FRAMES] = {};
 	int m_frame = 0;
 	Swapchain m_swapchain;
-	enum { NUM_PAIRS = 4, NUM_SEEN = NUM_PAIRS * 2 + 8, NUM_PICTURES = 2 + NUM_SEEN };
+	enum { NUM_PAIRS = 5, NUM_SEEN = NUM_PAIRS * 2 + 8, NUM_PICTURES = 2 + NUM_SEEN };
 	Image m_picture, m_collected, m_seen[NUM_SEEN];
 	bool m_side = false, m_hasSeen = false;		// which half of the pairs in m_seen is that of this picture, and whether there is a last one
 	std::vector<ViewValues> m_viewsBefore;
@@ -779,7 +800,7 @@ struct PathDevice : NullDevice
 	VkDescriptorPool m_sets = VK_NULL_HANDLE;
 	VkDescriptorSet m_set[2] = {};		// in turns
 	VkPipelineLayout m_layout = VK_NULL_HANDLE;
-	enum { TRACE, LIVE, FILTER, MEASURE, DEVELOP, SHOW, NUM_PASSES };
+	enum { TRACE, LIVE, FILTER, SMOOTH, MEASURE, DEVELOP, SHOW, NUM_PASSES };
 	VkPipeline m_passes[NUM_PASSES] = {};
 	Buffer m_eyes;					// a number for each view, that of the last picture
 	uint32_t m_numEyes = 0;

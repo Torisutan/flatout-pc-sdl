@@ -291,7 +291,9 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
   - [x] One path for each pixel instead of four, mixed with the light that the last 16 pictures had at the same place. Four times as fast in the forest: 14 instead of 53 ms at 1280x720, 30 instead of 117 ms at 1920x1080.
         What stays in view is calmer than before; what was just hidden, leaves and edges have more noise until the next two steps
   - [x] A noise filter: neighbours that see the same thing share their light, in five passes. Shadows get soft edges by how far away is what throws them, and old light goes when the new picture says that it is wrong.
-        2.0 ms at 1280x720, 4.6 ms at 1920x1080. Left: leaves, grass and edges
+        2.0 ms at 1280x720, 4.6 ms at 1920x1080
+  - [x] Smooth edges, leaves and grass: each picture looks through another place of the pixels, and eight of them come together along the motion. While the camera stands a picture differs from the next by 2 of 255 instead of 17.
+        0.3 ms at 1920x1080. A fence with something behind it is still blurred while driving
   - [ ] Without grain and with 60 pictures a second. Now 30 to 50 ms of the card at 1280x720 on an RX 9060 XT, and 4 paths a pixel leave a grainy picture
   - [ ] Smoke, dust, water, wet ground, lamps, dirt
 - **Button symbols that follow the input**: Xbox or PlayStation symbols as soon as a gamepad is used, Enter and Esc again with the keyboard.
