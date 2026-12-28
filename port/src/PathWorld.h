@@ -30,8 +30,9 @@ struct WorldValues
 {
 	VkDeviceAddress m_tree;				// 0: there is nothing
 	VkDeviceAddress m_things, m_materials, m_pictures, m_ground, m_lamps, m_glows, m_glowTree, m_litGlows;	// the last one: the glows again, in the memory of the card and with the light on smoke, from the pass SMOKE
-	uint32_t m_numLamps, m_numGlows;
+	uint32_t m_numLamps, m_numGlows, m_hasSmoke, m_unused;
 };
+static_assert(sizeof(WorldValues) == 9 * sizeof(VkDeviceAddress) + 4 * sizeof(uint32_t), "a gap that GLSL does not have: the card reads wrong addresses and hangs");
 
 // In path.glsl it is Glow: PathGlow with the place of the texture
 struct WorldGlow

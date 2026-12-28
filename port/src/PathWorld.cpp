@@ -689,6 +689,7 @@ WorldValues PathWorld::Update(VkCommandBuffer commands, bool &hasChanged)
 		memcpy((char *)lamps.m_data + i * sizeof(lamp), &lamp, sizeof(lamp));
 	}
 	bool hasNewGlows = m_glows.size() != m_lastGlows.size();
+	uint32_t hasSmoke = 0;
 	for (size_t i = 0; i < m_glows.size(); i++)
 	{
 		const PathGlow &from = m_glows[i];
@@ -697,6 +698,8 @@ WorldValues PathWorld::Update(VkCommandBuffer commands, bool &hasChanged)
 		for (size_t j = 0; j < 3; j++)
 			glow.m_glow[offsetof(PathGlow, m_color) / sizeof(float) + j] *= from.m_flags & PathGlow::COVERS ? 1.0f : light;
 		glow.m_flags = from.m_flags;
+		if ((from.m_flags & (PathGlow::COVERS | PathGlow::ROUND | PathGlow::STREAK)) == PathGlow::COVERS)
+			hasSmoke = 1;
 		glow.m_slot = GetSlot(from.m_texture);
 		memcpy((char *)glows.m_data + i * sizeof(glow), &glow, sizeof(glow));
 		hasNewGlows = hasNewGlows || !IsStill(from.m_place, m_lastGlows[i].m_place, sizeof(glow.m_glow) / sizeof(float));
@@ -716,6 +719,6 @@ WorldValues PathWorld::Update(VkCommandBuffer commands, bool &hasChanged)
 	std::swap(m_lastMaterials, m_materials);
 	if (!m_litGlows.m_address && !m_glows.empty())
 		m_litGlows.Create(MOST_GLOWS * sizeof(WorldGlow), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, Buffer::CARD);
-	values = { m_scene.m_address, things, room.m_address, m_pictures.m_address, m_ground.m_address, lamps.m_address, glows.m_address, m_glowScene.m_address, m_litGlows.m_address, (uint32_t)m_lamps.size(), m_glowScene.m_tree && m_litGlows.m_address ? (uint32_t)m_glows.size() : 0 };
+	values = { m_scene.m_address, things, room.m_address, m_pictures.m_address, m_ground.m_address, lamps.m_address, glows.m_address, m_glowScene.m_address, m_litGlows.m_address, (uint32_t)m_lamps.size(), m_glowScene.m_tree && m_litGlows.m_address ? (uint32_t)m_glows.size() : 0, m_glowScene.m_tree && m_litGlows.m_address ? hasSmoke : 0, 0 };
 	return values;
 }

@@ -36,9 +36,8 @@ struct FlakeVertex
 	unsigned int m_color;
 };
 
-// These two are in surfaces.glsl as well
-int Mix(int x) { return (34 * x + 10) * x % WEATHER_REPEAT; }
-int Wrap(int x) { return (x + 1000 * WEATHER_REPEAT) % WEATHER_REPEAT; }
+int Mix(int x) { return PortMixCell(x); }
+int Wrap(int x) { return PortWrapCell(x); }
 
 float GetKind()
 {

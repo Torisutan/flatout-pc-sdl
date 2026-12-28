@@ -259,6 +259,7 @@ void TakeSmoke(std::vector<PathGlow> &glows, Car *const *insideCars, int numView
 	g_particleSizeScale = 1.0e12f;		// none is too small
 	g_particleViewPlane = Vector4(0.0f, 0.0f, 0.0f, 0.0f);
 	std::vector<ParticleSystem *> systems;
+	PortAddSplashes();
 	for (i = 0; i < g_particleRenderer.m_unk4.GetCount(); i++)
 	{
 		ParticleSystem *system = g_particleRenderer.m_unk4.Begin()[i];
@@ -269,6 +270,7 @@ void TakeSmoke(std::vector<PathGlow> &glows, Car *const *insideCars, int numView
 		numSprites += system->m_numParticles;
 		systems.push_back(system);
 	}
+	PortRemoveSplashes();
 	if (numSprites == 0)
 		return;
 	g_particleDistances.Clear();

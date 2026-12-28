@@ -78,6 +78,7 @@ struct PathSky
 	float m_cloudTiling, m_cloudAmbient, m_cloudWind;
 	float m_horizonRadius, m_horizonBottom, m_horizonHeight;		// 0: there is none
 	float m_rain;			// 0: it does not rain, else 1 and more: seconds that go on, for the rings in the puddles
+	float m_puddles[4];		// PortGetPuddles in weather.h
 	float m_haze;			// 0: clear air, 1: one sees the way of the sun through it (OPTION_AIR)
 	float m_waves[2][4];		// two layers of waves on all water: how often the texture is there in each meter along x and z, and how far it has moved
 	float m_waterColor[3];		// where it is deep

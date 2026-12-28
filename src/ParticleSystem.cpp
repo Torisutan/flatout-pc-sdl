@@ -17,6 +17,7 @@
 #include "VectorTools.h"
 #include <malloc.h>
 #include "pieces.h"	// port
+#include "weather.h"	// port
 #include "occlusion.h"	// port
 #include "shadows.h"	// port
 
@@ -1847,10 +1848,12 @@ void ParticleRenderer::Update(int timeStep)
 	{
 		m_timeLeft -= 40;
 		m_numSteps++;
+		PortAddSplashes();	// port
 		PortMoveParticles(0.04f);	// port
 		for (ParticleSystem **system = m_unk4.Begin(); system != m_unk4.End(); system++)
 			(*system)->Update(0.04f);
 		PortMarkParticles();	// port
+		PortRemoveSplashes();	// port
 		PortMovePieces(0.04f);	// port
 	}
 	m_unk20 = (40 - m_timeLeft) * 0.001f;
@@ -2033,7 +2036,9 @@ void ParticleRenderer::DrawUncounted(const CameraView *view, Material *material,
 		counts[i].m_unk50 = system->m_unk50;
 	}
 	g_drawsPhysical = PortMovesParticles();
+	PortAddSplashes();
 	Draw(view, material, nearDistance, hiddenCar);
+	PortRemoveSplashes();
 	g_drawsPhysical = false;
 	for (i = 0; i < count; i++)
 	{

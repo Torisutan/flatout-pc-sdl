@@ -63,6 +63,15 @@ int FindType(uint32_t types, VkMemoryPropertyFlags wanted)
 	return -1;
 }
 
+// Built-in chips often have one kind of memory for everything, so a block that began with things of the card may get some of the processor too
+bool Map(MemoryBlock *block)
+{
+	void *data = NULL;
+	if (!block->m_data && CheckVulkan(vk.MapMemory(g_card.m_device, block->m_memory, 0, VK_WHOLE_SIZE, 0, &data), "vkMapMemory"))
+		block->m_data = (char *)data;
+	return block->m_data != NULL;
+}
+
 Memory TakeMemory(const VkMemoryRequirements &needed, Buffer::Place place, bool forImages)
 {
 	const VkMemoryPropertyFlags shared = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
@@ -77,7 +86,7 @@ Memory TakeMemory(const VkMemoryRequirements &needed, Buffer::Place place, bool 
 	for (MemoryBlock *block : s_blocks)
 	{
 		// Images and buffers side by side would have to keep a distance
-		if (!isShared || !block->m_isShared || block->m_type != (uint32_t)type || block->m_forImages != forImages)
+		if (!isShared || !block->m_isShared || block->m_type != (uint32_t)type || block->m_forImages != forImages || (place != Buffer::CARD && !Map(block)))
 			continue;
 		for (const auto &[from, size] : block->m_holes)
 		{
@@ -104,10 +113,9 @@ Memory TakeMemory(const VkMemoryRequirements &needed, Buffer::Place place, bool 
 	VkDeviceMemory given = VK_NULL_HANDLE;
 	if (!CheckVulkan(vk.AllocateMemory(g_card.m_device, &info, NULL, &given), "vkAllocateMemory"))
 		return Memory();
-	void *data = NULL;
+	MemoryBlock *block = new MemoryBlock{ given, info.allocationSize, (uint32_t)type, forImages, isShared, NULL, {} };
 	if (place != Buffer::CARD)
-		CheckVulkan(vk.MapMemory(g_card.m_device, given, 0, VK_WHOLE_SIZE, 0, &data), "vkMapMemory");
-	MemoryBlock *block = new MemoryBlock{ given, info.allocationSize, (uint32_t)type, forImages, isShared, (char *)data, {} };
+		Map(block);
 	if (needed.size < block->m_size)
 		block->m_holes[needed.size] = block->m_size - needed.size;
 	s_blocks.push_back(block);

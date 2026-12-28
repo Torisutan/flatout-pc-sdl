@@ -72,7 +72,7 @@ struct World												// WorldValues in PathWorld.h
 	Glows glows;
 	uint64_t glowTree;		// of the glows alone
 	Glows litGlows;			// from SMOKE, for all other passes
-	uint numLamps, numGlows;
+	uint numLamps, numGlows, hasSmoke, unused;		// an even number of them: C++ fills up to 8 bytes, GLSL does not, and all behind it would be read from the wrong place
 };
 struct Sky													// SkyValues in PathWorld.h, PathSky in pathscene.h
 {
@@ -82,6 +82,7 @@ struct Sky													// SkyValues in PathWorld.h, PathSky in pathscene.h
 	float cloudAltitude, cloudVolume, cloudSlope, cloudSize, cloudTiling, cloudAmbient, cloudWind;
 	float horizonRadius, horizonBottom, horizonHeight;
 	float rain;				// 0: none, else seconds that go on
+	vec4 puddles;			// how far the pattern is moved, how much of it lies in a meter, how high the water stands
 	float haze;				// 1: beams of the sun in the air
 	vec4 waves[2];
 	vec3 waterColor;
@@ -725,7 +726,10 @@ void AddRain(inout Surface on, Hit hit)
 	float wet = smoothstep(0.3, 0.8, on.flatNormal.y), puddle = 0.0;
 	vec2 place = on.place.xz, tilt = vec2(0.0);
 	if ((under.material.flags & GROUND) != 0u)		// the lower places fill first, they are the dark ones
-		puddle = smoothstep(0.58, 0.64, GetSpots(mat2(0.8, 0.6, -0.6, 0.8) * place * 0.3) * 0.65 + GetSpots(mat2(0.6, -0.8, 0.8, 0.6) * place + 40.0) * 0.35 + (0.45 - sqrt(dot(on.color, BRIGHTNESS))) * 0.2) * smoothstep(0.95, 0.99, on.flatNormal.y);
+	{
+		vec2 at = place * values.sky.puddles.z + values.sky.puddles.xy;
+		puddle = smoothstep(0.58, 0.64, values.sky.puddles.w + (GetSpots(at * 0.04 + 80.0) - 0.5) * 0.16 + GetSpots(mat2(0.8, 0.6, -0.6, 0.8) * at * 0.3) * 0.65 + GetSpots(mat2(0.6, -0.8, 0.8, 0.6) * at + 40.0) * 0.35 + (0.45 - sqrt(dot(on.color, BRIGHTNESS))) * 0.2) * smoothstep(0.95, 0.99, on.flatNormal.y);
+	}
 	float near = clamp(2.0 - 2.0 * hit.distance / RING_END, 0.0, 1.0);
 	for (uint i = 0u; i < 3u && near > 0.0; i++)
 	{
@@ -888,6 +892,48 @@ void AddShard(inout vec4 glow, vec3 from, vec3 direction)
 }
 
 #ifdef FOLLOWS
+// The sides of one that turns to whoever looks
+void TurnGlow(Glow glow, vec3 direction, out vec3 right, out vec3 up)
+{
+	vec3 side = cross(vec3(0.0, 1.0, 0.0), direction);
+	side = dot(side, side) > 1.0e-8 ? normalize(side) : vec3(1.0, 0.0, 0.0);
+	vec3 above = cross(direction, side);
+	right = side * glow.right.x + above * glow.right.y;
+	up = side * glow.up.x + above * glow.up.y;
+}
+// How much of the sun gets through smoke, dust and spray to a place. Always the same for the same place, so it brings no noise
+float GetSunThroughSmoke(vec3 from, float nearest)
+{
+	const float FARTHEST = 40.0, THICK = 0.8;
+	float through = 1.0;
+	if (values.world.hasSmoke == 0u)
+		return through;
+	vec3 toSun = values.sky.toSun;
+	rayQueryInitializeEXT(query, accelerationStructureEXT(values.world.glowTree), gl_RayFlagsNoneEXT, 0xFFu, from, nearest, toSun, FARTHEST);
+	while (rayQueryProceedEXT(query))
+	{
+#ifdef SMOKE
+		Glow glow = values.world.glows.g[rayQueryGetIntersectionPrimitiveIndexEXT(query, false)];		// the lit ones are just made
+#else
+		Glow glow = values.world.litGlows.g[rayQueryGetIntersectionPrimitiveIndexEXT(query, false)];
+#endif
+		if ((glow.flags & (COVERS | ROUND | STREAK)) != COVERS)
+			continue;
+		vec3 right = glow.right, up = glow.up, offset = glow.place - from;
+		if ((glow.flags & TURNS) != 0u)
+			TurnGlow(glow, toSun, right, up);
+		float distance = dot(offset, toSun);
+		if (distance <= nearest)
+			continue;
+		vec3 away = toSun * distance - offset;
+		vec2 at = vec2(dot(away, right) / dot(right, right), dot(away, up) / dot(up, up));
+		if (any(greaterThan(abs(at), vec2(1.0))))
+			continue;
+		float alpha = textureLod(sampler2D(textures[nonuniformEXT(glow.slot + 1u)], samplers[0]), mix(glow.uv.xy, glow.uv.zw, at * 0.5 + 0.5), 0.0).a;
+		through *= 1.0 - THICK * min(alpha * glow.least, 1.0) * clamp((distance - nearest) / (0.6 * length(right)), 0.0, 1.0);
+	}
+	return through;
+}
 // The shine of all lamps between a place and what is seen from there, far away, and the smoke there. a: how much of what is behind gets through
 vec4 GetGlow(vec3 from, vec3 direction, float nearest, float far, float spread)
 {
@@ -905,11 +951,7 @@ vec4 GetGlow(vec3 from, vec3 direction, float nearest, float far, float spread)
 			continue;
 		if ((glow.flags & TURNS) != 0u)
 		{
-			vec3 side = cross(vec3(0.0, 1.0, 0.0), direction);
-			side = dot(side, side) > 1.0e-8 ? normalize(side) : vec3(1.0, 0.0, 0.0);
-			vec3 above = cross(direction, side);
-			right = side * glow.right.x + above * glow.right.y;
-			up = side * glow.up.x + above * glow.up.y;
+			TurnGlow(glow, direction, right, up);
 			distance = dot(offset, direction);
 		}
 		else
@@ -1051,7 +1093,7 @@ void Collect(Surface on, vec3 camera, vec3 direction, float spread, out vec3 mat
 		{
 			vec3 shine = shines ? min(GetShine(toView, vec3(dot(toSun, sideX), dot(toSun, sideY), dot(toSun, on.normal)), rough, on.mirrored) * PI, vec3(MOST_SHINE)) : vec3(0.0);
 			if (i == 0)
-				direct = sun * (color * facing + shine);
+				direct = sun * (color * facing + shine) * GetSunThroughSmoke(on.place, 0.0);
 			else if (isInMirror)
 				mirrored += part * sun * (color * facing + shine);
 			else
@@ -1255,7 +1297,7 @@ void main()
 		vec3 from = glow.place + AROUND[i] * size * 0.5, direction = normalize(AROUND[i]);
 		Hit hit;
 		if (!Follow(from, values.sky.toSun, 0.0, 0.01, OTHERS, gl_RayFlagsTerminateOnFirstHitEXT, NO_PICTURE, hit))
-			light += values.sky.sunLight * (0.25 * (SUN_PART + GROUND_PART * max(values.sky.toSun.y, 0.0)));
+			light += values.sky.sunLight * (0.25 * (SUN_PART + GROUND_PART * max(values.sky.toSun.y, 0.0)) * GetSunThroughSmoke(from, size));
 		if (!Follow(from, direction, 0.0, 0.01, OTHERS, gl_RayFlagsTerminateOnFirstHitEXT, NO_PICTURE, hit))
 		{
 			vec3 sky = GetSky(from, direction, 0.5);

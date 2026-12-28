@@ -725,9 +725,10 @@ static void TakeSky(int time)
 	sky.m_haze = GetPortOption(OPTION_AIR) > 0.0f ? 1.0f : 0.0f;
 	float weather[4];
 	PortGetWeather(weather);
+	PortGetPuddles(sky.m_puddles);
 	if (weather[3] == WEATHER_RAIN)
 	{
-		sky.m_rain = 1.0f + (float)fmod(time * 0.001, 1000.0);
+		sky.m_rain = 1.0f + (float)fmod(time * 0.001 + 100.0, 1000.0);		// the race begins at -3 seconds, and 0 would be no rain
 		sky.m_sunIntensity *= SUN_IN_RAIN;
 		const float grey = sky.m_sunColor[0] * 0.299f + sky.m_sunColor[1] * 0.587f + sky.m_sunColor[2] * 0.114f;
 		for (i = 0; i < 3; i++)

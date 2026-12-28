@@ -312,6 +312,7 @@ void PortSetShadows(ShadowReceiver receiver, int view)
 		s_values[view].m_light[3] = s_depth[view][0];
 		s_values[view].m_screen[3] = PortHasDepth() ? s_depth[view][1] : 0.0f;
 		PortGetWeather(s_values[view].m_snow);
+		PortGetPuddles(s_values[view].m_puddles);
 		g_direct3DDevice->SetShadowValues(s_values[view]);
 		g_direct3DDevice->SetSurroundings(PortGetSurroundings(view));
 		if (receiver == SHADOWS_GROUND)

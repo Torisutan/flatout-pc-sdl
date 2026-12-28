@@ -54,6 +54,7 @@ struct ShadowValues
 	float m_motionArea[4];						// set by the renderer: left, top, width and height of the view in pixels of the map of the movement
 	float m_beforeArea[4];						// the same in the last picture, as parts of it
 	float m_snow[4];							// PortGetWeather in weather.h
+	float m_puddles[4];							// PortGetPuddles
 	LampValues m_lamps[MAX_LAMPS];
 };
 

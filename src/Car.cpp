@@ -28,6 +28,7 @@
 #include "Texture.h"
 #include "VectorTools.h"
 #include "pieces.h"	// port
+#include "weather.h"	// port
 #include "ruts.h"	// port
 #include "dirt.h"	// port
 
@@ -1998,6 +1999,7 @@ void Car::Unk42f190()
 		}
 	}
 	PortDirtyCar(this);	// port
+	PortSplash(this);	// port
 }
 
 // FUNCTION: FLATOUT 0x0041aad0

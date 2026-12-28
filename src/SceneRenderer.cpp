@@ -436,7 +436,7 @@ void SceneRenderer::DrawRace(CameraView **views, int drawArrows, const float *fo
 		CameraView *view = views[i];
 		SetViewport(i, view);
 		PortSetDepthView(this, view, i);	// port
-		if (g_smoothing || g_sideWidth || PortMovesParticles() || GetPortOption(OPTION_CALM) > 0.0f)	// port
+		if (g_smoothing || g_sideWidth || PortMovesParticles() || GetPortOption(OPTION_CALM) > 0.0f || PortGetSunInRain() < 1.0f)	// port
 		{
 			g_particleRenderer.DrawUncounted(view, &scene->m_unkE80, view->m_nearClipping, m_insideCars[i]);
 			if (!g_isBetweenSteps)

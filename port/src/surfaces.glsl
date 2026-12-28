@@ -116,6 +116,7 @@ BLOCK(1) Shadows
 	vec4 motionArea;
 	vec4 beforeArea;
 	vec4 snow;				// the last one: 1 it snows, 2 it rains
+	vec4 puddles;
 	Lamp lamps[24];
 #ifdef VULKAN
 	vec4 tiles[6];
@@ -525,7 +526,12 @@ float GetSpots(vec2 at)
 	return mix(mix(GetPart(cell, 7), GetPart(cell + ivec2(1, 0), 7), part.x), mix(GetPart(cell + ivec2(0, 1), 7), GetPart(cell + ivec2(1, 1), 7), part.x), part.y);
 }
 // height: of the ground there, 0 to 1. Its lower places fill first
-float GetPuddle(vec2 at, float height) { return smoothstep(0.58, 0.64, GetSpots(mat2(0.8, 0.6, -0.6, 0.8) * at * 0.3) * 0.65 + GetSpots(mat2(0.6, -0.8, 0.8, 0.6) * at * 1.0 + 40.0) * 0.35 + (0.45 - height) * 0.2); }
+// Each race has others, some stretches are wetter, and all fill during the race: PortGetPuddles in weather.h
+float GetPuddle(vec2 place, float height)
+{
+	vec2 at = place * puddles.z + puddles.xy;
+	return smoothstep(0.58, 0.64, puddles.w + (GetSpots(at * 0.04 + 80.0) - 0.5) * 0.16 + GetSpots(mat2(0.8, 0.6, -0.6, 0.8) * at * 0.3) * 0.65 + GetSpots(mat2(0.6, -0.8, 0.8, 0.6) * at + 40.0) * 0.35 + (0.45 - height) * 0.2);
+}
 // How much the water is tilted by the rings around the drops
 vec2 GetRings(Pixel here)
 {
