@@ -235,6 +235,7 @@ struct ViewValues
 	uint32_t m_area[4];			// left, top, width and height in the picture
 };
 const uint32_t MAX_VIEWS = 4;
+const uint32_t NUM_FILTERS = 5;			// FILTERS in path.glsl
 const uint32_t MAX_PASSES = 1024;		// then a picture in which nothing moves is clean
 // What the passes get. In path.glsl it is Values
 struct PathValues
@@ -610,7 +611,7 @@ struct PathDevice : NullDevice
 		// The eyes start anew with a race, and take about a second for a forest
 		const float EYES = 0.7f, time = (GetClock() % 1000000) * 0.001f, passed = time - m_eyesTime;
 		const bool isStart = m_numEyes != values.m_numViews;
-		const PassConstants constants = { room.m_address, m_eyes.m_address, m_numPasses, isStart ? 1.0f : passed > 0.0f ? 1.0f - expf(-passed / EYES) : 0.0f, m_show, isLive ? m_numPictures : m_numPasses };
+		PassConstants constants = { room.m_address, m_eyes.m_address, m_numPasses, isStart ? 1.0f : passed > 0.0f ? 1.0f - expf(-passed / EYES) : 0.0f, m_show, isLive ? m_numPictures : m_numPasses };
 		m_numEyes = values.m_numViews;
 		m_eyesTime = time;
 		const VkDescriptorSet sets[] = { GetTextureSet(), m_set[m_side] };
@@ -626,6 +627,14 @@ struct PathDevice : NullDevice
 			vk.CmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, m_passes[LIVE]);
 			vk.CmdDispatch(commands, width, height, 1);
 			m_numPasses = 1;
+			m_timer.Begin("filter");
+			vk.CmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, m_passes[FILTER]);
+			for (constants.m_pass = 0; constants.m_pass < NUM_FILTERS; constants.m_pass++)
+			{
+				WaitForPass(commands);
+				vk.CmdPushConstants(commands, m_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(constants), &constants);
+				vk.CmdDispatch(commands, width, height, 1);
+			}
 		}
 		else if (m_numPasses < MAX_PASSES && (!isRepeated || m_isClean))		// else it is without noise, or only wanted once more
 		{
@@ -671,7 +680,8 @@ struct PathDevice : NullDevice
 		m_numPasses = 0;
 		static const VkFormat formats[NUM_SEEN] = { VK_FORMAT_R32_SFLOAT, VK_FORMAT_R32_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT,
 			VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT,
-			VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R8G8B8A8_UNORM };
+			VK_FORMAT_R16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R8G8B8A8_UNORM,
+			VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT };
 		for (int i = 0; i < NUM_SEEN; i++)
 			m_seen[i].Create(m_parameters.BackBufferWidth, m_parameters.BackBufferHeight, formats[i], VK_IMAGE_USAGE_STORAGE_BIT);
 		m_hasSeen = false;
@@ -725,7 +735,7 @@ struct PathDevice : NullDevice
 		layout.pushConstantRangeCount = 1;
 		layout.pPushConstantRanges = &values;
 		CheckVulkan(vk.CreatePipelineLayout(g_card.m_device, &layout, NULL, &m_layout), "vkCreatePipelineLayout");
-		static const struct { const unsigned int *m_words; size_t m_size; } codes[NUM_PASSES] = { { s_pathCode, sizeof(s_pathCode) }, { s_liveCode, sizeof(s_liveCode) },
+		static const struct { const unsigned int *m_words; size_t m_size; } codes[NUM_PASSES] = { { s_pathCode, sizeof(s_pathCode) }, { s_liveCode, sizeof(s_liveCode) }, { s_filterCode, sizeof(s_filterCode) },
 			{ s_measureCode, sizeof(s_measureCode) }, { s_developCode, sizeof(s_developCode) }, { s_showCode, sizeof(s_showCode) } };
 		for (int i = 0; i < NUM_PASSES; i++)
 		{
@@ -749,7 +759,7 @@ struct PathDevice : NullDevice
 	Frame m_frames[NUM_FRAMES] = {};
 	int m_frame = 0;
 	Swapchain m_swapchain;
-	enum { NUM_PAIRS = 4, NUM_SEEN = NUM_PAIRS * 2 + 3, NUM_PICTURES = 2 + NUM_SEEN };
+	enum { NUM_PAIRS = 4, NUM_SEEN = NUM_PAIRS * 2 + 8, NUM_PICTURES = 2 + NUM_SEEN };
 	Image m_picture, m_collected, m_seen[NUM_SEEN];
 	bool m_side = false, m_hasSeen = false;		// which half of the pairs in m_seen is that of this picture, and whether there is a last one
 	std::vector<ViewValues> m_viewsBefore;
@@ -769,7 +779,7 @@ struct PathDevice : NullDevice
 	VkDescriptorPool m_sets = VK_NULL_HANDLE;
 	VkDescriptorSet m_set[2] = {};		// in turns
 	VkPipelineLayout m_layout = VK_NULL_HANDLE;
-	enum { TRACE, LIVE, MEASURE, DEVELOP, SHOW, NUM_PASSES };
+	enum { TRACE, LIVE, FILTER, MEASURE, DEVELOP, SHOW, NUM_PASSES };
 	VkPipeline m_passes[NUM_PASSES] = {};
 	Buffer m_eyes;					// a number for each view, that of the last picture
 	uint32_t m_numEyes = 0;

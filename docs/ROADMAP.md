@@ -290,6 +290,8 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
         the same but for what was behind something, thin poles, leaves and grass; cars turn red when their motion is left out on purpose. 1.0 to 1.2 ms at 1280x720, drawn with `FLATOUT_SEE`
   - [x] One path for each pixel instead of four, mixed with the light that the last 16 pictures had at the same place. Four times as fast in the forest: 14 instead of 53 ms at 1280x720, 30 instead of 117 ms at 1920x1080.
         What stays in view is calmer than before; what was just hidden, leaves and edges have more noise until the next two steps
+  - [x] A noise filter: neighbours that see the same thing share their light, in five passes. Shadows get soft edges by how far away is what throws them, and old light goes when the new picture says that it is wrong.
+        2.0 ms at 1280x720, 4.6 ms at 1920x1080. Left: leaves, grass and edges
   - [ ] Without grain and with 60 pictures a second. Now 30 to 50 ms of the card at 1280x720 on an RX 9060 XT, and 4 paths a pixel leave a grainy picture
   - [ ] Smoke, dust, water, wet ground, lamps, dirt
 - **Button symbols that follow the input**: Xbox or PlayStation symbols as soon as a gamepad is used, Enter and Esc again with the keyboard.
