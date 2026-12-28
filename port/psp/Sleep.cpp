@@ -1,6 +1,7 @@
 // HOME and sleep mode, see sleep.h.
 #include <pspkernel.h>
 #include <psppower.h>
+#include <pspsuspend.h>
 #include "floats.h"
 #include "sleep.h"
 #include "../src/Port.h"
@@ -10,6 +11,29 @@ static volatile bool s_isAsleep;
 static volatile unsigned long long s_asleepSince, s_timeAsleep;
 
 unsigned int GetNumSleeps() { return s_numSleeps; }
+bool IsAsleep() { return s_isAsleep; }
+
+static char *volatile s_extra;
+static volatile bool s_wantsExtra;
+static void TakeExtra()
+{
+	void *memory = NULL;
+	int size = 0;
+	if (!s_extra && !sceKernelVolatileMemTryLock(0, &memory, &size))
+	{
+		if (size >= EXTRA_MEMORY)
+			s_extra = (char *)memory;
+		else
+			sceKernelVolatileMemUnlock(0);
+	}
+}
+char *GetExtraMemory()
+{
+	s_wantsExtra = true;
+	if (!s_isAsleep)
+		TakeExtra();
+	return s_extra;
+}
 
 // The time of day would go on
 unsigned long long GetAwakeTime()
@@ -50,6 +74,11 @@ static void FallAsleep()
 	s_asleepSince = sceKernelGetSystemTimeWide();
 	s_isAsleep = true;
 	CloseTempFiles();		// only then all that was written is on the memory stick
+	if (s_extra)
+	{
+		s_extra = NULL;
+		sceKernelVolatileMemUnlock(0);		// or it does not fall asleep
+	}
 }
 
 static void WakeUp()
@@ -57,6 +86,8 @@ static void WakeUp()
 	if (!s_isAsleep)
 		return;
 	scePowerSetClockFrequency(333, 333, 166);
+	if (s_wantsExtra)
+		TakeExtra();
 	s_numSleeps = s_numSleeps + 1;
 	// Whether the clock of the system stops as well is not known. A second stays, as threads went on for a moment, and time must not go back
 	const unsigned long long passed = sceKernelGetSystemTimeWide() - s_asleepSince;

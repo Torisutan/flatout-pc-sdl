@@ -16,6 +16,7 @@
 #include <memory>
 #include <vector>
 #include "pspvertices.h"
+#include "sleep.h"
 #include "tempfile.h"
 #include "../src/NullDevice.h"
 #include "../src/Pictures.h"
@@ -29,7 +30,7 @@ namespace
 enum { WIDTH = 480, HEIGHT = 272, ROW = 512, SCREEN_SIZE = ROW * HEIGHT * 4, LIST_SIZE = 256 << 10 };
 unsigned int __attribute__((aligned(16))) s_list[LIST_SIZE / 4];
 
-struct Counts { unsigned int m_pictures, m_draws, m_skipped, m_triangles, m_vertices, m_converted, m_flushes, m_clipped; unsigned long long m_waited; unsigned int m_loads, m_loaded, m_mostInPicture, m_pushed; } s_counts;
+struct Counts { unsigned int m_pictures, m_draws, m_skipped, m_triangles, m_vertices, m_converted, m_flushes, m_clipped; unsigned long long m_waited; unsigned int m_loads, m_loaded, m_mostInPicture, m_pushed, m_plain; } s_counts;
 
 // Vertices and indices that only exist until the list is drawn
 enum { SPARE_SIZE = 192 << 10 };
@@ -102,8 +103,9 @@ public:
 		Piece *m_chain = NULL;		// see Get
 		UINT m_user = 0;
 		bool m_isListed = false;
+		bool m_isMade = false;		// not from the file, see Get
 	};
-	enum { NOWHERE = TempFile::NOWHERE, SMALLEST = 64 << 10, ROOM = 1088 << 10, LARGEST_GAP = 160 << 10 };
+	enum { NOWHERE = TempFile::NOWHERE, SMALLEST = 64 << 10, LEAST_ROOM = 1088 << 10, LARGEST_GAP = 160 << 10 };
 
 	// Returns the place in the file, NOWHERE when it has to stay in memory
 	UINT Write(const std::vector<char> &data, UINT smallest = SMALLEST)
@@ -133,12 +135,13 @@ public:
 				m_fullUntil = m_picture + 150;
 				return false;
 			}
-			if (!GetTrackFile().Read(piece.m_offset, piece.m_memory, piece.m_size))
+			if (!piece.m_isMade && !GetTrackFile().Read(piece.m_offset, piece.m_memory, piece.m_size))
 			{
 				Free(piece);
 				return false;
 			}
-			sceKernelDcacheWritebackRange(piece.m_memory, piece.m_size);
+			if (!piece.m_isMade)
+				sceKernelDcacheWritebackRange(piece.m_memory, piece.m_size);
 			m_used += piece.m_size;
 			s_counts.m_loads++;
 			s_counts.m_loaded += piece.m_size;
@@ -181,8 +184,8 @@ public:
 		delete &piece;
 	}
 	// A part of a buffer in the file. There are thousands of them on a track, so only those in memory are known. A user has indices in an order of its own.
-	// NULL: it cannot be read
-	char *Get(UINT offset, UINT size, UINT user, bool *isNew = NULL)
+	// NULL: it cannot be read. isMade: whoever calls this fills it when it is new, and the offset only is a name for it
+	char *Get(UINT offset, UINT size, UINT user, bool *isNew = NULL, bool isMade = false)
 	{
 		Piece *piece = GetList(offset);
 		while (piece && (piece->m_offset != offset || piece->m_size != size || piece->m_user != user))
@@ -198,6 +201,7 @@ public:
 		piece->m_offset = offset;
 		piece->m_size = size;
 		piece->m_user = user;
+		piece->m_isMade = isMade;
 		Use(*piece);
 		if (!piece->m_memory)
 		{
@@ -208,6 +212,13 @@ public:
 		piece->m_chain = GetList(offset);		// not before Use, which can drop others of the list
 		GetList(offset) = piece;
 		return piece->m_memory;
+	}
+	bool Has(UINT offset, UINT size, UINT user)
+	{
+		Piece *piece = GetList(offset);
+		while (piece && (piece->m_offset != offset || piece->m_size != size || piece->m_user != user))
+			piece = piece->m_chain;
+		return piece != NULL;
 	}
 	// For a buffer that goes away
 	void DropParts(UINT offset, UINT size)
@@ -237,9 +248,10 @@ public:
 	void PictureDone()
 	{
 		// A picture that needs too much gets smaller textures instead of gaps
-		m_isFull = m_picture < m_fullUntil || m_inPicture > (m_isFull ? ROOM - (320 << 10) : ROOM - (32 << 10));
-		m_budget = max(max((UINT)ROOM, m_inPicture / 4 * 5), m_budget - 4096);
-		PushTogether();
+		m_isFull = m_picture < m_fullUntil || m_inPicture > (m_isFull ? m_room - (320 << 10) : m_room - (32 << 10));
+		m_budget = max(max(m_room, m_inPicture / 4 * 5), m_budget - 4096);
+		if (!IsAsleep())
+			PushTogether();
 		m_picture++;
 		s_counts.m_mostInPicture = max(s_counts.m_mostInPicture, m_inPicture);
 		m_inPicture = 0;
@@ -247,18 +259,36 @@ public:
 
 	bool m_isFull = false;
 
+	// Before the first picture, and after the PSP has slept: the extra memory is empty then, or it is not there any more
+	void FindRoom()
+	{
+		for (size_t i = m_inRoom.size(); i-- > 0; )
+			Drop(*m_inRoom[i]);
+		char *extra = GetExtraMemory();
+		m_isLarge = extra != NULL;
+		if (!extra && !m_own)
+			m_own = (char *)memalign(64, LEAST_ROOM);
+		m_start = extra ? extra : m_own;
+		m_room = extra ? (UINT)EXTRA_MEMORY : m_own ? (UINT)LEAST_ROOM : 0;
+		m_budget = m_room;
+		m_numSleeps = GetNumSleeps();
+	}
+	bool m_isLarge = false;
+	unsigned int m_numSleeps = 0;
+
 private:
+	char *m_own = NULL;
 	enum { NUM_LISTS = 256 };
 	Piece *&GetList(UINT offset) { return m_lists[(offset ^ offset >> 8 ^ offset >> 16) % NUM_LISTS]; }
 	static UINT GetRoom(const Piece &piece) { return (piece.m_size + 63) & ~63; }
-	static bool IsInRoom(const Piece &piece) { return piece.m_memory >= s_room && piece.m_memory < s_room + ROOM; }
+	bool IsInRoom(const Piece &piece) const { return piece.m_memory >= m_start && piece.m_memory < m_start + m_room; }
 	// Pieces come and go all the time. In the heap that leaves gaps that are too small after some minutes, so most of them are in a place of their own
 	bool FindRoom(Piece &piece)
 	{
-		char *start = s_room;
+		char *start = m_start;
 		for (size_t i = 0; ; i++)
 		{
-			char *end = i < m_inRoom.size() ? m_inRoom[i]->m_memory : s_room + ROOM;
+			char *end = i < m_inRoom.size() ? m_inRoom[i]->m_memory : m_start + m_room;
 			if (end - start >= (int)GetRoom(piece))
 			{
 				piece.m_memory = start;
@@ -282,7 +312,7 @@ private:
 	void PushTogether()
 	{
 		UINT largest = 0, used = 0;
-		char *start = s_room;
+		char *start = m_start;
 		for (const Piece *piece : m_inRoom)
 		{
 			if (piece->m_picture != m_picture)
@@ -291,10 +321,10 @@ private:
 			start = piece->m_memory + GetRoom(*piece);
 			used += GetRoom(*piece);
 		}
-		largest = max(largest, (UINT)(s_room + ROOM - start));
-		if (largest >= LARGEST_GAP || ROOM - used < largest + (32 << 10))
+		largest = max(largest, (UINT)(m_start + m_room - start));
+		if (largest >= LARGEST_GAP || m_room - used < largest + (32 << 10))
 			return;
-		start = s_room;
+		start = m_start;
 		for (size_t i = 0; i < m_inRoom.size(); )
 		{
 			Piece &piece = *m_inRoom[i];
@@ -319,14 +349,14 @@ private:
 		(piece.m_before ? piece.m_before->m_next : m_oldest) = piece.m_next;
 		(piece.m_next ? piece.m_next->m_before : m_newest) = piece.m_before;
 	}
-	static char s_room[ROOM] __attribute__((aligned(64)));
+	char *m_start = NULL;		// the room
+	UINT m_room = 0;
 	std::vector<Piece *> m_inRoom;		// by their place
-	UINT m_used = 0, m_inPicture = 0, m_budget = ROOM;
+	UINT m_used = 0, m_inPicture = 0, m_budget = 0;
 	unsigned int m_picture = 1, m_fullUntil = 0;
 	Piece *m_oldest = NULL, *m_newest = NULL;
 	Piece *m_lists[NUM_LISTS] = {};
 } s_pages;
-char PageFile::s_room[ROOM];
 
 void FinishPicture()
 {
@@ -483,6 +513,7 @@ struct VertexBuffer : Buffer<IDirect3DVertexBuffer9>
 			s_filling = NULL;
 		if (!m_skins.empty())
 			Flush();		// the chip may still read them
+		ForgetPlain();
 		if (m_isKept)
 			s_kept.erase(std::remove(s_kept.begin(), s_kept.end(), this), s_kept.end());
 	}
@@ -496,6 +527,7 @@ struct VertexBuffer : Buffer<IDirect3DVertexBuffer9>
 			s_isTold = true;
 			return D3DERR_INVALIDCALL;
 		}
+		ForgetPlain();
 		// When the next one is filled, the one before is complete. But the loading screen also draws while the game reads a file into this one
 		if (!s_filling || !s_filling->m_isLocked)
 		{
@@ -533,6 +565,15 @@ struct VertexBuffer : Buffer<IDirect3DVertexBuffer9>
 		m_groups.clear();
 		for (Box &box : m_boxes)
 			box.m_firstGroup = ~0u;
+	}
+	bool m_hasPlain = false;		// see FindPlain
+	void ForgetPlain()		// those of a buffer in the file go away with it
+	{
+		if (!m_hasPlain || m_place != PageFile::NOWHERE)
+			return;
+		Flush();
+		s_pages.DropParts((UINT)m_memory.data(), m_memory.size());
+		m_hasPlain = false;
 	}
 	std::vector<Skin> m_skins;		// one for each draw of it, few
 	static VertexBuffer *s_filling;
@@ -1170,6 +1211,7 @@ VertexBuffer *VertexBuffer::s_filling;
 std::vector<VertexBuffer *> VertexBuffer::s_kept;
 void VertexBuffer::Pack()
 {
+	ForgetPlain();
 	s_filling = NULL;
 	if ((m_format & D3DFVF_POSITION_MASK) == D3DFVF_XYZ && m_changedTo >= m_memory.size())
 	{
@@ -1339,6 +1381,7 @@ struct GeDevice : NullDevice
 		m_states[D3DRS_ALPHAFUNC] = D3DCMP_ALWAYS;
 		m_viewport = { 0, 0, parameters.BackBufferWidth, parameters.BackBufferHeight, 0.0f, 1.0f };
 		m_viewportChanged = true;
+		s_pages.FindRoom();
 		sceGuInit();
 		sceGuStart(GU_DIRECT, s_list);
 		sceGuDrawBuffer(GU_PSM_8888, (void *)0, ROW);
@@ -1381,8 +1424,8 @@ struct GeDevice : NullDevice
 		{
 			float part = 1.0f / c.m_pictures;
 			if (isWanted)
-				fprintf(stderr, "a picture: %.0f draws, %.0f left out, %.0f triangles, %.0f vertices put in order, %.0f triangles cut, %.1f times waited, %.2f ms, %.1f pieces loaded, %.0f KB, at most %u KB of them in a picture, %u times pushed together\n", c.m_draws * part, c.m_skipped * part,
-					c.m_triangles * part, c.m_converted * part, c.m_clipped * part, c.m_flushes * part, c.m_waited * part * 0.001f, c.m_loads * part, c.m_loaded * part / 1024.0f, c.m_mostInPicture / 1024, c.m_pushed);
+				fprintf(stderr, "a picture: %.0f draws, %.0f left out, %.0f triangles, %.0f vertices put in order, %.0f triangles cut, %.1f times waited, %.2f ms, %.1f pieces loaded, %.0f KB, at most %u KB of them in a picture, %u times pushed together, %.0f triangles plain\n", c.m_draws * part, c.m_skipped * part,
+					c.m_triangles * part, c.m_converted * part, c.m_clipped * part, c.m_flushes * part, c.m_waited * part * 0.001f, c.m_loads * part, c.m_loaded * part / 1024.0f, c.m_mostInPicture / 1024, c.m_pushed, c.m_plain * part);
 			c = Counts();
 		}
 		return D3D_OK;
@@ -1819,6 +1862,25 @@ struct GeDevice : NullDevice
 		if (isNew && type == D3DPT_TRIANGLELIST && box.m_numLarge && box.m_numLarge < count)
 			PutLargeFirst(layout, vertices, size, indices, count);		// as they were before
 		return true;
+	}
+	// The vertices of a draw one after the other, without indices. The chip reads single vertices three to five times slower than a row of them, and all
+	// that time the processor waits for the memory as well: on a PSP-1000 its part of a picture took twice as long. NULL: there is no room for them
+	const char *FindPlain(const Box &box, D3DPRIMITIVETYPE type, const Layout &layout, int size, UINT count, const char *&vertices, unsigned short *&indices, int firstVertex, UINT firstIndex)
+	{
+		const bool isInFile = m_vertices->m_place != PageFile::NOWHERE;
+		const UINT name = isInFile ? m_vertices->m_place + (m_offset / layout.m_size + firstVertex + box.m_first) * size : (UINT)(vertices + box.m_first * size), user = firstIndex + 1;
+		if (!s_pages.Has(name, count * size, user) && !FindMemory(box, type, layout, size, count, vertices, indices, true, firstVertex, firstIndex))
+			return NULL;
+		bool isNew;
+		char *plain = s_pages.Get(name, count * size, user, &isNew, true);
+		if (!plain || !isNew)
+			return plain;
+		m_vertices->m_hasPlain = true;
+		char *to = plain;
+		for (UINT i = 0; i < count; i++, to += size)
+			memcpy(to, vertices + indices[i] * size, size);
+		sceKernelDcacheWritebackRange(plain, count * size);
+		return plain;
 	}
 	// The box of the vertices is only looked for once. NULL: they cannot be read
 	Box *FindBox(D3DPRIMITIVETYPE type, const Layout &layout, const char *vertices, int size, unsigned short *indices, bool isIndexed, UINT count, int firstVertex, UINT firstIndex)
@@ -2410,6 +2472,13 @@ struct GeDevice : NullDevice
 	HRESULT Draw(D3DPRIMITIVETYPE type, int firstVertex, UINT firstIndex, UINT count, bool isIndexed)
 	{
 		FinishPicture();
+		if (IsAsleep())
+			return D3D_OK;
+		if (s_pages.m_numSleeps != GetNumSleeps())
+		{
+			Flush();
+			s_pages.FindRoom();
+		}
 		s_counts.m_draws++;
 		const bool isTarget = m_target != m_screen;
 		if ((isTarget && (!GetTarget() || !GetTarget()->FindTarget(false))) || !m_declaration || !m_vertices || !m_vertexShader || !m_pixelShader || (m_vertexShader->m_isSkinned && !isIndexed) || (isIndexed && !m_indices))
@@ -2484,7 +2553,21 @@ struct GeDevice : NullDevice
 			s_counts.m_skipped++;
 			return D3D_OK;
 		}
-		if (isInFile)
+		const char *plain = NULL;
+		if (isIndexed && drawBox && type >= D3DPT_TRIANGLELIST && s_pages.m_isLarge && !m_indices->m_isDynamic && !m_vertices->m_isDynamic)
+		{
+			unsigned short *list = (unsigned short *)indices;
+			const char *from = vertices;
+			plain = FindPlain(*drawBox, type, layout, size, numVertices, from, list, firstVertex, firstIndex);
+		}
+		if (plain)
+		{
+			vertices = plain;
+			indices = NULL;
+			format &= ~GU_INDEX_BITS;
+			s_counts.m_plain += count;
+		}
+		else if (isInFile)
 		{
 			unsigned short *list = (unsigned short *)indices;
 			if (!FindMemory(*drawBox, type, layout, size, numVertices, vertices, list, isIndexed, firstVertex, firstIndex))
@@ -2530,7 +2613,7 @@ struct GeDevice : NullDevice
 			if (pieces.m_numIndices)
 				DrawArray(GU_TRIANGLES, (format & ~GU_INDEX_BITS) | GU_INDEX_16BIT, pieces.m_numIndices, pieces.m_indices, vertices);
 			if (numLarge < numVertices)
-				DrawArray(GU_TRIANGLES, format, numVertices - numLarge, (const unsigned short *)indices + numLarge, vertices);
+				DrawArray(GU_TRIANGLES, format, numVertices - numLarge, indices ? (const unsigned short *)indices + numLarge : NULL, indices ? vertices : vertices + numLarge * size);
 			if (pieces.m_numVertices)
 				DrawArray(GU_TRIANGLES, pieces.m_format, pieces.m_numVertices, NULL, pieces.m_vertices);
 		};
@@ -2619,7 +2702,14 @@ void KeptVerticesChanged(const void *vertices, UINT size)
 	for (VertexBuffer *buffer : VertexBuffer::s_kept)
 	{
 		if (vertices >= buffer->m_memory.data() && vertices < buffer->m_memory.data() + buffer->m_memory.size())
+		{
 			buffer->ForgetGroups();
+			if (buffer->m_hasPlain)
+			{
+				FinishPicture();
+				s_pages.DropParts((UINT)vertices, size);
+			}
+		}
 	}
 }
 void GetKeptCoordinates(IDirect3DVertexBuffer9 *source, const void *vertex, float *coordinates)

@@ -245,7 +245,7 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
   - [x] At the edge of the picture, groups of 16 triangles are drawn or left out as a whole: another 1.5 ms less, and the chip gets fewer triangles
   - [x] The game goes on with the next step while the chip draws the rest of a picture. There are three pictures now: before, the chip drew into the one on the screen
   - [ ] The chip is still waited for three times within a picture, when the room for leaves and particles is full
-  - [ ] `tools/psptest` measures on a real PSP what the emulator does not tell (graphics chip, textures, memory stick, sound hardware). The results decide what comes next
+  - [x] `tools/psptest` measures on a real PSP what the emulator does not tell (graphics chip, textures, memory stick, sound hardware). The results decide what comes next. Measured on 2026-12-28 on a PSP-1000 (without the sound hardware and the memory stick): the chip draws 33000 triangles in 24 ms as a list with indices, in 9 as strips with indices and in 3 to 5 without. Far away DXT textures without smaller levels take up to 29 times as long as those with a palette and mipmaps
   - [x] The test whether an object is in the picture is on the vector unit, short lists are sorted in fewer steps, and a matrix is only sent when it changed: 1.2 to 2 ms less
   - [x] The pitch of sounds is calculated without double numbers, which the PSP has to do in software: 0.8 to 1 ms less.
   - [x] The game writes leaves, plants and particles in the order the chip reads, and sorts its lists by merging: 0.9 ms less at 60 and at 30 pictures a second.
@@ -281,5 +281,8 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
   - [x] The picture of the loading screen is no longer slanted
   - [x] Several minutes of driving by pad and a derby up to its replay with the memory of a PSP-1000. A game that was not a recording had all extras of the PC, crashed after a minute and a half and showed
     the clock with a coarse picture. The PSP has the options of the original now, also without smooth motion (`smooth = 1` in `port.cfg` brings it back for 1.4 MB)
-  - [ ] A test on a real PSP
+  - [x] A race on a real PSP-1000 (2026-12-28, over USB with PSPLink): 600 steps of track 1 with 8 cars, equal to the original to the bit. The first try ended with an exception, as a real PSP traps when a number gets too large
+  - [x] Textures with palettes and mipmaps, the 4 MB of extra memory for what is drawn, and vertices without indices: a picture at the start of track 1 took 84 ms on the PSP-1000, now about 55, plus 3.3 ms for each step
+  - [ ] The rest of the way to 33 and then 16.7 ms on a real PSP. With a chip that draws nothing the processor alone took 38 ms (13 in the emulator): most of it is waiting for the memory
+  - [ ] On a real PSP: the menu and the pad by hand, sound, sleep mode, HOME, the memory stick instead of USB
 - **Other systems**: more ARM machines, then consoles such as the Wii, which needs another renderer and the other byte order
