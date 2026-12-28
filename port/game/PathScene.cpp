@@ -525,7 +525,7 @@ void PortTakeThings(const ActiveNodes *nodes, Car *const *insideCars, CameraView
 	PortTakeAllLamps(lamps);
 	g_direct3DDevice->SetLamps(lamps.empty() ? NULL : &lamps[0], (int)lamps.size());
 	std::vector<PathGlow> glows;
-	PortTakeGlows(glows, views, numViews);
+	PortTakeGlows(glows, views, insideCars, numViews);
 	g_direct3DDevice->SetGlows(glows.empty() ? NULL : &glows[0], (int)glows.size());
 	// Other rays than those of its camera find a car whose driver looks out of it
 	for (i = 0; i < numViews; i++)

@@ -58,6 +58,7 @@ struct ShadowValues
 };
 
 class CameraView;
+class Car;
 class SceneRenderer;
 bool PortHasDynamicShadows();
 extern float g_shadowMapDepth;		// how far the near plane of a map is behind the camera, otherwise 0: small things are left out by their distance from that plane
@@ -65,7 +66,7 @@ extern bool g_drawsShadowMap;		// trees are then either near or far: half transp
 void PortDrawShadowMaps(SceneRenderer *renderer, CameraView **views, int numViews);	// between SaveRenderTarget and RestoreRenderTarget
 void PortFindLamps();											// Lamps.cpp, once for a picture
 void PortTakeAllLamps(std::vector<PathLamp> &lamps);				// with the size of each one, for the path tracer
-void PortTakeGlows(std::vector<PathGlow> &glows, const CameraView *const *views, int numViews);	// what lamps, flames and sparks themselves look like
+void PortTakeGlows(std::vector<PathGlow> &glows, const CameraView *const *views, Car *const *insideCars, int numViews);	// what lamps, flames, sparks, smoke, dust and drops themselves look like
 int PortTakeLamps(const CameraView *view, LampValues *lamps);	// the nearest ones, how many
 const ShadowValues *PortGetShadowValues(int view);			// of this picture, NULL without
 void PortSetShadows(ShadowReceiver receiver, int view = 0);					// for what is drawn next

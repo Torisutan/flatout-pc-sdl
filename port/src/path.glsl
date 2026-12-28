@@ -59,6 +59,7 @@ struct Lamp { vec3 place; float reach; vec3 direction; float cone; vec3 color; f
 layout(buffer_reference, scalar) readonly buffer Lamps { Lamp l[]; };
 struct Glow { vec3 place, right, up, direction, color; vec4 uv; float least, sharpness; uint flags, slot; };		// WorldGlow in PathWorld.h, PathGlow in pathscene.h
 layout(buffer_reference, scalar) readonly buffer Glows { Glow g[]; };
+layout(buffer_reference, scalar) writeonly buffer LitGlows { Glow g[]; };
 struct World												// WorldValues in PathWorld.h
 {
 	uint64_t tree;
@@ -69,6 +70,7 @@ struct World												// WorldValues in PathWorld.h
 	Lamps lamps;
 	Glows glows;
 	uint64_t glowTree;		// of the glows alone
+	Glows litGlows;			// from SMOKE, for all other passes
 	uint numLamps, numGlows;
 };
 struct Sky													// SkyValues in PathWorld.h, PathSky in pathscene.h
@@ -234,7 +236,7 @@ uint GetNumber(uint thing, uint geometry, uint primitive) { return primitive + (
 struct Hit { bool isPicture; uint thing, number; vec2 at; float distance; };		// at: in a triangle, or the uv of a picture
 bool keepsPanes = false;		// for the camera of LIVE: rays go through clean panes, and nearestPane is the first one
 Hit nearestPane;
-const uint OTHERS = 0x80u, TURNS = 1u, STREAK = 2u, PARTICLE = 4u;		// the last three of PathGlow
+const uint OTHERS = 0x80u, TURNS = 1u, STREAK = 2u, PARTICLE = 4u, COVERS = 8u;		// the last four of PathGlow
 float farthest = FAR;			// Follow looks no further
 bool keepsWater = false;		// for cameras: rays go through water too, and nearestWater is where. Beyond farthest: there was none
 Hit nearestWater;
@@ -612,16 +614,17 @@ vec3 GetSkyOrSun(vec3 from, vec3 direction, float spread)
 }
 
 #ifdef FOLLOWS
-// The shine of all lamps between a place and what is seen from there, far away
-vec3 GetGlow(vec3 from, vec3 direction, float nearest, float far, float spread)
+// The shine of all lamps between a place and what is seen from there, far away, and the smoke there. a: how much of what is behind gets through
+vec4 GetGlow(vec3 from, vec3 direction, float nearest, float far, float spread)
 {
-	vec3 sum = vec3(0.0);
+	vec3 sum = vec3(0.0), covering = vec3(0.0);
+	float through = 1.0, weights = 0.0;
 	if (values.world.numGlows == 0u)
-		return sum;
+		return vec4(sum, 1.0);
 	rayQueryInitializeEXT(query, accelerationStructureEXT(values.world.glowTree), gl_RayFlagsNoneEXT, 0xFFu, from, nearest, direction, far);
 	while (rayQueryProceedEXT(query))
 	{
-		Glow glow = values.world.glows.g[rayQueryGetIntersectionPrimitiveIndexEXT(query, false)];
+		Glow glow = values.world.litGlows.g[rayQueryGetIntersectionPrimitiveIndexEXT(query, false)];
 		vec3 right = glow.right, up = glow.up, offset = glow.place - from;
 		float facing = (glow.flags & PARTICLE) != 0u ? 1.0 : -dot(direction, glow.direction), distance, part = 1.0;
 		if (facing <= 0.0)
@@ -659,9 +662,18 @@ vec3 GetGlow(vec3 from, vec3 direction, float nearest, float far, float spread)
 			continue;
 		vec2 slope = (glow.uv.zw - glow.uv.xy) * 0.5 / vec2(length(right), length(up)) * distance * spread;
 		vec4 light = textureGrad(sampler2D(textures[nonuniformEXT(glow.slot + 1u)], samplers[0]), mix(glow.uv.xy, glow.uv.zw, at * 0.5 + 0.5), vec2(slope.x, 0.0), vec2(0.0, slope.y));
+		if ((glow.flags & COVERS) != 0u)
+		{
+			// They come in any order: how much gets through all of them is the same in each, and the colour is mostly that of the nearest and of what is solid. No edges where they stand in the ground
+			float fades = 1.0 / (0.6 * length(right)), alpha = min(light.a * glow.least, 1.0) * clamp((far - distance) * fades, 0.0, 1.0) * clamp((distance - nearest) * fades, 0.0, 1.0), weight = alpha * (0.03 + alpha * alpha) / (distance * distance);
+			covering += glow.color * light.rgb * weight;
+			weights += weight;
+			through *= 1.0 - alpha;
+			continue;
+		}
 		sum += glow.color * light.rgb * ((glow.flags & PARTICLE) != 0u ? light.a : 1.0) * part * mix(glow.least, 1.0, pow(facing, glow.sharpness));
 	}
-	return sum;
+	return vec4(sum + covering * ((1.0 - through) / max(weights, 1.0e-12)), through);
 }
 
 // The light of one lamp, picked by how much it would give here, and worth as much as all of them. direction: to a place on it. 0: nothing, or something is in the way
@@ -812,7 +824,11 @@ void Collect(Surface on, vec3 camera, vec3 direction, float spread, out vec3 mat
 		float ends = max(isInWater ? WAVE_SPREAD : 0.1 * wide * wide, spread);		// the light of many directions comes together, so nothing fine is seen in it
 		bool isLost = !Follow(on.place, direction, 0.0, ends, OTHERS, gl_RayFlagsNoneEXT, on.picture, hit), showsLamps = i == 0 && isMirrored && rough <= SHARP;
 		if (showsLamps)
-			mirrored += part * GetGlow(on.place, direction, 0.0, isLost ? FAR : hit.distance, spread);
+		{
+			vec4 glow = GetGlow(on.place, direction, 0.0, isLost ? FAR : hit.distance, spread);
+			mirrored += part * glow.rgb;
+			part *= glow.a;
+		}
 		if (isLost)
 		{
 			vec3 sky = GetSky(camera, direction, ends);
@@ -849,8 +865,9 @@ vec3 GetLight(uint viewNumber, View view, vec2 at)
 		isFound = true;
 		hit = nearestWater;
 	}
+	vec4 glow = GetGlow(view.place, direction, view.near * size, isFound ? hit.distance : FAR, spread);
 	if (!isFound)
-		return GetSkyOrSun(view.place, direction, spread) + GetGlow(view.place, direction, view.near * size, FAR, spread);
+		return GetSkyOrSun(view.place, direction, spread) * glow.a + glow.rgb;
 	Surface on = GetSurface(hit, view.place, direction, hit.distance * spread);
 	if (isUnderWater)
 	{
@@ -868,7 +885,7 @@ vec3 GetLight(uint viewNumber, View view, vec2 at)
 			on.mirrored = vec3(0.0);
 	}
 	Collect(on, view.place, direction, spread, matte, mirrored, share, direct, shadow);
-	return matte * on.color + mirrored * share + (shadow > 0.0 ? vec3(0.0) : direct) + on.glow + GetGlow(view.place, direction, view.near * size, hit.distance, spread);
+	return (matte * on.color + mirrored * share + (shadow > 0.0 ? vec3(0.0) : direct) + on.glow) * glow.a + glow.rgb;
 }
 #endif
 
@@ -894,7 +911,48 @@ vec3 UnpackNormal(vec2 at)
 	return normalize(normal);
 }
 
-#ifdef LIVE
+#ifdef SMOKE
+// The light on each particle of smoke, dust and water, before the pictures are drawn: rays for each pixel would be more, and noise. They go to the same places in each picture
+void main()
+{
+	const float SUN_PART = 0.45, SKY_PART = 0.8, GROUND_PART = 0.12, LAMP_PART = 0.25;		// how much of it goes on to whoever looks
+	uint number = gl_WorkGroupID.x * 64u + gl_LocalInvocationIndex;
+	if (number >= values.world.numGlows)
+		return;
+	Glow glow = values.world.glows.g[number];
+	if ((glow.flags & COVERS) == 0u || values.world.tree == 0ul)
+	{
+		LitGlows(uint64_t(values.world.litGlows)).g[number] = glow;
+		return;
+	}
+	const vec3 AROUND[4] = vec3[4](vec3(0.8, 0.5, 0.2), vec3(-0.6, 0.6, 0.5), vec3(-0.1, 0.5, -0.8), vec3(0.1, 1.0, 0.1));
+	float size = length(glow.right);
+	vec3 light = vec3(0.0);
+	random = 1u;
+	for (int i = 0; i < 4; i++)
+	{
+		vec3 from = glow.place + AROUND[i] * size * 0.5, direction = normalize(AROUND[i]);
+		Hit hit;
+		if (!Follow(from, values.sky.toSun, 0.0, 0.01, OTHERS, gl_RayFlagsTerminateOnFirstHitEXT, NO_PICTURE, hit))
+			light += values.sky.sunLight * (0.25 * (SUN_PART + GROUND_PART * max(values.sky.toSun.y, 0.0)));
+		if (!Follow(from, direction, 0.0, 0.01, OTHERS, gl_RayFlagsTerminateOnFirstHitEXT, NO_PICTURE, hit))
+		{
+			vec3 sky = GetSky(from, direction, 0.5);
+			light += mix(vec3(dot(sky, BRIGHTNESS)), sky, SKY_COLOR) * (values.sky.skyLight * 0.25 * SKY_PART);
+		}
+	}
+	for (uint i = 0u; i < values.world.numLamps; i++)
+	{
+		Lamp lamp = values.world.lamps.l[i];
+		vec3 way = lamp.place - glow.place;
+		float square = dot(way, way), far = square / (lamp.reach * lamp.reach);
+		if (far < 1.0)
+			light += lamp.color * (mix(1.0, max(-dot(way, lamp.direction) / sqrt(max(square, 1.0e-6)), 0.0), lamp.cone) * (1.0 - far) * (1.0 - far) / (square + max(size * size, 0.2)) * LAMP_PART);
+	}
+	glow.color *= light;
+	LitGlows(uint64_t(values.world.litGlows)).g[number] = glow;
+}
+#elif defined(LIVE)
 // Where the place was in the last picture
 vec3 GetBefore(Hit hit, vec3 place)
 {
@@ -998,7 +1056,8 @@ void main()
 		way = GetBefore(hit, view.place + direction * hit.distance) - last.place;
 	}
 	keepsPanes = false;
-	imageStore(glowLight, pixel, vec4(min(on.glow + GetGlow(view.place, direction, view.near * size, glowsUntil, fine), vec3(30000.0)), 0.0));
+	vec4 glow = GetGlow(view.place, direction, view.near * size, glowsUntil, fine);
+	imageStore(glowLight, pixel, vec4(min(on.glow * glow.a + glow.rgb, vec3(30000.0)), glow.a));
 	// The part of each side of the view, as GetRay adds them up
 	vec3 parts = inverse(mat3(last.right, last.down, last.corner)) * way;
 	vec2 atBefore = parts.xy / max(parts.z, 1.0e-6) * vec2(view.AREA.zw);
@@ -1238,7 +1297,8 @@ void main()
 			matte.a = 0.0;
 		if (pass == FILTERS - 1u)
 		{
-			vec3 light = matte.rgb * ToLight(imageLoad(seenColor, pixel).rgb) + mirrored.rgb * ToLight(share.rgb) + imageLoad(collected, pixel).rgb * max(mirrored.a, 0.0) + imageLoad(glowLight, pixel).rgb;
+			vec4 glow = imageLoad(glowLight, pixel);
+			vec3 light = (matte.rgb * ToLight(imageLoad(seenColor, pixel).rgb) + mirrored.rgb * ToLight(share.rgb) + imageLoad(collected, pixel).rgb * max(mirrored.a, 0.0)) * glow.a + glow.rgb;
 			imageStore(matteOne, pixel, vec4(min(light, vec3(30000.0)), 1.0));
 			return;
 		}
@@ -1259,7 +1319,7 @@ void main()
 #elif defined(SMOOTH)
 // Each picture sends its rays through another place of the pixels, and here they come together over time. That makes edges smooth, and leaves half there where they are
 const float WORTH = 16.0;			// this many rays, once nothing moves and the still picture begins
-const float MOST_PICTURES = 8.0, WIDE = 0.9;
+const float MOST_PICTURES = 8.0, FEW_PICTURES = 1.5, WIDE = 0.9;
 
 // Bright light weighs less, or one bright ray would make steps again. And as brightness and two colours, where a box fits closer
 float exposure;
@@ -1332,7 +1392,8 @@ void main()
 	if (motion.w > 0.0)
 		before = LoadBefore(view, at + motion.xy / ratio);
 	// Where the drawn picture is smaller, not each one has something for this pixel
-	float share = clamp(weights, 0.01, 1.0), pictures = clamp(before.a, 0.0, MOST_PICTURES - share) + share;
+	// Smoke, drops and stones fly in another way than what is behind them, and would only be smeared
+	float share = clamp(weights, 0.01, 1.0), most = mix(FEW_PICTURES, MOST_PICTURES, imageLoad(glowLight, near).a), pictures = clamp(before.a, 0.0, most - share) + share;
 	now /= max(weights, 1.0e-12);
 	// What was before has to be like something around here, else something else was there
 	vec3 middle = sum / count, wide = sqrt(max(squares / count - middle * middle, vec3(0.0))) * WIDE;

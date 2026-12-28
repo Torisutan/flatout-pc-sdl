@@ -94,7 +94,7 @@ struct PathLamp
 // A picture that only adds light to what is behind it: the shine of a lamp. Not the light that falls on things, that is a PathLamp
 struct PathGlow
 {
-	enum { TURNS = 1, STREAK = 2, PARTICLE = 4 };	// to whoever looks, or only around m_right. Particle: it shines to all sides, and its alpha counts
+	enum { TURNS = 1, STREAK = 2, PARTICLE = 4, COVERS = 8 };	// to whoever looks, or only around m_right. Particle: it shines to all sides, and its alpha counts. Covers: smoke, dust and drops, which hide what is behind them and shine only in the light that falls on them. m_color is how much of it they give back, and m_least how thick they are
 	float m_place[3];
 	float m_right[3], m_up[3];	// from the middle to its edges. When it turns they are as whoever looks sees them, x is to the right and y up. Streak: only m_up[0], half of its width
 	float m_direction[3];		// where it shines to

@@ -29,7 +29,7 @@ struct WorldMaterial
 struct WorldValues
 {
 	VkDeviceAddress m_tree;				// 0: there is nothing
-	VkDeviceAddress m_things, m_materials, m_pictures, m_ground, m_lamps, m_glows, m_glowTree;
+	VkDeviceAddress m_things, m_materials, m_pictures, m_ground, m_lamps, m_glows, m_glowTree, m_litGlows;	// the last one: the glows again, in the memory of the card and with the light on smoke, from the pass SMOKE
 	uint32_t m_numLamps, m_numGlows;
 };
 
@@ -117,7 +117,7 @@ private:
 	Buffer m_ground;
 	bool m_isNew = false;
 	RayModel m_track;
-	Buffer m_pictures, m_modelWork, m_sceneWork, m_glowWork, m_glowSceneWork;
+	Buffer m_pictures, m_modelWork, m_sceneWork, m_glowWork, m_glowSceneWork, m_litGlows;
 	RayTree m_leaves, m_scene, m_glowTree, m_glowScene;
 	std::map<int, Model> m_models;
 	int m_lastModel = 0;

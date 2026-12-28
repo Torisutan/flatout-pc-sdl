@@ -155,6 +155,7 @@ void PathWorld::Close()
 	m_glowWork.Destroy();
 	m_glowScene.Destroy();
 	m_glowSceneWork.Destroy();
+	m_litGlows.Destroy();
 	m_modelWork.Destroy();
 }
 
@@ -258,11 +259,13 @@ void PathWorld::AddThing(const PathThing &thing)
 		}
 	}
 }
+static const int MOST_GLOWS = 8192;
+
 void PathWorld::SetGlows(const PathGlow *glows, int count)
 {
 	for (PathGlow &glow : m_glows)
 		SetReference(glow.m_texture, (IDirect3DBaseTexture9 *)NULL);
-	m_glows.assign(glows, glows + count);
+	m_glows.assign(glows, glows + std::min(count, MOST_GLOWS));
 	for (PathGlow &glow : m_glows)
 	{
 		IDirect3DBaseTexture9 *texture = glow.m_texture;
@@ -684,7 +687,7 @@ WorldValues PathWorld::Update(VkCommandBuffer commands, bool &hasChanged)
 		WorldGlow glow;
 		memcpy(glow.m_glow, &from, sizeof(glow.m_glow));
 		for (size_t j = 0; j < 3; j++)
-			glow.m_glow[offsetof(PathGlow, m_color) / sizeof(float) + j] *= light;
+			glow.m_glow[offsetof(PathGlow, m_color) / sizeof(float) + j] *= from.m_flags & PathGlow::COVERS ? 1.0f : light;
 		glow.m_flags = from.m_flags;
 		glow.m_slot = GetSlot(from.m_texture);
 		memcpy((char *)glows.m_data + i * sizeof(glow), &glow, sizeof(glow));
@@ -703,6 +706,8 @@ WorldValues PathWorld::Update(VkCommandBuffer commands, bool &hasChanged)
 		m_lastGlows = m_glows;
 	}
 	std::swap(m_lastMaterials, m_materials);
-	values = { m_scene.m_address, things, room.m_address, m_pictures.m_address, m_ground.m_address, lamps.m_address, glows.m_address, m_glowScene.m_address, (uint32_t)m_lamps.size(), m_glowScene.m_tree ? (uint32_t)m_glows.size() : 0 };
+	if (!m_litGlows.m_address && !m_glows.empty())
+		m_litGlows.Create(MOST_GLOWS * sizeof(WorldGlow), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, Buffer::CARD);
+	values = { m_scene.m_address, things, room.m_address, m_pictures.m_address, m_ground.m_address, lamps.m_address, glows.m_address, m_glowScene.m_address, m_litGlows.m_address, (uint32_t)m_lamps.size(), m_glowScene.m_tree && m_litGlows.m_address ? (uint32_t)m_glows.size() : 0 };
 	return values;
 }

@@ -163,6 +163,13 @@ void PortTakeAllLamps(std::vector<PathLamp> &lamps)
 	}
 }
 
+// ParticleSystem.cpp: what the Draw functions of the particles read, and where they write to
+extern float g_particleSizeScale, g_particleFarDistance, g_particleNearDistance;
+extern unsigned int g_numParticleSprites;
+extern Vector4 g_particleViewPlane;
+extern Array<ParticleSprite> g_particleSprites;
+extern Array<float> g_particleDistances;
+
 namespace
 {
 
@@ -185,11 +192,11 @@ PathGlow GetParticleGlow(const Vector3 &place, DWORD color, float light, int tex
 	glow.m_texture = ((const DeviceTexture *)g_scene->m_unkE80.m_texture)->m_texture;
 	return glow;
 }
-void AddFlame(std::vector<PathGlow> &glows, const Vector3 &place, float size, float angle, DWORD color, float light, int textureAt)
+void AddFlame(std::vector<PathGlow> &glows, const Vector3 &place, float size, int angle, DWORD color, float light, int textureAt)
 {
 	if (light <= 0.0f || size <= 0.0f)
 		return;
-	const Vector2 &turn = g_particleTurns[(unsigned short)(int)angle & 1023];
+	const Vector2 &turn = g_particleTurns[angle & 1023];
 	PathGlow glow = GetParticleGlow(place, color, light, textureAt);
 	glow.m_right[0] = glow.m_up[1] = turn.x * size;
 	glow.m_right[1] = turn.y * size;
@@ -198,12 +205,14 @@ void AddFlame(std::vector<PathGlow> &glows, const Vector3 &place, float size, fl
 	glows.push_back(glow);
 }
 // As Unk18 of the two systems that shine, but of all cars, as mirrors see those too that the camera does not
-void TakeFlames(std::vector<PathGlow> &glows)
+void TakeFlames(std::vector<PathGlow> &glows, Car *const *insideCars, int numViews)
 {
 	const float time = g_particleRenderer.m_unk20, step = g_particleRenderer.m_unk24;
 	for (int i = 0; i < g_particleRenderer.m_unk4.GetCount(); i++)
 	{
 		const ParticleSystem *system = g_particleRenderer.m_unk4.Begin()[i];
+		if (numViews == 1 && insideCars[0] && system->m_unk3C & 8 && system->m_car == insideCars[0])		// as FindVisible
+			continue;
 		if (system->m_type == 4)
 		{
 			const ParticlePool<ExhaustParticle> &flames = ((const ExhaustParticleSystem *)system)->m_fires;
@@ -221,7 +230,7 @@ void TakeFlames(std::vector<PathGlow> &glows)
 					if (PortMovesParticles())
 						place += PortGetWind(system->m_car, age);
 				}
-				AddFlame(glows, place, (flame.m_grow * age + 1.0f) * flame.m_size, flame.m_angle - flame.m_angleSpeed * age, flame.m_color.m_value, flame.m_color.m_alpha / 255.0f * rest * rest * FLAME_STRENGTH, flame.m_unkC);
+				AddFlame(glows, place, (flame.m_grow * age + 1.0f) * flame.m_size, (int)(flame.m_angle - flame.m_angleSpeed * age), flame.m_color.m_value, flame.m_color.m_alpha / 255.0f * rest * rest * FLAME_STRENGTH, flame.m_unkC);
 			}
 		}
 		else if (system->m_type == 1)		// splinters that glow
@@ -234,9 +243,56 @@ void TakeFlames(std::vector<PathGlow> &glows)
 				Vector3 place = piece.m_position - piece.m_velocity * step;
 				if (PortMovesParticles() && piece.m_physical.m_markTime == piece.m_time && piece.m_physical.m_markX == piece.m_position.x)		// PortPlace
 					place = piece.m_physical.m_position + (piece.m_physical.m_before - piece.m_physical.m_position) * step;
-				AddFlame(glows, place, (rest * rest * rest * 0.9f + 0.1f) * piece.m_size, piece.m_angle - piece.m_angleSpeed * age, piece.m_color.m_value, piece.m_color.m_alpha / 255.0f * rest * PIECE_STRENGTH, piece.m_unkC);
+				AddFlame(glows, place, (rest * rest * rest * 0.9f + 0.1f) * piece.m_size, (int)(piece.m_angle - piece.m_angleSpeed * age), piece.m_color.m_value, piece.m_color.m_alpha / 255.0f * rest * PIECE_STRENGTH, piece.m_unkC);
 			}
 		}
+	}
+}
+// The game makes its list of smoke, dust, drops and splinters as for a camera that sees everything, and what it counts there is put back
+void TakeSmoke(std::vector<PathGlow> &glows, Car *const *insideCars, int numViews)
+{
+	const int MOST_SPRITES = 4096;		// as DrawSprites
+	int i, numSprites = 0;
+	g_particleNearDistance = -1.0e9f;
+	g_particleFarDistance = 1.0e9f;
+	g_particleSizeScale = 1.0e12f;		// none is too small
+	g_particleViewPlane = Vector4(0.0f, 0.0f, 0.0f, 0.0f);
+	std::vector<ParticleSystem *> systems;
+	for (i = 0; i < g_particleRenderer.m_unk4.GetCount(); i++)
+	{
+		ParticleSystem *system = g_particleRenderer.m_unk4.Begin()[i];
+		if (numViews == 1 && insideCars[0] && system->m_unk3C & 8 && system->m_car == insideCars[0])		// as FindVisible
+			continue;
+		if (system->m_numParticles <= 0 || numSprites + system->m_numParticles > MOST_SPRITES)
+			continue;
+		numSprites += system->m_numParticles;
+		systems.push_back(system);
+	}
+	if (numSprites == 0)
+		return;
+	g_particleDistances.Clear();
+	g_particleSprites.Clear();
+	g_particleSprites.Resize(numSprites);
+	g_particleDistances.Resize(numSprites);
+	g_numParticleSprites = 0;
+	const bool wasPhysical = g_drawsPhysical;
+	g_drawsPhysical = PortMovesParticles();
+	for (i = 0; i < (int)systems.size(); i++)
+	{
+		const unsigned int numDrawn = systems[i]->m_numDrawn;
+		systems[i]->Draw(63);
+		systems[i]->m_numDrawn = numDrawn;
+	}
+	g_drawsPhysical = wasPhysical;
+	for (i = 0; i < (int)g_numParticleSprites; i++)
+	{
+		const ParticleSprite &sprite = g_particleSprites[i];
+		const size_t before = glows.size();
+		AddFlame(glows, sprite.m_position, sprite.m_size, sprite.m_angle, sprite.m_color, 1.0f, sprite.m_unk10);
+		if (glows.size() == before)
+			continue;
+		glows.back().m_least = (sprite.m_color >> 24) / 255.0f;
+		glows.back().m_flags |= PathGlow::COVERS;
 	}
 }
 // As DrawParticleStrips and DrawStripVertices. A streak is the way of the spark as the camera saw it that is closest to it, which moves too
@@ -287,13 +343,14 @@ void TakeSparks(std::vector<PathGlow> &glows, const CameraView *const *views, in
 }
 
 // As DrawLamps in CarLights.cpp, without the camera
-void PortTakeGlows(std::vector<PathGlow> &glows, const CameraView *const *views, int numViews)
+void PortTakeGlows(std::vector<PathGlow> &glows, const CameraView *const *views, Car *const *insideCars, int numViews)
 {
 	const float STRENGTH = 4.0f;
 	PortTakeTrackGlows(glows);
 	if (g_scene && g_scene->m_unkE80.m_texture)
 	{
-		TakeFlames(glows);
+		TakeSmoke(glows, insideCars, numViews);
+		TakeFlames(glows, insideCars, numViews);
 		TakeSparks(glows, views, numViews);
 	}
 	for (int i = 0; i < g_lamps.GetCount(); i++)
