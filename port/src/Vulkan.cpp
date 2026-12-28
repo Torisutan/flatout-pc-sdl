@@ -1,4 +1,5 @@
 #include "Vulkan.h"
+#include "Port.h"
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -46,9 +47,12 @@ struct Features
 	VkPhysicalDeviceRayQueryFeaturesKHR m_rays = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR };
 };
 
+bool s_isAsking;		// only whether there is a card, so without a word
+
 bool Refuse(const char *reason)
 {
-	fprintf(stderr, "no path tracing: %s\n", reason);
+	if (!s_isAsking)
+		fprintf(stderr, "no path tracing: %s\n", reason);
 	CloseVulkan();
 	return false;
 }
@@ -119,17 +123,9 @@ bool FitsCard(VkPhysicalDevice card)
 	}
 	return true;
 }
-}
 
-bool CheckVulkan(VkResult result, const char *what)
-{
-	static std::set<std::string> told;
-	if (result != VK_SUCCESS && told.insert(what).second)
-		fprintf(stderr, "Vulkan: %s: %d\n", what, result);
-	return result >= 0;
-}
-
-bool OpenVulkan(SDL_Window *window)
+// The first half of OpenVulkan: all but the device
+bool FindCard(SDL_Window *window)
 {
 	g_card = VulkanCard();
 	g_card.m_window = window;
@@ -163,7 +159,7 @@ bool OpenVulkan(SDL_Window *window)
 	messenger.messageSeverity = VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT;
 	messenger.messageType = VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT;
 	messenger.pfnUserCallback = TellFault;
-	const bool wantsChecks = getenv("FLATOUT_GPU_DEBUG") != NULL, isChecked = wantsChecks && HasLayer("VK_LAYER_KHRONOS_validation");
+	const bool wantsChecks = !s_isAsking && getenv("FLATOUT_GPU_DEBUG") != NULL, isChecked = wantsChecks && HasLayer("VK_LAYER_KHRONOS_validation");
 	if (isChecked)
 	{
 		layers.push_back("VK_LAYER_KHRONOS_validation");
@@ -214,11 +210,26 @@ bool OpenVulkan(SDL_Window *window)
 		return Refuse("no graphics card that can follow rays (VK_KHR_ray_query)");
 	vk.GetPhysicalDeviceMemoryProperties(g_card.m_physical, &g_card.m_memory);
 	g_card.m_family = FindFamily(g_card.m_physical);
+	return true;
+}
+}
 
+bool CheckVulkan(VkResult result, const char *what)
+{
+	static std::set<std::string> told;
+	if (result != VK_SUCCESS && !s_isAsking && told.insert(what).second)
+		fprintf(stderr, "Vulkan: %s: %d\n", what, result);
+	return result >= 0;
+}
+
+bool OpenVulkan(SDL_Window *window)
+{
+	if (!FindCard(window))
+		return false;
 	Features features;
 	for (VkBool32 *needed : features.GetNeeded())
 		*needed = VK_TRUE;
-	extensions.assign(std::begin(s_extensions), std::end(s_extensions));
+	std::vector<const char *> extensions(std::begin(s_extensions), std::end(s_extensions));
 	if (g_card.m_surface)
 		extensions.push_back(VK_KHR_SWAPCHAIN_EXTENSION_NAME);
 	const float priority = 1.0f;
@@ -263,4 +274,15 @@ void CloseVulkan()
 	if (s_library)
 		SDL_UnloadObject(s_library);
 	s_library = NULL;
+}
+
+bool PortCanFollowRays()
+{
+	if (g_card.m_instance)
+		return true;		// it does so already
+	s_isAsking = true;
+	const bool isThere = FindCard(NULL) && g_card.m_properties.deviceType != VK_PHYSICAL_DEVICE_TYPE_CPU;		// a processor can, but takes seconds for a picture
+	CloseVulkan();
+	s_isAsking = false;
+	return isThere;
 }

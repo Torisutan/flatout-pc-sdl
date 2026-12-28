@@ -117,6 +117,7 @@ struct Dialog : HWND__
 	}
 	void FillOptions()
 	{
+		static const bool followsRays = PortCanFollowRays();
 		Item &languages = GetItem(LANGUAGE);
 		int language = languages.m_selected >= 0 ? (int)languages.m_entries[languages.m_selected].m_data : 0;
 		GetItem(PICTURE).m_text = TranslateOption("Picture", language);
@@ -131,6 +132,12 @@ struct Dialog : HWND__
 			item.m_entries.clear();
 			for (const PortChoice &choice : option.m_choices)
 			{
+				if (i == OPTION_RENDERER && choice.m_value == 2.0f && !followsRays)		// the last one, so the others keep their numbers
+				{
+					if (isNew && GetSavedOption(i) == 2.0f)		// the card is gone
+						item.m_selected = 0;
+					continue;
+				}
 				if (isNew && choice.m_value == GetSavedOption(i))
 					item.m_selected = (int)item.m_entries.size();
 				item.m_entries.push_back({ TranslateOption(choice.m_text, language), 0 });

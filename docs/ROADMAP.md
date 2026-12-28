@@ -267,7 +267,7 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
         card while the race is loaded. In three races no picture took more than 21 ms of work after the first second, and 60 pictures a second were shown at 640x480. The first picture
         of a race takes 140 ms, 20 to 40 ms more than before. The first race after an installation also compiles the shaders, with pictures of up to 38 ms
 - **Path tracing**, a renderer of its own for cards that can follow rays, beside those that draw what the game draws. It takes the scene of the game itself, only menus and gauges come from the calls of the game
-  - [x] The start: device, window and a first compute shader, straight on Vulkan 1.3 (`PathRenderer.cpp`), only with `FLATOUT_RENDERER=2` and not in the settings, as it does not show the game.
+  - [x] The start: device, window and a first compute shader, straight on Vulkan 1.3 (`PathRenderer.cpp`), at first only with `FLATOUT_RENDERER=2`.
         Checked on a Radeon RX 9060 XT with the validation layers: no message with and without a window, while the window changes its size, fills the screen and is minimized; OpenGL takes over where nothing
         can be shown; ASan and UBSan clean; the other renderers and the 15 recordings as before; the Windows build opens it under Wine, its picture was not seen. Not checked: other cards, a real Windows PC
   - [x] Memory in blocks, copies to the card, all textures of the game in one table for the shaders, and with `FLATOUT_STATS` the time of the card for each pass (`PathMemory.cpp`). The picture is a wall of
@@ -283,7 +283,11 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
         rays a pixel now 10.4 ms.
   - [x] Dents: the tree of a shape is built again when the game has bent it, and damaged paint shows
   - [x] Drivers, at the wheel and in flight, and wipers: bent for each picture, their trees are built together in 0.4 ms
-  - [ ] Light, then the choice in the settings
+  - [x] Light: sun and sky with soft shadows, two bounces, the brightness follows the picture as eyes do. The painted light of the track is taken out of its colours. Rough and shining materials, car paint, glass
+  - [x] The scenes of the menus, splitscreen, and the choice in the settings, only with a card that can. Checked: chosen in the dialog and started, not offered without such a card, OpenGL takes over when it is gone;
+        all tracks with the validation layers, ASan and UBSan clean, 15 of 15 recordings equal. Not checked: other cards, a real Windows PC, how a replay looks
+  - [ ] Without grain and with 60 pictures a second. Now 30 to 50 ms of the card at 1280x720 on an RX 9060 XT, and 4 paths a pixel leave a grainy picture
+  - [ ] Smoke, dust, water, wet ground, lamps, dirt
 - **Button symbols that follow the input**: Xbox or PlayStation symbols as soon as a gamepad is used, Enter and Esc again with the keyboard.
   - [x] In the menus, out of the picture `menucommon`, which every copy of the game has. Y or triangle deletes a profile. The race says START without ENTER
   - [x] The first screen says START instead of PRESS ENTER TO START for a gamepad, and the options name its buttons, triggers and sticks (A or CROSS, RT or R2) instead of BUTTON 1 and RZ-AXIS

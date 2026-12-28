@@ -1,5 +1,5 @@
 // The path tracer, a renderer of its own beside those that draw what the game draws. It will take the scene of the game itself and follow the light through it; of the calls of the game only
-// those for menus and gauges are drawn (PathPanels.cpp). So far there is no light but that of the sun and the sky. FLATOUT_RENDERER=2 starts it, the settings do not offer it yet.
+// those for menus and gauges are drawn (PathPanels.cpp). So far there is no light but that of the sun and the sky. FLATOUT_RENDERER=2 or "Path tracing" in the settings starts it
 #include "Vulkan.h"
 #include <algorithm>
 #include <cmath>
