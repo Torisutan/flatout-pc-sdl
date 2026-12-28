@@ -2114,6 +2114,8 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 			m_list.Add(Command::TEXTURE, isThere ? m_temporalMaps[MAP_HISTORY + m_history] : m_noTexture->m_texture, SCREEN_SAMPLER + 1, 0, 0, isThere ? m_glowSampler : m_sunSampler);
 			m_boundTextures[SCREEN_SAMPLER] = 1;
 		}
+		if (m_numSamplers > DEPTH_SAMPLER)
+			m_list.Add(Command::TEXTURE, m_depthMap ? m_depthMap : m_noTexture->m_texture, DEPTH_SAMPLER, 0, 0, m_depthMap ? m_pointSampler : m_sunSampler);
 		for (int i = 0; i < min(m_numSamplers, (int)NUM_SAMPLERS); i++)
 		{
 			SDL_GPUSampler *&sampler = m_usedSamplers[i];

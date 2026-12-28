@@ -22,6 +22,18 @@ static const std::string s_paint = s_thingStart + "	t2.xyzw = (texture(s2, t2.xy
 	PAIR("(pc[2] * t1.wwww) * 0.5", "clamp(r0.wwww * v0.wwww, 0.0, 1.0)") "	t2.xyz = pairA.xyz;\n	r1.w = pairB.w;\n"
 	"	r0.xyz = (clamp((r0 * r1 + t2) * 2.0, 0.0, 1.0)).xyz;\n	r0.xyz = (r1.wwww * (t1 - r0) + r0).xyz;\n";
 
+static const std::string s_water =
+	"	t0.xyzw = (texture(s0, t0.xy)).xyzw;\n"
+	"	t1.xyzw = (texture(s1, t1.xy)).xyzw;\n"
+	"	t2.xyzw = (texture(s2, t2.xyz)).xyzw;\n"
+	"	t3.xyzw = (texture(s3, t3.xyz)).xyzw;\n"
+	"	r1.xyzw = (clamp((t0 + t1) * 0.5, 0.0, 1.0)).xyzw;\n"
+	"	r0.xyzw = (clamp(vec4(dot((r1 * 2.0 - 1.0).xyz, (r1 * 2.0 - 1.0).xyz)), 0.0, 1.0)).xyzw;\n"
+	"	r1.xyzw = ((r1 - 0.5) * (1.0 - r0) + (r1 * 2.0 - 1.0)).xyzw;\n"
+	"	r0.xyzw = (clamp(vec4(dot((v0 * 2.0 - 1.0).xyz, (v0 * 2.0 - 1.0).xyz)), 0.0, 1.0)).xyzw;\n"
+	"	r0.xyzw = ((v0 - 0.5) * (1.0 - r0) + (v0 * 2.0 - 1.0)).xyzw;\n"
+	"	r1.xyzw = (clamp(vec4(dot(r1.xyz, r0.xyz)), 0.0, 1.0)).xyzw;\n"
+	"	r0.xyzw = (r1 * (t3 - t2) + t2).xyzw;\n";
 static const struct { const char *m_name; bool m_isWhole; } s_settings[] =
 {
 	{ "GLARE", true }, { "HAS_BUMPS", true }, { "SHINES", true }, { "BUMPS", false }, { "SHIFT", false }, { "ROUGHNESS", false }, { "REFLECTANCE", false }, { "EDGE", false }, { "MIRROR", false },
@@ -31,7 +43,7 @@ static const float RELIEF_BUMPS = 0.02f, RELIEF_SHIFT = 0.03f, PAINT_BUMPS = 0.0
 static const int NUM_SETTINGS = sizeof(s_settings) / sizeof(s_settings[0]);
 static_assert(sizeof(SurfaceSettings) == NUM_SETTINGS * 4, "a setting without a name");
 static const int NUM_FIXED_SETTINGS = NUM_SETTINGS - 2;		// without the alpha test
-static const char *const s_kinds[NUM_SURFACES] = { "GROUND", "PAINTED", "THING", "PAINT" };
+static const char *const s_kinds[NUM_SURFACES] = { "GROUND", "PAINTED", "THING", "PAINT", "WATER" };
 
 bool g_linearLight;
 
@@ -41,6 +53,13 @@ bool FindSurface(const ShaderCode &code, unsigned int cubes, bool alphaTest, int
 		return false;
 	surface = Surface();
 	std::string body = WriteShaderBody(code, cubes);
+	if (receiver == SHADOWS_WATER)
+	{
+		surface.m_kind = SURFACE_WATER;
+		surface.m_mirrors = true;
+		surface.m_settings.m_linear = g_linearLight;
+		return mirror && body == s_water;
+	}
 	bool isKnown;
 	if (receiver == SHADOWS_LIT)
 	{
@@ -121,7 +140,8 @@ std::vector<unsigned int> MakeSpirvSurface(const Surface &surface)
 		{ { s_groundCode, sizeof(s_groundCode) }, { s_groundMirrorCode, sizeof(s_groundMirrorCode) } },
 		{ { s_paintedCode, sizeof(s_paintedCode) }, { s_paintedMirrorCode, sizeof(s_paintedMirrorCode) } },
 		{ { s_thingCode, sizeof(s_thingCode) }, { s_thingMirrorCode, sizeof(s_thingMirrorCode) }, { s_thingHolesCode, sizeof(s_thingHolesCode) } },
-		{ { s_paintCode, sizeof(s_paintCode) }, { s_paintMirrorCode, sizeof(s_paintMirrorCode) } }
+		{ { s_paintCode, sizeof(s_paintCode) }, { s_paintMirrorCode, sizeof(s_paintMirrorCode) } },
+		{ {}, { s_waterCode, sizeof(s_waterCode) } }
 	};
 	const auto &code = codes[surface.m_kind][surface.m_hasHoles ? 2 : surface.m_mirrors];
 	std::vector<unsigned int> words(code.m_words, code.m_words + code.m_size / 4), numbers(words[3], ~0u);		// the setting for each result

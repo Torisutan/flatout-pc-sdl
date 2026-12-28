@@ -1807,8 +1807,8 @@ struct GlDevice : Counted<IDirect3DDevice9>
 			gl.SamplerParameteri(sampler, GL_TEXTURE_MAX_ANISOTROPY_EXT, states[D3DSAMP_MINFILTER] == D3DTEXF_ANISOTROPIC ? min((int)states[D3DSAMP_MAXANISOTROPY], s_maxAnisotropy) : 1);
 	}
 
-	enum { ALPHA_TEST = 1 << NUM_SAMPLERS, RECEIVER = ALPHA_TEST << 1, MATERIAL = RECEIVER << 3, MIRROR = MATERIAL << 5, MOTION = MIRROR << 1, MOTION_HOLES = MOTION << 1, SURROUNDINGS_UNIT = GLOW_UNIT + 1, MAPS_UNIT };
-	static int GetReceiver(unsigned int cubes) { return cubes / RECEIVER & 7; }
+	enum { ALPHA_TEST = 1 << NUM_SAMPLERS, RECEIVER = ALPHA_TEST << 1, MATERIAL = RECEIVER << 4, MIRROR = MATERIAL << 5, MOTION = MIRROR << 1, MOTION_HOLES = MOTION << 1, SURROUNDINGS_UNIT = GLOW_UNIT + 1, MAPS_UNIT };
+	static int GetReceiver(unsigned int cubes) { return cubes / RECEIVER & 15; }
 	Program &FindProgram(bool onScreen, unsigned int cubes)
 	{
 		ProgramKey key = { onScreen ? NULL : m_vertexShader, m_pixelShader, cubes };
@@ -1870,6 +1870,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 			gl.Uniform1i(gl.GetUniformLocation(made, "surroundings"), SURROUNDINGS_UNIT);
 			gl.Uniform1i(gl.GetUniformLocation(made, "maps"), MAPS_UNIT);
 			gl.Uniform1i(gl.GetUniformLocation(made, "motion"), MOTION_UNIT);
+			gl.Uniform1i(gl.GetUniformLocation(made, "depths"), DEPTH_UNIT);
 			gl.Uniform1i(gl.GetUniformLocation(made, "pictureBefore"), HISTORY_UNIT);		// where MixPictures leaves the last one
 			gl.Uniform1i(gl.GetUniformLocation(made, "shadowMaps"), SHADOW_UNIT);
 			gl.Uniform1i(gl.GetUniformLocation(made, "sunMap"), SUN_UNIT);

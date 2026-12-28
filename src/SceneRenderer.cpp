@@ -336,7 +336,9 @@ void SceneRenderer::DrawRace(CameraView **views, int drawArrows, const float *fo
 	for (i = 0; i < numViewports; i++)
 	{
 		SetViewport(i, views[i]);
+		PortSetShadows(GetPortOption(OPTION_REFLECTIONS) > 1.0f ? SHADOWS_WATER : SHADOWS_NONE, i);	// port
 		m_drawLists[i].DrawLayer(5);
+		PortSetShadows(SHADOWS_NONE);	// port
 	}
 	for (i = 0; i < numViewports; i++)
 	{

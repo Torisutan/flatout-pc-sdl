@@ -494,7 +494,7 @@ SpirvShader WriteSpirvPixelShader(const ShaderCode &code, unsigned int cubes, in
 		own.m_settings.m_alphaFunction = function;
 		own.m_settings.m_alphaReference = (float)reference;
 		shader.m_words = MakeSpirvSurface(own);
-		shader.m_numSamplers = !own.m_mirrors ? NUM_RECEIVER_SAMPLERS : own.m_kind == SURFACE_GROUND ? NUM_SURFACE_SAMPLERS : SURROUNDINGS_SAMPLER + 1;
+		shader.m_numSamplers = !own.m_mirrors ? NUM_RECEIVER_SAMPLERS : own.m_kind == SURFACE_WATER ? NUM_WATER_SAMPLERS : own.m_kind == SURFACE_GROUND ? NUM_SURFACE_SAMPLERS : SURROUNDINGS_SAMPLER + 1;
 		shader.m_numConstants = NUM_PIXEL_CONSTANTS;
 		shader.m_numBlocks = 2;
 		return shader;

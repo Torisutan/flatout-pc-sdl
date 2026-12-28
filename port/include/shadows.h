@@ -17,6 +17,7 @@ enum ShadowReceiver
 	SHADOWS_GROUND,				// texture 0 is the light map: its alpha says how much of the sun got there, that goes and the new one comes
 	SHADOWS_LIT,				// lit when it is drawn, with the light of the sun in the pixel constant 2: 0.2 of it are always there, as in the original
 	SHADOWS_PAINTED,			// the light is in the colours: only what moves takes something of it away, and only where the sun gets to
+	SHADOWS_WATER,				// lakes and brooks. Everything else in their layer stays as it is
 	SHADOWS_EDGES,				// nothing of shadows: smoke and dust that get thinner close to what is behind them (occlusion.h)
 	SHADOWS_SOFT,				// not a receiver: in a map, what is half transparent takes half of the points, spread out
 	SHADOWS_SHINES,				// not a receiver: flames, sparks and lamps are brighter than white, so they glow (glow.h)
@@ -42,9 +43,9 @@ struct ShadowValues
 	float m_volume[4];							// half of the width and the height that the view sees at a distance of 1, then the viewport in pixels: 1 / width and 1 / height
 	float m_viewport[4];						// its corner in pixels, then the distance from which the shadows go over into the painted ones, and 1 / the length of that
 	float m_sun[4];								// the last one is the first map of this view. The others: how much brighter it is in the sun than in the shade, where there is no map of that: 0 the same, 1 twice as bright
-	float m_light[4];							// the pixel constant 2 for something wholly in the sun
+	float m_light[4];							// the pixel constant 2 for something wholly in the sun, and see m_screen
 	float m_under[4];							// UNDER_MAP: from one point that is read to the next, how high things have an effect (both in units of the map), how much light they take. Then the number of lamps
-	float m_screen[4];							// for what is mirrored from the screen (temporal.h): 1 when it can be, else 0, a number that changes with each picture, the distance of the sky. The last one is free
+	float m_screen[4];							// for what is mirrored from the screen (temporal.h): 1 when it can be, else 0, a number that changes with each picture, the distance of the sky. The last one and that of m_light are for the depth of water, which is m_screen[3] / (depth - m_light[3]), or 0
 	float m_motionArea[4];						// set by the renderer: left, top, width and height of the view in pixels of the map of the movement
 	float m_beforeArea[4];						// the same in the last picture, as parts of it
 	LampValues m_lamps[MAX_LAMPS];

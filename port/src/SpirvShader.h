@@ -23,7 +23,7 @@ SpirvShader WriteSpirvScreenVertexShader();
 // receiver: a ShadowReceiver. All but SHADOWS_NONE and SHADOWS_SOFT read GpuShadowValues from a second block, all maps in one picture from texture SHADOW_SAMPLER and
 // the strength of the sun from the one after it, then come the maps of the player (TextureMaps), a black texture where there are none
 // With mirror and a material that does, the surroundings follow as a cube
-enum { SHADOW_SAMPLER = NUM_SAMPLERS, MAPS_SAMPLER = NUM_SAMPLERS + 2, NUM_RECEIVER_SAMPLERS, SURROUNDINGS_SAMPLER = NUM_RECEIVER_SAMPLERS, SCREEN_SAMPLER /* the movement, then the last picture */, NUM_SURFACE_SAMPLERS = SCREEN_SAMPLER + 2 };
+enum { SHADOW_SAMPLER = NUM_SAMPLERS, MAPS_SAMPLER = NUM_SAMPLERS + 2, NUM_RECEIVER_SAMPLERS, SURROUNDINGS_SAMPLER = NUM_RECEIVER_SAMPLERS, SCREEN_SAMPLER /* the movement, then the last picture */, NUM_SURFACE_SAMPLERS = SCREEN_SAMPLER + 2, DEPTH_SAMPLER = NUM_SURFACE_SAMPLERS, NUM_WATER_SAMPLERS };
 struct GpuShadowValues
 {
 	ShadowValues m_values;

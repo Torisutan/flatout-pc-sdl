@@ -1,6 +1,6 @@
 // What the options of the picture make of the surfaces of a race, one source for all renderers. Surfaces.cpp chooses the kind for a shader of the game and gives the settings.
 // OpenGL gets this text, with the settings as constants before it. For Vulkan tools/shaders.sh compiles it, and Surfaces.cpp writes the settings into the finished words.
-// Kinds: GROUND, PAINTED, THING, PAINT. MIRRORS is defined when the surroundings are there and can be seen in the surface, HOLES when it has the alpha test.
+// Kinds: GROUND, PAINTED, THING, PAINT, WATER. MIRRORS is defined when the surroundings are there and can be seen in the surface, HOLES when it has the alpha test.
 #ifdef VULKAN
 layout(constant_id = 0) const int GLARE = 0;			// the colour of the vertices is a shine on the texture
 layout(constant_id = 1) const int HAS_BUMPS = 0;		// the normal is wanted, for bumps or for the shine
@@ -47,6 +47,13 @@ FROM(3) vec4 c1t;
 TEXTURE(1) sampler2D s1;
 TEXTURE(5) sampler2D sunMap;
 #endif
+#ifdef WATER				// two pictures of waves that move over each other, then the way to the camera for what the game shows in them
+FROM(3) vec4 c1t;
+FROM(4) vec4 c2t;
+TEXTURE(1) sampler2D s1;
+TEXTURE(2) samplerCube s2;
+TEXTURE(10) sampler2D depths;		// of all that is solid
+#endif
 #if defined(THING) || defined(PAINT)
 FROM(3) vec4 c1t;
 TEXTURE(1) samplerCube s1;
@@ -68,7 +75,7 @@ uniform sampler2DArrayShadow shadowMaps;
 TEXTURE(6) sampler2D maps;
 #ifdef MIRRORS
 TEXTURE(7) samplerCube surroundings;
-#ifdef GROUND
+#if defined(GROUND) || defined(WATER)
 #define SCREEN				// what is mirrored can come from the screen
 TEXTURE(8) sampler2D motion;			// the way of each pixel since the last picture as a part of the view, then its distance (temporal.glsl)
 TEXTURE(9) sampler2D pictureBefore;
@@ -457,6 +464,41 @@ void main()
 	if (SHINES != 0)
 		lit.xyz = AddShine(lit.xyz, bumps.m_rough, bumps.m_flat, bumps.m_view, sunlit, GetRoughness(at), here);
 	color = Finish(lit);
+}
+#endif
+
+#ifdef WATER
+const float WAVES = 0.35, SUN_WAVES = 2.5, WATER_SHINE = 0.0012, MOST_GLITTER = 2.0, WATER_REFLECTANCE = 0.02, CLEAR = 1.1, MOST_CLEAR = 0.55, SHORE = 0.12;		// how steep, more of that for the sun, how wide its shine is and how bright at most, then meters: what is so deep is seen a third as well, that at most, or a brook would not be seen, and where the edge ends
+// The game takes a finished picture of the sky, made while loading. Here it is what is really around, and the ground shines through where it is not deep. The colour already has its alpha in it
+void main()
+{
+	Pixel here = GetPixel();
+	vec3 view = -normalize(here.m_ray), waves = texture(s0, c0t.xy).xyz + texture(s1, c1t.xy).xyz - 1.0, up = vec3(0.0, 1.0, 0.0);
+	vec3 normal = normalize(vec3(waves.x * WAVES, max(waves.z, 0.2), waves.y * WAVES));
+	vec4 deep = textureLod(s2, up, 0.0);		// looking straight down
+	float clear = 1.0 - deep.w, shore = 1.0;
+	if (screen.w != 0.0)
+	{
+		float solid = texelFetch(depths, ivec2(motionArea.xy + clamp((gl_FragCoord.xy - viewport.xy) * volume.zw * motionArea.zw, vec2(0.0), motionArea.zw - 1.0)), 0).x;
+		float way = max(screen.w / (solid - light.w) - here.m_depth, 0.0) * length(here.m_ray) / here.m_depth;
+		clear = MOST_CLEAR * exp(-way / CLEAR);
+		shore = clamp(way * max(view.y, 0.1) / SHORE, 0.0, 1.0);
+	}
+	float still = GetSun(here.m_place, 0, 3, 1.0), sunlit = mix(min(still, GetMovingSun(here.m_place)), 1.0, here.m_far);
+	float share = WATER_REFLECTANCE + (1.0 - WATER_REFLECTANCE) * pow(1.0 - clamp(dot(normal, view), 0.0, 1.0), 5.0);
+	vec3 mirrored = reflect(-view, normal);
+	mirrored = normalize(vec3(mirrored.x, max(abs(mirrored.y), LEAST_UP), mirrored.z));
+	vec3 seen = textureLod(surroundings, mirrored, 0.0).xyz;
+	vec4 onScreen = FindOnScreen(here, mirrored);
+	seen = mix(seen, onScreen.xyz, onScreen.w);
+	vec3 toSun = GetSunDirection(), between = normalize(toSun + view);
+	// The sun is in the waves that are too small for the picture: glitter instead of one bright spot
+	vec3 small = normalize(vec3(normal.x * SUN_WAVES, normal.y, normal.z * SUN_WAVES));
+	float straight = max(dot(small, between), 0.0), low = max(dot(view, between), 0.0), spread = straight * straight * (WATER_SHINE - 1.0) + 1.0;
+	float shine = WATER_SHINE / (spread * spread * max(low * low, 0.1) * 2.0) * (WATER_REFLECTANCE + (1.0 - WATER_REFLECTANCE) * pow(1.0 - low, 5.0));
+	vec3 body = deep.xyz / max(deep.w, 0.05) * (0.6 + 0.4 * sunlit), sun = light.xyz * (min(shine, MOST_GLITTER) * max(toSun.y, 0.0) * sunlit);
+	vec3 lit = LINEAR != 0 ? ToNumbers(mix(ToLight(body) * (1.0 - clear), ToLight(seen), share) + ToLight(sun)) : mix(body * (1.0 - clear), seen, share) + sun;
+	color = Finish(vec4(lit, 1.0 - clear * (1.0 - share)) * shore);
 }
 #endif
 

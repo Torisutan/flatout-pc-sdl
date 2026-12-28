@@ -184,6 +184,11 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
         each pixel, to its place in the last picture (`FindOnScreen` in `port/src/surfaces.glsl`). What is not on the screen comes from the cube of the surroundings as before. So the underside of what is seen from above, and
         what is beyond the edges, are not there. It changes 12 of 48 tracks at the start, 6 with ice and 6 stunt arenas. 0.4 to 0.7 ms at 1920x1080 on an RX 9060 XT.
         Checked: both renderers, splitscreen, the race drawn at half size, all tracks, 15 of 15 recordings with it on and off, the original look does not change, ASan and UBSan clean. Not seen yet: a wet road; not checked: Windows.
+  - [x] Lakes and brooks mirror what is around them (part of "Reflections: Also on the ground"). The game shows a picture of the sky in them that it makes while loading. Now the waves of the game bend what is mirrored from
+        the screen, or from the cube of the surroundings where that is not on it, more of it the lower the camera looks; the ground shines through where the water is not deep, the edge is soft, the sun glitters, and
+        trees throw shadows on it (`WATER` in `port/src/surfaces.glsl`). 10 of the 20 track models have water; none uses the textures of wet road that are in the archives. 0.2 to 0.6 ms at 1920x1080 on an RX 9060 XT with
+        half of the picture full of water. Checked: both renderers, half and double drawn size, without the smoothing and without "Light", all tracks, 15 of 15 recordings with it on and off, the original look does
+        not change, ASan and UBSan clean. Not checked: splitscreen beside water, Windows.
   - [x] Sunbeams ("Air", on by default but on small ARM boards). The way from the camera to each pixel is followed through the shadow maps of the track in 24 steps, at half the width and height (`port/src/air.glsl`); what is in
         the sun becomes a thin haze that shows most towards the sun. Air that is in the sun all the way stays nearly clear, so open tracks hardly change. Shadows of cars are not in it. 0.5 to 0.6 ms at 1920x1080 on an
         RX 9060 XT. Checked: both renderers, splitscreen, the race drawn at half size, without the smoothing over time, all tracks, 15 of 15 recordings with it on and off, the original look does not change, ASan and

@@ -18,6 +18,7 @@
 #include "TrackNodes.h"
 #include "TrackObject.h"
 #include "VectorTools.h"
+#include "occlusion.h"
 #include "options.h"
 #include "reflections.h"
 #include "shadows.h"
@@ -88,6 +89,7 @@ void DrawStill(DrawLists *lists, const TrackObjects *objects)
 }
 
 ShadowValues s_values[MAX_VIEWS];
+float s_depth[MAX_VIEWS][2];
 bool s_drawn;
 
 enum
@@ -293,6 +295,8 @@ void PortSetShadows(ShadowReceiver receiver, int view)
 	if (receiver && s_drawn)
 	{
 		PortGetLastPicture(view, s_values[view].m_screen);
+		s_values[view].m_light[3] = s_depth[view][0];
+		s_values[view].m_screen[3] = PortHasDepth() ? s_depth[view][1] : 0.0f;
 		g_direct3DDevice->SetShadowValues(s_values[view]);
 		g_direct3DDevice->SetSurroundings(PortGetSurroundings(view));
 	}
@@ -367,6 +371,9 @@ bool DrawMaps(SceneRenderer *renderer, const CameraView *view, int index, int nu
 	values.m_volume[0] = view->m_volume.m_right / view->m_volume.m_near;
 	values.m_volume[1] = view->m_volume.m_top / view->m_volume.m_near;
 	memcpy(values.m_light, &g_unk6C49A0, sizeof(values.m_light));
+	const OcclusionValues depth = PortGetDepthValues(view->m_volume);
+	s_depth[index][0] = depth.m_volume[2];
+	s_depth[index][1] = depth.m_volume[3];
 	values.m_viewport[2] = SHADOW_END - SHADOW_FADE;
 	values.m_viewport[3] = 1.0f / SHADOW_FADE;
 	values.m_under[0] = UNDER_STEP / (HALF_SIZES[UNDER_MAP] * 2.0f);
