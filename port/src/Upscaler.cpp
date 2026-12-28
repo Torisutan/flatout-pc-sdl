@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include "Fsr4.h"
 #include "Upscaler.h"
 #include "FsrShaders.h"
 
@@ -140,6 +141,7 @@ void Upscaler::Close()
 	}
 	for (VkSampler sampler : m_samplers)
 		vk.DestroySampler(g_card.m_device, sampler, NULL);
+	CloseFsr4();
 	*this = Upscaler();
 }
 
@@ -152,6 +154,7 @@ void Upscaler::Forget()
 		for (VkImageView level : memory.m_levels)
 			vk.DestroyImageView(g_card.m_device, level, NULL);
 		memory.m_settings.Destroy();
+		DestroyFsr4(memory.m_fsr4);
 		memory = Memory();
 	}
 	vk.DestroyDescriptorPool(g_card.m_device, m_pool, NULL);
@@ -192,6 +195,8 @@ bool Upscaler::Fit(const View *views, uint32_t numViews, float largest, const In
 			m_memory[i].m_largest[j] = std::max(views[i].m_drawn[j + 2], (uint32_t)ceilf(views[i].m_area[j + 2] * largest));
 		}
 		m_hasFailed = m_hasFailed || !Make(m_memory[i], inputs);
+		if (!m_hasFailed && WantsFsr4())
+			m_memory[i].m_fsr4 = MakeFsr4(m_memory[i].m_largest, m_memory[i].m_size);
 	}
 	return !m_hasFailed;
 }
@@ -345,13 +350,21 @@ void Upscaler::Draw(VkCommandBuffer commands, const View *views, int side, float
 		Constants constants = { { (int)view.m_drawn[0], (int)view.m_drawn[1] }, { (int)size[0], (int)size[1] }, exposure };
 		vk.CmdPushConstants(commands, m_layouts[BEGIN], VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(constants), &constants);
 		Run(commands, memory, side, BEGIN, GetGroups(size[0]), GetGroups(size[1]));
-		Run(commands, memory, side, INPUTS, GetGroups(size[0]), GetGroups(size[1]));
-		Run(commands, memory, side, BRIGHTNESS, across, down);
-		Run(commands, memory, side, CHANGES, across, down);
-		Run(commands, memory, side, CHANGE, GetGroups(size[0] / 2), GetGroups(size[1] / 2));
-		Run(commands, memory, side, REACTIVITY, GetGroups(size[0]), GetGroups(size[1]));
-		Run(commands, memory, side, FLICKER, GetGroups(size[0]), GetGroups(size[1]));
-		Run(commands, memory, side, MIX, GetGroups(whole[0]), GetGroups(whole[1]));
+		const Image *pictures = memory.m_pictures;
+		const Fsr4Picture picture = { &pictures[COLOR], &pictures[DEPTH], &pictures[MOTION], &pictures[REACTIVE], &pictures[MADE], { size[0], size[1] }, { whole[0], whole[1] },
+			{ settings.m_jitter[0], settings.m_jitter[1] }, SHORTEST, 2.0f * atanf(settings.m_toDistance[3]), settings.m_seconds, isFirst };
+		if (memory.m_fsr4)
+			Wait(commands);
+		if (!memory.m_fsr4 || !DrawFsr4(commands, memory.m_fsr4, picture))
+		{
+			Run(commands, memory, side, INPUTS, GetGroups(size[0]), GetGroups(size[1]));
+			Run(commands, memory, side, BRIGHTNESS, across, down);
+			Run(commands, memory, side, CHANGES, across, down);
+			Run(commands, memory, side, CHANGE, GetGroups(size[0] / 2), GetGroups(size[1] / 2));
+			Run(commands, memory, side, REACTIVITY, GetGroups(size[0]), GetGroups(size[1]));
+			Run(commands, memory, side, FLICKER, GetGroups(size[0]), GetGroups(size[1]));
+			Run(commands, memory, side, MIX, GetGroups(whole[0]), GetGroups(whole[1]));
+		}
 		constants = { { (int)view.m_area[0], (int)view.m_area[1] }, { (int)whole[0], (int)whole[1] }, exposure };
 		vk.CmdPushConstants(commands, m_layouts[END], VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(constants), &constants);
 		Run(commands, memory, side, END, GetGroups(whole[0]), GetGroups(whole[1]));

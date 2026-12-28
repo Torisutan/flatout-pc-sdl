@@ -110,3 +110,5 @@ beside it is the patent grant of On2 for VP3.
 The headers of Vulkan (`third_party/vulkan`), Copyright 2015-2026 The Khronos Group Inc., are used under the MIT licence: `third_party/vulkan/LICENSE`.
 
 Path tracing makes its picture larger with the shaders of FidelityFX Super Resolution 3.1 (`third_party/fsr3`), Copyright (C) 2024 Advanced Micro Devices, Inc., under the MIT licence: `third_party/fsr3/LICENSE.txt`.
+
+The package for Windows has `amd_fidelityfx_loader_vk.dll` and `amd_fidelityfx_upscaler_vk.dll` of the FSR SDK 2.4.0, Copyright (C) Advanced Micro Devices, Inc., unchanged and in binary form only, under the licence in `licenses/FSR4.txt`, which does not permit reverse engineering, decompilation or disassembly of them. The program also works without them. Their headers (`third_party/fsr4`), Copyright (C) 2026 Advanced Micro Devices, Inc., are under the MIT licence, which stands in each of them.

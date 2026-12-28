@@ -1,4 +1,5 @@
 #include "Vulkan.h"
+#include "Fsr4.h"
 #include "Port.h"
 #include <algorithm>
 #include <cstdio>
@@ -47,6 +48,31 @@ struct Features
 	VkPhysicalDeviceRayQueryFeaturesKHR m_rays = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR };
 };
 
+// What FSR 4 takes when the card has it. Its library does not say what it needs, so it is given all that the card can do, as in AMD's example
+struct AllFeatures
+{
+	AllFeatures()
+	{
+		m_all.pNext = &m_11;
+		m_11.pNext = &m_12;
+		m_12.pNext = &m_13;
+		m_13.pNext = &m_trees;
+		m_trees.pNext = &m_rays;
+		m_rays.pNext = &m_matrices;
+		m_matrices.pNext = &m_bytes;
+	}
+	AllFeatures(const AllFeatures &) = delete;
+
+	VkPhysicalDeviceFeatures2 m_all = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2 };
+	VkPhysicalDeviceVulkan11Features m_11 = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES };
+	VkPhysicalDeviceVulkan12Features m_12 = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES };
+	VkPhysicalDeviceVulkan13Features m_13 = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES };
+	VkPhysicalDeviceAccelerationStructureFeaturesKHR m_trees = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR };
+	VkPhysicalDeviceRayQueryFeaturesKHR m_rays = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR };
+	VkPhysicalDeviceCooperativeMatrixFeaturesKHR m_matrices = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_COOPERATIVE_MATRIX_FEATURES_KHR };
+	VkPhysicalDeviceShaderFloat8FeaturesEXT m_bytes = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT8_FEATURES_EXT };
+};
+
 bool s_isAsking;		// only whether there is a card, so without a word
 
 bool Refuse(const char *reason)
@@ -72,7 +98,7 @@ bool HasLayer(const char *name)
 	return std::any_of(layers.begin(), layers.end(), [&](const VkLayerProperties &layer) { return !strcmp(layer.layerName, name); });
 }
 
-bool HasExtensions(VkPhysicalDevice card, bool shows)
+std::set<std::string> GetExtensions(VkPhysicalDevice card)
 {
 	uint32_t count = 0;
 	vk.EnumerateDeviceExtensionProperties(card, NULL, &count, NULL);
@@ -81,6 +107,12 @@ bool HasExtensions(VkPhysicalDevice card, bool shows)
 	std::set<std::string> names;
 	for (const VkExtensionProperties &extension : found)
 		names.insert(extension.extensionName);
+	return names;
+}
+
+bool HasExtensions(VkPhysicalDevice card, bool shows)
+{
+	const std::set<std::string> names = GetExtensions(card);
 	for (const char *name : s_extensions)
 	{
 		if (!names.count(name))
@@ -232,13 +264,29 @@ bool OpenVulkan(SDL_Window *window)
 	std::vector<const char *> extensions(std::begin(s_extensions), std::end(s_extensions));
 	if (g_card.m_surface)
 		extensions.push_back(VK_KHR_SWAPCHAIN_EXTENSION_NAME);
+	AllFeatures all;
+	const bool givesAll = WantsFsr4();
+	if (givesAll)
+	{
+		const std::set<std::string> names = GetExtensions(g_card.m_physical);
+		const bool hasMatrices = names.count(VK_KHR_COOPERATIVE_MATRIX_EXTENSION_NAME), hasBytes = hasMatrices && names.count(VK_EXT_SHADER_FLOAT8_EXTENSION_NAME);
+		all.m_rays.pNext = hasMatrices ? &all.m_matrices : NULL;
+		all.m_matrices.pNext = hasBytes ? &all.m_bytes : NULL;
+		if (hasMatrices)
+			extensions.push_back(VK_KHR_COOPERATIVE_MATRIX_EXTENSION_NAME);
+		if (hasBytes)
+			extensions.push_back(VK_EXT_SHADER_FLOAT8_EXTENSION_NAME);
+		vk.GetPhysicalDeviceFeatures2(g_card.m_physical, &all.m_all);
+		all.m_all.features.robustBufferAccess = all.m_13.robustImageAccess = VK_FALSE;		// they cost time
+		all.m_trees.accelerationStructureCaptureReplay = all.m_12.bufferDeviceAddressCaptureReplay = VK_FALSE;		// for tools
+	}
 	const float priority = 1.0f;
 	VkDeviceQueueCreateInfo queue = { VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO };
 	queue.queueFamilyIndex = g_card.m_family;
 	queue.queueCount = 1;
 	queue.pQueuePriorities = &priority;
 	VkDeviceCreateInfo device = { VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO };
-	device.pNext = &features.m_all;
+	device.pNext = givesAll ? &all.m_all : &features.m_all;
 	device.queueCreateInfoCount = 1;
 	device.pQueueCreateInfos = &queue;
 	device.enabledExtensionCount = extensions.size();

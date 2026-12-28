@@ -50,6 +50,7 @@ private:
 		Buffer m_settings;				// one after the other: Settings and sizes, for each side
 		uint32_t m_size[2] = {}, m_largest[2] = {}, m_sizeBefore[2] = {};
 		float m_jitterBefore[2] = {}, m_numJitters = 0.0f, m_number = 0.0f;
+		void *m_fsr4 = NULL;
 		bool m_isNew = true;
 	};
 	bool Make(Memory &memory, const Inputs &inputs);

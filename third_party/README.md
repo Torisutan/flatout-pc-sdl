@@ -15,3 +15,5 @@ the files of `lib` that decoding needs, unchanged and without the code for singl
 
 `fsr3` has the shaders of the FSR 3.1.4 upscaler from the FidelityFX SDK 1.1.4 by AMD (https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK, tag v1.1.4, MIT licence): the files of `sdk/include/FidelityFX/gpu` and
 `sdk/src/backends/vk/shaders/fsr3upscaler` that they need, unchanged. `tools/shaders.sh` corrects one format in its own copy and makes `port/src/FsrShaders.h`, `port/src/Upscaler.cpp` runs them.
+
+`fsr4` has three headers of the FSR SDK 2.4.0 (same address, tag v2.4.0, MIT licence), unchanged. FSR 4 itself is no source: `tools/package-windows.sh` puts AMD's finished library into the package for Windows, and `port/src/Fsr4.cpp` loads it when it is chosen.

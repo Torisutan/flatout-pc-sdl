@@ -11,6 +11,7 @@ enum
 	OPTION_VSYNC,
 	OPTION_RENDERER,	// 1 is Vulkan, 2 the path tracer (PathRenderer.cpp), all others OpenGL. 3.3 does not use what OpenGL 4.6 has, 0 and 4.6 do when it is there
 	OPTION_SCALE,		// 2: the picture is drawn with twice the width and height and scaled down, 1 as in the original, less: the race is drawn smaller and made larger over time (temporal.h). 0: the path tracer finds a size that is fast enough, for all others the same as 1: GetDrawnSize
+	OPTION_UPSCALER,	// what makes the race of the path tracer larger: 3: FSR 3.1 (Upscaler.cpp), 4: FSR 4 where it runs (Fsr4.h), only for Windows
 	OPTION_PIECES,		// the first on the page "Effects" of the settings, those before are on "Picture" (Dialog.cpp). Most new pieces at once (pieces.h). 0: none, and the particles of the game move as in the original
 	OPTION_DYNAMIC,		// 1: shadows of everything on everything (shadows.h), 0: a picture for each car as in the original
 	OPTION_REFLECTIONS,	// 2: as 1, and ice, metal floors and water show what is on the screen (surfaces.glsl), needs OPTION_CALM. 1: cars reflect what is around them (reflections.h), 0: a picture of a landscape as in the original
@@ -37,6 +38,7 @@ inline float GetDrawnSize()
 enum { COMPUTER_WEAK, COMPUTER_MIDDLE, COMPUTER_STRONG };
 int PortGetStrength();			// Cards.cpp. Weak: small ARM boards such as the Raspberry Pi, and where the processor draws. Middle: graphics that are built into the processor, and without Vulkan. Strong: a graphics card, and macOS
 bool PortCanFollowRays();		// Vulkan.cpp. Whether there is a graphics card for the path tracer, takes a moment
+bool PortHasFsr4();				// Fsr4.cpp. Whether its library lies beside the program
 bool PortIsWeakComputer();
 bool PortWantsBestPicture();	// whether the first start chooses the size of the screen and antialiasing. Not in a replay and not on a weak computer
 bool PortGetDesktopSize(int *width, int *height);

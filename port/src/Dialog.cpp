@@ -36,9 +36,17 @@ std::vector<Row> MakePortRows(int title, int begin, int end)
 {
 	std::vector<Row> rows = { { 0, title, TITLE, 74 } };
 	const int first = 100, step = std::min(24, 336 / (end - begin));
+	int y = first;
 	for (int i = begin; i < end; i++)
-		rows.push_back({ FIRST_OPTION + i, FIRST_OPTION_LABEL + i, CHOICE, first + (i - begin) * step });
-	rows.push_back({ BACK, BACK, BUTTON, first + (end - begin) * step + 8 });
+	{
+#ifndef _WIN32
+		if (i == OPTION_UPSCALER)		// nothing to choose there
+			continue;
+#endif
+		rows.push_back({ FIRST_OPTION + i, FIRST_OPTION_LABEL + i, CHOICE, y });
+		y += step;
+	}
+	rows.push_back({ BACK, BACK, BUTTON, y + 8 });
 	return rows;
 }
 const std::vector<Row> s_picture = MakePortRows(PICTURE, 0, OPTION_PIECES), s_effects = MakePortRows(EFFECTS, OPTION_PIECES, NUM_PORT_OPTIONS);
@@ -135,6 +143,12 @@ struct Dialog : HWND__
 				if (i == OPTION_RENDERER && choice.m_value == 2.0f && !followsRays)		// the last one, so the others keep their numbers
 				{
 					if (isNew && GetSavedOption(i) == 2.0f)		// the card is gone
+						item.m_selected = 0;
+					continue;
+				}
+				if (i == OPTION_UPSCALER && choice.m_value == 4.0f && !PortHasFsr4())		// the last one as well
+				{
+					if (isNew && GetSavedOption(i) == 4.0f)
 						item.m_selected = 0;
 					continue;
 				}
