@@ -720,6 +720,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		m_wide = g_linearLight || GetPortOption(OPTION_GLOW) > 0.0f || GetPortOption(OPTION_CALM) > 0.0f || GetPortOption(OPTION_SCALE) < 1.0f;
 		m_relief = GetPortOption(OPTION_RELIEF) > 0.0f;
 		g_deepGround = GetPortOption(OPTION_RELIEF) > 1.0f;
+		g_wetGround = GetPortOption(OPTION_WEATHER) > 1.0f;
 		for (GLuint sampler : m_samplers)
 			gl.SamplerParameterf(sampler, GL_TEXTURE_LOD_BIAS, GetPortOption(OPTION_CALM) > 0.0f || GetPortOption(OPTION_SCALE) < 1.0f ? GetCalmLevels(GetPortOption(OPTION_SCALE)) : 0.0f);
 		m_materials = GetPortOption(OPTION_MATERIALS) > 0.0f;
@@ -1475,7 +1476,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		view.Width *= m_scale;
 		view.Height *= m_scale;
 		GlowValues values = wanted;
-		values.m_look[3] = g_linearLight;
+		values.m_look[3] = g_linearLight ? 1.0f + wanted.m_look[3] : 0.0f;
 		values.m_area[0] = (float)view.X / width;
 		values.m_area[1] = (float)view.Y / height;
 		values.m_area[2] = (float)(view.X + view.Width) / width;

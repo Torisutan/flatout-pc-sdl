@@ -73,7 +73,7 @@ picture of the original. If it is too slow, start with `-setup`: a smaller size 
 | Brake lights and fire | Light the surroundings: brake lamps, burning engines and sparks shine on the ground and the cars near them, and glow themselves with "Bright light" or "Light". Needs the dynamic shadows |
 | Flicker | Smoothed over time: each picture is mixed with those before it, so edges, leaves, fences and gravel flicker less. While driving the picture is a little softer. Changes with the next start |
 | Air | Sunbeams: a little haze where the sun gets through between trees and houses. Seen towards the sun. "Sunbeams, clouds": the clouds also have a body, with light from the sun and a shaded side. Needs the dynamic shadows |
-| Weather | Snow in winter: light snow falls on the winter tracks. Flakes close to the ground have soft shadows (with the dynamic shadows). Only seen: the cars drive as before |
+| Weather | Snow in winter: light snow falls on the winter tracks. Flakes close to the ground have soft shadows (with the dynamic shadows). "Snow and rain": it also rains on all other tracks, under a grey sky, with wet ground and puddles. That needs the dynamic shadows, looks best with "Reflections: Also on the ground" and "Air: Sunbeams, clouds", and changes with the next start. Only seen: the cars drive as before |
 
 On a slow machine, half the distance and no shadows help most: a Raspberry Pi 4 shows about 34 instead of 25 pictures per second at 1280 x 720.
 

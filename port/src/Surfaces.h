@@ -16,6 +16,7 @@ struct SurfaceSettings
 	int m_maps;					// 1: the player has normals for the texture, 2: roughness
 	float m_grain;
 	float m_deep;
+	float m_rain;				// how much of a film of water stays on the ground in the rain, 0 without
 	int m_alphaFunction;		// these two only for Vulkan, OpenGL has them as uniforms
 	float m_alphaReference;
 };
@@ -28,6 +29,7 @@ struct Surface
 };
 extern bool g_linearLight;	// OPTION_LIGHT when the window opened
 extern bool g_deepGround;	// OPTION_RELIEF 2, the same
+extern bool g_wetGround;	// OPTION_WEATHER 2, the same
 // False: the translated shader is needed. The arguments are those of WritePixelShader. material: 0 without OPTION_MATERIALS, else 1 + m_material of the texture
 bool FindSurface(const ShaderCode &code, unsigned int cubes, bool alphaTest, int receiver, bool relief, int material, bool mirror, Surface &surface);
 std::string WriteSurfaceShader(const Surface &surface);

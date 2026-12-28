@@ -9,6 +9,7 @@
 #include "options.h"
 #include "shadows.h"
 #include "temporal.h"
+#include "weather.h"
 
 namespace
 {
@@ -47,7 +48,7 @@ void PortDrawAir(SceneRenderer *renderer, CameraView **views, int numViews)
 		}
 		for (j = 0; j < 3; j++)
 			values.m_toSun[j] /= sqrtf(length);
-		values.m_sun[3] = STRENGTH * min(sun / FULL_SUN, 1.0f);
+		values.m_sun[3] = STRENGTH * min(sun / FULL_SUN, 1.0f) * PortGetSunInRain();
 		renderer->SetViewport(i, views[i]);
 		g_direct3DDevice->DrawAir(values, (int)shadows->m_sun[3]);
 	}

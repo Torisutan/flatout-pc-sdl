@@ -16,8 +16,9 @@ layout(constant_id = 10) const int LINEAR = 0;			// light is added up as light a
 layout(constant_id = 11) const int MAPS = 0;				// 1: the player has normals for the texture, 2: roughness (TextureMaps in textures.h)
 layout(constant_id = 12) const float GRAIN = 0.0;		// how strong the finer grain is where the texture is stretched
 layout(constant_id = 13) const float DEEP = 0.0;			// meters between the lowest and the highest place of loose ground near the camera, 0 for the single step of SHIFT
-layout(constant_id = 14) const int alphaFunction = 8;	// D3DCMPFUNC
-layout(constant_id = 15) const float alphaReference = 0.0;
+layout(constant_id = 14) const float RAIN = 0.0;			// how much of a film of water stays on it in the rain
+layout(constant_id = 15) const int alphaFunction = 8;	// D3DCMPFUNC
+layout(constant_id = 16) const float alphaReference = 0.0;
 #define FROM(number) layout(location = number) in
 #define TEXTURE(number) layout(set = 2, binding = number) uniform
 #define BLOCK(number) layout(std140, set = 3, binding = number) uniform
@@ -103,7 +104,7 @@ BLOCK(1) Shadows
 	vec4 screen;
 	vec4 motionArea;
 	vec4 beforeArea;
-	vec4 snow;
+	vec4 snow;				// the last one: 1 it snows, 2 it rains
 	Lamp lamps[24];
 #ifdef VULKAN
 	vec4 tiles[6];
@@ -118,6 +119,11 @@ float GetOrder()
 	p = mod(p, 2.0);
 	return (4.0 * (2.0 * abs(p.x - p.y) + p.y) + 2.0 * abs(q.x - q.y) + q.y + 0.5) / 16.0;
 }
+
+// In the rain clouds are in front of the sun
+bool IsRaining() { return snow.w > 1.5; }
+float GetThroughClouds() { return IsRaining() ? 0.45 : 1.0; }		// PortGetSunInRain in weather.h
+vec3 GetGreySky(vec3 sky) { return mix(sky, dot(sky, vec3(0.299, 0.587, 0.114)) * vec3(0.96, 1.0, 1.05), 0.85); }
 
 // ---- Light (LINEAR). To multiply is the same in the numbers of a picture and in light, but for a constant that is in the light of the game already. To add is not ----
 vec3 ToLight(vec3 numbers) { return pow(max(numbers, 0.0), vec3(2.2)); }
@@ -476,7 +482,7 @@ int MixSnow(int x) { return (34 * x + 10) * x % 289; }
 int WrapSnow(int x) { return (x + 289000) % 289; }		// what % does with less than 0 is not said
 float GetSnowShade(Pixel here)
 {
-	if (snow.w == 0.0 || here.m_depth > SNOW_END)
+	if (snow.w != 1.0 || here.m_depth > SNOW_END)
 		return 0.0;
 	vec3 toSun = GetSunDirection();
 	ivec3 first = ivec3(floor((here.m_place + toSun * (SNOW_HIGH * 0.5) - snow.xyz) / SNOW_CELL - 0.5));
@@ -494,6 +500,53 @@ float GetSnowShade(Pixel here)
 	}
 	return shade * SNOW_SHADE * clamp(4.0 - 4.0 * here.m_depth / SNOW_END, 0.0, 1.0);
 }
+// ---- Rain: a film of water on everything, puddles where the ground is flat, and rings in both ----
+const float WET_DARK = 0.72, PUDDLE_DARK = 0.6, RING_CELL = 0.4, RING_END = 16.0, RING_TIME = 0.7, RAIN_FALL = 9.0, WATER_BLUR = 5.0;
+float GetPart(ivec2 cell, int number) { return (float(MixSnow(MixSnow(MixSnow(WrapSnow(cell.x)) + WrapSnow(cell.y)) + number)) + 0.5) / 289.0; }
+float GetSpots(vec2 at)
+{
+	ivec2 cell = ivec2(floor(at));
+	vec2 part = fract(at);
+	part *= part * (3.0 - 2.0 * part);
+	return mix(mix(GetPart(cell, 7), GetPart(cell + ivec2(1, 0), 7), part.x), mix(GetPart(cell + ivec2(0, 1), 7), GetPart(cell + ivec2(1, 1), 7), part.x), part.y);
+}
+// height: of the ground there, 0 to 1. Its lower places fill first
+float GetPuddle(vec2 at, float height) { return smoothstep(0.58, 0.64, GetSpots(mat2(0.8, 0.6, -0.6, 0.8) * at * 0.3) * 0.65 + GetSpots(mat2(0.6, -0.8, 0.8, 0.6) * at * 1.0 + 40.0) * 0.35 + (0.45 - height) * 0.2); }
+// How much the water is tilted by the rings around the drops
+vec2 GetRings(Pixel here)
+{
+	float near = clamp(2.0 - 2.0 * here.m_depth / RING_END, 0.0, 1.0);
+	vec2 tilt = vec2(0.0);
+	for (int i = 0; i < 3 && near > 0.0; i++)
+	{
+		vec2 at = here.m_place.xz / RING_CELL + float(i) * vec2(0.37, 0.61);
+		ivec2 cell = ivec2(floor(at));
+		float time = -snow.y / (RAIN_FALL * RING_TIME) + GetPart(cell, i) + 60.0, age = fract(time);
+		int drop = int(time) * 3 + i;		// each one at another place
+		vec2 way = (fract(at) - 0.3 - 0.4 * vec2(GetPart(cell, drop + 20), GetPart(cell, drop + 150))) * RING_CELL;
+		float far = length(way), off = far - age * RING_CELL * 0.3;
+		tilt += way / max(far, 0.001) * (sin(off * 140.0) * exp(-abs(off) * 50.0) * (1.0 - age));
+	}
+	return tilt * near;
+}
+// What the water mirrors. rough: how broken the film is, share: how much of the ground is under it
+vec3 AddWater(vec3 lit, vec3 normal, vec3 flatNormal, vec3 view, float rough, float share, Pixel here)
+{
+#ifdef MIRRORS
+	share *= 0.02 + 0.98 * pow(1.0 - clamp(dot(normal, view), 0.0, 1.0), 5.0) * (1.0 - rough);
+	vec3 seen = GetGreySky(textureLod(surroundings, reflect(-view, normal), rough * WATER_BLUR).xyz);
+	if (screen.x > 0.0 && share > 0.015)
+	{
+		vec3 mirrored = reflect(-view, GetTilted(normal, rough));
+		float up = dot(mirrored, flatNormal);
+		vec4 onScreen = FindOnScreen(here, normalize(mirrored + flatNormal * (max(abs(up), LEAST_UP) - up)));
+		seen = mix(seen, onScreen.xyz, onScreen.w);
+	}
+	return LINEAR != 0 ? ToNumbers(mix(ToLight(lit), ToLight(seen), share)) : mix(lit, seen, share);
+#else
+	return lit;
+#endif
+}
 // Texture 0 is the light map, its alpha says how much of the sun the painters let through: that goes and the new one comes
 void main()
 {
@@ -502,16 +555,29 @@ void main()
 	vec2 at = c1t.xy;
 	if (HAS_BUMPS != 0)
 		bumps = GetBumps(s1, at, c3t.xyz, here, true);
-	vec4 painted = texture(s0, c0t.xy), seen = (DEEP > 0.0 ? textureGrad(s1, at, dFdx(c1t.xy), dFdy(c1t.xy)) : texture(s1, at)) * vec4(vec3(bumps.m_grain), 1.0), lit = painted * seen;
+	vec4 painted = texture(s0, c0t.xy), seen = (DEEP > 0.0 ? textureGrad(s1, at, dFdx(c1t.xy), dFdy(c1t.xy)) : texture(s1, at)) * vec4(vec3(bumps.m_grain), 1.0);
+	float wet = 0.0, puddle = 0.0;
+	if (RAIN > 0.0 && IsRaining())
+	{
+		wet = smoothstep(0.3, 0.8, bumps.m_flat.y);
+		puddle = GetPuddle(here.m_place.xz, GetHeight(s1, at, max(log2(float(textureSize(s1, 0).x)) - 5.0, 0.0))) * smoothstep(0.95, 0.99, bumps.m_flat.y);
+		seen.xyz *= mix(1.0, mix(WET_DARK, PUDDLE_DARK, puddle), wet);
+		vec2 rings = GetRings(here) * mix(0.1, 0.35, puddle);
+		bumps.m_rough = normalize(mix(bumps.m_rough, bumps.m_flat, max(puddle, 0.4 * wet)) + vec3(rings.x, 0.0, rings.y));
+		bumps.m_sun = mix(bumps.m_sun, 1.0, puddle);
+	}
+	vec4 lit = painted * seen;
 	if (GLARE != 0)
 		lit.xyz = Limit(d0.xyz * lit.w + lit.xyz);
 	float still = GetSun(here.m_place, 0, 3, painted.w), moving = GetMovingSun(here.m_place);
-	float sunlit = mix(min(still, moving), painted.w, here.m_far) * (1.0 - GetSnowShade(here));
+	float sunlit = mix(min(still, moving), painted.w, here.m_far) * (1.0 - GetSnowShade(here)) * GetThroughClouds();
 	vec3 strength = textureLod(sunMap, c0t.xy, 0.0).xyz;
 	float sky = GetSky(here.m_place);
 	lit.xyz = ChangeSun(lit.xyz, strength, painted.w, sunlit, bumps.m_sun, sky * bumps.m_sky);
 	lit.xyz = AddLamps(lit.xyz, seen.xyz * sky, bumps.m_rough, here);
-	if (SHINES != 0)
+	if (wet > 0.0)
+		lit.xyz = AddWater(lit.xyz, bumps.m_rough, bumps.m_flat, bumps.m_view, mix(0.4, 0.04, puddle), wet * mix(RAIN, 1.0, puddle), here);
+	else if (SHINES != 0)
 		lit.xyz = AddShine(lit.xyz, bumps.m_rough, bumps.m_flat, bumps.m_view, sunlit, GetRoughness(at), here);
 	color = Finish(lit);
 }
@@ -528,8 +594,10 @@ void main()
 		bumps = GetBumps(s0, at, c3t.xyz, here, true);
 	vec4 seen = texture(s0, at), lit = vec4(Limit((seen.xyz * d0.xyz) * 2.0), seen.w * d0.w);
 	float still = GetSun(here.m_place, 0, 3, 1.0), moving = GetSun(here.m_place, 3, 2, 1.0), sunlit = mix(min(still, moving), 1.0, here.m_far);
-	still *= 1.0 - here.m_far;
-	lit.xyz = ChangeSun(lit.xyz, sunlight.xyz, still, min(still, moving), bumps.m_sun, GetSky(here.m_place) * bumps.m_sky);
+	// In the rain what is far away gets darker too, as if half of it was in the sun
+	still = IsRaining() ? mix(still, 0.5, here.m_far) : still * (1.0 - here.m_far);
+	sunlit *= GetThroughClouds();
+	lit.xyz = ChangeSun(lit.xyz, sunlight.xyz, still, min(still, moving) * GetThroughClouds(), bumps.m_sun, GetSky(here.m_place) * bumps.m_sky);
 	lit.xyz = AddLamps(lit.xyz, seen.xyz, bumps.m_rough, here);
 	if (SHINES != 0)
 		lit.xyz = AddShine(lit.xyz, bumps.m_rough, bumps.m_flat, bumps.m_view, sunlit, GetRoughness(at), here);
@@ -608,8 +676,16 @@ void main()
 		sum += (vec3(0.70, 0.72, 0.76) + 0.14 * clamp(p.y, 0.0, 1.0) + sun * (0.45 * lit * glow)) * (left * stopped);
 		left *= 1.0 - stopped;
 	}
+	if (IsRaining())
+	{
+		// Between the clouds is not much of the sky either
+		sum = sum * 0.72 + vec3(0.56, 0.58, 0.62) * (left * 0.9);
+		left *= 0.1;
+	}
 	float there = 1.0 - left;
 	vec3 seen = min(textureLod(s0, c0t.xy, level + 1.0).xyz * d0.xyz * 2.0, 1.0);
+	if (IsRaining())
+		seen = GetGreySky(max(seen, 0.5));
 	color = Finish(vec4(seen * sum / max(there, 0.001), there * min(d0.w * 2.0, 1.0)));
 }
 #endif
@@ -631,7 +707,7 @@ void main()
 		clear = MOST_CLEAR * exp(-way / CLEAR);
 		shore = clamp(way * max(view.y, 0.1) / SHORE, 0.0, 1.0);
 	}
-	float still = GetSun(here.m_place, 0, 3, 1.0), sunlit = mix(min(still, GetMovingSun(here.m_place)), 1.0, here.m_far);
+	float still = GetSun(here.m_place, 0, 3, 1.0), sunlit = mix(min(still, GetMovingSun(here.m_place)), 1.0, here.m_far) * GetThroughClouds();
 	float share = WATER_REFLECTANCE + (1.0 - WATER_REFLECTANCE) * pow(1.0 - clamp(dot(normal, view), 0.0, 1.0), 5.0);
 	vec3 mirrored = reflect(-view, normal);
 	mirrored = normalize(vec3(mirrored.x, max(abs(mirrored.y), LEAST_UP), mirrored.z));
@@ -654,7 +730,7 @@ void main()
 float GetSunOnThing(Pixel here)
 {
 	float painted = clamp((pc[2].y / max(light.y, 0.001) - 0.2) / 0.8, 0.0, 1.0);
-	return mix(min(GetSun(here.m_place, 0, 3, painted), GetMovingSun(here.m_place)), painted, here.m_far);
+	return mix(min(GetSun(here.m_place, 0, 3, painted), GetMovingSun(here.m_place)), painted, here.m_far) * GetThroughClouds();
 }
 // The light on it, from that of the sky and the whole sun. In the shade 0.2 of the sun are left
 vec3 GetThingLight(vec3 sky, vec3 sun, float sunlit)

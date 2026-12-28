@@ -49,7 +49,7 @@ struct ShadowValues
 	float m_screen[4];							// for what is mirrored from the screen (temporal.h): 1 when it can be, else 0, a number that changes with each picture, the distance of the sky. The last one and that of m_light are for the depth of water, which is m_screen[3] / (depth - m_light[3]), or 0
 	float m_motionArea[4];						// set by the renderer: left, top, width and height of the view in pixels of the map of the movement
 	float m_beforeArea[4];						// the same in the last picture, as parts of it
-	float m_snow[4];							// PortGetSnow in weather.h
+	float m_snow[4];							// PortGetWeather in weather.h
 	LampValues m_lamps[MAX_LAMPS];
 };
 

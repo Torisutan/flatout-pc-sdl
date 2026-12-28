@@ -7,7 +7,7 @@ struct GlowValues
 {
 	float m_area[4];	// set by the renderer, as m_texel
 	float m_texel[4];
-	float m_look[4];	// brightness from which it glows, how strong, brightness from which the picture gets softer towards white. The last one is set by the renderer: 1 with OPTION_LIGHT
+	float m_look[4];	// brightness from which it glows, how strong, brightness from which the picture gets softer towards white. The last one is how much of the colours is gone (rain), from the renderer on with 1 added for OPTION_LIGHT, and 0 without that
 };
 enum { NUM_GLOW_LEVELS = 5 };
 

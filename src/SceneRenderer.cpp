@@ -444,8 +444,8 @@ void SceneRenderer::DrawRace(CameraView **views, int drawArrows, const float *fo
 	{
 		SetViewport(i, views[i]);
 		m_drawLists[i].DrawLayer(9);
-		if (!PortIsSnowLate())	// port
-			PortDrawSnow(views[i]);
+		if (!PortIsWeatherLate())	// port
+			PortDrawWeather(views[i], i);
 	}
 	device->DrawLines();
 	device->SetState(2, 0);
@@ -455,13 +455,13 @@ void SceneRenderer::DrawRace(CameraView **views, int drawArrows, const float *fo
 	{
 		CameraView *view = views[i];
 		SetViewport(i, view);
-		if (scene->m_flares)
+		if (scene->m_flares && PortGetSunInRain() == 1.0f)	// port: no sun in the rain
 			scene->m_flares->Draw(view);
 	}
 	device->Flush(3);
 	device->ResetWorldMatrix();
 	PortMixPictures(this, views, numViewports);	// port
-	if (PortIsSnowLate())	// port
+	if (PortIsWeatherLate())	// port
 	{
 		device->SetState(3, 4);
 		for (i = 0; i < numViewports; i++)
@@ -470,7 +470,7 @@ void SceneRenderer::DrawRace(CameraView **views, int drawArrows, const float *fo
 			PortTakeShiftBack(views[i], i);
 			m_viewport = -1;
 			SetViewport(i, views[i]);
-			PortDrawSnow(views[i]);
+			PortDrawWeather(views[i], i);
 			views[i]->m_volume = moved;
 		}
 		m_viewport = -1;
@@ -488,6 +488,8 @@ void SceneRenderer::DrawRace(CameraView **views, int drawArrows, const float *fo
 		}
 		if (GetPortOption(OPTION_LIGHT) > 0.0f)
 			glow.m_look[0] = 1.5f;		// shine glows, white in the sun does not
+		if (PortGetSunInRain() < 1.0f)
+			glow.m_look[3] = 0.5f;
 		SetViewport(i, views[i]);
 		g_direct3DDevice->DrawGlow(glow);
 	}
