@@ -49,8 +49,13 @@ The same for every gamepad and for all players in splitscreen, by the names on a
 
 ## Picture
 
-The first start chooses the best but for the drawn size of 2x2: the size of the desktop, all antialiasing and filtering, the longest draw distance and shadows of everything. On a Raspberry Pi and other small ARM boards it is the
-picture of the original. If it is too slow, start with `-setup`: a smaller size and less antialiasing help first, then the choices under "Picture" (down to "Drawn size" in the table) and "Effects" (from "Flying pieces"). The value of the original is always among them.
+The first start chooses by the graphics of the computer:
+
+- **A graphics card, or a Mac:** the best but for the drawn size of 2x2: the size of the desktop, all antialiasing and filtering, the longest draw distance and shadows of everything.
+- **Graphics that are built into the processor**, as in most laptops, or a computer without Vulkan: at most about 1920 x 1200 (on a larger screen of an unusual shape up to 1440 lines), antialiasing 2x, one and a half times the draw distance, dynamic shadows, rough surfaces, realistic materials, dirt and snow, but not what costs most: realistic and glowing light, sunbeams, darker corners, reflections and smoothing over time. A fast one can take more of them.
+- **A Raspberry Pi and other small ARM boards**, or when the processor has to draw: the picture of the original.
+
+What was chosen once stays. If it is too slow, start with `-setup`: a smaller size and less antialiasing help first, then the choices under "Picture" (down to "Drawn size" in the table) and "Effects" (from "Flying pieces"). The value of the original is always among them.
 
 | | |
 | --- | --- |

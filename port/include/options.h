@@ -29,8 +29,10 @@ enum
 	NUM_PORT_OPTIONS
 };
 float GetPortOption(int option);
-bool PortIsWeakComputer();		// one like the Raspberry Pi
-bool PortWantsBestPicture();	// whether settings that were never chosen are the best ones. Not in a replay and not on small ARM boards such as the Raspberry Pi
+enum { COMPUTER_WEAK, COMPUTER_MIDDLE, COMPUTER_STRONG };
+int PortGetStrength();			// Cards.cpp. Weak: small ARM boards such as the Raspberry Pi, and where the processor draws. Middle: graphics that are built into the processor, and without Vulkan. Strong: a graphics card, and macOS
+bool PortIsWeakComputer();
+bool PortWantsBestPicture();	// whether the first start chooses the size of the screen and antialiasing. Not in a replay and not on a weak computer
 bool PortGetDesktopSize(int *width, int *height);
 // Launch.cpp: what the command line chooses for one start
 int PortShowsSettings();		// the window with the settings before the game, 0 or 1

@@ -43,7 +43,7 @@ GameFlow.SetGameMode("SPLITSCREEN")'''
 
 def best_options():
     text = (ROOT / 'port/src/Options.cpp').read_text('latin-1')
-    options = re.findall(r'^\t\{ "([a-z]+)", "[^"]*", (-?[\d.]+)f?, (-?[\d.]+)f?,', text, re.M)
+    options = re.findall(r'^\t\{ "([a-z]+)", "[^"]*", (-?[\d.]+)f?, -?[\d.]+f?, (-?[\d.]+)f?,', text, re.M)
     assert len(options) > 10, 'the list in Options.cpp looks different now'
     return {'FLATOUT_' + name.upper(): best for name, _, best in options if name not in NOT_LOOKS}
 

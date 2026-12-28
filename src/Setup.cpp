@@ -556,6 +556,24 @@ void SetDefaultConfig(RenderDevice *adapter)
 	int width, height;
 	if (PortWantsBestPicture() && PortGetDesktopSize(&width, &height))
 	{
+		if (PortGetStrength() == COMPUTER_MIDDLE && width * height > 1920 * 1200)
+		{
+			// The largest one in the shape of the screen that is not too much for graphics without a card of their own
+			const int screenWidth = width, screenHeight = height;
+			int most = 0;
+			width = g_deviceConfig.m_width;		// when there is none
+			height = g_deviceConfig.m_height;
+			for (unsigned int k = 0; k < adapter->m_modes.GetCount(); k++)
+			{
+				const DisplayMode *mode = adapter->m_modes[k];
+				const int size = mode->m_width * mode->m_height;
+				if (mode->m_colorDepth != 32 || size <= most || size > 1920 * 1200 || abs(mode->m_width * screenHeight - screenWidth * mode->m_height) > screenWidth * screenHeight / 100)
+					continue;
+				most = size;
+				width = mode->m_width;
+				height = mode->m_height;
+			}
+		}
 		for (unsigned int i = 0; i < adapter->m_modes.GetCount(); i++)
 		{
 			const DisplayMode *mode = adapter->m_modes[i];
@@ -564,7 +582,7 @@ void SetDefaultConfig(RenderDevice *adapter)
 			g_deviceConfig.m_width = width;
 			g_deviceConfig.m_height = height;
 			g_deviceConfig.m_colorDepth = 32;
-			for (int samples = 2; samples <= 16; samples++)
+			for (int samples = 2; samples <= (PortGetStrength() == COMPUTER_STRONG ? 16 : 2); samples++)
 			{
 				if (mode->m_multisampleTypes & (1 << samples))
 					g_deviceConfig.m_multisample = samples;

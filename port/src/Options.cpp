@@ -12,29 +12,29 @@
 
 const PortOption g_portOptions[NUM_PORT_OPTIONS] =
 {
-	{ "distance", "Draw distance", 1, 4, { { 0.5f, "Half" }, { 1, "Original" }, { 1.5f, "1.5x" }, { 2, "2x" }, { 3, "3x" }, { 4, "4x" } } },
-	{ "shadows", "Car shadows", 256, 1024, { { 0, "Off" }, { 256, "Original" }, { 512, "Sharp" }, { 1024, "Very sharp" } } },
-	{ "smooth", "Motion", 1, 1, { { 1, "Smooth" }, { 0, "Original" } } },
-	{ "limit", "Pictures per second", 0, 0, { { 0, "As the screen" }, { 30, "30" }, { 40, "40" }, { 50, "50" }, { 60, "60" }, { 75, "75" }, { 90, "90" }, { 120, "120" }, { 144, "144" },
+	{ "distance", "Draw distance", 1, 1.5f, 4, { { 0.5f, "Half" }, { 1, "Original" }, { 1.5f, "1.5x" }, { 2, "2x" }, { 3, "3x" }, { 4, "4x" } } },
+	{ "shadows", "Car shadows", 256, 512, 1024, { { 0, "Off" }, { 256, "Original" }, { 512, "Sharp" }, { 1024, "Very sharp" } } },
+	{ "smooth", "Motion", 1, 1, 1, { { 1, "Smooth" }, { 0, "Original" } } },
+	{ "limit", "Pictures per second", 0, 0, 0, { { 0, "As the screen" }, { 30, "30" }, { 40, "40" }, { 50, "50" }, { 60, "60" }, { 75, "75" }, { 90, "90" }, { 120, "120" }, { 144, "144" },
 		{ 165, "165" }, { 240, "240" }, { -1, "No limit" } } },
-	{ "vsync", "Vertical sync", 1, 1, { { 1, "On" }, { 0, "Off" } } },
-	{ "renderer", "Renderer", 0, 0, { { 0, "Automatic" }, { 3.3f, "OpenGL 3.3" }, { 1, "Vulkan" } } },
-	{ "scale", "Drawn size", 1, 1, { { 0.5f, "1/2" }, { 0.67f, "2/3" }, { 1, "As the screen" }, { 2, "2x2" } } },
-	{ "pieces", "Flying pieces", 0, 2400, { { 0, "Off" }, { 600, "Some" }, { 2400, "Many" } } },
-	{ "dynamic", "Dynamic shadows", 0, 1, { { 0, "Off" }, { 1, "On" } } },
-	{ "reflections", "Reflections", 0, 2, { { 0, "Original" }, { 1, "Surroundings" }, { 2, "Also on the ground" } } },
-	{ "occlusion", "Darker corners", 0, 1, { { 0, "Off" }, { 1, "On" } } },
-	{ "edges", "Smoke and dust", 0, 1, { { 0, "Original" }, { 1, "Soft edges" } } },
-	{ "glow", "Bright light", 0, 1, { { 0, "Original" }, { 1, "Glowing" } } },
-	{ "relief", "Rough surfaces", 0, 3, { { 0, "Original" }, { 1, "With depth" }, { 2, "Deep" }, { 3, "Deep, with ruts" } } },
-	{ "materials", "Materials", 0, 1, { { 0, "Original" }, { 1, "Realistic" } } },
-	{ "light", "Light", 0, 2, { { 0, "Original" }, { 1, "Realistic" }, { 2, "Realistic, by place" } } },
-	{ "lamps", "Brake lights and fire", 0, 1, { { 0, "Original" }, { 1, "Light the surroundings" } } },
-	{ "calm", "Flicker", 0, 1, { { 0, "Original" }, { 1, "Smoothed over time" } } },
-	{ "air", "Air", 0, 2, { { 0, "Original" }, { 1, "Sunbeams" }, { 2, "Sunbeams, clouds" } } },
-	{ "weather", "Weather", 0, 1, { { 0, "Original" }, { 1, "Snow in winter" }, { 2, "Snow and rain" } } },
-	{ "dirt", "Dirty cars", 0, 1, { { 0, "Off" }, { 1, "On" } } },
-	{ "daylight", "Time of day", 0, 0, { { 0, "Original" }, { 1, "Another" }, { 2, "Other clouds" }, { 3, "Changes each race" } } },
+	{ "vsync", "Vertical sync", 1, 1, 1, { { 1, "On" }, { 0, "Off" } } },
+	{ "renderer", "Renderer", 0, 0, 0, { { 0, "Automatic" }, { 3.3f, "OpenGL 3.3" }, { 1, "Vulkan" } } },
+	{ "scale", "Drawn size", 1, 1, 1, { { 0.5f, "1/2" }, { 0.67f, "2/3" }, { 1, "As the screen" }, { 2, "2x2" } } },
+	{ "pieces", "Flying pieces", 0, 600, 2400, { { 0, "Off" }, { 600, "Some" }, { 2400, "Many" } } },
+	{ "dynamic", "Dynamic shadows", 0, 1, 1, { { 0, "Off" }, { 1, "On" } } },
+	{ "reflections", "Reflections", 0, 0, 2, { { 0, "Original" }, { 1, "Surroundings" }, { 2, "Also on the ground" } } },
+	{ "occlusion", "Darker corners", 0, 0, 1, { { 0, "Off" }, { 1, "On" } } },
+	{ "edges", "Smoke and dust", 0, 0, 1, { { 0, "Original" }, { 1, "Soft edges" } } },
+	{ "glow", "Bright light", 0, 0, 1, { { 0, "Original" }, { 1, "Glowing" } } },
+	{ "relief", "Rough surfaces", 0, 1, 3, { { 0, "Original" }, { 1, "With depth" }, { 2, "Deep" }, { 3, "Deep, with ruts" } } },
+	{ "materials", "Materials", 0, 1, 1, { { 0, "Original" }, { 1, "Realistic" } } },
+	{ "light", "Light", 0, 0, 2, { { 0, "Original" }, { 1, "Realistic" }, { 2, "Realistic, by place" } } },
+	{ "lamps", "Brake lights and fire", 0, 1, 1, { { 0, "Original" }, { 1, "Light the surroundings" } } },
+	{ "calm", "Flicker", 0, 0, 1, { { 0, "Original" }, { 1, "Smoothed over time" } } },
+	{ "air", "Air", 0, 0, 2, { { 0, "Original" }, { 1, "Sunbeams" }, { 2, "Sunbeams, clouds" } } },
+	{ "weather", "Weather", 0, 1, 1, { { 0, "Original" }, { 1, "Snow in winter" }, { 2, "Snow and rain" } } },
+	{ "dirt", "Dirty cars", 0, 1, 1, { { 0, "Off" }, { 1, "On" } } },
+	{ "daylight", "Time of day", 0, 0, 0, { { 0, "Original" }, { 1, "Another" }, { 2, "Other clouds" }, { 3, "Changes each race" } } },
 };
 // English, French, German, Italian, Spanish, Czech, Polish and Hungarian. The font of the dialog has the letters of western Europe, others are without their accents
 static const char *const s_texts[][8] =
@@ -111,15 +111,8 @@ static bool s_read;
 
 static std::string GetFileName() { return FindPath((GetFolderOf("Savegame") + "Savegame/port.cfg").c_str()); }
 
-bool PortIsWeakComputer()
-{
-#if defined(__linux__) && (defined(__arm__) || defined(__aarch64__))
-	return true;
-#else
-	return false;
-#endif
-}
-bool PortWantsBestPicture() { return !PortIsWeakComputer() && !IsReplay(); }
+bool PortIsWeakComputer() { return PortGetStrength() == COMPUTER_WEAK; }
+bool PortWantsBestPicture() { return !IsReplay() && !PortIsWeakComputer(); }
 
 bool PortGetDesktopSize(int *width, int *height)
 {
@@ -135,16 +128,8 @@ bool PortGetDesktopSize(int *width, int *height)
 	return mode != NULL;
 }
 
-static void ReadOptions()
+static void ReadChosen(FILE *file, bool *isChosen)
 {
-	if (s_read)
-		return;
-	s_read = true;
-	for (int i = 0; i < NUM_PORT_OPTIONS; i++)
-		s_values[i] = PortWantsBestPicture() ? g_portOptions[i].m_best : g_portOptions[i].m_standard;
-	FILE *file = IsReplay() ? NULL : fopen(GetFileName().c_str(), "r");
-	if (!file)
-		return;
 	char line[200], name[32];
 	float value;
 	while (fgets(line, sizeof(line), file))
@@ -153,11 +138,33 @@ static void ReadOptions()
 			continue;
 		for (int i = 0; i < NUM_PORT_OPTIONS; i++)
 		{
-			if (!strcmp(name, g_portOptions[i].m_name))
-				s_values[i] = value;
+			if (strcmp(name, g_portOptions[i].m_name))
+				continue;
+			s_values[i] = value;
+			isChosen[i] = true;
 		}
 	}
-	fclose(file);
+}
+
+static void ReadOptions()
+{
+	if (s_read)
+		return;
+	s_read = true;
+	bool isChosen[NUM_PORT_OPTIONS] = {};
+	if (FILE *file = IsReplay() ? NULL : fopen(GetFileName().c_str(), "r"))
+	{
+		ReadChosen(file, isChosen);
+		fclose(file);
+	}
+	for (int i = 0; i < NUM_PORT_OPTIONS; i++)
+	{
+		if (isChosen[i])
+			continue;
+		const PortOption &option = g_portOptions[i];
+		const int strength = IsReplay() ? COMPUTER_WEAK : PortGetStrength();		// takes a moment, so not when all is chosen
+		s_values[i] = strength == COMPUTER_STRONG ? option.m_best : strength == COMPUTER_MIDDLE ? option.m_middle : option.m_standard;
+	}
 }
 
 float GetSavedOption(int option)
