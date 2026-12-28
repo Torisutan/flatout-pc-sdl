@@ -29,8 +29,15 @@ struct WorldMaterial
 struct WorldValues
 {
 	VkDeviceAddress m_tree;				// 0: there is nothing
-	VkDeviceAddress m_things, m_materials, m_pictures, m_ground, m_lamps;
-	uint32_t m_numLamps, m_unused;
+	VkDeviceAddress m_things, m_materials, m_pictures, m_ground, m_lamps, m_glows, m_glowTree;
+	uint32_t m_numLamps, m_numGlows;
+};
+
+// In path.glsl it is Glow: PathGlow with the place of the texture
+struct WorldGlow
+{
+	float m_glow[offsetof(PathGlow, m_turns) / sizeof(float)];
+	uint32_t m_turns, m_slot;
 };
 
 // In path.glsl it is Ground
@@ -75,6 +82,7 @@ struct PathWorld
 	void RemoveModel(int number);
 	void AddThing(const PathThing &thing);
 	void ClearThings();
+	void SetGlows(const PathGlow *glows, int count);
 	void SetLamps(const PathLamp *lamps, int count) { m_lamps.assign(lamps, lamps + count); }
 	// Between pictures. Copies and builds what is new. hasChanged: it is not the same world as the last time
 	WorldValues Update(VkCommandBuffer commands, bool &hasChanged);
@@ -96,19 +104,21 @@ private:
 	};
 	void Clear();
 	bool BuildPictures(VkCommandBuffer commands);
+	bool BuildGlows(VkCommandBuffer commands);
 	VkDeviceAddress BuildScene(VkCommandBuffer commands);		// the values of the things
 
 	PathMesh m_mesh;			// until it is on the card, then only the materials
 	std::vector<IDirect3DBaseTexture9 *> m_textures;
 	PathSky m_sky = {};
 	std::vector<PathLamp> m_lamps, m_lastLamps;
+	std::vector<PathGlow> m_glows, m_lastGlows;
 	IDirect3DBaseTexture9 *m_lightMap = NULL;
 	std::vector<GroundValues> m_newGround;		// one, or none when the card has it
 	Buffer m_ground;
 	bool m_isNew = false;
 	RayModel m_track;
-	Buffer m_pictures, m_modelWork, m_sceneWork;
-	RayTree m_leaves, m_scene;
+	Buffer m_pictures, m_modelWork, m_sceneWork, m_glowWork, m_glowSceneWork;
+	RayTree m_leaves, m_scene, m_glowTree, m_glowScene;
 	std::map<int, Model> m_models;
 	int m_lastModel = 0;
 	std::vector<Thing> m_things, m_lastThings, m_thingsBefore;		// those of the picture before, last: of the one since which nothing moves

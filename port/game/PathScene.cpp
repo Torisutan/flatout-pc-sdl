@@ -54,6 +54,8 @@ PathMaterial GetMaterial(const Material *material)
 		made.m_flags |= PathMaterial::PAINT;
 	if (material->m_unk8C == SHADER_CAR_WINDOW && !(material->m_texture && strstr(material->m_texture->m_name.c_str(), "_damaged")))		// Car::BreakWindow only leaves the edges
 		made.m_flags |= PathMaterial::MIXED | PathMaterial::GLASS;
+	if (material->m_unk8 && strstr(material->m_unk8->m_name.c_str(), "lights_glowlit"))		// Car::UpdateLights
+		made.m_flags |= PathMaterial::SHINES;
 	return made;
 }
 unsigned int GetColor(const char *vertex, DWORD format)
@@ -519,6 +521,9 @@ void PortTakeThings(const ActiveNodes *nodes, Car *const *insideCars, int numVie
 	std::vector<PathLamp> lamps;
 	PortTakeAllLamps(lamps);
 	g_direct3DDevice->SetLamps(lamps.empty() ? NULL : &lamps[0], (int)lamps.size());
+	std::vector<PathGlow> glows;
+	PortTakeGlows(glows);
+	g_direct3DDevice->SetGlows(glows.empty() ? NULL : &glows[0], (int)glows.size());
 	// Other rays than those of its camera find a car whose driver looks out of it
 	for (i = 0; i < numViews; i++)
 	{

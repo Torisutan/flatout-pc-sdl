@@ -6,6 +6,7 @@
 #include <vector>
 
 struct PathLamp;
+struct PathGlow;
 class CameraView;
 class TrackObjects;
 struct Vector3;
@@ -14,6 +15,7 @@ struct ModelBuffer;
 void PortFindTrackLamps(TrackObjects *objects, const ModelBuffer *buffers, int numBuffers);	// while a track is loaded
 void PortClearTrackLamps();		// before the track is deleted
 void PortTakeAllTrackLamps(std::vector<PathLamp> &lamps);	// each glass by itself
+void PortTakeTrackGlows(std::vector<PathGlow> &glows);
 int PortTakeTrackLamps(const Vector3 &eye, LampValues *lamps);	// the nearest ones, how many
 void PortDrawTrackLamps(const CameraView *view);				// their glare
 

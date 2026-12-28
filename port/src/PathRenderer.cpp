@@ -476,6 +476,7 @@ struct PathDevice : NullDevice
 	void RemoveModel(int model) { m_world.RemoveModel(model); }
 	void AddThing(const PathThing &thing) { m_world.AddThing(thing); }
 	void SetLamps(const PathLamp *lamps, int count) { m_world.SetLamps(lamps, count); }
+	void SetGlows(const PathGlow *glows, int count) { m_world.SetGlows(glows, count); }
 	void SetGround(const PathGround &ground) { m_world.SetGround(ground); }
 	void SetSky(const PathSky &sky) { m_world.SetSky(sky); }
 	void AddView(const PathView &view)
@@ -716,7 +717,7 @@ struct PathDevice : NullDevice
 		static const VkFormat formats[NUM_SEEN] = { VK_FORMAT_R32_SFLOAT, VK_FORMAT_R32_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT,
 			VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT,
 			VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R8G8B8A8_UNORM,
-			VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT };
+			VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT };
 		for (int i = 0; i < NUM_SEEN; i++)
 			m_seen[i].Create(m_parameters.BackBufferWidth, m_parameters.BackBufferHeight, formats[i], VK_IMAGE_USAGE_STORAGE_BIT);
 		m_hasSeen = false;
@@ -794,7 +795,7 @@ struct PathDevice : NullDevice
 	Frame m_frames[NUM_FRAMES] = {};
 	int m_frame = 0;
 	Swapchain m_swapchain;
-	enum { NUM_PAIRS = 5, NUM_SEEN = NUM_PAIRS * 2 + 8, NUM_PICTURES = 2 + NUM_SEEN };
+	enum { NUM_PAIRS = 5, NUM_SEEN = NUM_PAIRS * 2 + 9, NUM_PICTURES = 2 + NUM_SEEN };
 	Image m_picture, m_collected, m_seen[NUM_SEEN];
 	bool m_side = false, m_hasSeen = false;		// which half of the pairs in m_seen is that of this picture, and whether there is a last one
 	std::vector<ViewValues> m_viewsBefore;

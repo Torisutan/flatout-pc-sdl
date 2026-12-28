@@ -244,6 +244,36 @@ void PortTakeAllTrackLamps(std::vector<PathLamp> &lamps)
 	}
 }
 
+void PortTakeTrackGlows(std::vector<PathGlow> &glows)
+{
+	const float STRENGTH = 8.0f;
+	for (size_t i = 0; i < s_lamps.size(); i++)
+	{
+		const TrackLamp &lamp = s_lamps[i];
+		if (!Shines(*lamp.m_object))
+			continue;
+		PathGlow glow;
+		Vector3 place, direction;
+		TransformPoint(place, lamp.m_place, lamp.m_object->m_body.m_matrix);
+		Rotate(direction, lamp.m_direction, lamp.m_object->m_body.m_matrix);
+		memcpy(glow.m_place, &place, sizeof(glow.m_place));
+		memcpy(glow.m_direction, &direction, sizeof(glow.m_direction));
+		for (int j = 0; j < 3; j++)
+		{
+			glow.m_right[j] = glow.m_up[j] = 0.0f;
+			glow.m_color[j] = COLOR[j] * STRENGTH;
+		}
+		glow.m_right[0] = glow.m_up[1] = lamp.m_size * 1.8f;
+		glow.m_uv[0] = glow.m_uv[1] = 0.0f;
+		glow.m_uv[2] = glow.m_uv[3] = 1.0f;
+		glow.m_least = 0.3f;		// the glass shines a little to the side too
+		glow.m_sharpness = 1.0f;
+		glow.m_turns = 1;
+		glow.m_texture = ((const DeviceTexture *)GetSpot())->m_texture;
+		glows.push_back(glow);
+	}
+}
+
 int PortTakeTrackLamps(const Vector3 &eye, LampValues *lamps)
 {
 	std::vector<Head> heads;

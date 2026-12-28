@@ -14,7 +14,7 @@ struct PathVertex
 };
 struct PathMaterial
 {
-	enum { TWO_SIDES = 1, MIXED = 2, CLAMPED_U = 4, CLAMPED_V = 8, LEAVES = 16, GROUND = 32, PAINT = 256, GLASS = 512 };		// mixed: the alpha says how much of it is there. Leaves: many small ones in all directions. Ground: its colour is in the light map. Paint: the alpha says how polished it is. Glass: how dirty
+	enum { TWO_SIDES = 1, MIXED = 2, CLAMPED_U = 4, CLAMPED_V = 8, LEAVES = 16, GROUND = 32, PAINT = 256, GLASS = 512, SHINES = 1024 };		// mixed: the alpha says how much of it is there. Leaves: many small ones in all directions. Ground: its colour is in the light map. Paint: the alpha says how polished it is. Glass: how dirty. Shines: the glass of a lamp that is on
 	unsigned int m_flags;
 	float m_cut;			// where its alpha is not more than this, there is a hole. Less than 0: it has none
 };
@@ -87,6 +87,19 @@ struct PathLamp
 	float m_color[3];		// one meter away, in the numbers of a picture that is as bright as it should be
 	float m_size;			// half of its width. A large one has soft shadows
 	float m_housing;		// what is closer to it than that throws no shadow
+};
+
+// A picture that only adds light to what is behind it: the shine of a lamp. Not the light that falls on things, that is a PathLamp
+struct PathGlow
+{
+	float m_place[3];
+	float m_right[3], m_up[3];	// from the middle to its edges. When it turns to whoever looks only their lengths count
+	float m_direction[3];		// where it shines to
+	float m_color[3];			// 1: as bright as white paper
+	float m_uv[4];				// at the edge against m_right and that against m_up, then at the two others
+	float m_least, m_sharpness;	// from the side, and how fast it gets less towards there. From behind there is nothing
+	unsigned int m_turns;		// to whoever looks
+	IDirect3DBaseTexture9 *m_texture;
 };
 
 // Things that stand still tremble by a hundredth of a millimeter, as the simulation goes on. Nobody sees half of one

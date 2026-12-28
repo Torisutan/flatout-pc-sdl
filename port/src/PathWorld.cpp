@@ -151,6 +151,10 @@ void PathWorld::Close()
 	m_models.clear();
 	m_scene.Destroy();
 	m_sceneWork.Destroy();
+	m_glowTree.Destroy();
+	m_glowWork.Destroy();
+	m_glowScene.Destroy();
+	m_glowSceneWork.Destroy();
 	m_modelWork.Destroy();
 }
 
@@ -254,8 +258,22 @@ void PathWorld::AddThing(const PathThing &thing)
 		}
 	}
 }
+void PathWorld::SetGlows(const PathGlow *glows, int count)
+{
+	for (PathGlow &glow : m_glows)
+		SetReference(glow.m_texture, (IDirect3DBaseTexture9 *)NULL);
+	m_glows.assign(glows, glows + count);
+	for (PathGlow &glow : m_glows)
+	{
+		IDirect3DBaseTexture9 *texture = glow.m_texture;
+		glow.m_texture = NULL;
+		SetReference(glow.m_texture, texture);
+	}
+}
 void PathWorld::ClearThings()
 {
+	SetGlows(NULL, 0);
+	m_lamps.clear();
 	for (IDirect3DBaseTexture9 *&texture : m_thingTextures)
 		SetReference(texture, (IDirect3DBaseTexture9 *)NULL);
 	m_thingTextures.clear();
@@ -431,10 +449,68 @@ bool PathWorld::BuildPictures(VkCommandBuffer commands)
 	return isBuilt;
 }
 
+// They move with each picture, so their tree is built each time. False: there are none
+bool PathWorld::BuildGlows(VkCommandBuffer commands)
+{
+	const uint32_t count = (uint32_t)m_glows.size();
+	const Room room = TakeRoom(std::max<uint32_t>(count, 1) * sizeof(VkAabbPositionsKHR));
+	if (!count || !room.m_data)
+		return false;
+	for (uint32_t i = 0; i < count; i++)
+	{
+		const PathGlow &glow = m_glows[i];
+		float least[3], most[3];
+		const float radius = sqrtf(glow.m_right[0] * glow.m_right[0] + glow.m_up[1] * glow.m_up[1]);
+		for (int j = 0; j < 3; j++)
+		{
+			const float reach = glow.m_turns ? radius : fabsf(glow.m_right[j]) + fabsf(glow.m_up[j]) + 0.01f;
+			least[j] = glow.m_place[j] - reach;
+			most[j] = glow.m_place[j] + reach;
+		}
+		((VkAabbPositionsKHR *)room.m_data)[i] = { least[0], least[1], least[2], most[0], most[1], most[2] };
+	}
+	VkAccelerationStructureGeometryKHR geometry = { VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR };
+	geometry.geometryType = VK_GEOMETRY_TYPE_AABBS_KHR;
+	geometry.flags = VK_GEOMETRY_NO_DUPLICATE_ANY_HIT_INVOCATION_BIT_KHR;		// each one counts once
+	geometry.geometry.aabbs = { VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_AABBS_DATA_KHR };
+	geometry.geometry.aabbs.data.deviceAddress = room.m_address;
+	geometry.geometry.aabbs.stride = sizeof(VkAabbPositionsKHR);
+	VkAccelerationStructureBuildGeometryInfoKHR build = { VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR };
+	build.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
+	build.flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_BUILD_BIT_KHR;
+	build.geometryCount = 1;
+	build.pGeometries = &geometry;
+	const VkAccelerationStructureBuildRangeInfoKHR range = { count, 0, 0, 0 };
+	Wait(commands, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR,
+		VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR | VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR);
+	return BuildTree(commands, build, &count, &range, m_glowTree, m_glowWork);		// BuildScene waits for it
+}
+
+// A tree of trees
+static void BuildTop(VkCommandBuffer commands, const VkAccelerationStructureInstanceKHR *instances, uint32_t count, RayTree &tree, Buffer &work)
+{
+	const Room room = TakeRoom(count * sizeof(instances[0]));
+	if (!room.m_data)
+		return;
+	memcpy(room.m_data, instances, count * sizeof(instances[0]));
+	VkAccelerationStructureGeometryKHR geometry = { VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR };
+	geometry.geometryType = VK_GEOMETRY_TYPE_INSTANCES_KHR;
+	geometry.geometry.instances = { VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_INSTANCES_DATA_KHR };
+	geometry.geometry.instances.data.deviceAddress = room.m_address;
+	VkAccelerationStructureBuildGeometryInfoKHR build = { VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR };
+	build.type = VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR;
+	build.flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR;
+	build.geometryCount = 1;
+	build.pGeometries = &geometry;
+	const VkAccelerationStructureBuildRangeInfoKHR range = { count, 0, 0, 0 };
+	BuildTree(commands, build, &count, &range, tree, work);
+}
+
 VkDeviceAddress PathWorld::BuildScene(VkCommandBuffer commands)
 {
 	std::vector<VkAccelerationStructureInstanceKHR> instances;
 	std::vector<ThingValues> things;
+	const bool hasGlows = BuildGlows(commands);
 	const float still[4][3] = { { 1.0f, 0.0f, 0.0f }, { 0.0f, 1.0f, 0.0f }, { 0.0f, 0.0f, 1.0f }, { 0.0f, 0.0f, 0.0f } };
 	const auto add = [&](const RayTree &tree, const float (*place)[3], uint32_t seenBy)
 	{
@@ -446,6 +522,13 @@ VkDeviceAddress PathWorld::BuildScene(VkCommandBuffer commands)
 		instance.accelerationStructureReference = tree.m_address;
 		instances.push_back(instance);
 	};
+	VkAccelerationStructureInstanceKHR glows = {};
+	if (hasGlows)
+	{
+		add(m_glowTree, still, 0xFF);
+		glows = instances.back();
+		instances.clear();
+	}
 	const auto addModel = [&](const RayModel &model, const float (*place)[3], const float (*placeBefore)[3], uint32_t seenBy, uint32_t firstMaterial)
 	{
 		add(model.m_tree, place, seenBy);
@@ -479,27 +562,17 @@ VkDeviceAddress PathWorld::BuildScene(VkCommandBuffer commands)
 			addModel(model->second, thing.m_place, findBefore(i).m_place, 0xFF & ~thing.m_hiddenFrom, (uint32_t)m_mesh.m_materials.size() + thing.m_firstMaterial);
 	}
 	m_thingsBefore = m_things;
-	const Room room = TakeRoom(instances.size() * sizeof(instances[0])), values = TakeRoom(things.size() * sizeof(things[0]));
-	if (!room.m_data || !values.m_data)
+	const Room values = TakeRoom(things.size() * sizeof(things[0]));
+	if (!values.m_data)
 		return 0;
-	memcpy(room.m_data, instances.data(), instances.size() * sizeof(instances[0]));
 	memcpy(values.m_data, things.data(), things.size() * sizeof(things[0]));
 
-	VkAccelerationStructureGeometryKHR geometry = { VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR };
-	geometry.geometryType = VK_GEOMETRY_TYPE_INSTANCES_KHR;
-	geometry.geometry.instances = { VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_INSTANCES_DATA_KHR };
-	geometry.geometry.instances.data.deviceAddress = room.m_address;
-	VkAccelerationStructureBuildGeometryInfoKHR build = { VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR };
-	build.type = VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR;
-	build.flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR;
-	build.geometryCount = 1;
-	build.pGeometries = &geometry;
-	const uint32_t count = (uint32_t)instances.size();
-	const VkAccelerationStructureBuildRangeInfoKHR range = { count, 0, 0, 0 };
 	// The last picture may still follow its rays, or build
 	Wait(commands, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR,
 		VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR | VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR);
-	BuildTree(commands, build, &count, &range, m_scene, m_sceneWork);
+	BuildTop(commands, instances.data(), (uint32_t)instances.size(), m_scene, m_sceneWork);
+	if (hasGlows)
+		BuildTop(commands, &glows, 1, m_glowScene, m_glowSceneWork);
 	Wait(commands, VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR);
 	return values.m_address;
 }
@@ -591,8 +664,8 @@ WorldValues PathWorld::Update(VkCommandBuffer commands, bool &hasChanged)
 		add(m_mesh.m_materials[i], i < m_textures.size() ? m_textures[i] : NULL, m_mesh.m_materials[i].m_flags & PathMaterial::GROUND && m_ground.m_address ? m_lightMap : NULL);
 	for (size_t i = 0; i < m_thingMaterials.size(); i++)
 		add(m_thingMaterials[i], m_thingTextures[i * 2], m_thingTextures[i * 2 + 1]);
-	const Room room = TakeRoom(m_materials.size() * sizeof(WorldMaterial)), lamps = TakeRoom(std::max<size_t>(m_lamps.size(), 1) * sizeof(PathLamp));
-	if (!things || !room.m_data || !lamps.m_data || !m_scene.m_tree)
+	const Room room = TakeRoom(m_materials.size() * sizeof(WorldMaterial)), lamps = TakeRoom(std::max<size_t>(m_lamps.size(), 1) * sizeof(PathLamp)), glows = TakeRoom(std::max<size_t>(m_glows.size(), 1) * sizeof(WorldGlow));
+	if (!things || !room.m_data || !lamps.m_data || !glows.m_data || !m_scene.m_tree)
 		return values;
 	memcpy(room.m_data, m_materials.data(), m_materials.size() * sizeof(WorldMaterial));
 	// The light of the sun is as large as it likes, and the exposure makes numbers of it. Those of the lamps are such numbers
@@ -604,7 +677,20 @@ WorldValues PathWorld::Update(VkCommandBuffer commands, bool &hasChanged)
 			color *= light;
 		memcpy((char *)lamps.m_data + i * sizeof(lamp), &lamp, sizeof(lamp));
 	}
-	hasChanged = isNew || m_lamps.size() != m_lastLamps.size() || (!m_lamps.empty() && !IsStill(m_lamps[0].m_place, m_lastLamps[0].m_place, m_lamps.size() * sizeof(PathLamp) / sizeof(float))) || numNew || hasNewGround || m_things.size() != m_lastThings.size() || !IsSame(m_materials, m_lastMaterials);
+	bool hasNewGlows = m_glows.size() != m_lastGlows.size();
+	for (size_t i = 0; i < m_glows.size(); i++)
+	{
+		const PathGlow &from = m_glows[i];
+		WorldGlow glow;
+		memcpy(glow.m_glow, &from, sizeof(glow.m_glow));
+		for (size_t j = 0; j < 3; j++)
+			glow.m_glow[offsetof(PathGlow, m_color) / sizeof(float) + j] *= light;
+		glow.m_turns = from.m_turns;
+		glow.m_slot = GetSlot(from.m_texture);
+		memcpy((char *)glows.m_data + i * sizeof(glow), &glow, sizeof(glow));
+		hasNewGlows = hasNewGlows || !IsStill(from.m_place, m_lastGlows[i].m_place, sizeof(glow.m_glow) / sizeof(float));
+	}
+	hasChanged = isNew || hasNewGlows || m_lamps.size() != m_lastLamps.size() || (!m_lamps.empty() && !IsStill(m_lamps[0].m_place, m_lastLamps[0].m_place, m_lamps.size() * sizeof(PathLamp) / sizeof(float))) || numNew || hasNewGround || m_things.size() != m_lastThings.size() || !IsSame(m_materials, m_lastMaterials);
 	for (size_t i = 0; i < m_things.size() && !hasChanged; i++)
 	{
 		const Thing &now = m_things[i], &before = m_lastThings[i];
@@ -614,8 +700,9 @@ WorldValues PathWorld::Update(VkCommandBuffer commands, bool &hasChanged)
 	{
 		m_lastThings = m_things;
 		m_lastLamps = m_lamps;
+		m_lastGlows = m_glows;
 	}
 	std::swap(m_lastMaterials, m_materials);
-	values = { m_scene.m_address, things, room.m_address, m_pictures.m_address, m_ground.m_address, lamps.m_address, (uint32_t)m_lamps.size(), 0 };
+	values = { m_scene.m_address, things, room.m_address, m_pictures.m_address, m_ground.m_address, lamps.m_address, glows.m_address, m_glowScene.m_address, (uint32_t)m_lamps.size(), m_glowScene.m_tree ? (uint32_t)m_glows.size() : 0 };
 	return values;
 }

@@ -6,6 +6,7 @@
 #include "Camera.h"
 #include "Car.h"
 #include "CarLights.h"
+#include "DeviceTexture.h"
 #include "ParticleSystem.h"
 #include "Player.h"
 #include "Race.h"
@@ -159,6 +160,39 @@ void PortTakeAllLamps(std::vector<PathLamp> &lamps)
 		lamp.m_size = from.m_size;
 		lamp.m_housing = 0.02f;
 		lamps.push_back(lamp);
+	}
+}
+
+// As DrawLamps in CarLights.cpp, without the camera
+void PortTakeGlows(std::vector<PathGlow> &glows)
+{
+	const float STRENGTH = 4.0f;
+	PortTakeTrackGlows(glows);
+	for (int i = 0; i < g_lamps.GetCount(); i++)
+	{
+		const Lamp *lamp = g_lamps.Begin()[i];
+		if (lamp->m_brightness <= 0.0f || !lamp->m_parent || !g_lampMaterial.m_texture)
+			continue;
+		Matrix matrix;
+		matrix.SetProduct(lamp->m_matrix, lamp->m_parent->m_worldMatrix);
+		PathGlow glow;
+		for (int j = 0; j < 3; j++)
+		{
+			glow.m_place[j] = matrix.m[3][j];
+			glow.m_right[j] = matrix.m[0][j] * lamp->m_size.x * 0.5f;
+			glow.m_up[j] = matrix.m[1][j] * lamp->m_size.y * 0.5f;
+			glow.m_direction[j] = matrix.m[2][j];
+			glow.m_color[j] = lamp->m_maxAlpha * lamp->m_brightness * STRENGTH;
+		}
+		glow.m_uv[0] = lamp->m_mapping.z;
+		glow.m_uv[1] = lamp->m_mapping.w;
+		glow.m_uv[2] = lamp->m_mapping.x;
+		glow.m_uv[3] = lamp->m_mapping.y;
+		glow.m_least = lamp->m_maxAlpha > 0.0f ? lamp->m_minAlpha / lamp->m_maxAlpha : 0.0f;
+		glow.m_sharpness = lamp->m_sharpness;
+		glow.m_turns = 0;
+		glow.m_texture = ((const DeviceTexture *)g_lampMaterial.m_texture)->m_texture;
+		glows.push_back(glow);
 	}
 }
 

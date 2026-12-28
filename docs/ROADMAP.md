@@ -299,7 +299,8 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
   - [x] Paths end early where little light comes back (Russian roulette): the forest at 1920x1080 drawn at 2/3 takes 12 ms instead of 17
   - [x] Light of the lamps with real shadows: brake lights, burning engines, sparks, and at dusk each glass of the stadium and street lamps. One of them is picked for each path by how much light it gives there. The time of day can be
         chosen here too. By day at most 0.15 ms, in the evening 1.6 ms at 1920x1080 drawn at 2/3
-  - [ ] The lamps, flames and sparks themselves do not glow yet
+  - [x] The lamps themselves: brake lights and the lamps of the stadiums and streets glow, also in windows that mirror them. 0.1 to 0.2 ms
+  - [ ] Flames and sparks themselves are not seen yet
   - [ ] Without grain and with 60 pictures a second. Now 30 to 50 ms of the card at 1280x720 on an RX 9060 XT, and 4 paths a pixel leave a grainy picture
   - [ ] Smoke, dust, water, wet ground, dirt
 - **Button symbols that follow the input**: Xbox or PlayStation symbols as soon as a gamepad is used, Enter and Esc again with the keyboard.
