@@ -786,6 +786,7 @@ struct Texture : MemoryTexture
 			s_filling->Convert();
 		s_filling = this;
 		m_isReady = false;
+		s_sent = NULL;
 		std::vector<char>().swap(s_unused);
 	}
 	HRESULT GetSurfaceLevel(UINT level, IDirect3DSurface9 **surface)
@@ -902,6 +903,7 @@ struct Texture : MemoryTexture
 		if (s_filling && s_filling != this)
 			s_filling->Convert();
 		m_isReady = false;
+		s_sent = NULL;
 		std::vector<char>().swap(s_unused);
 		return Convert(read, file);
 	}
@@ -1626,8 +1628,17 @@ struct GeDevice : NullDevice
 	HRESULT GetSamplerState(DWORD sampler, D3DSAMPLERSTATETYPE type, DWORD *value) { *value = !sampler && type < NUM_SAMPLER_STATES ? m_sampler[type] : 0; return D3D_OK; }
 	HRESULT SetTexture(DWORD stage, IDirect3DBaseTexture9 *texture)
 	{
-		if (stage < 2)
-			SetReference(stage ? m_second : m_texture, texture);
+		if (stage == 0 && texture != m_texture)
+		{
+			SetReference(m_texture, texture);
+			m_hasPlainTexture = texture && texture->GetType() == D3DRTYPE_TEXTURE;
+			m_usedMemory = NULL;
+		}
+		else if (stage == 1 && texture != m_second)
+		{
+			SetReference(m_second, texture);
+			m_secondType = texture ? (int)texture->GetType() : 0;
+		}
 		return D3D_OK;
 	}
 	HRESULT SetVertexShaderConstantF(UINT first, const float *values, UINT count)
@@ -1782,12 +1793,14 @@ struct GeDevice : NullDevice
 			return m_isShort == other.m_isShort && m_width == other.m_width && m_height == other.m_height && (!m_isShort || (m_scale == other.m_scale && m_start[0] == other.m_start[0] && m_start[1] == other.m_start[1] && m_start[2] == other.m_start[2]));
 		}
 	};
-	// A direction of the world as the object sees it, so that the normals can stay as they are
+	// A direction of the world as the object sees it, so that the normals can stay as they are. NULL: up
 	void UseLight(int number, const float *direction, const float *color)
 	{
-		ScePspFVector3 local = { direction[0], direction[1], direction[2] };		// bones already lead to the world
+		ScePspFVector3 local = { 0.0f, 1.0f, 0.0f };
+		if (direction)
+			local = { direction[0], direction[1], direction[2] };		// bones already lead to the world
 		for (int i = 0; i < 3 && !m_vertexShader->m_isSkinned; i++)
-			(&local.x)[i] = m_constants[4][i] * direction[0] + m_constants[5][i] * direction[1] + m_constants[6][i] * direction[2];
+			(&local.x)[i] = direction ? m_constants[4][i] * direction[0] + m_constants[5][i] * direction[1] + m_constants[6][i] * direction[2] : m_constants[5][i];
 		SetSunLight(number, local);
 		if (m_colorsChanged)
 			m_lightColors[number] = ToColor(color);
@@ -1796,7 +1809,6 @@ struct GeDevice : NullDevice
 	}
 	void UseColor(const VertexShader &shader)
 	{
-		static const float s_up[3] = { 0.0f, 1.0f, 0.0f };
 		bool isLit = shader.m_color == COLOR_LIT || shader.m_color == COLOR_TINTED;
 		Switch(GU_LIGHTING, isLit);
 		if (shader.m_color == COLOR_LIT)
@@ -1806,7 +1818,7 @@ struct GeDevice : NullDevice
 			if (m_colorsChanged)
 				m_ambient = ToColor(m_constants[19]) | 0xFF000000;
 			SetAmbient(m_ambient);
-			UseLight(0, s_up, m_constants[18]);
+			UseLight(0, NULL, m_constants[18]);
 			UseLight(1, m_constants[20], m_constants[21]);
 			m_colorsChanged = false;
 		}
@@ -2629,7 +2641,8 @@ struct GeDevice : NullDevice
 	}
 	HRESULT Draw(D3DPRIMITIVETYPE type, int firstVertex, UINT firstIndex, UINT count, bool isIndexed)
 	{
-		FinishPicture();
+		if (s_isPending)
+			FinishPicture();
 		if (IsAsleep())
 			return D3D_OK;
 		if (s_pages.m_numSleeps != GetNumSleeps())
@@ -2648,7 +2661,7 @@ struct GeDevice : NullDevice
 		}
 		// A shadow only takes the positions of what is there for another shader
 		const Layout targetLayout = isTarget ? ReadFormat(m_vertices->m_format) : Layout(), &layout = isTarget ? targetLayout : m_declaration->m_layout;
-		Texture *texture = m_pixelShader->m_hasTexture && m_texture && m_texture->GetType() == D3DRTYPE_TEXTURE ? (Texture *)m_texture : NULL;
+		Texture *texture = m_pixelShader->m_hasTexture && m_hasPlainTexture ? (Texture *)m_texture : NULL;
 		const bool needsAlpha = m_states[D3DRS_ALPHABLENDENABLE] || m_states[D3DRS_ALPHATESTENABLE];
 		const bool isDisplay = !m_constants[3][0] && !m_constants[3][1] && !m_constants[3][2];		// text and gauges, they have to stay sharp
 		if (layout.m_isOnScreen || (m_pixelShader->m_hasTexture && !texture))
@@ -2708,10 +2721,17 @@ struct GeDevice : NullDevice
 			indices = list;
 		}
 		// Only now: not needed for the few that are outside of the picture (4 of 100 on track 1)
-		if (texture && !texture->Use(needsAlpha, isDisplay))
+		if (texture && (!m_usedMemory || s_sent != m_usedMemory || needsAlpha != m_usedAlpha || isDisplay != m_usedDisplay || s_targetPicture != m_usedPicture))
 		{
-			s_counts.m_skipped++;
-			return D3D_OK;
+			if (!texture->Use(needsAlpha, isDisplay))
+			{
+				s_counts.m_skipped++;
+				return D3D_OK;
+			}
+			m_usedMemory = s_sent;
+			m_usedAlpha = needsAlpha;
+			m_usedDisplay = isDisplay;
+			m_usedPicture = s_targetPicture;
 		}
 		const char *plain = NULL;
 		if (isIndexed && drawBox && type >= D3DPT_TRIANGLELIST && s_pages.m_isLarge && !m_indices->m_isDynamic && !m_vertices->m_isDynamic)
@@ -2778,7 +2798,7 @@ struct GeDevice : NullDevice
 				DrawArray(GU_TRIANGLES, pieces.m_format, pieces.m_numVertices, NULL, pieces.m_vertices);
 		};
 		draw();
-		if (m_vertexShader->m_usesCamera && !m_vertexShader->m_usesColor && layout.m_normal >= 0 && m_second && m_second->GetType() == D3DRTYPE_CUBETEXTURE && ((MemoryCubeTexture *)m_second)->m_levels.Get(0)->m_memory.size() == Mirror::SKY * Mirror::SKY * 4)
+		if (m_secondType == D3DRTYPE_CUBETEXTURE && m_vertexShader->m_usesCamera && !m_vertexShader->m_usesColor && layout.m_normal >= 0 && ((MemoryCubeTexture *)m_second)->m_levels.Get(0)->m_memory.size() == Mirror::SKY * Mirror::SKY * 4)
 		{
 			UseMirror(*(MemoryCubeTexture *)m_second);
 			draw();
@@ -2786,7 +2806,7 @@ struct GeDevice : NullDevice
 			m_statesChanged = true;
 			s_counts.m_triangles += count;
 		}
-		if (layout.m_second >= 0 && m_vertices->m_isShort && m_second && m_second->GetType() == D3DRTYPE_TEXTURE && ((Texture *)m_second)->Use(needsAlpha, isDisplay))
+		if (m_secondType == D3DRTYPE_TEXTURE && layout.m_second >= 0 && m_vertices->m_isShort && ((Texture *)m_second)->Use(needsAlpha, isDisplay))
 		{
 			// Once more, times what the ground is made of
 			float scale = m_vertices->m_secondScale * (32768.0f / 32767.0f);
@@ -2821,6 +2841,11 @@ struct GeDevice : NullDevice
 	VertexBuffer *m_vertices = NULL;
 	IndexBuffer *m_indices = NULL;
 	IDirect3DBaseTexture9 *m_texture = NULL, *m_second = NULL;
+	// Four of five draws have the texture of the one before, and to look at it again takes long, as it is not in the cache
+	bool m_hasPlainTexture = false, m_usedAlpha = false, m_usedDisplay = false;		// m_texture is a Texture. How the last draw used it
+	int m_secondType = 0;			// D3DRESOURCETYPE of m_second
+	const void *m_usedMemory = NULL;
+	unsigned int m_usedPicture = 0;
 	UINT m_offset = 0, m_stride = 0;
 	MatrixSource m_matrixSource = {};
 	bool m_matrixChanged = true, m_matrixSent = false, m_colorsChanged = true;
