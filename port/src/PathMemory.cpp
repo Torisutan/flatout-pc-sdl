@@ -523,7 +523,7 @@ void CopyTextures()
 	}
 	for (PathTexture *texture : s_textures)
 	{
-		if (!texture->m_levels.IsChanged())
+		if (texture->m_numLocks || !texture->m_levels.IsChanged())
 			continue;
 		texture->Copy();
 		if (s_rooms[s_frame].size() * ROOM_SIZE >= MOST_ROOM)

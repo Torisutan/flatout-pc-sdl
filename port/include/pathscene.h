@@ -102,6 +102,6 @@ void PortForgetTrack(const TrackObjects *objects);
 void PortTakeThings(const ActiveNodes *nodes, Car *const *insideCars, int numViews);		// once for each picture. insideCars: in which the camera of a view sits, or NULL
 void PortForgetModel(const Model *model);
 void PortChangeShape(const DrawCall *shape);		// a part of a model has got a dent, or is whole again
-void PortTakeView(const CameraView *view);		// after SetViewport, once for each picture
+void PortTakeView(const CameraView *view, int time);		// after SetViewport, once for each picture. time: as for Scene::DrawSky
 
 #endif

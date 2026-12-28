@@ -75,7 +75,19 @@ struct PathTexture : MemoryTexture
 	PathTexture(UINT width, UINT height, UINT levels, DWORD usage, D3DFORMAT format, D3DPOOL pool);
 	~PathTexture();
 	void Copy();
+	HRESULT LockRect(UINT level, D3DLOCKED_RECT *locked, const RECT *rect, DWORD flags)
+	{
+		const HRESULT result = MemoryTexture::LockRect(level, locked, rect, flags);
+		m_numLocks += SUCCEEDED(result);
+		return result;
+	}
+	HRESULT UnlockRect(UINT level)
+	{
+		m_numLocks -= m_numLocks > 0;
+		return MemoryTexture::UnlockRect(level);
+	}
 
+	int m_numLocks = 0;			// the loading screen draws while the game reads a file into a texture
 	uint64_t m_number;		// counts all
 	Image m_image;
 	uint32_t m_slot = 0;		// the numbers of the picture, the next one is the same as light. 0: it has nothing yet, that slot is white

@@ -547,7 +547,7 @@ static void TakeGround()
 	s_lightMap = NULL;
 }
 
-static void TakeSky()
+static void TakeSky(int time)
 {
 	const SkyDome &dome = *g_scene->m_sky.m_sky;
 	PathSky sky = {};
@@ -582,7 +582,7 @@ static void TakeSky()
 		sky.m_cloudSize = dome.m_cloudSize;
 		sky.m_cloudTiling = dome.m_cloudTiling;
 		sky.m_cloudAmbient = dome.m_cloudAmbient;
-		sky.m_cloudWind = fmodf(g_race->GetTime() * (0.001f / 160.0f), 1.0f);		// as SkyDome::ScrollClouds
+		sky.m_cloudWind = fmodf(time * (0.001f / 160.0f), 1.0f);		// as SkyDome::ScrollClouds
 		for (i = 0; i < 2; i++)
 			sky.m_textures[i] = dome.m_unk1990[i].m_texture ? ((const DeviceTexture *)dome.m_unk1990[i].m_texture)->m_texture : NULL;
 	}
@@ -601,7 +601,7 @@ static void TakeSky()
 	g_direct3DDevice->SetSky(sky);
 }
 
-void PortTakeView(const CameraView *view)
+void PortTakeView(const CameraView *view, int time)
 {
 	if (!g_direct3DDevice->HasOwnWorld())
 		return;
@@ -611,7 +611,7 @@ void PortTakeView(const CameraView *view)
 	if (!textures.empty())
 		g_direct3DDevice->SetTrackTextures(&textures[0], (int)textures.size());
 	TakeGround();
-	TakeSky();
+	TakeSky(time);
 	const ViewVolume &volume = view->m_volume;
 	const Matrix &place = view->m_worldMatrix;
 	PathView taken;
