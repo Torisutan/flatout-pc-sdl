@@ -27,7 +27,7 @@
 
 namespace
 {
-enum { WIDTH = 480, HEIGHT = 272, ROW = 512, SCREEN_SIZE = ROW * HEIGHT * 4, LIST_SIZE = 256 << 10 };
+enum { WIDTH = 480, HEIGHT = 272, ROW = 512, SCREEN_SIZE = ROW * HEIGHT * 2, LIST_SIZE = 256 << 10 };
 unsigned int __attribute__((aligned(16))) s_list[LIST_SIZE / 4];
 
 struct Counts { unsigned int m_pictures, m_draws, m_skipped, m_triangles, m_vertices, m_converted, m_flushes, m_clipped; unsigned long long m_waited; unsigned int m_loads, m_loaded, m_mostInPicture, m_pushed, m_plain; } s_counts;
@@ -52,7 +52,7 @@ void Show()
 	s_shownAt[1] = s_shownAt[0];
 	s_shownAt[0] = sceDisplayGetVcount();
 	s_shown = s_picture;
-	sceDisplaySetFrameBuf((char *)sceGeEdramGetAddr() + s_picture * SCREEN_SIZE, ROW, PSP_DISPLAY_PIXEL_FORMAT_8888, PSP_DISPLAY_SETBUF_NEXTFRAME);
+	sceDisplaySetFrameBuf((char *)sceGeEdramGetAddr() + s_picture * SCREEN_SIZE, ROW, PSP_DISPLAY_PIXEL_FORMAT_565, PSP_DISPLAY_SETBUF_NEXTFRAME);
 }
 // From the interrupt when the chip is done with a list
 void ListDone(int)
@@ -60,9 +60,11 @@ void ListDone(int)
 	if (s_isPending)
 		Show();
 }
-// The shadows of cars are drawn into textures, for which the chip needs its own memory. Behind the pictures and the depth 144 KB are left: two textures of 128 and
+// The shadows of cars are drawn into textures, for which the chip needs its own memory. Behind the pictures and the depth 144 KB are for them: two textures of 128 and
 // ten of 64 pixels, with 16 bits. They are only good for one picture, in which the first ones to be drawn get the large ones
+// The rest, 816 KB, is for vertices: while the chip reads them from the memory of the processor, that one has to wait. On a PSP-1000 this was 8 ms of a picture
 enum { TARGETS = SCREEN_SIZE * NUM_PICTURES + ROW * HEIGHT * 2, NUM_LARGE_TARGETS = 2, NUM_TARGETS = 12, LARGE_TARGET = 128, SMALL_TARGET = 64 };
+enum { CHIP_ROOM = TARGETS + (NUM_LARGE_TARGETS * LARGE_TARGET * LARGE_TARGET + (NUM_TARGETS - NUM_LARGE_TARGETS) * SMALL_TARGET * SMALL_TARGET) * 2, CHIP_ROOM_SIZE = (2 << 20) - CHIP_ROOM };
 int s_numTargets;
 unsigned int s_targetPicture = 1;
 const void *s_sent;		// the texture that the chip has. NULL after everything that can change what is there
@@ -122,9 +124,11 @@ public:
 		{
 			if (piece.m_missing == m_picture && !isAgain)
 				return false;		// all that is left is in this picture
-			while (m_used + piece.m_size > m_budget && m_oldest && m_oldest->m_picture != m_picture)
+			if (piece.m_isMade)
+				FindChipRoom(piece);
+			while (!piece.m_memory && m_used + piece.m_size > m_budget && m_oldest && m_oldest->m_picture != m_picture)
 				Drop(*m_oldest);
-			while (!FindRoom(piece) && m_oldest && m_oldest->m_picture != m_picture)
+			while (!piece.m_memory && !FindRoom(piece, m_start, m_room, m_inRoom) && m_oldest && m_oldest->m_picture != m_picture)
 				Drop(*m_oldest);
 			if (!piece.m_memory)
 				piece.m_memory = (char *)memalign(64, GetRoom(piece));
@@ -236,7 +240,7 @@ public:
 	bool DropOldest()
 	{
 		for (Piece *piece = m_oldest; piece && piece->m_picture != m_picture; piece = piece->m_next)
-			if (!IsInRoom(*piece))
+			if (!IsInRoom(*piece) && !IsInChip(*piece))
 			{
 				Drop(*piece);
 				return true;
@@ -249,7 +253,7 @@ public:
 	{
 		// A picture that needs too much gets smaller textures instead of gaps
 		m_isFull = m_picture < m_fullUntil || m_inPicture > (m_isFull ? m_room - (320 << 10) : m_room - (32 << 10));
-		m_budget = max(max(m_room, m_inPicture / 4 * 5), m_budget - 4096);
+		m_budget = max(max(m_room + (m_chip ? (UINT)CHIP_ROOM_SIZE : 0), m_inPicture / 4 * 5), m_budget - 4096);
 		if (!IsAsleep())
 			PushTogether();
 		m_picture++;
@@ -264,13 +268,16 @@ public:
 	{
 		for (size_t i = m_inRoom.size(); i-- > 0; )
 			Drop(*m_inRoom[i]);
+		for (size_t i = m_inChip.size(); i-- > 0; )
+			Drop(*m_inChip[i]);
 		char *extra = GetExtraMemory();
+		m_chip = extra ? (char *)sceGeEdramGetAddr() + CHIP_ROOM : NULL;		// see FindPlain, without it there is nothing to put there
 		m_isLarge = extra != NULL;
 		if (!extra && !m_own)
 			m_own = (char *)memalign(64, LEAST_ROOM);
 		m_start = extra ? extra : m_own;
 		m_room = extra ? (UINT)EXTRA_MEMORY : m_own ? (UINT)LEAST_ROOM : 0;
-		m_budget = m_room;
+		m_budget = m_room + (m_chip ? (UINT)CHIP_ROOM_SIZE : 0);
 		m_numSleeps = GetNumSleeps();
 	}
 	bool m_isLarge = false;
@@ -282,28 +289,45 @@ private:
 	Piece *&GetList(UINT offset) { return m_lists[(offset ^ offset >> 8 ^ offset >> 16) % NUM_LISTS]; }
 	static UINT GetRoom(const Piece &piece) { return (piece.m_size + 63) & ~63; }
 	bool IsInRoom(const Piece &piece) const { return piece.m_memory >= m_start && piece.m_memory < m_start + m_room; }
+	bool IsInChip(const Piece &piece) const { return piece.m_memory >= m_chip && piece.m_memory < m_chip + CHIP_ROOM_SIZE; }
 	// Pieces come and go all the time. In the heap that leaves gaps that are too small after some minutes, so most of them are in a place of their own
-	bool FindRoom(Piece &piece)
+	static bool FindRoom(Piece &piece, char *const first, UINT room, std::vector<Piece *> &pieces)
 	{
-		char *start = m_start;
+		char *start = first;
 		for (size_t i = 0; ; i++)
 		{
-			char *end = i < m_inRoom.size() ? m_inRoom[i]->m_memory : m_start + m_room;
+			char *end = i < pieces.size() ? pieces[i]->m_memory : first + room;
 			if (end - start >= (int)GetRoom(piece))
 			{
 				piece.m_memory = start;
-				m_inRoom.insert(m_inRoom.begin() + i, &piece);
+				pieces.insert(pieces.begin() + i, &piece);
 				return true;
 			}
-			if (i == m_inRoom.size())
+			if (i == pieces.size())
 				return false;
-			start = end + GetRoom(*m_inRoom[i]);
+			start = end + GetRoom(*pieces[i]);
+		}
+	}
+	// What was not drawn for a second can go for it
+	void FindChipRoom(Piece &piece)
+	{
+		while (m_chip && !FindRoom(piece, m_chip, CHIP_ROOM_SIZE, m_inChip))
+		{
+			Piece *oldest = NULL;
+			for (Piece *other : m_inChip)
+				if (!oldest || other->m_picture < oldest->m_picture)
+					oldest = other;
+			if (!oldest || oldest->m_picture + 30 > m_picture)
+				return;
+			Drop(*oldest);
 		}
 	}
 	void Free(Piece &piece)
 	{
 		if (IsInRoom(piece))
 			m_inRoom.erase(std::find(m_inRoom.begin(), m_inRoom.end(), &piece));
+		else if (IsInChip(piece))
+			m_inChip.erase(std::find(m_inChip.begin(), m_inChip.end(), &piece));
 		else
 			free(piece.m_memory);
 		piece.m_memory = NULL;
@@ -351,7 +375,8 @@ private:
 	}
 	char *m_start = NULL;		// the room
 	UINT m_room = 0;
-	std::vector<Piece *> m_inRoom;		// by their place
+	char *m_chip = NULL;
+	std::vector<Piece *> m_inRoom, m_inChip;		// by their place
 	UINT m_used = 0, m_inPicture = 0, m_budget = 0;
 	unsigned int m_picture = 1, m_fullUntil = 0;
 	Piece *m_oldest = NULL, *m_newest = NULL;
@@ -376,7 +401,7 @@ void FinishPicture()
 	s_pages.PictureDone();
 	PictureDrawn();
 	sceGuStart(GU_DIRECT, s_list);
-	sceGuDrawBuffer(GU_PSM_8888, (void *)(s_picture * SCREEN_SIZE), ROW);
+	sceGuDrawBuffer(GU_PSM_5650, (void *)(s_picture * SCREEN_SIZE), ROW);
 	s_counts.m_flushes++;
 	s_counts.m_waited += GetMachineClock() - start;
 }
@@ -495,6 +520,7 @@ struct Skin
 		std::vector<unsigned char> m_bones;
 		UINT m_vertices, m_firstIndex, m_numIndices;		// place of the vertices in bytes
 		int m_format;
+		UINT GetSize() const { return ((m_bones.size() + 1) & ~1) + 14; }		// of a vertex
 	};
 	Skin(unsigned long long key, const KeptVertex *vertices, const unsigned short *indices, UINT count, bool isStrip);
 	static unsigned int GetBones(const KeptVertex &vertex);
@@ -502,7 +528,7 @@ struct Skin
 	unsigned long long m_key;
 	std::vector<Group> m_groups;
 	std::vector<char> m_vertices;
-	std::vector<unsigned short> m_indices;		// of strips
+	std::vector<unsigned short> m_indices;		// of strips, only until the vertices are in their order
 };
 struct VertexBuffer : Buffer<IDirect3DVertexBuffer9>
 {
@@ -646,6 +672,81 @@ unsigned int ToColor(const float *c)
 	return color;
 }
 
+// The chip keeps its states from one list to the next, and most draws want the same as the one before. The functions of the library send everything again, each
+// through memory that is not cached. So these know what was sent last. Everything here must not be set by the library anywhere else
+unsigned int s_words[256];		// for each command: the last word, 0 for none
+inline void Send(unsigned int command, unsigned int value)
+{
+	const unsigned int word = command << 24 | (value & 0xFFFFFF);
+	if (s_words[command] == word)
+		return;
+	s_words[command] = word;
+	sceGuSendCommandi(command, value);
+}
+inline void SendFloat(unsigned int command, float value)
+{
+	unsigned int bits;
+	memcpy(&bits, &value, 4);
+	Send(command, bits >> 8);
+}
+inline void Switch(int state, bool on)
+{
+	enum { NUM = 15 };
+	static const unsigned char s_commands[NUM] = { 0x22, 0x23, 0, 0x24, 0x21, 0x1D, 0x20, 0x1F, 0x1C, 0x1E, 0x17, 0x18, 0x19, 0x1A, 0x1B };
+	Send(s_commands[state], on);
+}
+inline void SetAlphaFunc(int function, int value) { Send(0xDB, function | value << 8 | 0xFF0000); }
+inline void SetBlendFunc(int source, int target, unsigned int sourceFixed, unsigned int targetFixed)
+{
+	Send(0xDF, source | target << 4);
+	Send(0xE0, sourceFixed);
+	Send(0xE1, targetFixed);
+}
+inline void SetDepthFunc(int function) { Send(0xDE, function); }
+inline void SetDepthMask(bool isOff) { Send(0xE7, isOff); }
+inline void SetFrontFace(int order) { Send(0x9B, order == GU_CW); }
+inline void SetPixelMask(unsigned int mask)
+{
+	Send(0xE8, mask);
+	Send(0xE9, mask >> 24);
+}
+inline void SetTexFunc(int function, bool isDoubled) { Send(0xC9, function | GU_TCC_RGBA << 8 | isDoubled << 16); }
+inline void SetTexFilter(int smaller, int larger) { Send(0xC6, larger << 8 | smaller); }
+inline void SetTexWrap(int u, int v) { Send(0xC7, v << 8 | u); }
+inline void SetTexScale(float u, float v)
+{
+	SendFloat(0x48, u);
+	SendFloat(0x49, v);
+}
+inline void SetTexOffset(float u, float v)
+{
+	SendFloat(0x4A, u);
+	SendFloat(0x4B, v);
+}
+inline void SetTexMapMode(int mode, int source) { Send(0xC0, source << 8 | mode); }
+inline void SetSunLight(int number, const ScePspFVector3 &direction)
+{
+	Send(0x5F + number, 0);
+	SendFloat(0x63 + number * 3, direction.x);
+	SendFloat(0x64 + number * 3, direction.y);
+	SendFloat(0x65 + number * 3, direction.z);
+}
+inline void SetSunColor(int number, unsigned int color) { Send(0x90 + number * 3, color); }
+inline void SetColorMaterial(int parts) { Send(0x53, parts); }
+inline void SetColor(unsigned int color)
+{
+	Send(0x55, color);
+	Send(0x58, color >> 24);
+	Send(0x56, color);
+	Send(0x57, color);
+}
+inline void SetAmbient(unsigned int color)
+{
+	Send(0x5C, color);
+	Send(0x5D, color >> 24);
+}
+
+
 // The level of a texture that the chip gets, in its own format
 struct Texture : MemoryTexture
 {
@@ -712,7 +813,7 @@ struct Texture : MemoryTexture
 			if (m_targetPicture != s_targetPicture)
 				return false;
 			s_sent = NULL;
-			sceGuTexFilter(GU_LINEAR, GU_LINEAR);
+			SetTexFilter(GU_LINEAR, GU_LINEAR);
 			sceGuTexMode(GU_PSM_5650, 0, 0, 0);
 			sceGuTexImage(0, m_width, m_width, m_width, (char *)sceGeEdramGetAddr() + m_targetPlace);
 			return true;
@@ -751,7 +852,7 @@ struct Texture : MemoryTexture
 			return true;		// a new one empties the cache of the chip
 		s_sent = memory;
 		const bool hasPalette = m_format == GU_PSM_T4 || m_format == GU_PSM_T8;
-		sceGuTexFilter(m_numLevels > 1 ? GU_LINEAR_MIPMAP_NEAREST : GU_LINEAR, GU_LINEAR);
+		SetTexFilter(m_numLevels > 1 ? GU_LINEAR_MIPMAP_NEAREST : GU_LINEAR, GU_LINEAR);
 		sceGuTexMode(isPlain ? GU_PSM_DXT1 : m_format, m_numLevels - 1, 0, hasPalette);
 		if (!hasPalette)
 		{
@@ -1248,7 +1349,7 @@ void Skin::AddGroup(unsigned int bones, const KeptVertex *vertices, const unsign
 	const int numBones = group.m_bones.size(), start = (numBones + 1) & ~1, size = start + 14;
 	group.m_vertices = m_vertices.size();
 	group.m_firstIndex = m_indices.size();
-	group.m_format = GU_WEIGHTS(numBones) | GU_WEIGHT_8BIT | GU_TEXTURE_16BIT | GU_NORMAL_8BIT | GU_VERTEX_16BIT | GU_INDEX_16BIT | GU_TRANSFORM_3D;
+	group.m_format = GU_WEIGHTS(numBones) | GU_WEIGHT_8BIT | GU_TEXTURE_16BIT | GU_NORMAL_8BIT | GU_VERTEX_16BIT | GU_TRANSFORM_3D;
 	std::map<unsigned short, unsigned short> numbers;
 	auto add = [&](unsigned short index)
 	{
@@ -1333,10 +1434,25 @@ Skin::Skin(unsigned long long key, const KeptVertex *vertices, const unsigned sh
 		for (std::map<unsigned int, UINT>::iterator i = left.begin(); i != left.end(); )
 			i = i->first & ~best ? std::next(i) : left.erase(i);
 	}
-	m_vertices.shrink_to_fit();
-	m_indices.shrink_to_fit();
+	// In the order of the strips, see FindPlain
+	std::vector<char> plain;
+	size_t size = 0;
+	for (const Group &group : m_groups)
+		size += group.m_numIndices * group.GetSize();
+	plain.reserve(size);
+	for (Group &group : m_groups)
+	{
+		const char *from = &m_vertices[group.m_vertices];
+		group.m_vertices = plain.size();
+		for (UINT i = 0; i < group.m_numIndices; i++)
+		{
+			const char *vertex = from + m_indices[group.m_firstIndex + i] * group.GetSize();
+			plain.insert(plain.end(), vertex, vertex + group.GetSize());
+		}
+	}
+	m_vertices.swap(plain);
+	std::vector<unsigned short>().swap(m_indices);
 	sceKernelDcacheWritebackRange(m_vertices.data(), m_vertices.size());
-	sceKernelDcacheWritebackRange(m_indices.data(), m_indices.size() * 2);
 }
 
 struct Declaration : VertexDeclaration
@@ -1365,7 +1481,6 @@ int ToTest(DWORD function)
 	static const int s_tests[9] = { GU_ALWAYS, GU_NEVER, GU_LESS, GU_EQUAL, GU_LEQUAL, GU_GREATER, GU_NOTEQUAL, GU_GEQUAL, GU_ALWAYS };
 	return s_tests[function < 9 ? function : 0];
 }
-void Switch(int state, bool on) { on ? sceGuEnable(state) : sceGuDisable(state); }
 
 struct GeDevice : NullDevice
 {
@@ -1384,17 +1499,22 @@ struct GeDevice : NullDevice
 		s_pages.FindRoom();
 		sceGuInit();
 		sceGuStart(GU_DIRECT, s_list);
-		sceGuDrawBuffer(GU_PSM_8888, (void *)0, ROW);
+		sceGuDrawBuffer(GU_PSM_5650, (void *)0, ROW);
+		// The chip cuts off the bits that are left over, in each layer of a picture. With the matrix of the library, from -4 to 3, everything gets darker by 5 of 255,
+		// from 0 to 7 brighter by 8. This one keeps the brightness, and its pattern is hardly seen
+		static const ScePspIMatrix4 s_dither = { { -1, 1, 0, 2 }, { 2, 0, 3, 1 }, { 0, 2, -1, 1 }, { 3, 1, 2, 0 } };
+		sceGuSetDither(&s_dither);
+		sceGuEnable(GU_DITHER);
 		sceGuDispBuffer(WIDTH, HEIGHT, (void *)(s_shown * SCREEN_SIZE), ROW);
 		sceGuDepthBuffer((void *)(SCREEN_SIZE * NUM_PICTURES), ROW);
 		sceGuOffset(2048 - WIDTH / 2, 2048 - HEIGHT / 2);
 		sceGuDepthRange(0, 65535);
 		sceGuEnable(GU_SCISSOR_TEST);
 		sceGuEnable(GU_CLIP_PLANES);
-		sceGuFrontFace(GU_CW);
+		SetFrontFace(GU_CW);
 		sceGuShadeModel(GU_SMOOTH);
-		sceGuTexFilter(GU_LINEAR, GU_LINEAR);
-		sceGuTexScale(1.0f, 1.0f);
+		SetTexFilter(GU_LINEAR, GU_LINEAR);
+		SetTexScale(1.0f, 1.0f);
 		ScePspFMatrix4 identity = { { 1, 0, 0, 0 }, { 0, 1, 0, 0 }, { 0, 0, 1, 0 }, { 0, 0, 0, 1 } };
 		sceGuSetMatrix(GU_MODEL, &identity);
 		sceGuSetMatrix(GU_VIEW, &identity);
@@ -1439,12 +1559,15 @@ struct GeDevice : NullDevice
 			return D3DERR_INVALIDCALL;
 		Flush();
 		// Behind 0x40000000 is the same memory without cache
-		const unsigned int *from = (const unsigned int *)((char *)sceGeEdramGetAddr() + s_shown * SCREEN_SIZE + 0x40000000);
+		const unsigned short *from = (const unsigned short *)((char *)sceGeEdramGetAddr() + s_shown * SCREEN_SIZE + 0x40000000);
 		for (UINT y = 0; y < desc.Height; y++)
 		{
 			unsigned int *to = (unsigned int *)((char *)locked.pBits + y * locked.Pitch);
 			for (UINT x = 0; x < desc.Width; x++)
-				to[x] = SwapColor(from[y * HEIGHT / desc.Height * ROW + x * WIDTH / desc.Width]) | 0xFF000000;
+			{
+				const unsigned int color = from[y * HEIGHT / desc.Height * ROW + x * WIDTH / desc.Width], red = color & 31, green = color >> 5 & 63, blue = color >> 11;
+				to[x] = 0xFF000000 | (red << 3 | red >> 2) << 16 | (green << 2 | green >> 4) << 8 | (blue << 3 | blue >> 2);
+			}
 		}
 		return surface->UnlockRect();
 	}
@@ -1509,6 +1632,7 @@ struct GeDevice : NullDevice
 		const UINT size = min(count, NUM_CONSTANTS - first) * 16;
 		if (first < 4 && memcmp(m_constants[first], values, min(size, (4 - first) * 16)))
 			m_matrixChanged = true;
+		m_colorsChanged |= first + count > 18 && first < 22;
 		memcpy(m_constants[first], values, size);
 		return D3D_OK;
 	}
@@ -1538,7 +1662,7 @@ struct GeDevice : NullDevice
 			sceGuTexSync();
 			s_sent = NULL;
 			sceGuTexFlush();		// the chip may still have what was in the same place in the last picture
-			sceGuDrawBufferList(GU_PSM_8888, (void *)(s_picture * SCREEN_SIZE), ROW);
+			sceGuDrawBufferList(GU_PSM_5650, (void *)(s_picture * SCREEN_SIZE), ROW);
 			m_viewportChanged = true;
 		}
 		if (!m_viewportChanged)
@@ -1567,18 +1691,18 @@ struct GeDevice : NullDevice
 			return;
 		m_statesChanged = false;
 		Switch(GU_DEPTH_TEST, m_states[D3DRS_ZENABLE]);
-		sceGuDepthFunc(ToTest(m_states[D3DRS_ZFUNC]));
-		sceGuDepthMask(!m_states[D3DRS_ZWRITEENABLE] || !m_states[D3DRS_ZENABLE]);
+		SetDepthFunc(ToTest(m_states[D3DRS_ZFUNC]));
+		SetDepthMask(!m_states[D3DRS_ZWRITEENABLE] || !m_states[D3DRS_ZENABLE]);
 		Switch(GU_CULL_FACE, m_states[D3DRS_CULLMODE] != D3DCULL_NONE);
-		sceGuFrontFace(m_states[D3DRS_CULLMODE] == D3DCULL_CW ? GU_CCW : GU_CW);
+		SetFrontFace(m_states[D3DRS_CULLMODE] == D3DCULL_CW ? GU_CCW : GU_CW);
 		Switch(GU_BLEND, m_states[D3DRS_ALPHABLENDENABLE]);
 		unsigned int sourceFixed, targetFixed;
 		int source = ToBlend(m_states[D3DRS_SRCBLEND], true, sourceFixed), target = ToBlend(m_states[D3DRS_DESTBLEND], false, targetFixed);
-		sceGuBlendFunc(GU_ADD, source, target, sourceFixed, targetFixed);
+		SetBlendFunc(source, target, sourceFixed, targetFixed);
 		Switch(GU_ALPHA_TEST, m_states[D3DRS_ALPHATESTENABLE]);
-		sceGuAlphaFunc(ToTest(m_states[D3DRS_ALPHAFUNC]), m_states[D3DRS_ALPHAREF] & 0xFF, 0xFF);
+		SetAlphaFunc(ToTest(m_states[D3DRS_ALPHAFUNC]), m_states[D3DRS_ALPHAREF] & 0xFF);
 		DWORD written = m_states[D3DRS_COLORWRITEENABLE];
-		sceGuPixelMask((written & 1 ? 0 : 0xFF) | (written & 2 ? 0 : 0xFF00) | (written & 4 ? 0 : 0xFF0000) | (written & 8 ? 0 : 0xFF000000));
+		SetPixelMask((written & 1 ? 0 : 0xFF) | (written & 2 ? 0 : 0xFF00) | (written & 4 ? 0 : 0xFF0000) | (written & 8 ? 0 : 0xFF000000));
 	}
 	// The matrix of the shader has the rows as constants, and a depth from 0 to 1. The chip wants the columns, and -1 to 1. It is sent when something is in the
 	// picture
@@ -1659,9 +1783,11 @@ struct GeDevice : NullDevice
 		ScePspFVector3 local = { direction[0], direction[1], direction[2] };		// bones already lead to the world
 		for (int i = 0; i < 3 && !m_vertexShader->m_isSkinned; i++)
 			(&local.x)[i] = m_constants[4][i] * direction[0] + m_constants[5][i] * direction[1] + m_constants[6][i] * direction[2];
-		sceGuLight(number, GU_DIRECTIONAL, GU_DIFFUSE, &local);
-		sceGuLightColor(number, GU_DIFFUSE, ToColor(color));
-		sceGuEnable(GU_LIGHT0 + number);
+		SetSunLight(number, local);
+		if (m_colorsChanged)
+			m_lightColors[number] = ToColor(color);
+		SetSunColor(number, m_lightColors[number]);
+		Switch(GU_LIGHT0 + number, true);
 	}
 	void UseColor(const VertexShader &shader)
 	{
@@ -1670,21 +1796,24 @@ struct GeDevice : NullDevice
 		Switch(GU_LIGHTING, isLit);
 		if (shader.m_color == COLOR_LIT)
 		{
-			sceGuColorMaterial(0);
-			sceGuMaterial(GU_AMBIENT | GU_DIFFUSE, 0xFFFFFFFF);
-			sceGuAmbient(ToColor(m_constants[19]) | 0xFF000000);
+			SetColorMaterial(0);
+			SetColor(0xFFFFFFFF);
+			if (m_colorsChanged)
+				m_ambient = ToColor(m_constants[19]) | 0xFF000000;
+			SetAmbient(m_ambient);
 			UseLight(0, s_up, m_constants[18]);
 			UseLight(1, m_constants[20], m_constants[21]);
+			m_colorsChanged = false;
 		}
 		else if (shader.m_color == COLOR_TINTED)
 		{
-			sceGuDisable(GU_LIGHT0);
-			sceGuDisable(GU_LIGHT1);
-			sceGuColorMaterial(GU_AMBIENT);
-			sceGuAmbient(ToColor(m_constants[shader.m_constant]));
+			Switch(GU_LIGHT0, false);
+			Switch(GU_LIGHT1, false);
+			SetColorMaterial(GU_AMBIENT);
+			SetAmbient(ToColor(m_constants[shader.m_constant]));
 		}
 		else
-			sceGuColor(shader.m_color == COLOR_CONSTANT && shader.m_constant >= 0 ? ToColor(m_constants[shader.m_constant]) : 0xFFFFFFFF);
+			SetColor(shader.m_color == COLOR_CONSTANT && shader.m_constant >= 0 ? ToColor(m_constants[shader.m_constant]) : 0xFFFFFFFF);
 	}
 
 	// The chip leaves out a triangle when a corner is more than 2048 pixels from the middle, as happens to the ground below the camera. These are cut
@@ -2101,7 +2230,7 @@ struct GeDevice : NullDevice
 	// Puts the triangles that can stay into a list of indices and the cut ones into new vertices. Groups that can stay as a whole are drawn from where they are
 	struct Pieces
 	{
-		enum { MAX_RUNS = 48 };
+		enum { MAX_RUNS = 128 };
 		unsigned short *m_indices;
 		char *m_vertices;
 		UINT m_numIndices, m_numVertices, m_numRuns;
@@ -2211,6 +2340,22 @@ struct GeDevice : NullDevice
 				continue;
 			if (!crossed && numbers[0] < 65536 && numbers[1] < 65536 && numbers[2] < 65536)
 			{
+				// Next to each other they are a row again, which the chip reads faster than indices. In a strip every second triangle is the other way round
+				if (!indices && type != D3DPT_TRIANGLEFAN)
+				{
+					const bool follows = pieces.m_numRuns && pieces.m_runs[pieces.m_numRuns - 1].m_start + pieces.m_runs[pieces.m_numRuns - 1].m_count == i;
+					if (follows)
+					{
+						pieces.m_runs[pieces.m_numRuns - 1].m_count++;
+						continue;
+					}
+					if (pieces.m_numRuns < Pieces::MAX_RUNS && (type == D3DPT_TRIANGLELIST || !(i & 1)))
+					{
+						pieces.m_runs[pieces.m_numRuns].m_start = i;
+						pieces.m_runs[pieces.m_numRuns++].m_count = 1;
+						continue;
+					}
+				}
 				for (int k = 0; k < 3; k++)
 					pieces.m_indices[pieces.m_numIndices++] = numbers[k];
 				continue;
@@ -2334,13 +2479,12 @@ struct GeDevice : NullDevice
 		Switch(GU_TEXTURE_2D, texture != NULL);
 		if (texture)
 		{
-			sceGuTexFunc(GU_TFX_MODULATE, GU_TCC_RGBA);
-			Switch(GU_FRAGMENT_2X, m_pixelShader->m_isDoubled);
-			sceGuTexWrap(m_sampler[D3DSAMP_ADDRESSU] == D3DTADDRESS_CLAMP ? GU_CLAMP : GU_REPEAT, m_sampler[D3DSAMP_ADDRESSV] == D3DTADDRESS_CLAMP ? GU_CLAMP : GU_REPEAT);
+			SetTexFunc(GU_TFX_MODULATE, m_pixelShader->m_isDoubled);
+			SetTexWrap(m_sampler[D3DSAMP_ADDRESSU] == D3DTADDRESS_CLAMP ? GU_CLAMP : GU_REPEAT, m_sampler[D3DSAMP_ADDRESSV] == D3DTADDRESS_CLAMP ? GU_CLAMP : GU_REPEAT);
 			const float *offset = m_vertexShader->m_offset >= 0 ? m_constants[m_vertexShader->m_offset] : NULL;
 			float scale = m_vertices->m_isShort ? m_vertices->m_coordinateScale : 1.0f;
-			sceGuTexScale(scale, scale);
-			sceGuTexOffset(m_vertices->m_coordinateStart[0] + (offset ? offset[0] : 0.0f), m_vertices->m_coordinateStart[1] + (offset ? offset[1] : 0.0f));
+			SetTexScale(scale, scale);
+			SetTexOffset(m_vertices->m_coordinateStart[0] + (offset ? offset[0] : 0.0f), m_vertices->m_coordinateStart[1] + (offset ? offset[1] : 0.0f));
 		}
 	}
 
@@ -2428,7 +2572,7 @@ struct GeDevice : NullDevice
 				}
 				sceGuBoneMatrix(i, &matrix);
 			}
-			DrawArray(GU_TRIANGLE_STRIP, group.m_format, group.m_numIndices, &skin->m_indices[group.m_firstIndex], &skin->m_vertices[group.m_vertices]);
+			DrawArray(GU_TRIANGLE_STRIP, group.m_format, group.m_numIndices, NULL, &skin->m_vertices[group.m_vertices]);
 			s_counts.m_triangles += group.m_numIndices - 2;
 		}
 		return D3D_OK;
@@ -2451,23 +2595,21 @@ struct GeDevice : NullDevice
 			s_mirror.Draw(sky, world[0], world[1], world[2], m_pixelConstants[2], m_constants[17]);
 		s_mirror.m_picture = s_targetPicture;
 		s_sent = NULL;
-		sceGuTexFilter(GU_LINEAR, GU_LINEAR);
+		SetTexFilter(GU_LINEAR, GU_LINEAR);
 		sceGuTexMode(GU_PSM_8888, 0, 0, 0);
 		sceGuTexImage(0, Mirror::SIZE, Mirror::SIZE, Mirror::SIZE, s_mirror.m_pixels);
 		sceGuTexFlush();
 		ScePspFMatrix4 matrix = { { axes[0][0] * 0.5f, axes[1][0] * 0.5f, 0, 0 }, { axes[0][1] * 0.5f, axes[1][1] * 0.5f, 0, 0 }, { axes[0][2] * 0.5f, axes[1][2] * 0.5f, 0, 0 }, { 0.5f, 0.5f, 1, 1 } };
 		sceGuSetMatrix(GU_TEXTURE, &matrix);
-		sceGuTexMapMode(GU_TEXTURE_MATRIX, 0, 0);
-		sceGuTexProjMapMode(GU_NORMAL);
-		sceGuTexScale(1.0f, 1.0f);
-		sceGuTexOffset(0.0f, 0.0f);
-		sceGuTexWrap(GU_CLAMP, GU_CLAMP);
-		sceGuTexFunc(GU_TFX_REPLACE, GU_TCC_RGBA);
-		sceGuDisable(GU_FRAGMENT_2X);
-		sceGuDisable(GU_LIGHTING);
-		sceGuDisable(GU_ALPHA_TEST);
-		sceGuEnable(GU_BLEND);
-		sceGuBlendFunc(GU_ADD, GU_FIX, GU_ONE_MINUS_SRC_ALPHA, 0xFFFFFF, 0);
+		SetTexMapMode(GU_TEXTURE_MATRIX, GU_NORMAL);
+		SetTexScale(1.0f, 1.0f);
+		SetTexOffset(0.0f, 0.0f);
+		SetTexWrap(GU_CLAMP, GU_CLAMP);
+		SetTexFunc(GU_TFX_REPLACE, false);
+		Switch(GU_LIGHTING, false);
+		Switch(GU_ALPHA_TEST, false);
+		Switch(GU_BLEND, true);
+		SetBlendFunc(GU_FIX, GU_ONE_MINUS_SRC_ALPHA, 0xFFFFFF, 0);
 	}
 	HRESULT Draw(D3DPRIMITIVETYPE type, int firstVertex, UINT firstIndex, UINT count, bool isIndexed)
 	{
@@ -2478,6 +2620,8 @@ struct GeDevice : NullDevice
 		{
 			Flush();
 			s_pages.FindRoom();
+			memset(s_words, 0, sizeof(s_words));
+			m_statesChanged = true;
 		}
 		s_counts.m_draws++;
 		const bool isTarget = m_target != m_screen;
@@ -2585,8 +2729,8 @@ struct GeDevice : NullDevice
 		else
 		{
 			// The light is in the first texture. The color of the vertices is only the glare of the sun, which is added and left out here
-			sceGuDisable(GU_LIGHTING);
-			sceGuColor(0xFFFFFFFF);
+			Switch(GU_LIGHTING, false);
+			SetColor(0xFFFFFFFF);
 		}
 		UseTexture(texture);
 		UINT numCut = numLarge == numVertices ? count : numLarge / 3;
@@ -2622,7 +2766,7 @@ struct GeDevice : NullDevice
 		{
 			UseMirror(*(MemoryCubeTexture *)m_second);
 			draw();
-			sceGuTexMapMode(GU_TEXTURE_COORDS, 0, 0);
+			SetTexMapMode(GU_TEXTURE_COORDS, GU_POSITION);
 			m_statesChanged = true;
 			s_counts.m_triangles += count;
 		}
@@ -2632,16 +2776,15 @@ struct GeDevice : NullDevice
 			float scale = m_vertices->m_secondScale * (32768.0f / 32767.0f);
 			ScePspFMatrix4 matrix = { { scale, 0, 0, 0 }, { 0, scale, 0, 0 }, { 0, 0, 0, 0 }, { 0, 0, 1, 1 } };
 			sceGuSetMatrix(GU_TEXTURE, &matrix);
-			sceGuTexMapMode(GU_TEXTURE_MATRIX, 0, 0);
-			sceGuTexProjMapMode(GU_NORMAL);
-			sceGuTexScale(1.0f, 1.0f);
-			sceGuTexOffset(0.0f, 0.0f);
-			sceGuTexWrap(GU_REPEAT, GU_REPEAT);
-			sceGuEnable(GU_BLEND);
-			sceGuBlendFunc(GU_ADD, GU_DST_COLOR, GU_FIX, 0, 0);
-			sceGuDepthFunc(GU_EQUAL);
+			SetTexMapMode(GU_TEXTURE_MATRIX, GU_NORMAL);
+			SetTexScale(1.0f, 1.0f);
+			SetTexOffset(0.0f, 0.0f);
+			SetTexWrap(GU_REPEAT, GU_REPEAT);
+			Switch(GU_BLEND, true);
+			SetBlendFunc(GU_DST_COLOR, GU_FIX, 0, 0);
+			SetDepthFunc(GU_EQUAL);
 			draw();
-			sceGuTexMapMode(GU_TEXTURE_COORDS, 0, 0);
+			SetTexMapMode(GU_TEXTURE_COORDS, GU_POSITION);
 			m_statesChanged = true;
 			s_counts.m_triangles += count;
 		}
@@ -2664,7 +2807,8 @@ struct GeDevice : NullDevice
 	IDirect3DBaseTexture9 *m_texture = NULL, *m_second = NULL;
 	UINT m_offset = 0, m_stride = 0;
 	MatrixSource m_matrixSource = {};
-	bool m_matrixChanged = true, m_matrixSent = false;
+	bool m_matrixChanged = true, m_matrixSent = false, m_colorsChanged = true;
+	unsigned int m_lightColors[2] = {}, m_ambient = 0;
 	float m_halfPixel[2] = {};
 	ScePspFMatrix4 m_matrix = {};	// that of the last draw, for the numbers in the buffer
 };
