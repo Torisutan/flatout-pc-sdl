@@ -613,6 +613,15 @@ void Collect(Surface on, vec3 camera, vec3 direction, float spread, out vec3 mat
 			part *= (i == 0 ? 1.0 - lost : color) / (1.0 - likely);
 		if (!on.isLeaves)
 			direction -= on.flatNormal * min(dot(direction, on.flatNormal), 0.0) * 2.0;		// not into the triangle
+		if (i > 0 || !isMirrored)
+		{
+			// Something dark gives little back: most paths from there end, and the others count for them. Measured: a third less time, and no more noise that can be seen
+			vec3 back = i > 0 ? part : color;		// at first the colour is not in the part yet
+			float brightest = max(max(back.r, back.g), back.b), worth = i > 0 ? clamp(brightest * 0.6, 0.05, 1.0) : clamp(brightest * 4.0, 0.3, 1.0);
+			if (GetRandom() >= worth)
+				return;
+			part /= worth;
+		}
 		dull = max(dull, min(wide, 0.6));
 		float ends = max(0.1 * wide * wide, spread);		// the light of many directions comes together, so nothing fine is seen in it
 		if (!Follow(on.place, direction, 0.0, ends, OTHERS, gl_RayFlagsNoneEXT, on.picture, hit))
