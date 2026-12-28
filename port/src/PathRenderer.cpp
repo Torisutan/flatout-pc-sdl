@@ -1,5 +1,5 @@
 // The path tracer, a renderer of its own beside those that draw what the game draws. It will take the scene of the game itself and follow the light through it; of the calls of the game only
-// those for menus and gauges are drawn (PathPanels.cpp). The world is still empty. FLATOUT_RENDERER=2 starts it, the settings do not offer it yet.
+// those for menus and gauges are drawn (PathPanels.cpp). So far there is the track, without light. FLATOUT_RENDERER=2 starts it, the settings do not offer it yet.
 #include "Vulkan.h"
 #include <algorithm>
 #include <cstdio>
@@ -10,6 +10,7 @@
 #include "PathMemory.h"
 #include "PathPanels.h"
 #include "PathShaders.h"
+#include "PathWorld.h"
 #include "Port.h"
 #include "Window.h"
 
@@ -222,11 +223,21 @@ void Submit(VkCommandBuffer commands, VkSemaphore before, VkSemaphore after, VkF
 	CheckVulkan(vk.QueueSubmit2(g_card.m_queue, 1, &info, done), "vkQueueSubmit2");
 }
 
+// In path.glsl it is View
+struct ViewValues
+{
+	PathView m_view;
+	uint32_t m_area[4];			// left, top, width and height in the picture
+};
+const uint32_t MAX_VIEWS = 4;
 // What the passes get. In path.glsl it is Values
 struct PathValues
 {
+	WorldValues m_world;
 	uint32_t m_size[2];
 	float m_time;
+	uint32_t m_numViews;
+	ViewValues m_views[MAX_VIEWS];
 };
 
 struct PathDevice : NullDevice
@@ -269,6 +280,7 @@ struct PathDevice : NullDevice
 		vk.DestroyPipelineLayout(g_card.m_device, m_layout, NULL);
 		vk.DestroyDescriptorPool(g_card.m_device, m_sets, NULL);
 		vk.DestroyDescriptorSetLayout(g_card.m_device, m_setLayout, NULL);
+		m_world.Close();
 		m_picture.Destroy();
 		m_timer.Close();
 		ClosePathMemory();
@@ -388,11 +400,22 @@ struct PathDevice : NullDevice
 	}
 
 	bool HasOwnWorld() const { return true; }
+	void SetTrack(PathMesh *mesh) { m_world.Take(mesh); }
+	void SetTrackTextures(IDirect3DBaseTexture9 *const *textures, int count) { m_world.SetTextures(textures, count); }
+	void AddView(const PathView &view)
+	{
+		const D3DVIEWPORT9 &area = m_states.m_viewport;
+		if (m_views.size() < MAX_VIEWS)
+			m_views.push_back({ view, { area.X, area.Y, area.Width, area.Height } });
+	}
 	// The panels stay until the next picture begins, as the last one may be wanted again
 	HRESULT BeginScene()
 	{
 		if (m_isShown)
+		{
 			m_panels.Clear();
+			m_views.clear();
+		}
 		m_isShown = false;
 		return D3D_OK;
 	}
@@ -491,7 +514,10 @@ struct PathDevice : NullDevice
 		const Room room = TakeRoom(sizeof(PathValues));
 		if (!room.m_data)
 			return;
-		*(PathValues *)room.m_data = { { m_picture.m_width, m_picture.m_height }, (GetClock() % 1000000) * 0.001f };
+		m_timer.Begin("trees");
+		PathValues values = { m_world.Update(commands), { m_picture.m_width, m_picture.m_height }, (GetClock() % 1000000) * 0.001f, (uint32_t)m_views.size(), {} };
+		std::copy(m_views.begin(), m_views.end(), values.m_views);
+		memcpy(room.m_data, &values, sizeof(values));
 		const VkDescriptorSet sets[] = { GetTextureSet(), m_set };
 		m_timer.Begin("world");
 		vk.CmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, m_pass);
@@ -583,6 +609,8 @@ struct PathDevice : NullDevice
 	PassTimer m_timer;
 	PanelStates m_states;
 	Panels m_panels;
+	PathWorld m_world;
+	std::vector<ViewValues> m_views;
 	IDirect3DSurface9 *m_screen = NULL;		// what the game draws into, when it is not a texture
 	bool m_isShown = false;
 	VkDescriptorSetLayout m_setLayout = VK_NULL_HANDLE;

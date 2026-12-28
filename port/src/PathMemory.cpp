@@ -32,6 +32,7 @@ struct Trash
 	VkImageView m_views[2];
 	Memory m_memory;
 	uint32_t m_slot;
+	VkAccelerationStructureKHR m_tree = VK_NULL_HANDLE;
 };
 
 bool s_isOpen;
@@ -146,6 +147,7 @@ void GiveBack(const Memory &memory)
 
 void ThrowAway(const Trash &trash)
 {
+	vk.DestroyAccelerationStructureKHR(g_card.m_device, trash.m_tree, NULL);
 	vk.DestroyBuffer(g_card.m_device, trash.m_buffer, NULL);
 	for (VkImageView view : trash.m_views)
 		vk.DestroyImageView(g_card.m_device, view, NULL);
@@ -357,6 +359,12 @@ void Image::Destroy()
 	*this = Image();
 }
 
+void DestroyTree(VkAccelerationStructureKHR tree)
+{
+	if (tree && s_isOpen)
+		s_trash.push_back({ s_picture, VK_NULL_HANDLE, VK_NULL_HANDLE, {}, Memory(), 0, tree });
+}
+
 void ChangeUse(VkCommandBuffer commands, VkImage image, const Use &from, const Use &to)
 {
 	VkImageMemoryBarrier2 barrier = { VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2 };
@@ -432,7 +440,7 @@ Room TakeRoom(VkDeviceSize size, VkDeviceSize alignment)
 	if (rooms.empty() || s_used + size > rooms.back().m_size)
 	{
 		Buffer buffer;
-		if (!buffer.Create(max(size, ROOM_SIZE), VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, Buffer::UPLOAD))
+		if (!buffer.Create(max(size, ROOM_SIZE), VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR, Buffer::UPLOAD))
 			return Room();
 		rooms.push_back(buffer);
 		s_used = 0;

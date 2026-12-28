@@ -44,6 +44,8 @@ struct Image
 	Memory m_memory;
 };
 
+void DestroyTree(VkAccelerationStructureKHR tree);		// when the card is done with it, as above
+
 // How an image is used, one after the other
 struct Use
 {

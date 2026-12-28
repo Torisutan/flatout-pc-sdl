@@ -1,0 +1,40 @@
+#ifndef PORT_INCLUDE_PATHSCENE_H
+#define PORT_INCLUDE_PATHSCENE_H
+
+#include <d3d9.h>
+#include <vector>
+
+// The world for the path tracer (IDirect3DDevice9::HasOwnWorld): it follows rays through the triangles of the game and does not draw its calls. port/game/PathScene.cpp collects them.
+struct PathVertex
+{
+	float m_place[3];
+	float m_uv[2];
+};
+struct PathMaterial
+{
+	enum { TWO_SIDES = 1, MIXED = 2, CLAMPED_U = 4, CLAMPED_V = 8 };		// mixed: the alpha says how much of it is there
+	unsigned int m_flags;
+	float m_cut;			// where its alpha is not more than this, there is a hole. Less than 0: it has none
+};
+struct PathMesh
+{
+	std::vector<PathVertex> m_vertices;
+	std::vector<unsigned int> m_indices;			// three for each triangle, seen from the side where they go around with the clock
+	std::vector<unsigned short> m_triangleMaterials;
+	std::vector<PathMaterial> m_materials;			// their textures come with each view, as the game makes them later: IDirect3DDevice9::SetTrackTextures
+};
+// From where a viewport sees the world. A point of the picture is in the direction m_corner + m_right * x + m_down * y, both from 0 to 1
+struct PathView
+{
+	float m_place[3], m_corner[3], m_right[3], m_down[3];
+	float m_near;			// nothing is seen before m_near times this
+};
+
+class CameraView;
+class TrackObjects;
+struct ModelBuffer;
+void PortTakeTrack(TrackObjects *objects, const ModelBuffer *buffers, int numBuffers);		// when all of it is loaded
+void PortForgetTrack(const TrackObjects *objects);
+void PortTakeView(const CameraView *view);		// after SetViewport, once for each picture
+
+#endif

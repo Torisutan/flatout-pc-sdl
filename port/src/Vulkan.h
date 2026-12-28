@@ -23,6 +23,7 @@
 	F(CreateDescriptorSetLayout) F(DestroyDescriptorSetLayout) F(CreateDescriptorPool) F(DestroyDescriptorPool) F(AllocateDescriptorSets) F(UpdateDescriptorSets) \
 	F(CreatePipelineLayout) F(DestroyPipelineLayout) F(CreateShaderModule) F(DestroyShaderModule) F(CreateComputePipelines) F(DestroyPipeline) \
 	F(CreateGraphicsPipelines) F(CmdBeginRendering) F(CmdEndRendering) F(CmdSetViewport) F(CmdSetScissor) F(CmdSetCullMode) F(CmdDraw) \
+	F(CreateAccelerationStructureKHR) F(DestroyAccelerationStructureKHR) F(GetAccelerationStructureBuildSizesKHR) F(GetAccelerationStructureDeviceAddressKHR) F(CmdBuildAccelerationStructuresKHR) F(CmdCopyBuffer2) \
 	F(CmdBindPipeline) F(CmdBindDescriptorSets) F(CmdPushConstants) F(CmdDispatch) F(CmdPipelineBarrier2) F(CmdBlitImage2) F(CmdClearColorImage) F(CmdCopyImageToBuffer2)
 #define VULKAN_SWAPCHAIN_FUNCTIONS(F) \
 	F(CreateSwapchainKHR) F(DestroySwapchainKHR) F(GetSwapchainImagesKHR) F(AcquireNextImageKHR) F(QueuePresentKHR)

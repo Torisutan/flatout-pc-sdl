@@ -19,6 +19,7 @@
 #include "Water.h"
 
 #include "reflections.h"	// port
+#include "pathscene.h"	// port
 #include "probes.h"	// port
 #include "daylight.h"	// port
 Scene *g_scene;
@@ -90,6 +91,7 @@ Scene::~Scene()
 	delete m_collision;
 	delete m_water;
 	PortClearProbes();	// port
+	PortForgetTrack(m_objects);	// port
 	delete m_objects;
 	delete m_flares;
 	delete[] m_plants.m_plants;

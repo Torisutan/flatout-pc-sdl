@@ -275,7 +275,9 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
   - [x] Menus and gauges (`PathPanels.cpp`): the draw calls without perspective, with the textures from the table. Sun and lens flares are left out, as the renderer will make its own. Checked: equal to the bit
         with what the other Vulkan renderer draws of them in races on four kinds of track; the menus up to the choice of a race look the same side by side; all tracks with the validation layers, no message;
         ASan and UBSan clean. 0.02 ms at 1280x720 on an RX 9060 XT. Not seen: the menu in a race
-  - [ ] The world, then the choice in the settings
+  - [x] The track through rays (`PathScene.cpp`, `PathWorld.cpp`), still without light: ground, buildings, trunks and branches. 78000 to 525000 triangles, a tree of 8 to 56 MB; the first hit with 4 rays a pixel takes 1.7 ms at 1280x720 in the
+        forest. The outlines lie where OpenGL has them, to a quarter of a pixel; all 48 tracks with the validation layers, no message; ASan and UBSan clean; the same picture from run to run
+  - [ ] Leaves, cars and loose things, then light, then the choice in the settings
 - **Button symbols that follow the input**: Xbox or PlayStation symbols as soon as a gamepad is used, Enter and Esc again with the keyboard.
   - [x] In the menus, out of the picture `menucommon`, which every copy of the game has. Y or triangle deletes a profile. The race says START without ENTER
   - [x] The first screen says START instead of PRESS ENTER TO START for a gamepad, and the options name its buttons, triggers and sticks (A or CROSS, RT or R2) instead of BUTTON 1 and RZ-AXIS

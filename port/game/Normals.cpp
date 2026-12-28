@@ -9,6 +9,7 @@
 #include "RenderDevice.h"
 #include "TrackNodes.h"
 #include "TrackObject.h"
+#include "Tree.h"
 #include "VectorTools.h"
 #include "normals.h"
 #include "options.h"
@@ -156,7 +157,7 @@ void Visit(TrackObjects *objects, const ModelBuffer *buffers, int numBuffers, co
 
 }
 
-static void LockAndVisit(TrackObjects *objects, const Model *model, const ModelBuffer *buffers, int numBuffers, TrackVisitor &visitor)
+static void LockAndVisit(TrackObjects *objects, const TrackObjects *trees, const Model *model, const ModelBuffer *buffers, int numBuffers, TrackVisitor &visitor)
 {
 	int i, numVertices = 0;
 	std::vector<int> first(numBuffers);
@@ -174,6 +175,14 @@ static void LockAndVisit(TrackObjects *objects, const Model *model, const ModelB
 	}
 	if (objects)
 		Visit(objects, buffers, numBuffers, memory, first, visitor);
+	for (i = 0; trees && i < trees->m_numTrees; i++)
+	{
+		const Tree &tree = trees->m_trees[i];
+		if (tree.m_trunk)
+			Visit(*tree.m_trunk, buffers, numBuffers, memory, first, visitor);
+		if (tree.m_branches)
+			Visit(*tree.m_branches, buffers, numBuffers, memory, first, visitor);
+	}
 	for (DrawCall *const *part = model ? model->m_parts.m_begin : NULL; model && part != model->m_parts.m_end; part++)
 		Visit(**part, buffers, numBuffers, memory, first, visitor);
 	for (i = 0; i < numBuffers; i++)
@@ -184,8 +193,9 @@ static void LockAndVisit(TrackObjects *objects, const Model *model, const ModelB
 			buffers[i].m_indices->Unlock();
 	}
 }
-void PortVisitTrack(TrackObjects *objects, const ModelBuffer *buffers, int numBuffers, TrackVisitor &visitor) { LockAndVisit(objects, NULL, buffers, numBuffers, visitor); }
-void PortVisitModel(const Model &model, const ModelBuffer *buffers, int numBuffers, TrackVisitor &visitor) { LockAndVisit(NULL, &model, buffers, numBuffers, visitor); }
+void PortVisitTrack(TrackObjects *objects, const ModelBuffer *buffers, int numBuffers, TrackVisitor &visitor) { LockAndVisit(objects, NULL, NULL, buffers, numBuffers, visitor); }
+void PortVisitTrees(TrackObjects *objects, const ModelBuffer *buffers, int numBuffers, TrackVisitor &visitor) { LockAndVisit(NULL, objects, NULL, buffers, numBuffers, visitor); }
+void PortVisitModel(const Model &model, const ModelBuffer *buffers, int numBuffers, TrackVisitor &visitor) { LockAndVisit(NULL, NULL, &model, buffers, numBuffers, visitor); }
 
 void PortAddNormals(TrackObjects *objects, ModelBuffer *buffers, int numBuffers)
 {

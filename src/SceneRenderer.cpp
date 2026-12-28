@@ -22,6 +22,7 @@
 #include "TrackObject.h"
 #include "Tree.h"
 #include "Settings.h"
+#include "pathscene.h"	// port
 #include "pieces.h"	// port
 #include "glow.h"	// port
 #include "air.h"
@@ -219,6 +220,7 @@ void SceneRenderer::DrawRace(CameraView **views, int drawArrows, const float *fo
 	for (i = 0; i < numViewports; i++)
 	{
 		SetViewport(i, views[i]);
+		PortTakeView(views[i]);	// port
 		PortSetCloudView(i);	// port
 		g_scene->DrawSky(views[i], g_race->GetTime());
 		PortSetCloudView(-1);	// port

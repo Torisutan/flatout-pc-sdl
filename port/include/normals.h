@@ -14,6 +14,7 @@ struct TrackVisitor
 	virtual void Visit(const DrawCall &call, const char *vertices, int size, int first, const int *indices) = 0;
 };
 void PortVisitTrack(TrackObjects *objects, const ModelBuffer *buffers, int numBuffers, TrackVisitor &visitor);
+void PortVisitTrees(TrackObjects *objects, const ModelBuffer *buffers, int numBuffers, TrackVisitor &visitor);	// trunks and branches
 void PortVisitModel(const Model &model, const ModelBuffer *buffers, int numBuffers, TrackVisitor &visitor);	// in its own space
 
 void PortAddNormals(TrackObjects *objects, ModelBuffer *buffers, int numBuffers);

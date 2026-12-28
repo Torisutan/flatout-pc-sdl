@@ -6,6 +6,8 @@
 #include <windows.h>
 
 struct ShaderCode;	// port/src/ShaderCode.h
+struct PathMesh;
+struct PathView;
 
 enum D3DFORMAT
 {
@@ -412,6 +414,9 @@ struct IDirect3DDevice9 : IUnknown
 	virtual HRESULT GetRenderState(D3DRENDERSTATETYPE state, DWORD *value) = 0;
 	// Not of Direct3D, see shadows.h. Everything between both goes into the depth of a map, without colours and with holes where textures have them
 	virtual bool HasOwnWorld() const { return false; }							// it draws the world itself, and only takes menus and gauges from the game
+	virtual void SetTrack(PathMesh *) {}										// see pathscene.h. It takes the triangles away. NULL: there is no track
+	virtual void SetTrackTextures(IDirect3DBaseTexture9 *const *, int) {}		// one for each of its materials, NULL is white
+	virtual void AddView(const PathView &) {}									// for the viewport that is set, until the picture is shown
 	virtual bool HasShadowMaps() const { return false; }
 	virtual bool HasShadowMap(UINT) const { return false; }						// drawn before, and still there
 	virtual HRESULT BeginShadowMap(UINT, UINT, UINT) { return D3DERR_INVALIDCALL; }	// map, width and height, number of maps. All are gone when one of the last two changes

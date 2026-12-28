@@ -14,6 +14,7 @@
 #include "TrackNodes.h"
 #include "Tree.h"
 #include "normals.h"	// port
+#include "pathscene.h"	// port
 #include "probes.h"	// port
 #include "daylight.h"	// port
 #include "tracklamps.h"	// port
@@ -459,6 +460,7 @@ void TrackObjects::Load(ActiveNodes *nodes, const char *stage, const char *objec
 	delete[] vertexColors;
 	PortChangeDaylight(scene, this, m_buffers, numBuffers, numLeafColors, numPictures);	// port
 	PortMakeProbes(scene, this, m_buffers, numBuffers);	// port
+	PortTakeTrack(this, m_buffers, numBuffers);	// port
 	if (screen)
 		screen->AddProgress(progress * 0.1f);
 
