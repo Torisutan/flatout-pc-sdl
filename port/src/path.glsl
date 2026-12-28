@@ -12,7 +12,7 @@ layout(set = 1, binding = 1, rgba32f) uniform image2D collected;		// light and t
 
 struct Vertex { vec3 place; vec2 uv; uint normal, color; };
 struct Material { uint slot, damagedSlot, flags; float cut; uint mapSlot; float roughness, reflectance, metal; };		// WorldMaterial in PathWorld.h
-const uint TWO_SIDES = 1u, MIXED = 2u, LEAVES = 16u, GROUND = 32u, MAP_NORMALS = 64u, MAP_ROUGHNESS = 128u, PAINT = 256u;		// PathMaterial in pathscene.h, and 4 and 8 for clamped u and v. MAP: PathWorld.cpp
+const uint TWO_SIDES = 1u, MIXED = 2u, LEAVES = 16u, GROUND = 32u, MAP_NORMALS = 64u, MAP_ROUGHNESS = 128u, PAINT = 256u, GLASS = 512u;		// PathMaterial in pathscene.h, and 4 and 8 for clamped u and v. MAP: PathWorld.cpp
 layout(buffer_reference, scalar) readonly buffer Vertices { Vertex v[]; };
 layout(buffer_reference, scalar) readonly buffer Numbers { uint n[]; };
 layout(buffer_reference, scalar) readonly buffer Materials { Material m[]; };
@@ -63,6 +63,7 @@ const int SAMPLES = 4;
 const int BOUNCES = 2;
 const float FAR = 100000.0, PI = 3.14159265;
 const float SKY_COLOR = 0.5;		// how much of its colour the light of the sky keeps, as the eye gets used to it
+const float MOST_SHINE = 40.0;		// of the sun. White anyway, and more would only be noise
 const float SUN_SIZE = 0.006;		// half of it as an angle. A bit more than the real one
 
 uint random;
@@ -145,6 +146,34 @@ vec4 ReadPicture(Picture picture, vec2 uv, float width, uint slot)
 	return textureGrad(sampler2D(textures[nonuniformEXT(slot)], samplers[0]), uv, vec2(slope.x, 0.0), vec2(0.0, slope.y));
 }
 
+// PackNormal in PathScene.cpp. That of the triangle when it has none, and always to the side of that
+vec3 GetNormal(Thing thing, uint thingNumber, uint corner, vec3 flatNormal)
+{
+	uint bits = thing.vertices.v[corner].normal;
+	if (bits == 0u)
+		return flatNormal;
+	vec2 at = unpackUnorm2x16(bits) * 2.0 - 1.0;
+	vec3 normal = vec3(at, 1.0 - abs(at.x) - abs(at.y));
+	if (normal.z < 0.0)
+		normal.xy = (1.0 - abs(at.yx)) * mix(vec2(1.0), vec2(-1.0), lessThan(at, vec2(0.0)));
+	if (thingNumber != 0u)
+		normal = mat3(thing.place) * normal;
+	normal = normalize(normal);
+	float same = dot(normal, flatNormal);
+	return abs(same) < 0.25 ? flatNormal : same < 0.0 ? -normal : normal;		// in a dent they may have nothing to do with each other
+}
+
+// How much of the light a pane mirrors, both of its sides together. The rest goes through
+float GetPane(Triangle on, uint thingNumber, uint number, vec2 at, vec3 direction)
+{
+	Thing thing = values.world.things.t[thingNumber];
+	vec3 parts = vec3(1.0 - at.x - at.y, at), flatNormal = normalize(on.normal), sum = vec3(0.0);
+	for (uint i = 0u; i < 3u; i++)
+		sum += GetNormal(thing, thingNumber, thing.indices.n[number * 3u + i], flatNormal) * parts[i];
+	float one = 0.04 + 0.96 * pow(1.0 - min(abs(dot(normalize(sum), direction)), 1.0), 5.0);
+	return 2.0 * one / (1.0 + one);
+}
+
 uint GetNumber(uint thing, uint geometry, uint primitive) { return primitive + (geometry != 0u ? values.world.things.t[thing].firstOpen : 0u); }
 
 struct Hit { bool isPicture; uint thing, number; vec2 at; float distance; };		// at: in a triangle, or the uv of a picture
@@ -190,6 +219,8 @@ bool Follow(vec3 from, vec3 direction, float nearest, float spread, uint seenBy,
 			continue;
 		}
 		float alpha = ReadTexture(on, rayQueryGetIntersectionBarycentricsEXT(query, false), direction, rayQueryGetIntersectionTEXT(query, false) * spread, on.material.slot).a;
+		if ((on.material.flags & GLASS) != 0u)
+			alpha += (1.0 - alpha) * GetPane(on, thing, number, rayQueryGetIntersectionBarycentricsEXT(query, false), direction);
 		// Half of the rays go through what is half there
 		if (alpha > on.material.cut && ((on.material.flags & MIXED) == 0 || alpha > GetRandomOf(number + thing * 0x1000000u)))
 			rayQueryConfirmIntersectionEXT(query);
@@ -205,23 +236,6 @@ bool Follow(vec3 from, vec3 direction, float nearest, float spread, uint seenBy,
 	hit = Hit(false, thing, GetNumber(thing, rayQueryGetIntersectionGeometryIndexEXT(query, true), rayQueryGetIntersectionPrimitiveIndexEXT(query, true)), rayQueryGetIntersectionBarycentricsEXT(query, true),
 		rayQueryGetIntersectionTEXT(query, true));
 	return true;
-}
-
-// PackNormal in PathScene.cpp. That of the triangle when it has none, and always to the side of that
-vec3 GetNormal(Thing thing, uint thingNumber, uint corner, vec3 flatNormal)
-{
-	uint bits = thing.vertices.v[corner].normal;
-	if (bits == 0u)
-		return flatNormal;
-	vec2 at = unpackUnorm2x16(bits) * 2.0 - 1.0;
-	vec3 normal = vec3(at, 1.0 - abs(at.x) - abs(at.y));
-	if (normal.z < 0.0)
-		normal.xy = (1.0 - abs(at.yx)) * mix(vec2(1.0), vec2(-1.0), lessThan(at, vec2(0.0)));
-	if (thingNumber != 0u)
-		normal = mat3(thing.place) * normal;
-	normal = normalize(normal);
-	float same = dot(normal, flatNormal);
-	return abs(same) < 0.25 ? flatNormal : same < 0.0 ? -normal : normal;		// in a dent they may have nothing to do with each other
 }
 
 // Painted at the corners, mixed between them. Red, green, blue
@@ -421,6 +435,17 @@ Surface GetSurface(Hit hit, vec3 from, vec3 direction, float width)
 		found.color = min(seen.rgb, vec3(0.9));
 		if ((on.material.flags & PAINT) != 0u)
 			AddPaint(found.color, seen.a, found.rough, found.mirrored);
+		else if ((on.material.flags & GLASS) != 0u)
+		{
+			// The ray did not go through, so it was either the dirt or the pane
+			float pane = (1.0 - seen.a) * GetPane(on, hit.thing, hit.number, hit.at, direction);
+			if (GetRandom() * (seen.a + pane) >= seen.a)
+			{
+				found.color = vec3(0.0);
+				found.rough = 0.1;
+				found.mirrored = vec3(1.0);
+			}
+		}
 		else if (on.material.reflectance > 0.0)
 		{
 			found.rough = on.material.roughness;
@@ -478,7 +503,7 @@ vec3 GetLight(uint viewNumber, View view, vec2 at)
 		vec3 toSun = GetInCone(values.sky.toSun, sunCosine);
 		float facing = on.isLeaves ? 0.5 : dot(on.normal, toSun);
 		if (facing > 0.0 && !Follow(on.place, toSun, 0.0, 0.001, OTHERS, gl_RayFlagsTerminateOnFirstHitEXT, on.picture, hit))
-			light += part * sun * (color * facing + (shines ? GetShine(toView, vec3(dot(toSun, sideX), dot(toSun, sideY), dot(toSun, on.normal)), rough, on.mirrored) * PI : vec3(0.0)));
+			light += part * sun * (color * facing + (shines ? min(GetShine(toView, vec3(dot(toSun, sideX), dot(toSun, sideY), dot(toSun, on.normal)), rough, on.mirrored) * PI, vec3(MOST_SHINE)) : vec3(0.0)));
 		if (i == BOUNCES)
 			return light;
 		const vec3 BRIGHT = vec3(0.2126, 0.7152, 0.0722);

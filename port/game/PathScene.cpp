@@ -29,7 +29,7 @@ namespace
 
 // Bits of Material::m_flags, see Shader::SetStates
 enum { MATERIAL_TWO_SIDES = 1, MATERIAL_CLAMPS = 0x3C, MATERIAL_ALPHA_TEST = 0x40 };
-enum { SHADER_CAR_PAINT = 5, SHADER_WATER = 25 };
+enum { SHADER_CAR_PAINT = 5, SHADER_CAR_WINDOW = 6, SHADER_WATER = 25 };
 enum { NODE_OBJECT = 1, NODE_TRACK_MODEL = 6 };		// SceneNode::m_unk4
 
 // Of the track that the renderer has, one for each material
@@ -52,6 +52,8 @@ PathMaterial GetMaterial(const Material *material)
 		made.m_flags |= PathMaterial::GROUND;
 	if (material->m_unk8C == SHADER_CAR_PAINT)
 		made.m_flags |= PathMaterial::PAINT;
+	if (material->m_unk8C == SHADER_CAR_WINDOW && !(material->m_texture && strstr(material->m_texture->m_name.c_str(), "_damaged")))		// Car::BreakWindow only leaves the edges
+		made.m_flags |= PathMaterial::MIXED | PathMaterial::GLASS;
 	return made;
 }
 unsigned int GetColor(const char *vertex, DWORD format)
