@@ -259,7 +259,7 @@ void PathWorld::AddThing(const PathThing &thing)
 		}
 	}
 }
-static const int MOST_GLOWS = 8192;
+static const int MOST_GLOWS = 16384;
 
 void PathWorld::SetGlows(const PathGlow *glows, int count)
 {
@@ -654,6 +654,8 @@ WorldValues PathWorld::Update(VkCommandBuffer commands, bool &hasChanged)
 		added.m_mapSlot = maps ? GetSlot(texture->m_maps) : 0;
 		if (added.m_mapSlot)
 			added.m_flags |= maps * MAP_NORMALS;
+		if (kind == MATERIAL_ICE)
+			added.m_flags |= PathMaterial::ICE;
 		if (g_materials[kind].m_reflectance > 0.0f || (added.m_mapSlot && maps & 2))
 		{
 			// What the table mirrors of metal is that of paint and bare places together

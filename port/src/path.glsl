@@ -37,7 +37,7 @@ layout(set = 1, binding = 20, rgba16f) uniform image2D glowLight;		// of what sh
 
 struct Vertex { vec3 place; vec2 uv; uint normal, color; };
 struct Material { uint slot, damagedSlot, flags; float cut; uint mapSlot; float roughness, reflectance, metal; };		// WorldMaterial in PathWorld.h
-const uint TWO_SIDES = 1u, MIXED = 2u, LEAVES = 16u, GROUND = 32u, MAP_NORMALS = 64u, MAP_ROUGHNESS = 128u, PAINT = 256u, GLASS = 512u, SHINES = 1024u, WATER = 2048u, COLORED = 4096u, MARK = 8192u;		// PathMaterial in pathscene.h, and 4 and 8 for clamped u and v. MAP: PathWorld.cpp
+const uint TWO_SIDES = 1u, MIXED = 2u, LEAVES = 16u, GROUND = 32u, MAP_NORMALS = 64u, MAP_ROUGHNESS = 128u, PAINT = 256u, GLASS = 512u, SHINES = 1024u, WATER = 2048u, COLORED = 4096u, MARK = 8192u, ICE = 16384u;		// PathMaterial in pathscene.h, and 4 and 8 for clamped u and v. MAP: PathWorld.cpp
 layout(buffer_reference, scalar) readonly buffer Vertices { Vertex v[]; };
 layout(buffer_reference, scalar) readonly buffer Numbers { uint n[]; };
 layout(buffer_reference, scalar) readonly buffer Materials { Material m[]; };
@@ -237,7 +237,7 @@ uint GetNumber(uint thing, uint geometry, uint primitive) { return primitive + (
 struct Hit { bool isPicture; uint thing, number; vec2 at; float distance; };		// at: in a triangle, or the uv of a picture
 bool keepsPanes = false;		// for the camera of LIVE: rays go through clean panes, and nearestPane is the first one
 Hit nearestPane, nearestShard;	// shard: of glass that flies
-const uint OTHERS = 0x80u, TURNS = 1u, STREAK = 2u, PARTICLE = 4u, COVERS = 8u;		// the last four of PathGlow
+const uint OTHERS = 0x80u, TURNS = 1u, STREAK = 2u, PARTICLE = 4u, COVERS = 8u, ROUND = 16u;		// the last five of PathGlow
 float farthest = FAR;			// Follow looks no further
 bool keepsWater = false;		// for cameras: rays go through water too, and nearestWater is where. Beyond farthest: there was none
 Hit nearestWater;
@@ -617,6 +617,65 @@ Surface GetSurface(Hit hit, vec3 from, vec3 direction, float width)
 	return found;
 }
 
+// ---- Ice: that of the game is nearly all frozen lakes. Whoever looks sees into it, but there is nothing under it in the tracks ----
+const int ICE_LAYERS = 5;
+const float ICE_DEEP = 0.45, ICE_CLEAR = 0.3, ICE_BENDS = 1.0 / 1.31;		// meters: the lowest layer, and after how much ice a third of the light is left
+vec2 GetIceCorner(vec2 cell)
+{
+	uvec2 n = uvec2(ivec2(cell)) * uvec2(1597334677u, 3812015801u);
+	uint hash = (n.x ^ n.y) * 1597334677u;
+	return vec2(hash >> 16u, hash & 0xFFFFu) / 65535.0;
+}
+// Cracks run where two of the points around are as far away as each other. 0 to 1, wide: of the ray there, in meters: finer than that they are only a shade
+float GetCrack(vec2 place, float size, float thick, float wide)
+{
+	place /= size;
+	vec2 cell = floor(place);
+	float nearest = 9.0, second = 9.0;
+	for (int i = 0; i < 9; i++)
+	{
+		vec2 other = cell + vec2(i % 3, i / 3) - 1.0, way = other + GetIceCorner(other) - place;
+		float far = dot(way, way);
+		second = far < nearest ? nearest : min(second, far);
+		nearest = min(nearest, far);
+	}
+	float edge = (sqrt(second) - sqrt(nearest)) * size * 0.5, seen = max(thick, wide);
+	return clamp(1.0 - edge / seen, 0.0, 1.0) * thick / seen;
+}
+// spread: how much wider the ray gets with each meter
+void AddIce(inout Surface on, Hit hit, vec3 direction, float spread)
+{
+	Triangle ice = GetTriangle(hit.thing, hit.number);
+	if ((ice.material.flags & ICE) == 0u || direction.y > -0.001)
+		return;
+	const vec3 DEEP = vec3(0.012, 0.05, 0.062), MILK = vec3(0.5, 0.72, 0.78);
+	float width = hit.distance * spread;
+	// The painters made it white all over: the brightest of it is frost and scratches, and the rest is clear
+	float frost = smoothstep(0.7, 0.92, dot(ReadTexture(ice, hit.at, direction, width, ice.material.slot + 1u).rgb, BRIGHTNESS));
+	vec3 inside = refract(direction, vec3(0.0, 1.0, 0.0), ICE_BENDS);
+	vec2 way = inside.xz / -inside.y, uv = ice.uvA + ice.uvB * hit.at.x + ice.uvC * hit.at.y;
+	float through = 1.0, milk = 0.0, longer = 1.0 / -inside.y, last = 0.0, wide = width / max(-direction.y, 0.05);
+	vec2 slope = GetSlope(ice, vec3(wide, 0.0, 0.0));
+	for (int i = 0; i < ICE_LAYERS; i++)
+	{
+		float deep = ICE_DEEP * float(i * i + 1) / float((ICE_LAYERS - 1) * (ICE_LAYERS - 1) + 1);
+		vec2 place = on.place.xz + way * deep;
+		through *= exp((last - deep) * longer / ICE_CLEAR);
+		last = deep;
+		// Clouds of small bubbles are the same picture once more, larger. They bend the cracks as well
+		float cloud = dot(textureGrad(sampler2D(textures[nonuniformEXT(ice.material.slot + 1u)], samplers[4]), (uv + GetSlope(ice, vec3(way.x * deep, 0.0, way.y * deep))) * 0.43 + float(i) * 0.37, slope, slope.yx).rgb, BRIGHTNESS);
+		place += (cloud - 0.74) * 0.6;
+		float crack = max(GetCrack(place, 2.7, 0.012, wide), GetCrack(place + 31.0, 0.9, 0.004, wide) * 0.7);
+		milk += through * (1.0 - milk) * clamp(crack * 0.55 + smoothstep(0.74, 0.95, cloud) * 0.3, 0.0, 1.0);
+	}
+	on.color = mix(mix(DEEP, MILK, milk), on.color, 0.12 + 0.88 * frost);
+	on.rough = mix(0.08, 0.7, frost);
+	on.mirrored = mix(vec3(0.018), vec3(0.01), frost);		// frost is dull as snow
+	// It froze in slight waves, which break the sun in it into streaks. Far away they are finer than the pixels
+	vec2 place = on.place.xz, bent = sin(place * vec2(1.3, 1.9) + 2.1 * sin(place.yx * vec2(0.83, 0.61))) + 0.7 * sin(place.yx * vec2(4.7, 3.9) + 1.7 * sin(place * 2.3));
+	on.normal = normalize(mix(on.flatNormal, on.normal, 0.3 + 0.7 * frost) + vec3(bent.x, 0.0, bent.y) * (0.035 / (1.0 + wide * 4.0)));
+}
+
 // The mark of a tyre is paint on what lies under it. spread: how much wider the ray gets with each meter
 void AddMark(inout Surface on, vec3 direction, float spread)
 {
@@ -704,6 +763,8 @@ vec4 GetGlow(vec3 from, vec3 direction, float nearest, float far, float spread)
 			continue;
 		vec2 slope = (glow.uv.zw - glow.uv.xy) * 0.5 / vec2(length(right), length(up)) * distance * spread;
 		vec4 light = textureGrad(sampler2D(textures[nonuniformEXT(glow.slot + 1u)], samplers[0]), mix(glow.uv.xy, glow.uv.zw, at * 0.5 + 0.5), vec2(slope.x, 0.0), vec2(0.0, slope.y));
+		if ((glow.flags & ROUND) != 0u)
+			light.a = clamp(1.6 * (1.0 - length(at)), 0.0, 1.0);
 		if ((glow.flags & COVERS) != 0u)
 		{
 			// They come in any order: how much gets through all of them is the same in each, and the colour is mostly that of the nearest and of what is solid. No edges where they stand in the ground
@@ -911,6 +972,7 @@ vec3 GetLight(uint viewNumber, View view, vec2 at)
 	if (!isFound)
 		return GetSkyOrSun(view.place, direction, spread) * glow.a + glow.rgb;
 	Surface on = GetSurface(hit, view.place, direction, hit.distance * spread);
+	AddIce(on, hit, direction, spread);
 	if (nearestMark.distance < hit.distance)
 		AddMark(on, direction, spread);
 	if (isUnderWater)
@@ -1101,6 +1163,7 @@ void main()
 	if (!isSky)
 	{
 		on = GetSurface(hit, view.place, direction, hit.distance * fine);
+		AddIce(on, hit, direction, fine);
 		if (nearestMark.distance < hit.distance)
 			AddMark(on, direction, fine);
 		way = GetBefore(hit, view.place + direction * hit.distance) - last.place;

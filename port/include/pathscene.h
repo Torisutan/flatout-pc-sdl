@@ -14,7 +14,7 @@ struct PathVertex
 };
 struct PathMaterial
 {
-	enum { TWO_SIDES = 1, MIXED = 2, CLAMPED_U = 4, CLAMPED_V = 8, LEAVES = 16, GROUND = 32, PAINT = 256, GLASS = 512, SHINES = 1024, WATER = 2048, COLORED = 4096, MARK = 8192 };		// mixed: the alpha says how much of it is there. Leaves: many small ones in all directions. Ground: its colour is in the light map. Paint: the alpha says how polished it is. Glass: how dirty. Shines: the glass of a lamp that is on. Water: its texture has the normals of waves, see PathSky. Colored: PathVertex::m_color instead of a texture. Mark: lies on the ground as paint, only cameras see it
+	enum { TWO_SIDES = 1, MIXED = 2, CLAMPED_U = 4, CLAMPED_V = 8, LEAVES = 16, GROUND = 32, PAINT = 256, GLASS = 512, SHINES = 1024, WATER = 2048, COLORED = 4096, MARK = 8192, ICE = 16384 };		// mixed: the alpha says how much of it is there. Leaves: many small ones in all directions. Ground: its colour is in the light map. Paint: the alpha says how polished it is. Glass: how dirty. Shines: the glass of a lamp that is on. Water: its texture has the normals of waves, see PathSky. Colored: PathVertex::m_color instead of a texture. Mark: lies on the ground as paint, only cameras see it
 	enum { SHARD_ALPHA = 31 };		// of what is colored and glass, out of 255. The same in path.glsl
 	unsigned int m_flags;
 	float m_cut;			// where its alpha is not more than this, there is a hole. Less than 0: it has none
@@ -96,7 +96,7 @@ struct PathLamp
 // A picture that only adds light to what is behind it: the shine of a lamp. Not the light that falls on things, that is a PathLamp
 struct PathGlow
 {
-	enum { TURNS = 1, STREAK = 2, PARTICLE = 4, COVERS = 8 };	// to whoever looks, or only around m_right. Particle: it shines to all sides, and its alpha counts. Covers: smoke, dust and drops, which hide what is behind them and shine only in the light that falls on them. m_color is how much of it they give back, and m_least how thick they are
+	enum { TURNS = 1, STREAK = 2, PARTICLE = 4, COVERS = 8, ROUND = 16 };	// to whoever looks, or only around m_right. Particle: it shines to all sides, and its alpha counts. Covers: smoke, dust and drops, which hide what is behind them and shine only in the light that falls on them. m_color is how much of it they give back, and m_least how thick they are. Round: a soft disc without a texture
 	float m_place[3];
 	float m_right[3], m_up[3];	// from the middle to its edges. When it turns they are as whoever looks sees them, x is to the right and y up. Streak: only m_up[0], half of its width
 	float m_direction[3];		// where it shines to

@@ -17,6 +17,7 @@
 #include "pieces.h"
 #include "shadows.h"
 #include "tracklamps.h"
+#include "weather.h"
 
 namespace
 {
@@ -379,6 +380,8 @@ void PortTakeGlows(std::vector<PathGlow> &glows, const CameraView *const *views,
 		glow.m_texture = ((const DeviceTexture *)g_lampMaterial.m_texture)->m_texture;
 		glows.push_back(glow);
 	}
+	for (int view = 0; view < numViews; view++)
+		PortTakeFlakes(glows, views[view]);		// the last ones, as there can be too many
 }
 
 int PortTakeLamps(const CameraView *view, LampValues *lamps)

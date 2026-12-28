@@ -11,6 +11,7 @@
 #include "RenderDevice.h"
 #include "Smooth.h"
 #include "options.h"
+#include "pathscene.h"
 #include "temporal.h"
 #include "weather.h"
 
@@ -91,7 +92,7 @@ void PortDrawWeather(const CameraView *view, int number, bool isMotion)
 	float snow[4];
 	PortGetWeather(snow);
 	const bool rains = snow[3] == WEATHER_RAIN;
-	if (snow[3] == 0.0f || (rains && isMotion))
+	if (snow[3] == 0.0f || (rains && isMotion) || (g_direct3DDevice && g_direct3DDevice->HasOwnWorld()))
 		return;
 	static Material material;
 	static DrawCall call;
@@ -224,4 +225,51 @@ void PortDrawWeather(const CameraView *view, int number, bool isMotion)
 		count = 0;
 	}
 	g_displayAdapter->EndMaterial();
+}
+
+// The flakes of PortDrawWeather as particles, so that each one gets the light of the place where it is
+void PortTakeFlakes(std::vector<PathGlow> &glows, const CameraView *view)
+{
+	const float WHITE = 0.85f, SOFT = 1.5f;		// how much light snow gives back, and how much wider the soft edge makes a flake
+	float snow[4];
+	PortGetWeather(snow);
+	if (snow[3] != WEATHER_SNOW)
+		return;
+	const Matrix &matrix = view->m_worldMatrix;
+	const Vector3 &right = *(const Vector3 *)matrix.m[0], &up = *(const Vector3 *)matrix.m[1], &forward = *(const Vector3 *)matrix.m[2], &eye = *(const Vector3 *)matrix.m[3];
+	const ViewVolume &volume = view->m_volume;
+	const float wide = volume.m_right / volume.m_near, high = volume.m_top / volume.m_near, pixel = 2.0f * high / g_renderDevice->m_height, farthest = (CELLS - 1) * WEATHER_CELL;
+	const int first[3] = { (int)floorf((eye.x - snow[0]) / WEATHER_CELL) - CELLS, (int)floorf((eye.y - snow[1]) / WEATHER_CELL) - CELLS, (int)floorf((eye.z - snow[2]) / WEATHER_CELL) - CELLS };
+	const int numCells = 2 * CELLS + 1, all = numCells * numCells * numCells;
+	PathGlow glow;
+	memset(&glow, 0, sizeof(glow));
+	glow.m_color[0] = glow.m_color[1] = glow.m_color[2] = WHITE;
+	glow.m_sharpness = 1.0f;
+	glow.m_flags = PathGlow::TURNS | PathGlow::PARTICLE | PathGlow::COVERS | PathGlow::ROUND;
+	for (int cell = 0; cell < all; cell++)
+	{
+		const int x = first[0] + cell % numCells, y = first[1] + cell / numCells % numCells, z = first[2] + cell / (numCells * numCells);
+		const Vector3 middle(x * WEATHER_CELL + snow[0] + WEATHER_CELL * 0.5f - eye.x, y * WEATHER_CELL + snow[1] + WEATHER_CELL * 0.5f - eye.y, z * WEATHER_CELL + snow[2] + WEATHER_CELL * 0.5f - eye.z);
+		if (middle.Dot(forward) + ROUND_CELL <= NEAREST || middle.LengthSquared() >= (farthest + ROUND_CELL) * (farthest + ROUND_CELL))
+			continue;
+		const int a = Mix(Mix(Mix(Wrap(x)) + Wrap(y)) + Wrap(z)), b = Mix(a + 17), c = Mix(b + 31);
+		Vector3 place((x + (a + 0.5f) / WEATHER_REPEAT) * WEATHER_CELL + snow[0], (y + (b + 0.5f) / WEATHER_REPEAT) * WEATHER_CELL + snow[1], (z + (c + 0.5f) / WEATHER_REPEAT) * WEATHER_CELL + snow[2]);
+		place.x += SWAY * sinf(place.y + a);
+		place.z += SWAY * sinf(place.y * 0.8f + b);
+		const Vector3 distance = place - eye;
+		const float ahead = distance.Dot(forward), far = distance.Length();
+		if (ahead <= NEAREST || far >= farthest || fabsf(distance.Dot(right)) >= ahead * wide + 0.1f || fabsf(distance.Dot(up)) >= ahead * high + 0.1f)
+			continue;
+		float size = SMALLEST + (LARGEST - SMALLEST) * c / WEATHER_REPEAT;
+		const float least = ahead * pixel * 1.2f;
+		glow.m_least = min(1.0f, 4.0f * (1.0f - far / farthest)) * min(1.0f, (ahead - NEAREST) * 2.0f);
+		if (size < least)		// thinner instead, as smaller than a pixel would flicker
+		{
+			glow.m_least *= size * size / (least * least);
+			size = least;
+		}
+		memcpy(glow.m_place, &place, sizeof(glow.m_place));
+		glow.m_right[0] = glow.m_up[1] = size * SOFT;
+		glows.push_back(glow);
+	}
 }

@@ -36,9 +36,9 @@ smoke, dust and spray that are lit by the sun. It is an extra choice next to the
 |---|---|
 | <img src="docs/pictures/path-forest.jpg" alt="A race in the forest, path tracing"> | <img src="docs/pictures/path-lake.jpg" alt="Through the lake, path tracing"> |
 | <img src="docs/pictures/path-derby.jpg" alt="A derby, path tracing"> | <img src="docs/pictures/path-pit.jpg" alt="The start in the gravel pit, path tracing"> |
-| <img src="docs/pictures/path-ice.jpg" alt="A race on ice, path tracing"> | <img src="docs/pictures/path-racing.jpg" alt="The start on the race track, path tracing"> |
+| <img src="docs/pictures/path-ice.jpg" alt="A race on a frozen lake in the snow, path tracing"> | <img src="docs/pictures/path-racing.jpg" alt="The start on the race track, path tracing"> |
 
-Still missing: weather, wet ground, and less noise in dark places. The goal is 60 pictures a second on a Radeon RX 9060 XT.
+Still missing: rain and wet ground, and dirt on the cars. The goal is 60 pictures a second on a Radeon RX 9060 XT.
 
 ## Goals
 
