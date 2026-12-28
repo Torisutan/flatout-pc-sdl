@@ -63,6 +63,7 @@ static void DrawShadowTextures(const CameraView *view, bool canBeDynamic)
 	int count = 0;
 	for (CarShadow **shadow = GetFirstShadow(canBeDynamic); shadow != g_carShadows.End(); shadow++)
 	{
+		(*shadow)->Collect(view);
 		if (!(*shadow)->m_textureCall.m_numVertices)
 			continue;
 		Vector3 way = ((*shadow)->m_bounds.m_min + (*shadow)->m_bounds.m_max) * 0.5f - *(const Vector3 *)view->m_worldMatrix.m[3];

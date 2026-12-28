@@ -284,6 +284,7 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
   - [x] A race on a real PSP-1000 (2026-12-28, over USB with PSPLink): 600 steps of track 1 with 8 cars, equal to the original to the bit. The first try ended with an exception, as a real PSP traps when a number gets too large
   - [x] Textures with palettes and mipmaps, the 4 MB of extra memory for what is drawn, and vertices without indices: a picture at the start of track 1 took 84 ms on the PSP-1000, then about 53, plus 3.3 ms for each step
   - [x] Pictures with 16 bits and dithering, and 816 KB of vertices in the memory of the graphics chip instead: 47 ms. While the chip reads from the main memory, the processor has to wait for it
+  - [x] Shadows of cars only where the camera looks: 45 ms
   - [ ] The rest of the way to 33 and then 16.7 ms on a real PSP. With a chip that draws nothing the processor alone took 38 ms (13 in the emulator): most of it is waiting for the memory
   - [ ] On a real PSP: the menu and the pad by hand, sound, sleep mode, HOME, the memory stick instead of USB
 - **Other systems**: more ARM machines, then consoles such as the Wii, which needs another renderer and the other byte order

@@ -76,6 +76,11 @@ public:
 	ObjectNode *m_node;			// +0x278
 	ObjectNode *m_wheelNodes[4];	// +0x27C
 	Ragdoll *m_ragdoll;			// +0x28C
+#ifdef __PSP__
+	// port: the triangles of the ground are only looked for when the camera sees the car, and the picture of a car far away is left out. Both together took 6 ms of a picture
+	void Collect(const CameraView *view);
+	bool m_isOld;
+#endif
 };
 
 void DrawShadowNode(ObjectNode *node);	// 0x00475c90

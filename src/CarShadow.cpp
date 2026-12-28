@@ -59,6 +59,9 @@ CarShadow::CarShadow()
 	m_bounds.m_center.Clear();
 	m_bounds.m_radius = 8.0f;
 	m_ragdoll = NULL;
+#ifdef __PSP__	// port
+	m_isOld = false;
+#endif
 	for (int i = 0; i < 4; i++)
 		m_wheelNodes[i] = NULL;
 	m_node = NULL;
@@ -163,6 +166,10 @@ void CarShadow::Update()
 	m_simpleCall.m_numVertices = 0;
 	m_simpleCall.m_numIndices = 0;
 	m_simpleCall.m_numPrimitives = 0;
+#ifdef __PSP__	// port: see Collect
+	m_isOld = true;
+	return;
+#endif
 	if (!m_ragdoll || m_ragdoll->m_isSimulated)
 	{
 		if (m_flags & SHADOW_SIMPLE)
@@ -172,6 +179,27 @@ void CarShadow::Update()
 	}
 	UpdateBounds();
 }
+
+#ifdef __PSP__
+// port: the rest of Update, as soon as the camera is known
+void CarShadow::Collect(const CameraView *view)
+{
+	if (!m_isOld || !m_node || m_ragdoll && !m_ragdoll->m_isSimulated)
+		return;
+	const float radius = 7.0f, farthestPicture = 40.0f;		// a car with its shadow; behind that the car is 15 pixels wide, and the simple shadow is enough
+	const Vector3 way = *(const Vector3 *)m_node->m_worldMatrix.m[3] - *(const Vector3 *)view->m_worldMatrix.m[3];
+	const float depth = way.Dot(*(const Vector3 *)view->m_worldMatrix.m[2]);
+	const float slope = view->m_volume.m_right / view->m_volume.m_near;
+	if (depth < -radius || fabsf(way.Dot(*(const Vector3 *)view->m_worldMatrix.m[0])) > max(depth, 0.0f) * slope + radius * sqrtf(1.0f + slope * slope))
+		return;
+	m_isOld = false;
+	if (m_flags & SHADOW_SIMPLE)
+		UpdateSimple();
+	if ((m_flags & SHADOW_TEXTURE) && depth < farthestPicture)
+		UpdateTexture();
+	UpdateBounds();
+}
+#endif
 
 // FUNCTION: FLATOUT 0x00473d20
 // name: inferred - lays the picture of the car on the ground: fits it to the box of the car as the light sees it and cuts the triangles of the ground at the
