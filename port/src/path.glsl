@@ -1034,7 +1034,7 @@ void Collect(Surface on, vec3 camera, vec3 direction, float spread, out vec3 mat
 			color = mix(color, color * color / max(max(max(color.r, color.g), color.b), 0.001), 0.7 * behind);
 		}
 		// Where only little light comes back a few paths ask for the sun, and count for the others. Measured in the forest: each one asking cost 1.8 of 16.6 ms
-		if (i > 0 && !shines && facing > 0.0)
+		if (i > (isInWater ? 1 : 0) && !shines && facing > 0.0)		// what water mirrors is seen, and has no old light
 		{
 			float asks = clamp(dot(part * color, BRIGHT) * facing * dot(sun, BRIGHT) * values.sky.exposure * 2.0, 0.1, 1.0);
 			facing = GetRandom() < asks ? facing / asks : 0.0;
@@ -1604,6 +1604,8 @@ void main()
 			float tolerance = 1.0 / (max(4.0, 32.0 / max(imageLoad(matteLight, pixel).a, 1.0)) * sqrt(max(matte.a, 0.0)) + 0.02 * bright + 1.0e-4);
 			// What is mirrored as in a mirror is sharp. Not in the first pictures of something that has just come into view, they would be nothing but noise
 			float pictures = imageLoad(mirroredLight, pixel).a, reach = max(1.0 + 24.0 * here.rough * here.rough, pictures > 0.0 ? 16.0 / (pictures * pictures) : 1.0), farMirrored = float(step) > reach ? 0.0 : 1.0;
+			// Far away a pixel has many waves in it, and without old light they are nothing but noise. From the side they are lines, so there the light is spread along them. The size of a pixel on the water, in meters, says how far
+			bool isWater = isMirrored && here.rough < WATER_ROUGH + 0.005, isAlong = isWater && float(step) < here.far * here.far * here.spread / max(abs(here.place.y), 0.01) * 25.0;
 			vec3 all = vec3(0.0), allMirrored = vec3(0.0);
 			float jumps = 0.0, lit = 0.0, sumLit = 0.0;
 			for (int i = 0; i < 25; i++)
@@ -1613,7 +1615,8 @@ void main()
 					continue;
 				Seen seen = GetSeen(view, other);
 				float same = way == ivec2(0) ? 1.0 : GetSame(here, seen, float(step) * 2.0);
-				if (same < 0.001)
+				bool isSameWater = isWater && seen.rough < WATER_ROUGH + 0.005 && seen.kind < 2.5;		// whatever the ground under it looks like
+				if (same < 0.001 && !isSameWater)
 					continue;
 				vec4 light = LoadMatte(other);
 				float otherBright = dot(light.rgb, BRIGHTNESS), weight = same * NEAR[abs(way.x)] * NEAR[abs(way.y)];
@@ -1632,10 +1635,10 @@ void main()
 				jumps += light.a * weightMatte * weightMatte;
 				sum += weightMatte;
 				squares += weightMatte * weightMatte;
-				if (isMirrored && (farMirrored > 0.0 || way == ivec2(0)))
+				if (isMirrored && (farMirrored > 0.0 || way == ivec2(0) || (isAlong && way.y == 0)))
 				{
 					vec4 otherMirrored = LoadMirrored(other);
-					float weightMirrored = pass == 0u && otherMirrored.a <= 0.0 ? 0.0 : weight * exp(-abs(seen.rough - here.rough) * 10.0);
+					float weightMirrored = pass == 0u && otherMirrored.a <= 0.0 ? 0.0 : isSameWater ? NEAR[abs(way.x)] * NEAR[abs(way.y)] : weight * exp(-abs(seen.rough - here.rough) * 10.0);
 					allMirrored += otherMirrored.rgb * weightMirrored;
 					sumMirrored += weightMirrored;
 				}
