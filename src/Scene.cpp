@@ -742,6 +742,7 @@ void Scene::LoadPlants()
 	for (i = 0; i < numBoxes; i++)
 		m_nodes.m_plantTree.m_boxes[i].m_sector = &sectors[i];
 	m_plants.m_sectors = sectors;
+	PortTakePlants(m_plants, numPlants);	// port
 }
 
 // FUNCTION: FLATOUT 0x004c6860

@@ -1,4 +1,5 @@
 #include "PathWorld.h"
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -105,7 +106,9 @@ void PathWorld::Clear()
 	m_vertices.Destroy();
 	m_indices.Destroy();
 	m_triangleMaterials.Destroy();
+	m_pictures.Destroy();
 	m_track.Destroy();
+	m_leaves.Destroy();
 }
 void PathWorld::Close()
 {
@@ -195,17 +198,66 @@ bool PathWorld::BuildTrack(VkCommandBuffer commands)
 	return isBuilt;
 }
 
+// Triangles stand still, so these are boxes in which the picture can turn. The shader looks whether a ray hits it
+bool PathWorld::BuildPictures(VkCommandBuffer commands)
+{
+	const uint32_t count = (uint32_t)m_mesh.m_pictures.size();
+	if (!count)
+		return true;
+	std::vector<VkAabbPositionsKHR> boxes(count);
+	for (uint32_t i = 0; i < count; i++)
+	{
+		const PathPicture &picture = m_mesh.m_pictures[i];
+		const float radius = sqrtf(picture.m_halfWidth * picture.m_halfWidth + picture.m_halfHeight * picture.m_halfHeight), *place = picture.m_place;
+		boxes[i] = { place[0] - radius, place[1] - radius, place[2] - radius, place[0] + radius, place[1] + radius, place[2] + radius };
+	}
+	Buffer source, work;
+	if (!CopyToCard(commands, m_mesh.m_pictures, 0, m_pictures) || !CopyToCard(commands, boxes, VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR, source))
+		return false;
+	Wait(commands, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT);
+	VkAccelerationStructureGeometryKHR geometry = { VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR };
+	geometry.geometryType = VK_GEOMETRY_TYPE_AABBS_KHR;
+	geometry.flags = VK_GEOMETRY_NO_DUPLICATE_ANY_HIT_INVOCATION_BIT_KHR;
+	geometry.geometry.aabbs = { VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_AABBS_DATA_KHR };
+	geometry.geometry.aabbs.data.deviceAddress = source.m_address;
+	geometry.geometry.aabbs.stride = sizeof(boxes[0]);
+	VkAccelerationStructureBuildGeometryInfoKHR build = { VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR };
+	build.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
+	build.flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR;
+	build.geometryCount = 1;
+	build.pGeometries = &geometry;
+	const VkAccelerationStructureBuildRangeInfoKHR range = { count, 0, 0, 0 };
+	const bool isBuilt = Build(commands, build, &count, &range, m_leaves, work);
+	source.Destroy();
+	work.Destroy();
+	Wait(commands, VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR,
+		VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR);
+	if (getenv("FLATOUT_STATS"))
+		fprintf(stderr, "leaves: %u pictures, a tree of %.1f MB\n", (unsigned)count, m_leaves.m_buffer.m_size / 1048576.0);
+	m_mesh.m_pictures = {};
+	return isBuilt;
+}
+
 void PathWorld::BuildScene(VkCommandBuffer commands)
 {
-	const Room room = TakeRoom(sizeof(VkAccelerationStructureInstanceKHR));
+	std::vector<VkAccelerationStructureInstanceKHR> instances;
+	const RayTree *trees[] = { &m_track, &m_leaves };
+	for (uint32_t kind = 0; kind < 2; kind++)
+	{
+		if (!trees[kind]->m_tree)
+			continue;
+		VkAccelerationStructureInstanceKHR instance = {};
+		for (int i = 0; i < 3; i++)
+			instance.transform.matrix[i][i] = 1.0f;
+		instance.instanceCustomIndex = kind;
+		instance.mask = 0xFF;
+		instance.accelerationStructureReference = trees[kind]->m_address;
+		instances.push_back(instance);
+	}
+	const Room room = TakeRoom(instances.size() * sizeof(instances[0]));
 	if (!room.m_data)
 		return;
-	VkAccelerationStructureInstanceKHR track = {};
-	for (int i = 0; i < 3; i++)
-		track.transform.matrix[i][i] = 1.0f;
-	track.mask = 0xFF;
-	track.accelerationStructureReference = m_track.m_address;
-	memcpy(room.m_data, &track, sizeof(track));
+	memcpy(room.m_data, instances.data(), instances.size() * sizeof(instances[0]));
 
 	VkAccelerationStructureGeometryKHR geometry = { VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR };
 	geometry.geometryType = VK_GEOMETRY_TYPE_INSTANCES_KHR;
@@ -216,7 +268,7 @@ void PathWorld::BuildScene(VkCommandBuffer commands)
 	build.flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR;
 	build.geometryCount = 1;
 	build.pGeometries = &geometry;
-	const uint32_t count = 1;
+	const uint32_t count = (uint32_t)instances.size();
 	const VkAccelerationStructureBuildRangeInfoKHR range = { count, 0, 0, 0 };
 	// The last picture may still follow its rays, or build
 	Wait(commands, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR,
@@ -231,7 +283,7 @@ WorldValues PathWorld::Update(VkCommandBuffer commands)
 	if (m_isNew)
 	{
 		m_isNew = false;
-		if (!BuildTrack(commands))
+		if (!BuildTrack(commands) || !BuildPictures(commands))
 			Clear();
 	}
 	if (!m_track.m_tree)
@@ -247,6 +299,6 @@ WorldValues PathWorld::Update(VkCommandBuffer commands)
 		IDirect3DBaseTexture9 *texture = i < m_textures.size() ? m_textures[i] : NULL;
 		*to++ = { texture && texture->GetType() == D3DRTYPE_TEXTURE ? static_cast<PathTexture *>(texture)->m_slot : 0, m_mesh.m_materials[i].m_flags, m_mesh.m_materials[i].m_cut };
 	}
-	values = { m_scene.m_address, m_vertices.m_address, m_indices.m_address, m_triangleMaterials.m_address, room.m_address, m_firstOpen, 0 };
+	values = { m_scene.m_address, m_vertices.m_address, m_indices.m_address, m_triangleMaterials.m_address, room.m_address, m_pictures.m_address, m_firstOpen, 0 };
 	return values;
 }

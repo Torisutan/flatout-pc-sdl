@@ -20,7 +20,7 @@ struct RayTree
 struct WorldValues
 {
 	VkDeviceAddress m_tree;				// 0: there is nothing
-	VkDeviceAddress m_vertices, m_indices, m_triangleMaterials, m_materials;
+	VkDeviceAddress m_vertices, m_indices, m_triangleMaterials, m_materials, m_pictures;
 	uint32_t m_firstOpen;				// the triangles from here on have holes, or are mixed with what is behind them
 	uint32_t m_unused;					// C++ fills up to 8 bytes, GLSL does not
 };
@@ -36,14 +36,15 @@ struct PathWorld
 private:
 	void Clear();
 	bool BuildTrack(VkCommandBuffer commands);
+	bool BuildPictures(VkCommandBuffer commands);
 	void BuildScene(VkCommandBuffer commands);
 
 	PathMesh m_mesh;			// until it is on the card, then only the materials
 	std::vector<IDirect3DBaseTexture9 *> m_textures;
 	bool m_isNew = false;
 	uint32_t m_firstOpen = 0;
-	Buffer m_vertices, m_indices, m_triangleMaterials, m_sceneWork;
-	RayTree m_track, m_scene;
+	Buffer m_vertices, m_indices, m_triangleMaterials, m_pictures, m_sceneWork;
+	RayTree m_track, m_leaves, m_scene;
 };
 
 #endif

@@ -1,15 +1,18 @@
 // The world for the path tracer, see pathscene.h
 #include "pathscene.h"
 #include <map>
+#include <math.h>
 #include <string.h>
 #include "Camera.h"
 #include "DeviceTexture.h"
 #include "LineBatch.h"
 #include "Material.h"
 #include "Model.h"
+#include "Plant.h"
 #include "TrackNodes.h"
 #include "TrackObject.h"
 #include "Tree.h"
+#include "VectorTools.h"
 #include "normals.h"
 
 extern IDirect3DDevice9 *g_direct3DDevice;
@@ -79,7 +82,66 @@ struct Collector : TrackVisitor
 		}
 		m_mesh.m_triangleMaterials.push_back((unsigned short)m_material);
 	}
+	// scale: of the tree
+	void AddPicture(const TreePicture &picture, const Vector3 &place, const Vector3 &scale, const Material *material)
+	{
+		PathPicture added;
+		added.m_place[0] = place.x;
+		added.m_place[1] = place.y;
+		added.m_place[2] = place.z;
+		added.m_halfWidth = picture.m_halfWidth * scale.x;
+		added.m_halfHeight = picture.m_halfHeight * scale.y;
+		for (int i = 0; i < 4; i++)
+			added.m_uv[i] = g_treeCoordinates[picture.m_corners >> i * 8 & 31];
+		added.m_material = AddMaterial(material);
+		m_mesh.m_pictures.push_back(added);
+	}
+	// As Tree::Draw does close to the camera, whatever the distance
+	void AddLeaves(const TrackObjects *objects)
+	{
+		for (int i = 0; i < objects->m_numTrees; i++)
+		{
+			const Tree &tree = objects->m_trees[i];
+			const TreePicture *pictures = tree.m_leaves ? (const TreePicture *)tree.m_leaves->m_memory : NULL;
+			for (int j = 0; pictures && j < tree.m_leaves->m_numPrimitives; j++)
+			{
+				Vector3 place;
+				TransformPoint(place, pictures[j].m_position, tree.m_matrix);
+				AddPicture(pictures[j], place, tree.m_scale, tree.m_leaves->m_material);
+			}
+			if (!pictures && !tree.m_branches && !tree.m_trunk && tree.m_far && objects->m_farTreeMaterials[tree.m_kind])
+				AddPicture(*tree.m_far, tree.m_far->m_position, Vector3(1.0f, 1.0f, 1.0f), objects->m_farTreeMaterials[tree.m_kind]);
+		}
+	}
+	// As SceneRenderer::DrawPlants, but without wind
+	void AddPlants(const PlantSettings &settings, int numPlants)
+	{
+		const int material = AddMaterial(&settings.m_material);
+		for (int i = 0; i < numPlants; i++)
+		{
+			const Plant &plant = settings.m_plants[i];
+			const int kind = plant.m_bits >> 2 & 3, column = plant.m_bits & 3, place = plant.m_place & 0xFFFFFF;
+			const float size = plant.m_size / 255.0f, angle = plant.m_angle * (6.2831855f / 256.0f);
+			const float width = settings.m_minSizes[kind].x + (settings.m_maxSizes[kind].x - settings.m_minSizes[kind].x) * size;
+			const float height = settings.m_minSizes[kind].y + (settings.m_maxSizes[kind].y - settings.m_minSizes[kind].y) * size;
+			const float x = settings.m_x.m_min + (settings.m_x.m_max - settings.m_x.m_min) * (place & 4095) / 4095.0f, z = settings.m_z.m_min + (settings.m_z.m_max - settings.m_z.m_min) * (place >> 12) / 4095.0f;
+			const float y = settings.m_y.m_min + (settings.m_y.m_max - settings.m_y.m_min) * plant.m_y / 65535.0f;
+			const unsigned int first = (unsigned int)m_mesh.m_vertices.size();
+			for (int j = 0; j < 4; j++)
+			{
+				const float side = j == 0 || j == 3 ? 1.0f : -1.0f;
+				const bool isTop = j > 1;
+				const PathVertex vertex = { { x + cosf(angle) * width * side, y + (isTop ? height : 0.0f), z + sinf(angle) * width * side }, { (column + (side > 0.0f ? 1 : 0)) * 0.25f, (kind + (isTop ? 0 : 1)) * 0.25f } };
+				m_mesh.m_vertices.push_back(vertex);
+			}
+			static const int corners[6] = { 0, 1, 2, 0, 2, 3 };
+			for (int k = 0; k < 6; k++)
+				m_mesh.m_indices.push_back(first + corners[k]);
+			m_mesh.m_triangleMaterials.insert(m_mesh.m_triangleMaterials.end(), 2, (unsigned short)material);
+		}
+	}
 };
+Collector *s_collector = NULL;		// between PortTakeTrack and PortTakePlants
 
 }
 
@@ -89,10 +151,20 @@ void PortTakeTrack(TrackObjects *objects, const ModelBuffer *buffers, int numBuf
 		return;
 	s_textures.clear();
 	s_track = objects;
-	Collector collector;
-	PortVisitTrack(objects, buffers, numBuffers, collector);
-	PortVisitTrees(objects, buffers, numBuffers, collector);
-	g_direct3DDevice->SetTrack(&collector.m_mesh);
+	delete s_collector;
+	s_collector = new Collector;
+	PortVisitTrack(objects, buffers, numBuffers, *s_collector);
+	PortVisitTrees(objects, buffers, numBuffers, *s_collector);
+	s_collector->AddLeaves(objects);
+}
+void PortTakePlants(const PlantSettings &settings, int numPlants)
+{
+	if (!s_collector)
+		return;
+	s_collector->AddPlants(settings, numPlants);
+	g_direct3DDevice->SetTrack(&s_collector->m_mesh);
+	delete s_collector;
+	s_collector = NULL;
 }
 void PortForgetTrack(const TrackObjects *objects)
 {
@@ -100,6 +172,8 @@ void PortForgetTrack(const TrackObjects *objects)
 		return;
 	s_textures.clear();
 	s_track = NULL;
+	delete s_collector;
+	s_collector = NULL;
 	if (g_direct3DDevice)
 		g_direct3DDevice->SetTrack(NULL);
 }
