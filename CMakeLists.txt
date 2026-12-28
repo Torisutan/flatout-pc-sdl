@@ -147,17 +147,22 @@ if(PSP)
 	execute_process(COMMAND ${CMAKE_LINKER} --verbose OUTPUT_VARIABLE LINKER_SCRIPT)
 	string(REGEX REPLACE "^.*======+\n(.*)\n======+.*$" "\\1" LINKER_SCRIPT "${LINKER_SCRIPT}")
 	string(REGEX REPLACE "(\\*\\(\\.(lib\\.(ent|stub)|sceStub|rodata\\.sce)[^)]*\\))" "KEEP (\\1)" LINKER_SCRIPT "${LINKER_SCRIPT}")
-	# What runs in each step of a race lies together, then what runs in each picture. The processor keeps 16 KB of the program at hand, without this a step
-	# takes up to 5 % longer or not, by chance, after any change.
-	# The list comes from a profile, a name that does not exist any more does no harm
+	# The processor keeps 16 KB of the program at hand: two pieces for each place in 8 KB. Functions that run by turns must not have the same places there, or
+	# they push each other out, and a picture of a race takes 7 % longer. The list is the result of a search with a model of that memory, with what ran in some
+	# pictures. After ALIGN the next 8 KB begin, a line with @ is a file of a library. The rest of each 8 KB is filled with functions that a race does not need.
+	# A name that does not exist any more does no harm
 	set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS port/psp/order.txt)
 	file(STRINGS port/psp/order.txt ORDER)
-	list(TRANSFORM ORDER REPLACE "(.+)" "*(.text.\\1)\n    ")
+	list(TRANSFORM ORDER REPLACE "^ALIGN$" ". = ALIGN(8192)|\n    ")
+	list(TRANSFORM ORDER REPLACE "^@(.+)$" ". = ALIGN(16)| \\1(.text)\n    ")
+	list(TRANSFORM ORDER REPLACE "^([^.*]+[^|]*)$" ". = ALIGN(16)| *(.text.\\1)\n    ")
 	list(JOIN ORDER "" ORDER)
+	string(REPLACE "|" ";" ORDER "${ORDER}")
 	string(REPLACE "*(.text .stub" "${ORDER}*(.text .stub" LINKER_SCRIPT "${LINKER_SCRIPT}")
 	if(LINKER_SCRIPT MATCHES "KEEP \\(\\*\\(\\.lib\\.stub\\)\\)")
 		file(WRITE ${CMAKE_BINARY_DIR}/psp.ld "${LINKER_SCRIPT}")
 		target_link_options(flatout PRIVATE -Wl,--gc-sections -Wl,-T,${CMAKE_BINARY_DIR}/psp.ld)
+		set_property(TARGET flatout APPEND PROPERTY LINK_DEPENDS ${CMAKE_BINARY_DIR}/psp.ld)
 	endif()
 	# EBOOT.PBP for the memory stick, out of a copy as the program itself keeps its names. MEMSIZE: models after the first one have twice the memory
 	add_custom_command(TARGET flatout POST_BUILD

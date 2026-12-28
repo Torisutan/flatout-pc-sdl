@@ -290,6 +290,8 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
   - [x] Parts of the cars that nobody can see are not drawn on the PSP, and what runs in each step lies together in memory
   - [x] The sound hardware of the PSP plays the sounds: a picture takes 75 ms instead of 91 at the start of a race
   - [x] Sine, cosine and arc tangent with 32 bits where that is enough for the same result, and a smaller drawing function: 73 ms
+  - [x] Fewer triangles are cut, and a draw does not look for the texture that the one before had: 71 ms
+  - [x] The functions lie in the memory so that they push each other out of the 16 KB cache of the processor less often (`port/psp/order.txt`, found with a model of the cache): 66 ms
   - [ ] The rest of the way to 33 and then 16.7 ms on a real PSP. With a chip that draws nothing the processor alone took 38 ms (13 in the emulator): most of it is waiting for the memory
   - [ ] On a real PSP: the menu and the pad by hand, sound, sleep mode, HOME, the memory stick instead of USB
 - **Other systems**: more ARM machines, then consoles such as the Wii, which needs another renderer and the other byte order
