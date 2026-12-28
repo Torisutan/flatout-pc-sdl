@@ -1054,7 +1054,7 @@ vec4 MixLight(vec3 now, vec4 before, float most)
 // Measured: more paths for what was hidden before cost half as much again and help little
 void main()
 {
-	const float MOST_PICTURES = 16.0, LEAST_PICTURES = 6.0, WAVE_PICTURES = 2.0;		// for matte light, and for what is mirrored as in a mirror: that moves in another way than the thing, and waves are fast
+	const float MOST_PICTURES = 16.0, LEAST_PICTURES = 6.0, WAVE_PICTURES = 3.0;		// for matte light, and for what is mirrored as in a mirror: that moves in another way than the thing. Waves are so fast that old light is in the wrong place, they only count as this many for FILTER
 	ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
 	if (any(greaterThanEqual(pixel, ivec2(values.SIZE))))
 		return;
@@ -1118,6 +1118,7 @@ void main()
 	bool isBehindPane = nearestPane.distance < (isSky ? FAR : hit.distance);
 	vec4 matteAll = vec4(0.0), mirroredAll = vec4(0.0);
 	float now = 0.0;
+	bool noMatte = false, noMirrored = false;		// water: other pixels ask for that
 	if (isInside && (!isSky || isBehindPane))		// the sky has no noise
 	{
 		// On what lies flat a pixel reaches far, up to that much is no difference
@@ -1153,8 +1154,17 @@ void main()
 				mirror = (1.0 - dirt) * GetPane(triangle, nearestPane.thing, nearestPane.number, nearestPane.at, direction);
 				through = 1.0 - dirt - mirror;
 			}
-			float mirrorLikely = clamp(mirror, 0.15, 0.5), dirtLikely = dirt * (1.0 - mirrorLikely), chance = GetRandom();
-			bool isMirror = chance < mirrorLikely, isDirt = !isMirror && chance < mirrorLikely + dirtLikely;
+			float mirrorLikely = clamp(mirror, 0.15, 0.5);
+			if (isUnderWater)
+			{
+				// Old light does not help against the noise of waves. So of four pixels three ask what the water mirrors and one what lies under it, in turns, and FILTER fills the gaps. What lies under it has old light, but not at first
+				uint turn = (uint(pixel.x & 1) + uint(pixel.y & 1) * 2u + chance) & 3u;
+				noMirrored = turn == 0u || (turn == 3u && matteAll.a < 4.0);
+				noMatte = !noMirrored;
+				mirrorLikely = noMatte ? 1.0 : 0.0;
+			}
+			float dirtLikely = dirt * (1.0 - mirrorLikely), dice = GetRandom();
+			bool isMirror = dice < mirrorLikely, isDirt = !isMirror && dice < mirrorLikely + dirtLikely;
 			color = max(pane.color * dirt + on.color * through, vec3(0.001));
 			rough = pane.rough;
 			share = vec3(mirror);
@@ -1176,9 +1186,10 @@ void main()
 			mirrored = isMirror ? light / mirrorLikely : vec3(0.0);
 			matte = isMirror ? vec3(0.0) : light * (isDirt ? dirt / dirtLikely : through / (1.0 - mirrorLikely - dirtLikely)) / color;
 		}
-		now = dot(MixLight(matte, vec4(0.0), 1.0).rgb, BRIGHTNESS);
-		matteAll = MixLight(matte, matteAll, MOST_PICTURES);
-		mirroredAll = MixLight(mirrored, mirroredAll, isUnderWater ? WAVE_PICTURES : mix(LEAST_PICTURES, MOST_PICTURES, clamp(rough * 1.5 - 0.1, 0.0, 1.0)));
+		now = dot(noMatte ? matteAll.rgb : MixLight(matte, vec4(0.0), 1.0).rgb, BRIGHTNESS);
+		if (!noMatte)
+			matteAll = MixLight(matte, matteAll, MOST_PICTURES);
+		mirroredAll = isUnderWater ? vec4(MixLight(mirrored, vec4(0.0), 1.0).rgb, noMirrored ? 0.0 : WAVE_PICTURES) : MixLight(mirrored, mirroredAll, mix(LEAST_PICTURES, MOST_PICTURES, clamp(rough * 1.5 - 0.1, 0.0, 1.0)));
 	}
 	imageStore(collected, pixel, vec4(direct, direct == vec3(0.0) ? -1.0 : shadow));		// for FILTER
 	imageStore(seenFar, pixel, vec4(far));
@@ -1294,8 +1305,8 @@ void main()
 			float bright = dot(matte.rgb, BRIGHTNESS), mirroredBright = dot(mirrored.rgb, BRIGHTNESS), sum = 0.0, squares = 0.0, sumMirrored = 0.0, first = 0.0, second = 0.0, count = 0.0;
 			// With the light of few pictures the few bright pixels are as right as the many dark ones
 			float tolerance = 1.0 / (max(4.0, 32.0 / max(imageLoad(matteLight, pixel).a, 1.0)) * sqrt(max(matte.a, 0.0)) + 0.02 * bright + 1.0e-4);
-			// What is mirrored as in a mirror is sharp
-			float reach = 1.0 + 24.0 * here.rough * here.rough, farMirrored = float(step) > reach ? 0.0 : 1.0;
+			// What is mirrored as in a mirror is sharp. Not in the first pictures of something that has just come into view, they would be nothing but noise
+			float pictures = imageLoad(mirroredLight, pixel).a, reach = max(1.0 + 24.0 * here.rough * here.rough, pictures > 0.0 ? 16.0 / (pictures * pictures) : 1.0), farMirrored = float(step) > reach ? 0.0 : 1.0;
 			vec3 all = vec3(0.0), allMirrored = vec3(0.0);
 			float jumps = 0.0, lit = 0.0, sumLit = 0.0;
 			for (int i = 0; i < 25; i++)
@@ -1318,17 +1329,21 @@ void main()
 					lit += otherLit < 0.0 ? 0.0 : otherLit * weight;
 					sumLit += otherLit < 0.0 ? 0.0 : weight;
 				}
-				float weightMatte = pass == 0u ? weight : weight * exp(-abs(otherBright - bright) * tolerance);
+				// A pixel of water has only one of both lights (LIVE)
+				float weightMatte = pass == 0u ? (light.a > 0.0 ? weight : 0.0) : weight * exp(-abs(otherBright - bright) * tolerance);
 				all += light.rgb * weightMatte;
 				jumps += light.a * weightMatte * weightMatte;
 				sum += weightMatte;
 				squares += weightMatte * weightMatte;
 				if (isMirrored && (farMirrored > 0.0 || way == ivec2(0)))
 				{
-					allMirrored += LoadMirrored(other).rgb * weight * exp(-abs(seen.rough - here.rough) * 10.0);
-					sumMirrored += weight * exp(-abs(seen.rough - here.rough) * 10.0);
+					vec4 otherMirrored = LoadMirrored(other);
+					float weightMirrored = pass == 0u && otherMirrored.a <= 0.0 ? 0.0 : weight * exp(-abs(seen.rough - here.rough) * 10.0);
+					allMirrored += otherMirrored.rgb * weightMirrored;
+					sumMirrored += weightMirrored;
 				}
 			}
+			sum = max(sum, 1.0e-6);
 			matte.rgb = all / sum;
 			if (pass == 0u)
 			{
@@ -1343,7 +1358,7 @@ void main()
 			else
 				matte.a = jumps / (sum * sum);
 			if (isMirrored)
-				mirrored.rgb = allMirrored / sumMirrored;
+				mirrored.rgb = allMirrored / max(sumMirrored, 1.0e-6);
 		}
 		else if (pass == 0u)
 			matte.a = 0.0;
