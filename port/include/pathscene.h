@@ -13,7 +13,7 @@ struct PathVertex
 };
 struct PathMaterial
 {
-	enum { TWO_SIDES = 1, MIXED = 2, CLAMPED_U = 4, CLAMPED_V = 8 };		// mixed: the alpha says how much of it is there
+	enum { TWO_SIDES = 1, MIXED = 2, CLAMPED_U = 4, CLAMPED_V = 8, LEAVES = 16 };		// mixed: the alpha says how much of it is there. Leaves: many small ones in all directions
 	unsigned int m_flags;
 	float m_cut;			// where its alpha is not more than this, there is a hole. Less than 0: it has none
 };
@@ -51,6 +51,20 @@ struct PathView
 {
 	float m_place[3], m_corner[3], m_right[3], m_down[3];
 	float m_near;			// nothing is seen before m_near times this
+};
+
+// The sun, and what SkyDome draws. The numbers are those of the game, not yet light
+struct PathSky
+{
+	enum { GRADIENT_SIZE = 64 };
+	float m_toSun[3], m_sunColor[3], m_sunIntensity;
+	float m_domeAmbient;
+	float m_gradient[GRADIENT_SIZE][3];		// from the top down to the horizon
+	// Two layers of clouds, the first one m_cloudVolume higher. The middle is m_cloudAltitude above the camera, from there they sink by m_cloudSlope with each meter
+	float m_cloudAltitude, m_cloudVolume, m_cloudSlope, m_cloudSize;		// 0: there are none
+	float m_cloudTiling, m_cloudAmbient, m_cloudWind;
+	float m_horizonRadius, m_horizonBottom, m_horizonHeight;		// 0: there is none
+	IDirect3DBaseTexture9 *m_textures[3];		// of the layers and of the horizon
 };
 
 class ActiveNodes;

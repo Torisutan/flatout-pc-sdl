@@ -23,6 +23,8 @@ struct ThingValues
 	uint32_t m_firstOpen, m_firstMaterial;
 };
 
+uint32_t GetSlot(IDirect3DBaseTexture9 *texture) { return texture && texture->GetType() == D3DRTYPE_TEXTURE ? static_cast<PathTexture *>(texture)->m_slot : 0; }
+
 void Wait(VkCommandBuffer commands, VkPipelineStageFlags2 fromStage, VkAccessFlags2 fromAccess, VkPipelineStageFlags2 toStage, VkAccessFlags2 toAccess)
 {
 	VkMemoryBarrier2 barrier = { VK_STRUCTURE_TYPE_MEMORY_BARRIER_2 };
@@ -127,6 +129,7 @@ void RayTree::Destroy()
 void PathWorld::Clear()
 {
 	SetTextures(NULL, 0);
+	SetSky({});
 	m_mesh = PathMesh();
 	m_isNew = false;
 	m_pictures.Destroy();
@@ -160,6 +163,26 @@ void PathWorld::SetTextures(IDirect3DBaseTexture9 *const *textures, int count)
 	m_textures.resize(count);
 	for (int i = 0; i < count; i++)
 		SetReference(m_textures[i], textures[i]);
+}
+
+void PathWorld::SetSky(const PathSky &sky)
+{
+	IDirect3DBaseTexture9 *textures[3];
+	for (int i = 0; i < 3; i++)
+	{
+		textures[i] = m_sky.m_textures[i];
+		SetReference(textures[i], sky.m_textures[i]);
+	}
+	m_sky = sky;
+	std::copy(textures, textures + 3, m_sky.m_textures);
+}
+SkyValues PathWorld::GetSky() const
+{
+	SkyValues values;
+	memcpy(values.m_sky, &m_sky, sizeof(values.m_sky));
+	for (int i = 0; i < 3; i++)
+		values.m_slots[i] = GetSlot(m_sky.m_textures[i]);
+	return values;
 }
 
 int PathWorld::AddModel(PathMesh *mesh)
@@ -488,10 +511,9 @@ WorldValues PathWorld::Update(VkCommandBuffer commands)
 	if (!things || !room.m_data || !m_scene.m_tree)
 		return values;
 	MaterialValues *to = (MaterialValues *)room.m_data;
-	const auto getSlot = [](IDirect3DBaseTexture9 *texture) { return texture && texture->GetType() == D3DRTYPE_TEXTURE ? static_cast<PathTexture *>(texture)->m_slot : 0; };
 	const auto add = [&](const PathMaterial &material, IDirect3DBaseTexture9 *texture, IDirect3DBaseTexture9 *damagedTexture)
 	{
-		*to++ = { getSlot(texture), getSlot(damagedTexture), material.m_flags, material.m_cut };
+		*to++ = { GetSlot(texture), GetSlot(damagedTexture), material.m_flags, material.m_cut };
 	};
 	for (size_t i = 0; i < m_mesh.m_materials.size(); i++)
 		add(m_mesh.m_materials[i], i < m_textures.size() ? m_textures[i] : NULL, NULL);

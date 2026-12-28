@@ -9,6 +9,7 @@ struct ShaderCode;	// port/src/ShaderCode.h
 struct PathMesh;
 struct PathThing;
 struct PathView;
+struct PathSky;
 
 enum D3DFORMAT
 {
@@ -421,6 +422,7 @@ struct IDirect3DDevice9 : IUnknown
 	virtual void ChangeModel(int, PathMesh *) {}								// its vertices are somewhere else now
 	virtual void RemoveModel(int) {}
 	virtual void AddThing(const PathThing &) {}									// until the picture is shown
+	virtual void SetSky(const PathSky &) {}										// with each view
 	virtual void AddView(const PathView &) {}									// for the viewport that is set, until the picture is shown
 	virtual bool HasShadowMaps() const { return false; }
 	virtual bool HasShadowMap(UINT) const { return false; }						// drawn before, and still there

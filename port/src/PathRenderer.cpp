@@ -1,5 +1,5 @@
 // The path tracer, a renderer of its own beside those that draw what the game draws. It will take the scene of the game itself and follow the light through it; of the calls of the game only
-// those for menus and gauges are drawn (PathPanels.cpp). So far there is the track, without light. FLATOUT_RENDERER=2 starts it, the settings do not offer it yet.
+// those for menus and gauges are drawn (PathPanels.cpp). So far there is no light but that of the sun and the sky. FLATOUT_RENDERER=2 starts it, the settings do not offer it yet.
 #include "Vulkan.h"
 #include <algorithm>
 #include <cstdio>
@@ -234,6 +234,7 @@ const uint32_t MAX_VIEWS = 4;
 struct PathValues
 {
 	WorldValues m_world;
+	SkyValues m_sky;
 	uint32_t m_size[2];
 	float m_time;
 	uint32_t m_numViews;
@@ -406,6 +407,7 @@ struct PathDevice : NullDevice
 	void ChangeModel(int model, PathMesh *mesh) { m_world.ChangeModel(model, mesh); }
 	void RemoveModel(int model) { m_world.RemoveModel(model); }
 	void AddThing(const PathThing &thing) { m_world.AddThing(thing); }
+	void SetSky(const PathSky &sky) { m_world.SetSky(sky); }
 	void AddView(const PathView &view)
 	{
 		const D3DVIEWPORT9 &area = m_states.m_viewport;
@@ -520,7 +522,7 @@ struct PathDevice : NullDevice
 		if (!room.m_data)
 			return;
 		m_timer.Begin("trees");
-		PathValues values = { m_world.Update(commands), { m_picture.m_width, m_picture.m_height }, (GetClock() % 1000000) * 0.001f, (uint32_t)m_views.size(), {} };
+		PathValues values = { m_world.Update(commands), m_world.GetSky(), { m_picture.m_width, m_picture.m_height }, (GetClock() % 1000000) * 0.001f, (uint32_t)m_views.size(), {} };
 		std::copy(m_views.begin(), m_views.end(), values.m_views);
 		memcpy(room.m_data, &values, sizeof(values));
 		const VkDescriptorSet sets[] = { GetTextureSet(), m_set };

@@ -18,6 +18,7 @@
 #include "VectorTools.h"
 #include "normals.h"
 #include "Race.h"
+#include "SkyDome.h"
 
 extern IDirect3DDevice9 *g_direct3DDevice;
 
@@ -135,6 +136,7 @@ struct Collector : TrackVisitor
 	void AddPlants(const PlantSettings &settings, int numPlants)
 	{
 		const int material = AddMaterial(&settings.m_material);
+		m_mesh.m_materials[material].m_flags |= PathMaterial::LEAVES;
 		for (int i = 0; i < numPlants; i++)
 		{
 			const Plant &plant = settings.m_plants[i];
@@ -452,6 +454,60 @@ void PortTakeThings(const ActiveNodes *nodes, Car *const *insideCars, int numVie
 		insideCars[numViews - 1]->SetViewMode(2);
 }
 
+static void TakeSky()
+{
+	const SkyDome &dome = *g_scene->m_sky.m_sky;
+	PathSky sky = {};
+	int i;
+	for (i = 0; i < 3; i++)
+	{
+		sky.m_toSun[i] = -g_scene->m_lightMatrix.m[2][i];
+		sky.m_sunColor[i] = (&g_scene->m_sunColor.x)[i];
+	}
+	sky.m_sunIntensity = g_scene->m_sunIntensity;
+	sky.m_domeAmbient = 1.0f;
+	for (i = 0; i < PathSky::GRADIENT_SIZE; i++)
+	{
+		Vector3 color(g_scene->m_ambientColor.x, g_scene->m_ambientColor.y, g_scene->m_ambientColor.z);		// some tracks have no sky
+		if (dome.m_parts & SKY_DOME)
+		{
+			const float at = i * (dome.m_gradientSize - 1) / (PathSky::GRADIENT_SIZE - 1.0f);
+			const int first = (int)at, second = first + 1 < dome.m_gradientSize ? first + 1 : first;
+			color = dome.m_gradient[first] * (first + 1 - at) + dome.m_gradient[second] * (at - first);
+		}
+		sky.m_gradient[i][0] = color.x;
+		sky.m_gradient[i][1] = color.y;
+		sky.m_gradient[i][2] = color.z;
+	}
+	if (dome.m_parts & SKY_DOME)
+		sky.m_domeAmbient = dome.m_domeAmbient;
+	if (dome.m_parts & SKY_CLOUDS)
+	{
+		sky.m_cloudAltitude = dome.m_cloudAltitude;
+		sky.m_cloudVolume = dome.m_cloudVolume;
+		sky.m_cloudSlope = dome.m_cloudCurvature / dome.m_cloudSize;
+		sky.m_cloudSize = dome.m_cloudSize;
+		sky.m_cloudTiling = dome.m_cloudTiling;
+		sky.m_cloudAmbient = dome.m_cloudAmbient;
+		sky.m_cloudWind = fmodf(g_race->GetTime() * (0.001f / 160.0f), 1.0f);		// as SkyDome::ScrollClouds
+		for (i = 0; i < 2; i++)
+			sky.m_textures[i] = dome.m_unk1990[i].m_texture ? ((const DeviceTexture *)dome.m_unk1990[i].m_texture)->m_texture : NULL;
+	}
+	if (dome.m_parts & SKY_HORIZON)
+	{
+		const SpriteVertex *vertices = (const SpriteVertex *)dome.m_unk1AD8.m_vertexBuffer->Lock(0, 0, D3DLOCK_READONLY);
+		if (vertices)		// one at the top, then one at the bottom
+		{
+			sky.m_horizonRadius = vertices[0].m_position.x;
+			sky.m_horizonBottom = vertices[1].m_position.y;
+			sky.m_horizonHeight = vertices[0].m_position.y - vertices[1].m_position.y;
+			dome.m_unk1AD8.m_vertexBuffer->Unlock();
+		}
+		sky.m_textures[2] = dome.m_unk1B10.m_texture ? ((const DeviceTexture *)dome.m_unk1B10.m_texture)->m_texture : NULL;
+	}
+	g_direct3DDevice->SetSky(sky);
+}
+
 void PortTakeView(const CameraView *view)
 {
 	if (!g_direct3DDevice->HasOwnWorld())
@@ -461,6 +517,7 @@ void PortTakeView(const CameraView *view)
 		textures[j] = s_textures[j] ? ((const DeviceTexture *)s_textures[j])->m_texture : NULL;
 	if (!textures.empty())
 		g_direct3DDevice->SetTrackTextures(&textures[0], (int)textures.size());
+	TakeSky();
 	const ViewVolume &volume = view->m_volume;
 	const Matrix &place = view->m_worldMatrix;
 	PathView taken;

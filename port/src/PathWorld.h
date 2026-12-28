@@ -2,6 +2,7 @@
 #ifndef PORT_PATHWORLD_H
 #define PORT_PATHWORLD_H
 
+#include <cstddef>
 #include "PathMemory.h"
 #include "pathscene.h"
 
@@ -23,6 +24,13 @@ struct WorldValues
 	VkDeviceAddress m_things, m_materials, m_pictures;
 };
 
+// In path.glsl it is Sky: PathSky with the places of the textures
+struct SkyValues
+{
+	float m_sky[offsetof(PathSky, m_textures) / sizeof(float)];
+	uint32_t m_slots[3];
+};
+
 // The track, or the shape of a thing that moves
 struct RayModel
 {
@@ -41,6 +49,8 @@ struct PathWorld
 {
 	void Take(PathMesh *mesh);
 	void SetTextures(IDirect3DBaseTexture9 *const *textures, int count);
+	void SetSky(const PathSky &sky);
+	SkyValues GetSky() const;
 	int AddModel(PathMesh *mesh);
 	void ChangeModel(int number, PathMesh *mesh);
 	void RemoveModel(int number);
@@ -69,6 +79,7 @@ private:
 
 	PathMesh m_mesh;			// until it is on the card, then only the materials
 	std::vector<IDirect3DBaseTexture9 *> m_textures;
+	PathSky m_sky = {};
 	bool m_isNew = false;
 	RayModel m_track;
 	Buffer m_pictures, m_modelWork, m_sceneWork;

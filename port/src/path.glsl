@@ -1,4 +1,4 @@
-// The picture of the path tracer. So far only the first thing that a ray from the camera hits, with its texture and without light
+// The picture of the path tracer: rays from the camera go on from thing to thing until they find the sky, and each thing asks for the sun. So far all is dull, without reflections
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_nonuniform_qualifier : require
 #extension GL_EXT_ray_query : require
@@ -11,7 +11,7 @@ layout(set = 1, binding = 0, rgba8) uniform writeonly image2D picture;
 
 struct Vertex { vec3 place; vec2 uv; uint color; };
 struct Material { uint slot, damagedSlot, flags; float cut; };		// MaterialValues in PathWorld.cpp
-const uint TWO_SIDES = 1u, MIXED = 2u;						// PathMaterial in pathscene.h, then 4 and 8 for clamped u and v
+const uint TWO_SIDES = 1u, MIXED = 2u, LEAVES = 16u;		// PathMaterial in pathscene.h, and 4 and 8 for clamped u and v
 layout(buffer_reference, scalar) readonly buffer Vertices { Vertex v[]; };
 layout(buffer_reference, scalar) readonly buffer Numbers { uint n[]; };
 layout(buffer_reference, scalar) readonly buffer Materials { Material m[]; };
@@ -32,10 +32,20 @@ struct World												// WorldValues in PathWorld.h
 	Materials materials;
 	Pictures pictures;
 };
+struct Sky													// PathSky in pathscene.h
+{
+	vec3 toSun, sunColor;
+	float sunIntensity, domeAmbient;
+	vec3 gradient[64];
+	float cloudAltitude, cloudVolume, cloudSlope, cloudSize, cloudTiling, cloudAmbient, cloudWind;
+	float horizonRadius, horizonBottom, horizonHeight;
+	uint clouds[2], horizon;
+};
 struct View { vec3 place, corner, right, down; float near; uvec4 area; };		// ViewValues in PathRenderer.cpp
 layout(buffer_reference, scalar) readonly buffer Values		// PathValues in PathRenderer.cpp
 {
 	World world;
+	Sky sky;
 	uvec2 size;
 	float time;		// seconds
 	uint numViews;
@@ -44,7 +54,11 @@ layout(buffer_reference, scalar) readonly buffer Values		// PathValues in PathRe
 layout(push_constant) uniform Constants { Values values; };
 
 const int SAMPLES = 4;
-const float FAR = 100000.0;
+const int BOUNCES = 2;
+const float FAR = 100000.0, PI = 3.14159265;
+const float SUN_LIGHT = 2.6;		// of something white that faces it, for the sky as the game paints it
+const float SKY_LIGHT = 2.0;		// the painted sky is darker than one that lights the shade
+const float SUN_SIZE = 0.006;		// half of it as an angle. A bit more than the real one
 
 uint random;
 float ToPart(uint state)
@@ -119,12 +133,13 @@ uint GetNumber(uint thing, uint geometry, uint primitive) { return primitive + (
 
 struct Hit { bool isPicture; uint thing, number; vec2 at; float distance; };		// at: in a triangle, or the uv of a picture
 const uint OTHERS = 0x80u;
-// isExact: asks for each triangle, also for those that stop every ray
-bool Follow(vec3 from, vec3 direction, float nearest, float spread, uint seenBy, bool isExact, out Hit hit)
+const uint NO_PICTURE = ~0u;
+// flags: gl_RayFlagsNoOpaqueEXT asks for each triangle, also for those that stop every ray. leftOut: the picture that the ray comes from
+bool Follow(vec3 from, vec3 direction, float nearest, float spread, uint seenBy, uint flags, uint leftOut, out Hit hit)
 {
 	bool isCamera = seenBy != OTHERS;
 	rayQueryEXT query;
-	rayQueryInitializeEXT(query, accelerationStructureEXT(values.world.tree), isExact ? gl_RayFlagsNoOpaqueEXT : gl_RayFlagsNoneEXT, seenBy, from, nearest, direction, FAR);
+	rayQueryInitializeEXT(query, accelerationStructureEXT(values.world.tree), flags, seenBy, from, nearest, direction, FAR);
 	uint pictureNumber = 0u;
 	vec2 pictureAt = vec2(0.0);
 	while (rayQueryProceedEXT(query))
@@ -132,6 +147,8 @@ bool Follow(vec3 from, vec3 direction, float nearest, float spread, uint seenBy,
 		if (rayQueryGetIntersectionTypeEXT(query, false) == gl_RayQueryCandidateIntersectionAABBEXT)
 		{
 			uint number = rayQueryGetIntersectionPrimitiveIndexEXT(query, false);
+			if (number == leftOut)
+				continue;
 			Picture picture = values.world.pictures.p[number];
 			float distance;
 			vec2 uv;
@@ -185,45 +202,156 @@ vec4 GetCornerColor(Hit hit)
 	return color;
 }
 
-// spread: how much wider the ray gets with each meter. seenBy: the bit of a view for its camera, what has one side is not there from behind then
+// For cameras. spread: how much wider the ray gets with each meter. seenBy: the bit of a view, what has one side is not there from behind then
 bool Trace(vec3 from, vec3 direction, float nearest, float spread, uint seenBy, out Hit hit)
 {
-	if (!Follow(from, direction, nearest, spread, seenBy, false, hit))
+	if (!Follow(from, direction, nearest, spread, seenBy, gl_RayFlagsNoneEXT, NO_PICTURE, hit))
 		return false;
-	if (seenBy == OTHERS || hit.isPicture)
+	if (hit.isPicture)
 		return true;
 	// The card does not know which triangles have one side. Going on behind it is not enough: the front of a sheet of metal lies in the same place as its back
 	Triangle on = GetTriangle(hit.thing, hit.number);
 	if ((on.material.flags & TWO_SIDES) != 0 || dot(on.normal, direction) <= 0.0)
 		return true;
-	return Follow(from, direction, nearest, spread, seenBy, true, hit);
+	return Follow(from, direction, nearest, spread, seenBy, gl_RayFlagsNoOpaqueEXT, NO_PICTURE, hit);
 }
 
 vec3 ToNumbers(vec3 light) { return mix(light * 12.92, 1.055 * pow(light, vec3(1.0 / 2.4)) - 0.055, greaterThan(light, vec3(0.0031308))); }
+
+vec3 ToLight(vec3 number) { return mix(number / 12.92, pow((number + 0.055) / 1.055, vec3(2.4)), greaterThan(number, vec3(0.04045))); }
+// As film: more between dark and bright around the grey in the middle, then softly to white, where strong colours lose some of themselves. The same as in glow.glsl
+vec3 ToFilm(vec3 light)
+{
+	const float GREY = 0.18, CONTRAST = 1.12, SOFT = 0.55;
+	light = GREY * pow(light / GREY, vec3(CONTRAST));
+	float most = max(max(light.x, light.y), light.z);
+	light = mix(light, vec3(dot(light, vec3(0.2126, 0.7152, 0.0722))), clamp((most - 1.0) * 0.15, 0.0, 0.6));
+	return mix(light, SOFT + (1.0 - SOFT) * (1.0 - exp((SOFT - light) / (1.0 - SOFT))), greaterThan(light, vec3(SOFT)));
+}
+
+// What SkyDome draws, without the sun. from: of the camera, as the clouds move against it. width: of the ray as an angle
+vec3 GetSky(vec3 from, vec3 direction, float width)
+{
+	Sky sky = values.sky;
+	float at = clamp(1.0 - direction.y, 0.0, 1.0) * 63.0;
+	uint first = min(uint(at), 62u);
+	float toSun = max(dot(direction, sky.toSun), 0.0), level = length(direction.xz);
+	vec3 color = min(mix(sky.gradient[first], sky.gradient[first + 1u], at - float(first)) * (toSun * toSun * toSun * sky.sunIntensity * 0.5 + sky.domeAmbient), vec3(1.0));
+	for (uint i = 0u; i < 2u && sky.cloudSize > 0.0; i++)
+	{
+		float sinks = direction.y + level * sky.cloudSlope;
+		if (sinks <= 0.0)
+			continue;
+		float distance = (sky.cloudAltitude + (i == 0u ? sky.cloudVolume : 0.0)) / sinks;
+		float fade = clamp(3.0 - 3.0 * distance * level / sky.cloudSize, 0.0, 1.0);
+		if (fade <= 0.0)
+			continue;
+		float scale = sky.cloudTiling / sky.cloudSize, power = toSun * toSun * toSun * toSun;
+		vec2 uv = (direction.xz * distance * 0.5 + sky.cloudSize * 0.5 + from.xz) * scale + vec2(sky.cloudWind, 0.0);
+		float size = distance * width * scale * 0.5;
+		vec4 cloud = textureGrad(sampler2D(textures[nonuniformEXT(sky.clouds[i])], samplers[0]), uv, vec2(size, 0.0), vec2(0.0, size));
+		float light = i == 0u ? sky.cloudAmbient * 0.5 : min((sky.sunIntensity * power + sky.cloudAmbient) * 0.5, 1.0);
+		float alpha = i == 0u ? fade : min(power * 2.0 + 0.5, 1.0) * fade;
+		color = mix(color, min(cloud.rgb * light * 2.0, vec3(1.0)), min(cloud.a * alpha * 2.0, 1.0));
+	}
+	if (sky.horizonHeight > 0.0 && level > 0.0)
+	{
+		// Four strips of the texture, one below the other, go around. Under them the lowest line goes on
+		float height = (direction.y / level * sky.horizonRadius - sky.horizonBottom) / sky.horizonHeight;
+		if (height < 1.0)
+		{
+			float around = fract(atan(direction.z, direction.x) / (2.0 * PI)) * 4.0;
+			vec2 uv = vec2(fract(around) * (255.0 / 256.0) + 1.0 / 512.0, floor(around) * 0.25 + 1.0 / 512.0 + (1.0 - max(height, 0.0)) * (0.25 - 1.0 / 256.0));
+			vec4 land = textureGrad(sampler2D(textures[nonuniformEXT(sky.horizon)], samplers[0]), uv, vec2(width * 2.0 / PI, 0.0), vec2(0.0, width * sky.horizonRadius / sky.horizonHeight * 0.25));
+			color = mix(color, land.rgb, land.a);
+		}
+	}
+	return ToLight(color);
+}
+
+// From around the z axis to around another one
+vec3 Turn(vec3 around, vec3 direction)
+{
+	float side = around.z >= 0.0 ? 1.0 : -1.0, a = -1.0 / (side + around.z), b = around.x * around.y * a;
+	return vec3(1.0 + side * around.x * around.x * a, side * b, -side * around.x) * direction.x + vec3(b, side + around.y * around.y * a, -around.y) * direction.y + around * direction.z;
+}
+// All the same likely. cosine: of the half angle, -1 is every direction
+vec3 GetInCone(vec3 around, float cosine)
+{
+	float z = 1.0 - GetRandom() * (1.0 - cosine), angle = GetRandom() * 2.0 * PI;
+	return Turn(around, vec3(vec2(cos(angle), sin(angle)) * sqrt(max(1.0 - z * z, 0.0)), z));
+}
+
+struct Surface
+{
+	vec3 place, normal, color;		// normal: to the side of the ray, color: how much of the light goes on
+	uint picture;					// or NO_PICTURE
+	bool isLeaves;
+};
+Surface GetSurface(Hit hit, vec3 from, vec3 direction, float width)
+{
+	Surface found = Surface(from + direction * hit.distance, -direction, vec3(0.0), NO_PICTURE, true);
+	if (hit.isPicture)
+	{
+		Picture picture = values.world.pictures.p[hit.number];
+		found.color = ReadPicture(picture, hit.at, width, values.world.materials.m[picture.material].slot + 1u).rgb;
+		found.picture = hit.number;
+	}
+	else
+	{
+		Triangle on = GetTriangle(hit.thing, hit.number);
+		found.color = ReadTexture(on, hit.at, direction, width, on.material.slot + 1u).rgb;
+		float damage = on.material.damagedSlot != 0u ? GetCornerColor(hit).a : 0.0;
+		if (damage > 0.0)
+			found.color = mix(found.color, ReadTexture(on, hit.at, direction, width, on.material.damagedSlot + 1u).rgb, damage);
+		found.normal = normalize(on.normal) * (dot(on.normal, direction) > 0.0 ? -1.0 : 1.0);
+		found.isLeaves = (on.material.flags & LEAVES) != 0u;
+		// From the triangle itself, and not from the ray: that is closer to it far away
+		found.place = on.a + on.b * hit.at.x + on.c * hit.at.y;
+	}
+	found.color = min(found.color, vec3(0.9));
+	vec3 size = abs(found.place);
+	found.place += found.normal * (0.001 + max(max(size.x, size.y), size.z) * 4.0e-7);
+	return found;
+}
 
 vec3 GetLight(uint viewNumber, View view, vec2 at)
 {
 	vec3 direction = view.corner + view.right * at.x + view.down * at.y;
 	float size = length(direction);
 	direction /= size;
-	Hit hit;
 	float spread = length(view.down) / float(view.area.w) / size;
-	if (values.world.tree == 0ul || !Trace(view.place, direction, view.near * size, spread, 1u << viewNumber, hit))
-		return vec3(0.35, 0.5, 0.7);
-	if (hit.isPicture)
+	Hit hit;
+	const float sunCosine = cos(SUN_SIZE);
+	vec3 sun = ToLight(min(values.sky.sunColor, vec3(1.0))) * values.sky.sunIntensity * SUN_LIGHT;
+	if (values.world.tree == 0ul)
+		return vec3(0.0);
+	if (!Trace(view.place, direction, view.near * size, spread, 1u << viewNumber, hit))
+		return GetSky(view.place, direction, spread) + (dot(direction, values.sky.toSun) > sunCosine ? sun * 20.0 : vec3(0.0));
+	Surface on = GetSurface(hit, view.place, direction, hit.distance * spread);
+	vec3 light = vec3(0.0), part = vec3(1.0);
+	for (int i = 0; ; i++)
 	{
-		Picture picture = values.world.pictures.p[hit.number];
-		return ReadPicture(picture, hit.at, hit.distance * spread, values.world.materials.m[picture.material].slot + 1u).rgb;
+		part *= on.color;
+		// Leaves lie in all directions and let light through, half of it is the mean
+		vec3 toSun = GetInCone(values.sky.toSun, sunCosine);
+		float facing = on.isLeaves ? 0.5 : dot(on.normal, toSun);
+		if (facing > 0.0 && !Follow(on.place, toSun, 0.0, 0.001, OTHERS, gl_RayFlagsTerminateOnFirstHitEXT, on.picture, hit))
+			light += part * sun * facing;
+		if (i == BOUNCES)
+			return light;
+		if (on.isLeaves)
+			direction = GetInCone(on.normal, -1.0);
+		else
+		{
+			float square = GetRandom(), angle = GetRandom() * 2.0 * PI;
+			direction = Turn(on.normal, vec3(vec2(cos(angle), sin(angle)) * sqrt(square), sqrt(1.0 - square)));
+		}
+		const float WIDE = 0.1;		// the light of many directions comes together, so nothing fine is seen in it
+		if (!Follow(on.place, direction, 0.0, WIDE, OTHERS, gl_RayFlagsNoneEXT, on.picture, hit))
+			return light + part * GetSky(view.place, direction, WIDE) * SKY_LIGHT;
+		on = GetSurface(hit, on.place, direction, hit.distance * WIDE);
 	}
-	Triangle on = GetTriangle(hit.thing, hit.number);
-	vec3 color = ReadTexture(on, hit.at, direction, hit.distance * spread, on.material.slot + 1u).rgb;
-	if (on.material.damagedSlot != 0u)
-	{
-		float damage = GetCornerColor(hit).a;
-		if (damage > 0.0)
-			color = mix(color, ReadTexture(on, hit.at, direction, hit.distance * spread, on.material.damagedSlot + 1u).rgb, damage);
-	}
-	return color;
 }
 
 void main()
@@ -244,5 +372,5 @@ void main()
 			light += GetLight(i, view, (vec2(pixel - view.area.xy) - 0.5 + vec2(GetRandom(), GetRandom())) / vec2(view.area.zw)) / float(SAMPLES);
 		break;
 	}
-	imageStore(picture, ivec2(pixel), vec4(ToNumbers(light), 1.0));
+	imageStore(picture, ivec2(pixel), vec4(ToNumbers(ToFilm(light)), 1.0));
 }
