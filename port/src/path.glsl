@@ -8,6 +8,7 @@ layout(local_size_x = 8, local_size_y = 8) in;
 layout(set = 0, binding = 0) uniform sampler samplers[8];
 layout(set = 0, binding = 1) uniform texture2D textures[];
 layout(set = 1, binding = 0, rgba8) uniform writeonly image2D picture;
+layout(set = 1, binding = 1, rgba32f) uniform image2D collected;		// light and the number of rays, as long as nothing moves
 
 struct Vertex { vec3 place; vec2 uv; uint normal, color; };
 struct Material { uint slot, damagedSlot, flags; float cut; };		// MaterialValues in PathWorld.cpp
@@ -51,7 +52,7 @@ layout(buffer_reference, scalar) readonly buffer Values		// PathValues in PathRe
 	uint numViews;
 	View views[4];
 };
-layout(push_constant) uniform Constants { Values values; };
+layout(push_constant) uniform Constants { Values values; uint pass, isClean; };		// pass: how many went into collected already
 
 const int SAMPLES = 4;
 const int BOUNCES = 2;
@@ -65,6 +66,17 @@ float ToPart(uint state)
 {
 	uint word = ((state >> ((state >> 28) + 4u)) ^ state) * 277803737u;
 	return float((word >> 22) ^ word) / 4294967296.0;
+}
+// So that pixels beside each other and passes after each other have nothing in common
+void StartRandom(uvec2 pixel)
+{
+	random = 0u;
+	uint numbers[3] = uint[3](pixel.x, pixel.y, pass);
+	for (int i = 0; i < 3; i++)
+	{
+		uint state = (random + numbers[i]) * 747796405u + 2891336453u, word = ((state >> ((state >> 28) + 4u)) ^ state) * 277803737u;
+		random = (word >> 22) ^ word;
+	}
 }
 float GetRandom()
 {
@@ -389,17 +401,21 @@ void main()
 	if (any(greaterThanEqual(pixel, values.size)))
 		return;
 	vec3 light = vec3(0.0);
-	for (uint i = 0u; i < values.numViews; i++)
+	for (uint i = 0u; i < values.numViews && isClean == 0u; i++)
 	{
 		View view = values.views[i];
 		if (any(lessThan(pixel, view.area.xy)) || any(greaterThanEqual(pixel, view.area.xy + view.area.zw)))
 			continue;
-		random = pixel.x * 1973u + pixel.y * 9277u + 1u;
-		GetRandom();
+		StartRandom(pixel);
 		// As in Direct3D 9, the middle of a pixel is where its number is, not half a pixel further
 		for (int j = 0; j < SAMPLES; j++)
-			light += GetLight(i, view, (vec2(pixel - view.area.xy) - 0.5 + vec2(GetRandom(), GetRandom())) / vec2(view.area.zw)) / float(SAMPLES);
+			light += GetLight(i, view, (vec2(pixel - view.area.xy) - 0.5 + vec2(GetRandom(), GetRandom())) / vec2(view.area.zw));
 		break;
 	}
-	imageStore(picture, ivec2(pixel), vec4(ToNumbers(ToFilm(light)), 1.0));
+	vec4 all = isClean == 0u ? vec4(light, SAMPLES) : vec4(0.0);
+	if (pass > 0u)
+		all += imageLoad(collected, ivec2(pixel));
+	if (isClean == 0u)
+		imageStore(collected, ivec2(pixel), all);
+	imageStore(picture, ivec2(pixel), vec4(ToNumbers(ToFilm(all.rgb / all.a)), 1.0));
 }

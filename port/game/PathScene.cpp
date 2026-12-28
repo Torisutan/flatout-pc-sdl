@@ -336,7 +336,7 @@ int GetBentModelNumber(const Model *model, const BoneMatrices &bones)
 	}
 	const size_t numFloats = bones.m_count * 16;
 	const float *floats = &bones.m_matrices[0].m[0][0];
-	if (known.m_number && known.m_bones.size() == numFloats && !memcmp(&known.m_bones[0], floats, numFloats * sizeof(float)))
+	if (known.m_number && known.m_bones.size() == numFloats && IsStill(floats, &known.m_bones[0], numFloats))
 		return known.m_number;
 	known.m_bones.assign(floats, floats + numFloats);
 	PathMesh mesh = known.m_shape;

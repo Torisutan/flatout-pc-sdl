@@ -17,6 +17,12 @@ struct RayTree
 	Buffer m_buffer;
 };
 
+// In path.glsl it is Material
+struct MaterialValues
+{
+	uint32_t m_slot, m_damagedSlot, m_flags;		// the second one is 0 when nothing can happen to it
+	float m_cut;
+};
 // In path.glsl it is World
 struct WorldValues
 {
@@ -56,8 +62,8 @@ struct PathWorld
 	void RemoveModel(int number);
 	void AddThing(const PathThing &thing);
 	void ClearThings();
-	// Between pictures. Copies and builds what is new
-	WorldValues Update(VkCommandBuffer commands);
+	// Between pictures. Copies and builds what is new. hasChanged: it is not the same world as the last time
+	WorldValues Update(VkCommandBuffer commands, bool &hasChanged);
 	void Close();
 
 private:
@@ -86,7 +92,8 @@ private:
 	RayTree m_leaves, m_scene;
 	std::map<int, Model> m_models;
 	int m_lastModel = 0;
-	std::vector<Thing> m_things;
+	std::vector<Thing> m_things, m_lastThings;
+	std::vector<MaterialValues> m_materials, m_lastMaterials;
 	std::vector<PathMaterial> m_thingMaterials;		// of all things, one after the other
 	std::vector<IDirect3DBaseTexture9 *> m_thingTextures;		// two for each, the second one is that of damaged paint
 };

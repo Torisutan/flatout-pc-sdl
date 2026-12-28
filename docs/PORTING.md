@@ -227,7 +227,7 @@ simulation depend on what they see. What is visible at all also comes from a lis
 `port/src/Pace.cpp`. After a picture was shown, the race waits as long as the work of the last pictures allows, and reads the input only then. For this the card finishes each picture before
 the window is touched. When the work does not fit into the time of a picture, it goes on at once as before and tries again after 120 pictures, and later each time. The driver may keep one picture at most.
 
-`FLATOUT_STATS=1` writes a line for each second of a race: pictures, work, time waited, and how old the moment on the screen is. Another line for every 100 pictures says what they consisted of. `FLATOUT_LATE=0` turns the late reading off.
+`FLATOUT_STATS=1` writes a line for each second of a race: pictures, work, time waited, and how old the moment on the screen is. Another line for every 100 pictures says what they consisted of. `FLATOUT_LATE=0` turns the late reading off. With the path tracer `FLATOUT_STILL=64` puts the rays of 64 passes into each picture of a test (`GetFrontBufferData`), so it has little noise; in a pause it does that by itself.
 A third line has the time of the graphics card in milliseconds, the middle one of 100 pictures. OpenGL says it for each part: shadow maps, depth, darker corners, maps such as the reflections, the scene, glow, the instruments
 after it, and showing the picture. SDL has no clock of the card for Vulkan, so there it is only known for the whole picture and only in a replay. `tools/trace/looks.py` prints these lines for races on all kinds of track.
 To measure without a window: `gamescope --backend headless -W 1920 -H 1080 -r 60 -- flatout-sdl ...` with `FO_KEYS` and `FO_DRIVE` (`port/game/Replay.cpp`).

@@ -68,6 +68,18 @@ struct PathSky
 	IDirect3DBaseTexture9 *m_textures[3];		// of the layers and of the horizon
 };
 
+// Things that stand still tremble by a hundredth of a millimeter, as the simulation goes on. Nobody sees half of one
+inline bool IsStill(const float *now, const float *before, size_t count)
+{
+	for (size_t i = 0; i < count; i++)
+	{
+		const float moved = now[i] - before[i];
+		if (!(moved < 0.0005f && moved > -0.0005f))
+			return false;
+	}
+	return true;
+}
+
 class ActiveNodes;
 class Car;
 class CameraView;

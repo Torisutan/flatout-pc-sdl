@@ -2,7 +2,9 @@
 // those for menus and gauges are drawn (PathPanels.cpp). So far there is no light but that of the sun and the sky. FLATOUT_RENDERER=2 starts it, the settings do not offer it yet.
 #include "Vulkan.h"
 #include <algorithm>
+#include <cstddef>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <vector>
 #include <SDL3/SDL.h>
@@ -24,8 +26,10 @@ const VkImageSubresourceRange WHOLE = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
 const VkImageSubresourceLayers FIRST_LEVEL = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
 
 const Use NOTHING = { VK_IMAGE_LAYOUT_UNDEFINED, VK_PIPELINE_STAGE_2_NONE, 0 };		// what was in it is lost
+const Use LOST = { VK_IMAGE_LAYOUT_UNDEFINED, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, 0 };
 const Use AFTER_PICTURE = { VK_IMAGE_LAYOUT_UNDEFINED, VK_PIPELINE_STAGE_2_BLIT_BIT, 0 };		// the last picture may still be read
 const Use WRITTEN = { VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT };
+const Use KEPT = { VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT };
 const Use DRAWN = { VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT };
 const Use READ = { VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_READ_BIT };
 const Use ACQUIRED = { VK_IMAGE_LAYOUT_UNDEFINED, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, 0 };	// the stage that waits for the window
@@ -230,6 +234,7 @@ struct ViewValues
 	uint32_t m_area[4];			// left, top, width and height in the picture
 };
 const uint32_t MAX_VIEWS = 4;
+const uint32_t MAX_PASSES = 1024;		// then a picture in which nothing moves is clean
 // What the passes get. In path.glsl it is Values
 struct PathValues
 {
@@ -239,6 +244,13 @@ struct PathValues
 	float m_time;
 	uint32_t m_numViews;
 	ViewValues m_views[MAX_VIEWS];
+};
+
+// In path.glsl it is Constants
+struct PassConstants
+{
+	VkDeviceAddress m_values;
+	uint32_t m_pass, m_isClean;
 };
 
 struct PathDevice : NullDevice
@@ -283,6 +295,7 @@ struct PathDevice : NullDevice
 		vk.DestroyDescriptorSetLayout(g_card.m_device, m_setLayout, NULL);
 		m_world.Close();
 		m_picture.Destroy();
+		m_collected.Destroy();
 		m_timer.Close();
 		ClosePathMemory();
 		for (Frame &frame : m_frames)
@@ -305,6 +318,7 @@ struct PathDevice : NullDevice
 		m_screen = m_target = new MemorySurface(parameters->BackBufferWidth, parameters->BackBufferHeight, parameters->BackBufferFormat, D3DUSAGE_RENDERTARGET);
 		m_depth = new MemorySurface(parameters->BackBufferWidth, parameters->BackBufferHeight, parameters->AutoDepthStencilFormat, D3DUSAGE_DEPTHSTENCIL);
 		m_picture.Destroy();
+		m_collected.Destroy();
 		MakePicture();
 		return D3D_OK;
 	}
@@ -351,6 +365,16 @@ struct PathDevice : NullDevice
 			return D3DERR_INVALIDCALL;
 		}
 
+		// For pictures without noise: how many passes go into one
+		const char *still = getenv("FLATOUT_STILL");
+		for (int i = still ? min(atoi(still), (int)MAX_PASSES) : 0; i > 1; i--)
+		{
+			Frame &before = BeginFrame();
+			DrawPicture(before.m_commands[Frame::PICTURE]);
+			Submit(before.m_commands[Frame::COPIES], VK_NULL_HANDLE, VK_NULL_HANDLE, VK_NULL_HANDLE);
+			Submit(before.m_commands[Frame::PICTURE], VK_NULL_HANDLE, VK_NULL_HANDLE, VK_NULL_HANDLE);
+			vk.QueueWaitIdle(g_card.m_queue);
+		}
 		Frame &frame = BeginFrame();
 		VkCommandBuffer commands = frame.m_commands[Frame::PICTURE];
 		DrawPicture(commands);
@@ -522,14 +546,32 @@ struct PathDevice : NullDevice
 		if (!room.m_data)
 			return;
 		m_timer.Begin("trees");
-		PathValues values = { m_world.Update(commands), m_world.GetSky(), { m_picture.m_width, m_picture.m_height }, (GetClock() % 1000000) * 0.001f, (uint32_t)m_views.size(), {} };
+		bool hasChanged;
+		PathValues values = { m_world.Update(commands, hasChanged), m_world.GetSky(), { m_picture.m_width, m_picture.m_height }, (GetClock() % 1000000) * 0.001f, (uint32_t)m_views.size(), {} };
 		std::copy(m_views.begin(), m_views.end(), values.m_views);
 		memcpy(room.m_data, &values, sizeof(values));
+		// As long as nothing moves, as in a pause, the rays of all pictures are put together. Only the clock goes on
+		values.m_time = m_last.m_time;
+		values.m_world = m_last.m_world;
+		hasChanged = hasChanged || memcmp(&values, &m_last, offsetof(PathValues, m_views));
+		for (uint32_t i = 0; i < values.m_numViews && !hasChanged; i++)
+		{
+			const ViewValues &now = values.m_views[i], &before = m_last.m_views[i];
+			hasChanged = memcmp(now.m_area, before.m_area, sizeof(now.m_area)) || !IsStill(now.m_view.m_place, before.m_view.m_place, sizeof(PathView) / sizeof(float));
+		}
+		if (hasChanged)
+		{
+			m_numPasses = 0;
+			m_last = values;
+		}
+		ChangeUse(commands, m_collected.m_image, m_numPasses ? KEPT : LOST, KEPT);
+		const PassConstants constants = { room.m_address, m_numPasses, m_numPasses >= MAX_PASSES };
+		m_numPasses += !constants.m_isClean;
 		const VkDescriptorSet sets[] = { GetTextureSet(), m_set };
 		m_timer.Begin("world");
 		vk.CmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, m_pass);
 		vk.CmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_COMPUTE, m_layout, 0, 2, sets, 0, NULL);
-		vk.CmdPushConstants(commands, m_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(room.m_address), &room.m_address);
+		vk.CmdPushConstants(commands, m_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(constants), &constants);
 		vk.CmdDispatch(commands, (m_picture.m_width + 7) / 8, (m_picture.m_height + 7) / 8, 1);
 		ChangeUse(commands, m_picture.m_image, WRITTEN, DRAWN);
 		m_timer.Begin("panels");
@@ -555,26 +597,32 @@ struct PathDevice : NullDevice
 	void MakePicture()
 	{
 		m_picture.Create(m_parameters.BackBufferWidth, m_parameters.BackBufferHeight, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
-		const VkDescriptorImageInfo picture = { VK_NULL_HANDLE, m_picture.m_view, VK_IMAGE_LAYOUT_GENERAL };
+		m_collected.Create(m_parameters.BackBufferWidth, m_parameters.BackBufferHeight, VK_FORMAT_R32G32B32A32_SFLOAT, VK_IMAGE_USAGE_STORAGE_BIT);
+		m_numPasses = 0;
+		const VkDescriptorImageInfo pictures[] = { { VK_NULL_HANDLE, m_picture.m_view, VK_IMAGE_LAYOUT_GENERAL }, { VK_NULL_HANDLE, m_collected.m_view, VK_IMAGE_LAYOUT_GENERAL } };
 		VkWriteDescriptorSet write = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET };
 		write.dstSet = m_set;
-		write.descriptorCount = 1;
+		write.descriptorCount = 2;		// one binding after the other
 		write.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-		write.pImageInfo = &picture;
+		write.pImageInfo = pictures;
 		vk.UpdateDescriptorSets(g_card.m_device, 1, &write, 0, NULL);
 	}
 
 	void MakePass()
 	{
-		VkDescriptorSetLayoutBinding binding = {};
-		binding.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-		binding.descriptorCount = 1;
-		binding.stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
+		VkDescriptorSetLayoutBinding bindings[2] = {};		// the picture and what was collected
+		for (uint32_t i = 0; i < 2; i++)
+		{
+			bindings[i].binding = i;
+			bindings[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+			bindings[i].descriptorCount = 1;
+			bindings[i].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
+		}
 		VkDescriptorSetLayoutCreateInfo setLayout = { VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO };
-		setLayout.bindingCount = 1;
-		setLayout.pBindings = &binding;
+		setLayout.bindingCount = 2;
+		setLayout.pBindings = bindings;
 		CheckVulkan(vk.CreateDescriptorSetLayout(g_card.m_device, &setLayout, NULL, &m_setLayout), "vkCreateDescriptorSetLayout");
-		const VkDescriptorPoolSize size = { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1 };
+		const VkDescriptorPoolSize size = { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 2 };
 		VkDescriptorPoolCreateInfo pool = { VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO };
 		pool.maxSets = 1;
 		pool.poolSizeCount = 1;
@@ -586,7 +634,7 @@ struct PathDevice : NullDevice
 		set.pSetLayouts = &m_setLayout;
 		CheckVulkan(vk.AllocateDescriptorSets(g_card.m_device, &set, &m_set), "vkAllocateDescriptorSets");
 
-		const VkPushConstantRange values = { VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(VkDeviceAddress) };
+		const VkPushConstantRange values = { VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(PassConstants) };
 		VkPipelineLayoutCreateInfo layout = { VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO };
 		const VkDescriptorSetLayout layouts[] = { GetTextureLayout(), m_setLayout };
 		layout.setLayoutCount = 2;
@@ -612,7 +660,9 @@ struct PathDevice : NullDevice
 	Frame m_frames[NUM_FRAMES] = {};
 	int m_frame = 0;
 	Swapchain m_swapchain;
-	Image m_picture;
+	Image m_picture, m_collected;
+	uint32_t m_numPasses = 0;
+	PathValues m_last = {};			// of the last picture
 	PassTimer m_timer;
 	PanelStates m_states;
 	Panels m_panels;

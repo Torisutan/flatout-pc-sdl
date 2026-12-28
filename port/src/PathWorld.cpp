@@ -9,12 +9,6 @@ namespace
 {
 const VkDeviceSize WORK_ALIGNMENT = 256;		// no card may ask for more
 
-// In path.glsl it is Material
-struct MaterialValues
-{
-	uint32_t m_slot, m_damagedSlot, m_flags;		// the second one is 0 when nothing can happen to it
-	float m_cut;
-};
 // In path.glsl it is Thing
 struct ThingValues
 {
@@ -92,6 +86,8 @@ bool BuildTree(VkCommandBuffer commands, VkAccelerationStructureBuildGeometryInf
 	vk.CmdBuildAccelerationStructuresKHR(commands, 1, &build, &ranges);
 	return true;
 }
+
+template <typename T> bool IsSame(const std::vector<T> &one, const std::vector<T> &other) { return one.size() == other.size() && (one.empty() || !memcmp(one.data(), other.data(), one.size() * sizeof(T))); }
 
 void ForgetTriangles(PathMesh &mesh)
 {
@@ -458,9 +454,11 @@ VkDeviceAddress PathWorld::BuildScene(VkCommandBuffer commands)
 	return values.m_address;
 }
 
-WorldValues PathWorld::Update(VkCommandBuffer commands)
+WorldValues PathWorld::Update(VkCommandBuffer commands, bool &hasChanged)
 {
 	WorldValues values = {};
+	hasChanged = true;
+	const bool isNew = m_isNew;
 	if (m_isNew)
 	{
 		m_isNew = false;
@@ -507,18 +505,28 @@ WorldValues PathWorld::Update(VkCommandBuffer commands)
 		fprintf(stderr, "things: %u new or changed models with %u triangles, %u things\n", numNew, (unsigned)numTriangles, (unsigned)m_things.size());
 	const VkDeviceAddress things = BuildScene(commands);
 	// Each time, as a texture may get its slot later
-	const Room room = TakeRoom((m_mesh.m_materials.size() + m_thingMaterials.size()) * sizeof(MaterialValues));
-	if (!things || !room.m_data || !m_scene.m_tree)
-		return values;
-	MaterialValues *to = (MaterialValues *)room.m_data;
+	m_materials.clear();
 	const auto add = [&](const PathMaterial &material, IDirect3DBaseTexture9 *texture, IDirect3DBaseTexture9 *damagedTexture)
 	{
-		*to++ = { GetSlot(texture), GetSlot(damagedTexture), material.m_flags, material.m_cut };
+		m_materials.push_back({ GetSlot(texture), GetSlot(damagedTexture), material.m_flags, material.m_cut });
 	};
 	for (size_t i = 0; i < m_mesh.m_materials.size(); i++)
 		add(m_mesh.m_materials[i], i < m_textures.size() ? m_textures[i] : NULL, NULL);
 	for (size_t i = 0; i < m_thingMaterials.size(); i++)
 		add(m_thingMaterials[i], m_thingTextures[i * 2], m_thingTextures[i * 2 + 1]);
+	const Room room = TakeRoom(m_materials.size() * sizeof(MaterialValues));
+	if (!things || !room.m_data || !m_scene.m_tree)
+		return values;
+	memcpy(room.m_data, m_materials.data(), m_materials.size() * sizeof(MaterialValues));
+	hasChanged = isNew || numNew || m_things.size() != m_lastThings.size() || !IsSame(m_materials, m_lastMaterials);
+	for (size_t i = 0; i < m_things.size() && !hasChanged; i++)
+	{
+		const Thing &now = m_things[i], &before = m_lastThings[i];
+		hasChanged = now.m_model != before.m_model || now.m_hiddenFrom != before.m_hiddenFrom || !IsStill(now.m_place[0], before.m_place[0], 12);
+	}
+	if (hasChanged)		// else the first one stays, so that nothing creeps away
+		m_lastThings = m_things;
+	std::swap(m_lastMaterials, m_materials);
 	values = { m_scene.m_address, things, room.m_address, m_pictures.m_address };
 	return values;
 }
