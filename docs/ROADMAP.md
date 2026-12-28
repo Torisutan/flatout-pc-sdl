@@ -304,7 +304,9 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
   - [x] The lamps themselves: brake lights and the lamps of the stadiums and streets glow, also in windows that mirror them. 0.1 to 0.2 ms
   - [x] Flames, glowing splinters and sparks are seen too: flames turn to whoever looks, sparks are streaks along their way as the camera saw it. No engine burned in the recorded derbies, so the flames were
     looked at in a test build that lights every engine
-  - [ ] Without grain and with 60 pictures a second. Now 30 to 50 ms of the card at 1280x720 on an RX 9060 XT, and 4 paths a pixel leave a grainy picture
+  - [x] 60 pictures a second in whole races on an RX 9060 XT at 1920x1080 drawn at 2/3, with all effects: behind a computer opponent 99 of 100 pictures take at most 16 ms of the card in the forest, 10 on the race track and in winter,
+    and 15 in the gravel pit and the derby (these two before the last improvement). Where only little light comes back, few paths ask for the sun and count for the others
+  - [ ] 60 pictures a second in the forest in the rain: the middle is 15.6 ms, 99 of 100 take at most 19.3
   - [x] Lakes and puddles: waves, the sun and the shore in them, and the ground shows through where they are not deep. At most 0.2 ms at 1920x1080 drawn at 2/3. Some grain in the waves while driving
   - [x] Frozen lakes, which is nearly all ice of the game: one sees into it, with cracks and clouds of bubbles at several depths, frost where its texture is bright, and it mirrors what is around where it is clear
     (`AddIce` in `port/src/path.glsl`). There is nothing under the ice in the tracks, so the depth is made up. With the snow 0.2 to 0.3 ms at 1920x1080 drawn at 2/3
@@ -312,7 +314,7 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
   - [x] Smoke, dust, splashes, dirt and splinters: they hide what is behind them, and each one gets its own light from the sun, the sky and the lamps. Nothing without them, 0.2 to 0.9 ms in thick dust at 1920x1080 drawn at 2/3. They throw no shadows yet
   - [x] The loose pieces of the port and broken glass throw shadows and shine, and tyres leave marks on the ground. Less than 0.1 ms
   - [x] Rain ("Weather: Snow and rain"): one grey ceiling of clouds, a weak sun with wide soft edges of the shadows, drops with their own light, a film of water on what lies flat, and puddles with rings that mirror what is around
-    (`AddRain` in `port/src/path.glsl`). 1.5 to 3 ms at 1920x1080 drawn at 2/3, about 1 ms of it for the wet ground and 0.4 for the drops. In the forest that is 18 ms, too much for 60 pictures a second. Nothing without rain
+    (`AddRain` in `port/src/path.glsl`). 1.5 to 3 ms at 1920x1080 drawn at 2/3, about 1 ms of it for the wet ground and 0.4 for the drops. Nothing without rain
   - [x] Mud and snow ("Dirty cars") and drops in the rain on the cars, as in the other renderers, also on the windows (`AddCar` in `port/src/path.glsl`). No cost that could be measured. Not in what is mirrored
   - [x] Sunbeams ("Air") between trees and houses: one ray to the sun from the air in front of every fourth pixel, and the mean of 16 (`AIR` in `port/src/path.glsl`). 0.2 to 0.4 ms at 1920x1080 drawn at 2/3. In the rain what is far away
     fades into grey

@@ -1033,7 +1033,14 @@ void Collect(Surface on, vec3 camera, vec3 direction, float spread, out vec3 mat
 			facing *= 0.8 + 1.1 * behind;
 			color = mix(color, color * color / max(max(max(color.r, color.g), color.b), 0.001), 0.7 * behind);
 		}
-		if (facing > 0.0 && Follow(on.place, toSun, 0.0, 0.001, OTHERS, i == 0 ? gl_RayFlagsNoneEXT : gl_RayFlagsTerminateOnFirstHitEXT, on.picture, hit))		// the nearest one makes the sharpest edge
+		// Where only little light comes back a few paths ask for the sun, and count for the others. Measured in the forest: each one asking cost 1.8 of 16.6 ms
+		if (i > 0 && !shines && facing > 0.0)
+		{
+			float asks = clamp(dot(part * color, BRIGHT) * facing * dot(sun, BRIGHT) * values.sky.exposure * 2.0, 0.1, 1.0);
+			facing = GetRandom() < asks ? facing / asks : 0.0;
+		}
+		// At first the nearest one, which makes the sharpest edge. In the rain all are soft
+		if (facing > 0.0 && Follow(on.place, toSun, 0.0, 0.001, OTHERS, i == 0 && values.sky.rain == 0.0 ? gl_RayFlagsNoneEXT : gl_RayFlagsTerminateOnFirstHitEXT, on.picture, hit))
 		{
 			if (i == 0)
 				shadow = max(hit.distance, 0.001);
@@ -1099,7 +1106,7 @@ void Collect(Surface on, vec3 camera, vec3 direction, float spread, out vec3 mat
 		{
 			// Something dark gives little back: most paths from there end, and the others count for them. Measured: a third less time, and no more noise that can be seen
 			vec3 back = i > 0 ? part : color;		// at first the colour is not in the part yet
-			float brightest = max(max(back.r, back.g), back.b), worth = i > 0 ? clamp(brightest * 0.6, isInWater ? 0.6 : 0.05, 1.0) : clamp(brightest * 4.0, 0.3, 1.0);
+			float brightest = max(max(back.r, back.g), back.b), worth = i > 0 ? clamp(brightest * 0.45, isInWater ? 0.6 : 0.05, 1.0) : clamp(brightest * 3.0, 0.2, 1.0);
 			if (GetRandom() >= worth)
 				return;
 			part /= worth;
@@ -1477,7 +1484,6 @@ void main()
 // Whether the sun gets to the air in front of every second pixel of every second row, only with haze. In LIVE this costs 1 ms even without it
 void main()
 {
-	uvec2 cell = gl_GlobalInvocationID.xy & 3u;
 	ivec2 pixel = ivec2(gl_GlobalInvocationID.xy) * 2;
 	uint viewNumber = FindView(uvec2(pixel));
 	if (values.world.tree == 0ul || viewNumber == values.numViews)
@@ -1485,8 +1491,9 @@ void main()
 	View view = values.views[viewNumber];
 	float size, spread;
 	vec3 direction = GetRay(view, (vec2(uvec2(pixel) - view.AREA.xy) + values.jitter) / vec2(view.AREA.zw), size, spread);
-	// Each of 4x4 of them asks at another place of its way, and FILTER takes their mean
-	float order = fract((float((((cell.x ^ cell.y) * 4u + cell.y) * 7u) & 15u) + 0.5) / 16.0 + float(chance & 1023u) * 0.61803399);
+	// Neighbours ask at places of their way that lie well apart, in each picture at others, and FILTER takes their mean (interleaved gradient noise, Jimenez, "Next Generation Post Processing in Call of Duty"). In a fixed grid one saw its blocks
+	vec2 cell = vec2(gl_GlobalInvocationID.xy) + 5.588238 * float(chance & 63u);
+	float order = fract(52.9829189 * fract(dot(cell, vec2(0.06711056, 0.00583715))));
 	imageStore(seenColor, pixel, vec4(imageLoad(seenColor, pixel).rgb, GetSunInAir(view.place, direction, imageLoad(seenFar, pixel).r, order)));
 }
 #elif defined(FILTER)
@@ -1658,10 +1665,12 @@ void main()
 			if (values.sky.haze > 0.0)
 			{
 				float here = far > 0.0 ? min(far, AIR_REACH) : AIR_REACH, sum = 0.0;
-				for (int i = 0; i < 16; i++)
+				for (int i = 0; i < 36; i++)
 				{
-					ivec2 other = clamp((pixel - 3 + (pixel & 1)) / 2 * 2 + ivec2(i & 3, i >> 2) * 2, ivec2(view.AREA.xy), ivec2(view.AREA.xy + view.AREA.zw) - 1) / 2 * 2;		// those of AIR
+					ivec2 step = ivec2(i % 6, i / 6), start = pixel / 2 * 2 - 4, other = clamp(start + step * 2, ivec2(view.AREA.xy), ivec2(view.AREA.xy + view.AREA.zw) - 1) / 2 * 2;		// those of AIR
 					float there = imageLoad(seenFar, other).r, weight = max(1.0 - abs((there > 0.0 ? min(there, AIR_REACH) : AIR_REACH) - here) / here * 5.0, 0.0) + 0.001;
+					vec2 near = max(1.0 - abs(vec2(start + step * 2 - pixel)) / 6.0, vec2(0.0));
+					weight *= near.x * near.y;
 					inAir += imageLoad(seenColor, other).a * weight;
 					sum += weight;
 				}
