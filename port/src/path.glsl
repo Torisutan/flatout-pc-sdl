@@ -9,8 +9,8 @@ layout(set = 0, binding = 0) uniform sampler samplers[8];
 layout(set = 0, binding = 1) uniform texture2D textures[];
 layout(set = 1, binding = 0, rgba8) uniform writeonly image2D picture;
 
-struct Vertex { vec3 place; vec2 uv; };
-struct Material { uint slot; uint flags; float cut; };		// MaterialValues in PathWorld.cpp
+struct Vertex { vec3 place; vec2 uv; uint color; };
+struct Material { uint slot, damagedSlot, flags; float cut; };		// MaterialValues in PathWorld.cpp
 const uint TWO_SIDES = 1u, MIXED = 2u;						// PathMaterial in pathscene.h, then 4 and 8 for clamped u and v
 layout(buffer_reference, scalar) readonly buffer Vertices { Vertex v[]; };
 layout(buffer_reference, scalar) readonly buffer Numbers { uint n[]; };
@@ -174,6 +174,17 @@ bool Follow(vec3 from, vec3 direction, float nearest, float spread, uint seenBy,
 	return true;
 }
 
+// Painted at the corners, mixed between them. Red, green, blue
+vec4 GetCornerColor(Hit hit)
+{
+	Thing thing = values.world.things.t[hit.thing];
+	vec3 parts = vec3(1.0 - hit.at.x - hit.at.y, hit.at);
+	vec4 color = vec4(0.0);
+	for (uint i = 0u; i < 3u; i++)
+		color += unpackUnorm4x8(thing.vertices.v[thing.indices.n[hit.number * 3u + i]].color).bgra * parts[i];
+	return color;
+}
+
 // spread: how much wider the ray gets with each meter. seenBy: the bit of a view for its camera, what has one side is not there from behind then
 bool Trace(vec3 from, vec3 direction, float nearest, float spread, uint seenBy, out Hit hit)
 {
@@ -205,7 +216,14 @@ vec3 GetLight(uint viewNumber, View view, vec2 at)
 		return ReadPicture(picture, hit.at, hit.distance * spread, values.world.materials.m[picture.material].slot + 1u).rgb;
 	}
 	Triangle on = GetTriangle(hit.thing, hit.number);
-	return ReadTexture(on, hit.at, direction, hit.distance * spread, on.material.slot + 1u).rgb;
+	vec3 color = ReadTexture(on, hit.at, direction, hit.distance * spread, on.material.slot + 1u).rgb;
+	if (on.material.damagedSlot != 0u)
+	{
+		float damage = GetCornerColor(hit).a;
+		if (damage > 0.0)
+			color = mix(color, ReadTexture(on, hit.at, direction, hit.distance * spread, on.material.damagedSlot + 1u).rgb, damage);
+	}
+	return color;
 }
 
 void main()

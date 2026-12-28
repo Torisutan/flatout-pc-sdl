@@ -9,6 +9,7 @@ struct PathVertex
 {
 	float m_place[3];
 	float m_uv[2];
+	unsigned int m_color;		// as in Direct3D. The alpha of a car says how much of its paint is damaged
 };
 struct PathMaterial
 {
@@ -40,6 +41,7 @@ struct PathThing
 	unsigned int m_hiddenFrom;			// a bit for each view, for a camera that sits in it
 	const PathMaterial *m_materials;	// as many as the model has. They may change at any time
 	IDirect3DBaseTexture9 *const *m_textures;
+	IDirect3DBaseTexture9 *const *m_damagedTextures;	// NULL for what has only one
 };
 // From where a viewport sees the world. A point of the picture is in the direction m_corner + m_right * x + m_down * y, both from 0 to 1
 struct PathView
@@ -53,6 +55,7 @@ class Car;
 class CameraView;
 class Model;
 class TrackObjects;
+struct DrawCall;
 struct ModelBuffer;
 struct PlantSettings;
 void PortTakeTrack(TrackObjects *objects, const ModelBuffer *buffers, int numBuffers);		// when all of it is loaded but the grass
@@ -60,6 +63,7 @@ void PortTakePlants(const PlantSettings &settings, int numPlants);		// always co
 void PortForgetTrack(const TrackObjects *objects);
 void PortTakeThings(const ActiveNodes *nodes, Car *const *insideCars, int numViews);		// once for each picture. insideCars: in which the camera of a view sits, or NULL
 void PortForgetModel(const Model *model);
+void PortChangeShape(const DrawCall *shape);		// a part of a model has got a dent, or is whole again
 void PortTakeView(const CameraView *view);		// after SetViewport, once for each picture
 
 #endif

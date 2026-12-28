@@ -26,7 +26,7 @@ struct WorldValues
 // The track, or the shape of a thing that moves
 struct RayModel
 {
-	// Copies the triangles and builds the tree
+	// Copies the triangles and builds the tree, also a second time
 	bool Build(VkCommandBuffer commands, const PathMesh &mesh);
 	void Destroy();
 
@@ -41,6 +41,7 @@ struct PathWorld
 	void Take(PathMesh *mesh);
 	void SetTextures(IDirect3DBaseTexture9 *const *textures, int count);
 	int AddModel(PathMesh *mesh);
+	void ChangeModel(int number, PathMesh *mesh);
 	void RemoveModel(int number);
 	void AddThing(const PathThing &thing);
 	void ClearThings();
@@ -75,7 +76,7 @@ private:
 	int m_lastModel = 0;
 	std::vector<Thing> m_things;
 	std::vector<PathMaterial> m_thingMaterials;		// of all things, one after the other
-	std::vector<IDirect3DBaseTexture9 *> m_thingTextures;
+	std::vector<IDirect3DBaseTexture9 *> m_thingTextures;		// two for each, the second one is that of damaged paint
 };
 
 #endif

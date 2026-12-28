@@ -3,6 +3,7 @@
 #include "File.h"
 #include "FloatToInt.h"
 #include "ObjectParts.h"
+#include "pathscene.h"	// port
 
 Array<Contact> g_contacts(64);
 
@@ -217,6 +218,7 @@ void ObjectPart::Reset()
 	m_damaged = 0;
 	PartPoint *point = m_points;
 	m_shape->m_unk8 |= 0x4000;
+	PortChangeShape(m_shape);	// port
 	PartVertex *vertex = (PartVertex *)m_shape->m_memory;
 	unsigned int stride = m_shape->m_vertexSize / sizeof(float);
 	if (m_shape->m_format & 0x40)
@@ -353,7 +355,10 @@ int ObjectPart::Damage(const Array<Contact> &contacts)
 		vertex = (PartVertex *)((float *)vertex + stride);
 	}
 	if (changed)
+	{	// port
 		m_shape->m_unk8 |= 0x4000;
+		PortChangeShape(m_shape);	// port
+	}	// port
 	if (allDamage > 8)
 		m_damaged = 1;
 	return changed;

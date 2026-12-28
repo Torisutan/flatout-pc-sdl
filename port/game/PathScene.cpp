@@ -1,6 +1,7 @@
 // The world for the path tracer, see pathscene.h
 #include "pathscene.h"
 #include <map>
+#include <set>
 #include <math.h>
 #include <string.h>
 #include "Camera.h"
@@ -25,7 +26,7 @@ namespace
 
 // Bits of Material::m_flags, see Shader::SetStates
 enum { MATERIAL_TWO_SIDES = 1, MATERIAL_CLAMPS = 0x3C, MATERIAL_ALPHA_TEST = 0x40 };
-enum { SHADER_WATER = 25 };
+enum { SHADER_CAR_PAINT = 5, SHADER_WATER = 25 };
 enum { NODE_OBJECT = 1, NODE_TRACK_MODEL = 6 };		// SceneNode::m_unk4
 
 // Of the track that the renderer has, one for each material
@@ -44,6 +45,13 @@ PathMaterial GetMaterial(const Material *material)
 	if (material->m_unk14 && material->m_unk8C != SHADER_WATER)		// what is under the water is not seen yet
 		made.m_flags |= PathMaterial::MIXED;
 	return made;
+}
+unsigned int GetColor(const char *vertex, DWORD format)
+{
+	unsigned int color = 0xFFFFFFFF;
+	if (format & D3DFVF_DIFFUSE)
+		memcpy(&color, vertex + 12 + (format & D3DFVF_NORMAL ? 12 : 0), sizeof(color));
+	return color;
 }
 int GetTexturePlace(DWORD format) { return 12 + (format & D3DFVF_NORMAL ? 12 : 0) + (format & D3DFVF_DIFFUSE ? 4 : 0) + (format & D3DFVF_SPECULAR ? 4 : 0); }
 
@@ -84,6 +92,7 @@ struct Collector : TrackVisitor
 				PathVertex vertex;
 				memcpy(vertex.m_place, vertices + indices[i] * size, sizeof(vertex.m_place));
 				memcpy(vertex.m_uv, vertices + indices[i] * size + textureAt, sizeof(vertex.m_uv));
+				vertex.m_color = GetColor(vertices + indices[i] * size, call.m_format);
 				m_mesh.m_vertices.push_back(vertex);
 				m_numbers[number] = (int)m_mesh.m_vertices.size();
 			}
@@ -140,7 +149,7 @@ struct Collector : TrackVisitor
 			{
 				const float side = j == 0 || j == 3 ? 1.0f : -1.0f;
 				const bool isTop = j > 1;
-				const PathVertex vertex = { { x + cosf(angle) * width * side, y + (isTop ? height : 0.0f), z + sinf(angle) * width * side }, { (column + (side > 0.0f ? 1 : 0)) * 0.25f, (kind + (isTop ? 0 : 1)) * 0.25f } };
+				const PathVertex vertex = { { x + cosf(angle) * width * side, y + (isTop ? height : 0.0f), z + sinf(angle) * width * side }, { (column + (side > 0.0f ? 1 : 0)) * 0.25f, (kind + (isTop ? 0 : 1)) * 0.25f }, plant.m_color };
 				m_mesh.m_vertices.push_back(vertex);
 			}
 			static const int corners[6] = { 0, 1, 2, 0, 2, 3 };
@@ -165,6 +174,9 @@ KnownModels &GetKnownModels()
 	return *models;
 }
 
+// Until the renderer gets them. Some may be gone by then, so they are only compared
+std::set<const DrawCall *> s_changedShapes;
+
 // The vertices of a part are either in a buffer, or in memory where the game changes them
 void AddPart(PathMesh &mesh, const DrawCall &call, int material)
 {
@@ -186,6 +198,7 @@ void AddPart(PathMesh &mesh, const DrawCall &call, int material)
 			memcpy(vertex.m_place, from + i * size, sizeof(vertex.m_place));
 			if (call.m_format & D3DFVF_TEXCOUNT_MASK)
 				memcpy(vertex.m_uv, from + i * size + textureAt, sizeof(vertex.m_uv));
+			vertex.m_color = GetColor(from + i * size, call.m_format);
 			mesh.m_vertices.push_back(vertex);
 		}
 		for (i = 0; i < call.m_numPrimitives; i++)
@@ -212,6 +225,17 @@ void AddPart(PathMesh &mesh, const DrawCall &call, int material)
 		call.m_indexBuffer->Unlock();
 }
 
+void MakeMesh(PathMesh &mesh, const Model *model)
+{
+	for (size_t i = 0; i < model->m_parts.GetCount(); i++)
+	{
+		const DrawCall *part = model->m_parts.m_begin[i];
+		AddPart(mesh, *part, (int)i);
+		mesh.m_materials.push_back(GetMaterial(part->m_material));
+		s_changedShapes.erase(part);
+	}
+}
+
 int GetModelNumber(const Model *model)
 {
 	const size_t numParts = model->m_parts.GetCount();
@@ -219,15 +243,22 @@ int GetModelNumber(const Model *model)
 	if (found != GetKnownModels().end())
 	{
 		if (found->second.m_numParts == numParts)
+		{
+			bool hasChanged = false;
+			for (size_t i = 0; i < numParts && !s_changedShapes.empty() && !hasChanged; i++)
+				hasChanged = s_changedShapes.count(model->m_parts.m_begin[i]) != 0;
+			if (hasChanged)
+			{
+				PathMesh changed;
+				MakeMesh(changed, model);
+				g_direct3DDevice->ChangeModel(found->second.m_number, &changed);
+			}
 			return found->second.m_number;
+		}
 		PortForgetModel(model);
 	}
 	PathMesh mesh;
-	for (size_t i = 0; i < numParts; i++)
-	{
-		AddPart(mesh, *model->m_parts.m_begin[i], (int)i);
-		mesh.m_materials.push_back(GetMaterial(model->m_parts.m_begin[i]->m_material));
-	}
+	MakeMesh(mesh, model);
 	const KnownModel added = { g_direct3DDevice->AddModel(&mesh), numParts };
 	GetKnownModels()[model] = added;
 	return added.m_number;
@@ -267,18 +298,21 @@ void TakeNode(const SceneNode *node, Car *const *insideCars, int numViews)
 		memcpy(thing.m_place[row], place->m[row], sizeof(thing.m_place[row]));
 	const size_t numParts = model->m_parts.GetCount();
 	static std::vector<PathMaterial> materials;
-	static std::vector<IDirect3DBaseTexture9 *> textures;
+	static std::vector<IDirect3DBaseTexture9 *> textures, damagedTextures;
 	materials.resize(numParts);
 	textures.resize(numParts);
+	damagedTextures.resize(numParts);
 	for (size_t j = 0; j < numParts; j++)
 	{
 		const Material *material = model->m_parts.m_begin[j]->m_material;
 		const Texture *texture = GetTexture(material);
 		materials[j] = GetMaterial(material);
 		textures[j] = texture ? ((const DeviceTexture *)texture)->m_texture : NULL;
+		damagedTextures[j] = material->m_unk8C == SHADER_CAR_PAINT && material->m_unk8 ? ((const DeviceTexture *)material->m_unk8)->m_texture : NULL;
 	}
 	thing.m_materials = &materials[0];
 	thing.m_textures = &textures[0];
+	thing.m_damagedTextures = &damagedTextures[0];
 	g_direct3DDevice->AddThing(thing);
 }
 
@@ -325,6 +359,11 @@ void PortForgetModel(const Model *model)
 	if (g_direct3DDevice)
 		g_direct3DDevice->RemoveModel(found->second.m_number);
 	GetKnownModels().erase(found);
+}
+void PortChangeShape(const DrawCall *shape)
+{
+	if (g_direct3DDevice && g_direct3DDevice->HasOwnWorld())
+		s_changedShapes.insert(shape);
 }
 void PortTakeThings(const ActiveNodes *nodes, Car *const *insideCars, int numViews)
 {

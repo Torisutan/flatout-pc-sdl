@@ -12,7 +12,7 @@ const VkDeviceSize WORK_ALIGNMENT = 256;		// no card may ask for more
 // In path.glsl it is Material
 struct MaterialValues
 {
-	uint32_t m_slot, m_flags;
+	uint32_t m_slot, m_damagedSlot, m_flags;		// the second one is 0 when nothing can happen to it
 	float m_cut;
 };
 // In path.glsl it is Thing
@@ -159,6 +159,14 @@ int PathWorld::AddModel(PathMesh *mesh)
 	std::swap(model.m_mesh, *mesh);
 	return m_lastModel;
 }
+void PathWorld::ChangeModel(int number, PathMesh *mesh)
+{
+	const auto found = m_models.find(number);
+	if (found == m_models.end())
+		return;
+	std::swap(found->second.m_mesh, *mesh);
+	found->second.m_isNew = true;
+}
 void PathWorld::RemoveModel(int number)
 {
 	const auto found = m_models.find(number);
@@ -179,8 +187,11 @@ void PathWorld::AddThing(const PathThing &thing)
 	m_thingMaterials.insert(m_thingMaterials.end(), thing.m_materials, thing.m_materials + count);
 	for (size_t i = 0; i < count; i++)
 	{
-		m_thingTextures.push_back(NULL);
-		SetReference(m_thingTextures.back(), thing.m_textures[i]);
+		for (IDirect3DBaseTexture9 *texture : { thing.m_textures[i], thing.m_damagedTextures[i] })
+		{
+			m_thingTextures.push_back(NULL);
+			SetReference(m_thingTextures.back(), texture);
+		}
 	}
 }
 void PathWorld::ClearThings()
@@ -223,6 +234,9 @@ bool RayModel::Build(VkCommandBuffer commands, const PathMesh &mesh)
 			materials[count++] = mesh.m_triangleMaterials[i];
 		}
 	}
+	if (m_tree.m_tree)		// the last picture may still use both
+		Wait(commands, VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_NONE,
+			VK_PIPELINE_STAGE_2_COPY_BIT | VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, VK_ACCESS_2_TRANSFER_WRITE_BIT | VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR);
 	CopyRoom(commands, room, size, m_triangles);
 	m_vertices = m_triangles.m_address;
 	m_indices = m_vertices + indicesAt;
@@ -388,21 +402,22 @@ WorldValues PathWorld::Update(VkCommandBuffer commands)
 		ForgetTriangles(model.m_mesh);
 	}
 	if (numNew && getenv("FLATOUT_STATS"))
-		fprintf(stderr, "things: %u new models with %u triangles, %u things\n", numNew, (unsigned)numTriangles, (unsigned)m_things.size());
+		fprintf(stderr, "things: %u new or changed models with %u triangles, %u things\n", numNew, (unsigned)numTriangles, (unsigned)m_things.size());
 	const VkDeviceAddress things = BuildScene(commands);
 	// Each time, as a texture may get its slot later
 	const Room room = TakeRoom((m_mesh.m_materials.size() + m_thingMaterials.size()) * sizeof(MaterialValues));
 	if (!things || !room.m_data || !m_scene.m_tree)
 		return values;
 	MaterialValues *to = (MaterialValues *)room.m_data;
-	const auto add = [&](const PathMaterial &material, IDirect3DBaseTexture9 *texture)
+	const auto getSlot = [](IDirect3DBaseTexture9 *texture) { return texture && texture->GetType() == D3DRTYPE_TEXTURE ? static_cast<PathTexture *>(texture)->m_slot : 0; };
+	const auto add = [&](const PathMaterial &material, IDirect3DBaseTexture9 *texture, IDirect3DBaseTexture9 *damagedTexture)
 	{
-		*to++ = { texture && texture->GetType() == D3DRTYPE_TEXTURE ? static_cast<PathTexture *>(texture)->m_slot : 0, material.m_flags, material.m_cut };
+		*to++ = { getSlot(texture), getSlot(damagedTexture), material.m_flags, material.m_cut };
 	};
 	for (size_t i = 0; i < m_mesh.m_materials.size(); i++)
-		add(m_mesh.m_materials[i], i < m_textures.size() ? m_textures[i] : NULL);
+		add(m_mesh.m_materials[i], i < m_textures.size() ? m_textures[i] : NULL, NULL);
 	for (size_t i = 0; i < m_thingMaterials.size(); i++)
-		add(m_thingMaterials[i], m_thingTextures[i]);
+		add(m_thingMaterials[i], m_thingTextures[i * 2], m_thingTextures[i * 2 + 1]);
 	values = { m_scene.m_address, things, room.m_address, m_pictures.m_address };
 	return values;
 }

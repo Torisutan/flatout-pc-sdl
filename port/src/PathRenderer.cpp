@@ -403,6 +403,7 @@ struct PathDevice : NullDevice
 	void SetTrack(PathMesh *mesh) { m_world.Take(mesh); }
 	void SetTrackTextures(IDirect3DBaseTexture9 *const *textures, int count) { m_world.SetTextures(textures, count); }
 	int AddModel(PathMesh *mesh) { return m_world.AddModel(mesh); }
+	void ChangeModel(int model, PathMesh *mesh) { m_world.ChangeModel(model, mesh); }
 	void RemoveModel(int model) { m_world.RemoveModel(model); }
 	void AddThing(const PathThing &thing) { m_world.AddThing(thing); }
 	void AddView(const PathView &view)
