@@ -255,7 +255,7 @@ struct PassConstants
 	VkDeviceAddress m_values, m_eyes;
 	uint32_t m_pass;
 	float m_share;
-	uint32_t m_show;
+	uint32_t m_show, m_chance;
 };
 
 // What one pass wrote, for the next one
@@ -391,8 +391,11 @@ struct PathDevice : NullDevice
 			return D3DERR_INVALIDCALL;
 		}
 
-		// For pictures without noise: how many passes go into one
+		// For pictures without noise: how many passes go into one, without the light of the pictures before
 		const char *still = getenv("FLATOUT_STILL");
+		m_isClean = still != NULL;
+		if (still)
+			m_numPasses = 0;
 		for (int i = still ? min(atoi(still), (int)MAX_PASSES) : 0; i > 1; i--)
 		{
 			Frame &before = BeginFrame();
@@ -583,7 +586,6 @@ struct PathDevice : NullDevice
 			values.m_viewsBefore[i] = m_viewsBefore[i];
 			values.m_hasBefore = !memcmp(m_viewsBefore[i].m_area, m_views[i].m_area, sizeof(m_views[i].m_area));
 		}
-		m_viewsBefore = m_views;
 		memcpy(room.m_data, &values, sizeof(values));
 		// As long as nothing moves, as in a pause, the rays of all pictures are put together. Only the clock goes on
 		values.m_time = m_last.m_time;
@@ -595,38 +597,41 @@ struct PathDevice : NullDevice
 			hasChanged = memcmp(now.m_area, before.m_area, sizeof(now.m_area)) || !IsStill(now.m_view.m_place, before.m_view.m_place, sizeof(PathView) / sizeof(float));
 		}
 		if (hasChanged)
+			m_last = values;
+		const bool isLive = !isRepeated && (hasChanged || !m_hasSeen);
+		if (isLive)
 		{
 			m_numPasses = 0;
-			m_last = values;
+			m_numPictures++;
+			m_side = !m_side;
+			m_viewsBefore = m_views;
 		}
-		ChangeUse(commands, m_collected.m_image, m_numPasses ? KEPT : LOST, KEPT);
+		ChangeUse(commands, m_collected.m_image, m_hasSeen && !isLive ? KEPT : LOST, KEPT);
 		// The eyes start anew with a race, and take about a second for a forest
 		const float EYES = 0.7f, time = (GetClock() % 1000000) * 0.001f, passed = time - m_eyesTime;
 		const bool isStart = m_numEyes != values.m_numViews;
-		const PassConstants constants = { room.m_address, m_eyes.m_address, m_numPasses, isStart ? 1.0f : passed > 0.0f ? 1.0f - expf(-passed / EYES) : 0.0f, m_show };
+		const PassConstants constants = { room.m_address, m_eyes.m_address, m_numPasses, isStart ? 1.0f : passed > 0.0f ? 1.0f - expf(-passed / EYES) : 0.0f, m_show, isLive ? m_numPictures : m_numPasses };
 		m_numEyes = values.m_numViews;
 		m_eyesTime = time;
-		if (!isRepeated)
-			m_side = !m_side;
 		const VkDescriptorSet sets[] = { GetTextureSet(), m_set[m_side] };
 		m_timer.Begin("world");
 		vk.CmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_COMPUTE, m_layout, 0, 2, sets, 0, NULL);
 		vk.CmdPushConstants(commands, m_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(constants), &constants);
 		const uint32_t width = (m_picture.m_width + 7) / 8, height = (m_picture.m_height + 7) / 8;
-		if (m_numPasses < MAX_PASSES)		// else it is clean
+		if (isLive)
+		{
+			for (const Image &image : m_seen)
+				ChangeUse(commands, image.m_image, m_hasSeen ? KEPT : LOST, KEPT);
+			m_hasSeen = true;
+			vk.CmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, m_passes[LIVE]);
+			vk.CmdDispatch(commands, width, height, 1);
+			m_numPasses = 1;
+		}
+		else if (m_numPasses < MAX_PASSES && (!isRepeated || m_isClean))		// else it is without noise, or only wanted once more
 		{
 			vk.CmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, m_passes[TRACE]);
 			vk.CmdDispatch(commands, width, height, 1);
 			m_numPasses++;
-		}
-		if (m_show && !isRepeated)
-		{
-			m_timer.Begin("see");
-			for (const Image &image : m_seen)
-				ChangeUse(commands, image.m_image, m_hasSeen ? KEPT : LOST, KEPT);
-			m_hasSeen = true;
-			vk.CmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, m_passes[SEE]);
-			vk.CmdDispatch(commands, width, height, 1);
 		}
 		m_timer.Begin("develop");
 		WaitForPass(commands);
@@ -664,16 +669,18 @@ struct PathDevice : NullDevice
 		m_picture.Create(m_parameters.BackBufferWidth, m_parameters.BackBufferHeight, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
 		m_collected.Create(m_parameters.BackBufferWidth, m_parameters.BackBufferHeight, VK_FORMAT_R32G32B32A32_SFLOAT, VK_IMAGE_USAGE_STORAGE_BIT);
 		m_numPasses = 0;
-		static const VkFormat formats[NUM_SEEN] = { VK_FORMAT_R32_SFLOAT, VK_FORMAT_R32_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R8G8B8A8_UNORM };
+		static const VkFormat formats[NUM_SEEN] = { VK_FORMAT_R32_SFLOAT, VK_FORMAT_R32_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT,
+			VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT,
+			VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R8G8B8A8_UNORM };
 		for (int i = 0; i < NUM_SEEN; i++)
 			m_seen[i].Create(m_parameters.BackBufferWidth, m_parameters.BackBufferHeight, formats[i], VK_IMAGE_USAGE_STORAGE_BIT);
 		m_hasSeen = false;
 		for (int side = 0; side < 2; side++)
 		{
-			// The bindings of path.glsl, one after the other. The first four of m_seen are two pairs: this picture and the last one
+			// The bindings of path.glsl, one after the other. The first ones of m_seen are pairs: this picture and the last one
 			VkDescriptorImageInfo pictures[NUM_PICTURES] = { { VK_NULL_HANDLE, m_picture.m_view, VK_IMAGE_LAYOUT_GENERAL }, { VK_NULL_HANDLE, m_collected.m_view, VK_IMAGE_LAYOUT_GENERAL } };
 			for (int i = 0; i < NUM_SEEN; i++)
-				pictures[2 + i] = { VK_NULL_HANDLE, m_seen[i < 4 ? i ^ side : i].m_view, VK_IMAGE_LAYOUT_GENERAL };
+				pictures[2 + i] = { VK_NULL_HANDLE, m_seen[i < NUM_PAIRS * 2 ? i ^ side : i].m_view, VK_IMAGE_LAYOUT_GENERAL };
 			VkWriteDescriptorSet write = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET };
 			write.dstSet = m_set[side];
 			write.descriptorCount = NUM_PICTURES;
@@ -718,7 +725,7 @@ struct PathDevice : NullDevice
 		layout.pushConstantRangeCount = 1;
 		layout.pPushConstantRanges = &values;
 		CheckVulkan(vk.CreatePipelineLayout(g_card.m_device, &layout, NULL, &m_layout), "vkCreatePipelineLayout");
-		static const struct { const unsigned int *m_words; size_t m_size; } codes[NUM_PASSES] = { { s_pathCode, sizeof(s_pathCode) }, { s_seeCode, sizeof(s_seeCode) },
+		static const struct { const unsigned int *m_words; size_t m_size; } codes[NUM_PASSES] = { { s_pathCode, sizeof(s_pathCode) }, { s_liveCode, sizeof(s_liveCode) },
 			{ s_measureCode, sizeof(s_measureCode) }, { s_developCode, sizeof(s_developCode) }, { s_showCode, sizeof(s_showCode) } };
 		for (int i = 0; i < NUM_PASSES; i++)
 		{
@@ -742,12 +749,14 @@ struct PathDevice : NullDevice
 	Frame m_frames[NUM_FRAMES] = {};
 	int m_frame = 0;
 	Swapchain m_swapchain;
-	enum { NUM_SEEN = 7, NUM_PICTURES = 2 + NUM_SEEN };
+	enum { NUM_PAIRS = 4, NUM_SEEN = NUM_PAIRS * 2 + 3, NUM_PICTURES = 2 + NUM_SEEN };
 	Image m_picture, m_collected, m_seen[NUM_SEEN];
 	bool m_side = false, m_hasSeen = false;		// which half of the pairs in m_seen is that of this picture, and whether there is a last one
 	std::vector<ViewValues> m_viewsBefore;
 	uint32_t m_show = 0;			// FLATOUT_SEE: what the camera sees as colours, see SHOW in path.glsl
-	uint32_t m_numPasses = 0;
+	uint32_t m_numPasses = 0;		// in m_collected
+	uint32_t m_numPictures = 0;		// that were live
+	bool m_isClean = false;			// a picture for a comparison: only from passes of its own
 	PathValues m_last = {};			// of the last picture
 	PassTimer m_timer;
 	PanelStates m_states;
@@ -760,7 +769,7 @@ struct PathDevice : NullDevice
 	VkDescriptorPool m_sets = VK_NULL_HANDLE;
 	VkDescriptorSet m_set[2] = {};		// in turns
 	VkPipelineLayout m_layout = VK_NULL_HANDLE;
-	enum { TRACE, SEE, MEASURE, DEVELOP, SHOW, NUM_PASSES };
+	enum { TRACE, LIVE, MEASURE, DEVELOP, SHOW, NUM_PASSES };
 	VkPipeline m_passes[NUM_PASSES] = {};
 	Buffer m_eyes;					// a number for each view, that of the last picture
 	uint32_t m_numEyes = 0;

@@ -1,5 +1,5 @@
 // The picture of the path tracer in passes. The first one collects light, MEASURE finds how bright it is all together and DEVELOP makes numbers for the screen of it.
-// SEE keeps what the camera sees and how it moves, so far only for SHOW, which draws that as colours (FLATOUT_SEE)
+// As soon as something moves, LIVE stands in for the first one: a single path for each pixel, mixed with the light that the last pictures had there. SHOW draws what it keeps for that as colours (FLATOUT_SEE)
 // Rays from the camera go on from thing to thing until they find the sky, and each thing asks for the sun. Things are dull, and some have a shine over that
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_nonuniform_qualifier : require
@@ -11,14 +11,19 @@ layout(set = 0, binding = 0) uniform sampler samplers[8];
 layout(set = 0, binding = 1) uniform texture2D textures[];
 layout(set = 1, binding = 0, rgba8) uniform writeonly image2D picture;
 layout(set = 1, binding = 1, rgba32f) uniform image2D collected;		// light and the number of rays, as long as nothing moves
-// What the camera sees in the middle of each pixel, from SEE. Before: the same of the last picture
+// What the camera sees in the middle of each pixel, from LIVE. Before: the same of the last picture
 layout(set = 1, binding = 2, r32f) uniform image2D seenFar;			// how far away, 0: the sky
 layout(set = 1, binding = 3, r32f) uniform readonly image2D seenFarBefore;
 layout(set = 1, binding = 4, rgba16f) uniform image2D seenNormal;		// on an octahedron, roughness, and what it is: 0 the track, 1 a thing, 2 leaves, 3 the sky
 layout(set = 1, binding = 5, rgba16f) uniform readonly image2D seenNormalBefore;
-layout(set = 1, binding = 6, rgba16f) uniform image2D seenMotion;		// by how many pixels it was elsewhere in the last picture, how far away it was then, and whether that was in the view
-layout(set = 1, binding = 7, rgba8) uniform image2D seenColor;		// as numbers for the screen
-layout(set = 1, binding = 8, rgba8) uniform image2D seenMirrored;
+// Light of many pictures and of how many. Matte light is without the colour of the thing, mirrored light without how much it mirrors
+layout(set = 1, binding = 6, rgba16f) uniform writeonly image2D matteLight;
+layout(set = 1, binding = 7, rgba16f) uniform readonly image2D matteLightBefore;
+layout(set = 1, binding = 8, rgba16f) uniform writeonly image2D mirroredLight;
+layout(set = 1, binding = 9, rgba16f) uniform readonly image2D mirroredLightBefore;
+layout(set = 1, binding = 10, rgba16f) uniform image2D seenMotion;		// by how many pixels it was elsewhere in the last picture, how far away it was then, and whether that was in the view
+layout(set = 1, binding = 11, rgba8) uniform image2D seenColor;		// as numbers for the screen
+layout(set = 1, binding = 12, rgba8) uniform image2D seenMirrored;		// how much is mirrored in this direction, the same
 
 struct Vertex { vec3 place; vec2 uv; uint normal, color; };
 struct Material { uint slot, damagedSlot, flags; float cut; uint mapSlot; float roughness, reflectance, metal; };		// WorldMaterial in PathWorld.h
@@ -71,7 +76,7 @@ layout(buffer_reference, scalar) readonly buffer Values		// PathValues in PathRe
 	uint hasBefore;
 };
 layout(buffer_reference, scalar) buffer Eyes { float bright[4]; };		// for each view, the logarithm to 2 of how bright a picture they are used to
-layout(push_constant) uniform Constants { Values values; Eyes eyes; uint pass; float share; uint show; };		// PassConstants in PathRenderer.cpp. pass: how many went into collected already. share: how much of the new picture the eyes get used to
+layout(push_constant) uniform Constants { Values values; Eyes eyes; uint pass; float share; uint show, chance; };		// PassConstants in PathRenderer.cpp. pass: how many went into collected already. share: how much of the new picture the eyes get used to. chance: another number for each picture
 
 const int SAMPLES = 4;
 const int BOUNCES = 2;
@@ -91,7 +96,7 @@ float ToPart(uint state)
 void StartRandom(uvec2 pixel)
 {
 	random = 0u;
-	uint numbers[3] = uint[3](pixel.x, pixel.y, pass);
+	uint numbers[3] = uint[3](pixel.x, pixel.y, chance);
 	for (int i = 0; i < 3; i++)
 	{
 		uint state = (random + numbers[i]) * 747796405u + 2891336453u, word = ((state >> ((state >> 28) + 4u)) ^ state) * 277803737u;
@@ -192,6 +197,8 @@ float GetPane(Triangle on, uint thingNumber, uint number, vec2 at, vec3 directio
 uint GetNumber(uint thing, uint geometry, uint primitive) { return primitive + (geometry != 0u ? values.world.things.t[thing].firstOpen : 0u); }
 
 struct Hit { bool isPicture; uint thing, number; vec2 at; float distance; };		// at: in a triangle, or the uv of a picture
+bool keepsPanes = false;		// for the camera of LIVE: rays go through clean panes, and nearestPane is the first one
+Hit nearestPane;
 const uint OTHERS = 0x80u;
 const uint NO_PICTURE = ~0u;
 // flags: gl_RayFlagsNoOpaqueEXT asks for each triangle, also for those that stop every ray. leftOut: the picture that the ray comes from
@@ -234,6 +241,14 @@ bool Follow(vec3 from, vec3 direction, float nearest, float spread, uint seenBy,
 			continue;
 		}
 		float alpha = ReadTexture(on, rayQueryGetIntersectionBarycentricsEXT(query, false), direction, rayQueryGetIntersectionTEXT(query, false) * spread, on.material.slot).a;
+		if (keepsPanes && (on.material.flags & GLASS) != 0u)
+		{
+			if (alpha > 0.5)
+				rayQueryConfirmIntersectionEXT(query);
+			else if (rayQueryGetIntersectionTEXT(query, false) < nearestPane.distance)
+				nearestPane = Hit(false, thing, number, rayQueryGetIntersectionBarycentricsEXT(query, false), rayQueryGetIntersectionTEXT(query, false));
+			continue;
+		}
 		if ((on.material.flags & GLASS) != 0u)
 			alpha += (1.0 - alpha) * GetPane(on, thing, number, rayQueryGetIntersectionBarycentricsEXT(query, false), direction);
 		// Half of the rays go through what is half there
@@ -454,7 +469,12 @@ Surface GetSurface(Hit hit, vec3 from, vec3 direction, float width)
 		{
 			// The ray did not go through, so it was either the dirt or the pane
 			float pane = (1.0 - seen.a) * GetPane(on, hit.thing, hit.number, hit.at, direction);
-			if (GetRandom() * (seen.a + pane) >= seen.a)
+			if (keepsPanes)
+			{
+				found.rough = 0.1;
+				found.mirrored = vec3(0.04);
+			}
+			else if (GetRandom() * (seen.a + pane) >= seen.a)
 			{
 				found.color = vec3(0.0);
 				found.rough = 0.1;
@@ -499,20 +519,23 @@ vec3 GetRay(View view, vec2 at, out float size, out float spread)
 	return direction / size;
 }
 
-vec3 GetLight(uint viewNumber, View view, vec2 at)
+vec3 GetSkyOrSun(vec3 from, vec3 direction, float spread)
 {
-	float size, spread;
-	vec3 direction = GetRay(view, at, size, spread);
-	Hit hit;
+	return GetSky(from, direction, spread) + (dot(direction, values.sky.toSun) > cos(SUN_SIZE) ? values.sky.sunLight * 20.0 : vec3(0.0));
+}
+
+// The light that comes from a thing to where direction starts, by one path. matte: without the colour of the thing. mirrored: to be multiplied by share
+// The sun on the thing itself: direct when nothing is before it, and in lit whether that is so
+void Collect(Surface on, vec3 camera, vec3 direction, float spread, out vec3 matte, out vec3 mirrored, out vec3 share, out vec3 direct, out float lit)
+{
 	const float sunCosine = cos(SUN_SIZE);
-	vec3 sun = values.sky.sunLight;
-	if (values.world.tree == 0ul)
-		return vec3(0.0);
-	if (!Trace(view.place, direction, view.near * size, spread, 1u << viewNumber, hit))
-		return GetSky(view.place, direction, spread) + (dot(direction, values.sky.toSun) > sunCosine ? sun * 20.0 : vec3(0.0));
-	Surface on = GetSurface(hit, view.place, direction, hit.distance * spread);
-	vec3 light = vec3(0.0), part = vec3(1.0);
+	const vec3 BRIGHT = vec3(0.2126, 0.7152, 0.0722);
+	vec3 sun = values.sky.sunLight, part = vec3(1.0);
+	matte = mirrored = share = direct = vec3(0.0);
+	lit = 0.0;
+	bool isInMirror = false;
 	float dull = 0.0;		// the roughest thing so far: behind it a small bright spot would only be noise
+	Hit hit;
 	for (int i = 0; ; i++)
 	{
 		vec3 sideX = Turn(on.normal, vec3(1.0, 0.0, 0.0)), sideY = Turn(on.normal, vec3(0.0, 1.0, 0.0));
@@ -521,14 +544,27 @@ vec3 GetLight(uint viewNumber, View view, vec2 at)
 		bool shines = on.mirrored.x > 0.0;
 		float rough = max(on.rough, dull);
 		vec3 lost = shines ? GetMirrored(on.mirrored, rough, toView.z) : vec3(0.0), color = on.color * (1.0 - lost);
+		if (i == 0 && shines)
+			share = max(lost, vec3(0.001));
 		// Leaves lie in all directions and let light through, half of it is the mean
 		vec3 toSun = GetInCone(values.sky.toSun, sunCosine);
 		float facing = on.isLeaves ? 0.5 : dot(on.normal, toSun);
 		if (facing > 0.0 && !Follow(on.place, toSun, 0.0, 0.001, OTHERS, gl_RayFlagsTerminateOnFirstHitEXT, on.picture, hit))
-			light += part * sun * (color * facing + (shines ? min(GetShine(toView, vec3(dot(toSun, sideX), dot(toSun, sideY), dot(toSun, on.normal)), rough, on.mirrored) * PI, vec3(MOST_SHINE)) : vec3(0.0)));
+			lit = i == 0 ? 1.0 : lit;
+		else if (i > 0)
+			facing = 0.0;
+		if (facing > 0.0)
+		{
+			vec3 shine = shines ? min(GetShine(toView, vec3(dot(toSun, sideX), dot(toSun, sideY), dot(toSun, on.normal)), rough, on.mirrored) * PI, vec3(MOST_SHINE)) : vec3(0.0);
+			if (i == 0)
+				direct = sun * (color * facing + shine);
+			else if (isInMirror)
+				mirrored += part * sun * (color * facing + shine);
+			else
+				matte += part * sun * (color * facing + shine);
+		}
 		if (i == BOUNCES)
-			return light;
-		const vec3 BRIGHT = vec3(0.2126, 0.7152, 0.0722);
+			return;
 		float likely = shines ? clamp(dot(lost, BRIGHT) / max(dot(lost + color, BRIGHT), 1.0e-6), 0.1, 0.9) : 0.0, wide = 1.0;
 		bool isMirrored = shines && GetRandom() < likely;
 		if (isMirrored)
@@ -537,6 +573,11 @@ vec3 GetLight(uint viewNumber, View view, vec2 at)
 			vec3 local = GetShineRay(toView, rough, on.mirrored, much);
 			direction = sideX * local.x + sideY * local.y + on.normal * local.z;
 			part *= much / likely;
+			if (i == 0)
+			{
+				part /= share;
+				isInMirror = true;
+			}
 			wide = rough;
 		}
 		else if (on.isLeaves)
@@ -547,19 +588,39 @@ vec3 GetLight(uint viewNumber, View view, vec2 at)
 			direction = Turn(on.normal, vec3(vec2(cos(angle), sin(angle)) * sqrt(square), sqrt(1.0 - square)));
 		}
 		if (!isMirrored)
-			part *= color / (1.0 - likely);
+			part *= (i == 0 ? 1.0 - lost : color) / (1.0 - likely);
 		if (!on.isLeaves)
 			direction -= on.flatNormal * min(dot(direction, on.flatNormal), 0.0) * 2.0;		// not into the triangle
 		dull = max(dull, min(wide, 0.6));
 		float ends = max(0.1 * wide * wide, spread);		// the light of many directions comes together, so nothing fine is seen in it
 		if (!Follow(on.place, direction, 0.0, ends, OTHERS, gl_RayFlagsNoneEXT, on.picture, hit))
 		{
-			vec3 sky = GetSky(view.place, direction, ends);
+			vec3 sky = GetSky(camera, direction, ends);
 			// A mirror shows the sky as it is painted
-			return light + part * mix(sky, mix(vec3(dot(sky, BRIGHT)), sky, SKY_COLOR) * values.sky.skyLight, wide);
+			sky = part * mix(sky, mix(vec3(dot(sky, BRIGHT)), sky, SKY_COLOR) * values.sky.skyLight, wide);
+			if (isInMirror)
+				mirrored += sky;
+			else
+				matte += sky;
+			return;
 		}
 		on = GetSurface(hit, on.place, direction, hit.distance * ends);
 	}
+}
+
+vec3 GetLight(uint viewNumber, View view, vec2 at)
+{
+	float size, spread;
+	vec3 direction = GetRay(view, at, size, spread), matte, mirrored, share, direct;
+	float lit;
+	Hit hit;
+	if (values.world.tree == 0ul)
+		return vec3(0.0);
+	if (!Trace(view.place, direction, view.near * size, spread, 1u << viewNumber, hit))
+		return GetSkyOrSun(view.place, direction, spread);
+	Surface on = GetSurface(hit, view.place, direction, hit.distance * spread);
+	Collect(on, view.place, direction, spread, matte, mirrored, share, direct, lit);
+	return matte * on.color + mirrored * share + direct * lit;
 }
 
 // Which view a pixel belongs to, or numViews
@@ -584,7 +645,7 @@ vec3 UnpackNormal(vec2 at)
 	return normalize(normal);
 }
 
-#ifdef SEE
+#ifdef LIVE
 // Where the place was in the last picture
 vec3 GetBefore(Hit hit, vec3 place)
 {
@@ -597,16 +658,60 @@ vec3 GetBefore(Hit hit, vec3 place)
 		before += vertices.v[thing.indices.n[hit.number * 3u + i]].place * parts[i];
 	return thing.placeBefore * vec4(before, 1.0);
 }
+// Light of the last picture where the motion leads: from the four pixels around it that saw the same thing. a: how many pictures are in it, 0: none
+void GetLightBefore(View view, vec2 at, float far, float most, vec3 normal, float kind, out vec4 matte, out vec4 mirrored)
+{
+	vec2 first = floor(at), part = at - first;
+	float sum = 0.0;
+	matte = mirrored = vec4(0.0);
+	for (int i = 0; i < 4; i++)
+	{
+		ivec2 corner = ivec2(i & 1, i >> 1), pixel = ivec2(first) + corner;
+		if (any(lessThan(pixel, ivec2(0))) || any(greaterThanEqual(pixel, ivec2(view.area.zw))))
+			continue;
+		pixel += ivec2(view.area.xy);
+		vec4 other = imageLoad(seenNormalBefore, pixel);
+		if (abs(other.w - kind) > 0.25 || abs(imageLoad(seenFarBefore, pixel).r - far) > most * far || (kind < 1.5 && dot(UnpackNormal(other.xy), normal) < 0.8))
+			continue;
+		vec2 near = mix(1.0 - part, part, vec2(corner));
+		float weight = near.x * near.y + 0.001;
+		matte += imageLoad(matteLightBefore, pixel) * weight;
+		mirrored += imageLoad(mirroredLightBefore, pixel) * weight;
+		sum += weight;
+	}
+	if (sum > 0.01)
+	{
+		matte /= sum;
+		mirrored /= sum;
+	}
+	else
+		matte = mirrored = vec4(0.0);
+}
+vec4 MixLight(vec3 now, vec4 before, float most)
+{
+	if (any(isnan(now)) || any(isinf(now)))
+		return before;
+	float count = min(before.a + 1.0, most);
+	return vec4(mix(before.rgb, min(now, vec3(30000.0)), 1.0 / count), count);
+}
+
+// One path for each pixel, through its middle, and the light of the pictures before. Only the sun on the thing itself is that of now: it has little noise, and the shadows of cars move.
+// Measured: more paths for what was hidden before cost half as much again and help little
 void main()
 {
+	const float MOST_PICTURES = 16.0, LEAST_PICTURES = 6.0;		// for matte light, and for what is mirrored as in a mirror: that moves in another way than the thing
+	const float WORTH = 16.0;		// this many rays, once nothing moves and the still picture begins
 	ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
 	if (any(greaterThanEqual(pixel, ivec2(values.size))))
 		return;
 	uint viewNumber = FindView(uvec2(pixel));
 	if (viewNumber == values.numViews || values.world.tree == 0ul)
 	{
+		imageStore(collected, pixel, vec4(0.0, 0.0, 0.0, 1.0));
 		imageStore(seenFar, pixel, vec4(0.0));
 		imageStore(seenNormal, pixel, vec4(0.0, 0.0, 1.0, 3.0));
+		imageStore(matteLight, pixel, vec4(0.0));
+		imageStore(mirroredLight, pixel, vec4(0.0));
 		imageStore(seenMotion, pixel, vec4(0.0));
 		imageStore(seenColor, pixel, vec4(0.0));
 		imageStore(seenMirrored, pixel, vec4(0.0));
@@ -618,22 +723,81 @@ void main()
 	vec2 at = vec2(uvec2(pixel) - view.area.xy);
 	vec3 direction = GetRay(view, at / vec2(view.area.zw), size, spread), way = direction;
 	Hit hit;
+	keepsPanes = true;
+	nearestPane.distance = FAR;
 	bool isSky = !Trace(view.place, direction, view.near * size, spread, 1u << viewNumber, hit);
-	Surface on = Surface(vec3(0.0), -direction, -direction, vec3(0.0), NO_PICTURE, false, 1.0, vec3(0.0));
+	Surface on = Surface(vec3(0.0), -direction, -direction, vec3(1.0), NO_PICTURE, false, 1.0, vec3(0.0));
 	if (!isSky)
 	{
 		on = GetSurface(hit, view.place, direction, hit.distance * spread);
 		way = GetBefore(hit, view.place + direction * hit.distance) - last.place;
 	}
+	keepsPanes = false;
 	// The part of each side of the view, as GetRay adds them up
 	vec3 parts = inverse(mat3(last.right, last.down, last.corner)) * way;
-	vec2 atBefore = parts.xy / max(parts.z, 1.0e-6);
-	bool isInside = values.hasBefore != 0u && parts.z > 0.0 && all(greaterThanEqual(atBefore, vec2(0.0))) && all(lessThan(atBefore, vec2(1.0)));
-	imageStore(seenFar, pixel, vec4(isSky ? 0.0 : hit.distance));
-	imageStore(seenNormal, pixel, vec4(PackNormal(on.normal), on.rough, isSky ? 3.0 : hit.isPicture ? 2.0 : hit.thing != 0u ? 1.0 : 0.0));
-	imageStore(seenMotion, pixel, isInside ? vec4(atBefore * vec2(view.area.zw) - at, isSky ? 0.0 : length(way), 1.0) : vec4(0.0));
-	imageStore(seenColor, pixel, vec4(ToNumbers(on.color), 1.0));
-	imageStore(seenMirrored, pixel, vec4(ToNumbers(clamp(on.mirrored, vec3(0.0), vec3(1.0))), 1.0));
+	vec2 atBefore = parts.xy / max(parts.z, 1.0e-6) * vec2(view.area.zw);
+	float far = isSky ? 0.0 : hit.distance, farBefore = isSky ? 0.0 : length(way), kind = isSky ? 3.0 : on.isLeaves ? 2.0 : hit.thing != 0u ? 1.0 : 0.0;
+	bool isInside = values.hasBefore != 0u && parts.z > 0.0 && all(greaterThan(atBefore, vec2(-0.5))) && all(lessThan(atBefore, vec2(view.area.zw) - 0.5));
+	bool isBehindPane = nearestPane.distance < (isSky ? FAR : hit.distance);
+	vec4 matteAll = vec4(0.0), mirroredAll = vec4(0.0);
+	if (isInside && (!isSky || isBehindPane))		// the sky has no noise
+	{
+		// On what lies flat a pixel reaches far, up to that much is no difference
+		float most = kind == 2.0 ? 0.05 : max(0.01, spread / max(abs(dot(on.normal, direction)), 0.001));
+		GetLightBefore(view, atBefore, farBefore, most, on.normal, kind, matteAll, mirroredAll);
+	}
+	vec3 color = on.color, share = vec3(0.0), direct = vec3(0.0);
+	float rough = on.rough, lit = 0.0;
+	if (isSky && !isBehindPane)
+		matteAll = vec4(GetSkyOrSun(view.place, direction, spread), 1.0);
+	else
+	{
+		vec3 matte = vec3(0.0), mirrored = vec3(0.0);
+		if (!isBehindPane)
+			Collect(on, view.place, direction, spread, matte, mirrored, share, direct, lit);
+		else
+		{
+			// There are three things to see, and the path goes to one of them: the dirt on the pane, what it mirrors, and what is behind
+			Triangle triangle = GetTriangle(nearestPane.thing, nearestPane.number);
+			keepsPanes = true;
+			Surface pane = GetSurface(nearestPane, view.place, direction, nearestPane.distance * spread), seen = on;
+			keepsPanes = false;
+			float dirt = ReadTexture(triangle, nearestPane.at, direction, nearestPane.distance * spread, triangle.material.slot).a;
+			float mirror = (1.0 - dirt) * GetPane(triangle, nearestPane.thing, nearestPane.number, nearestPane.at, direction), through = 1.0 - dirt - mirror;
+			float mirrorLikely = clamp(mirror, 0.15, 0.5), dirtLikely = dirt * (1.0 - mirrorLikely), chance = GetRandom();
+			bool isMirror = chance < mirrorLikely, isDirt = !isMirror && chance < mirrorLikely + dirtLikely;
+			color = max(pane.color * dirt + on.color * through, vec3(0.001));
+			rough = pane.rough;
+			share = vec3(mirror);
+			if (isMirror || isDirt)
+			{
+				seen = pane;
+				seen.color *= isDirt ? 1.0 : 0.0;
+				seen.mirrored = vec3(isDirt ? 0.0 : 1.0);
+			}
+			vec3 light;
+			if (isSky && !isMirror && !isDirt)
+				light = GetSkyOrSun(view.place, direction, spread);
+			else
+			{
+				vec3 seenShare, seenDirect;
+				Collect(seen, view.place, direction, spread, matte, mirrored, seenShare, seenDirect, lit);
+				light = matte * seen.color + mirrored * seenShare + seenDirect * lit;
+			}
+			mirrored = isMirror ? light / mirrorLikely : vec3(0.0);
+			matte = isMirror ? vec3(0.0) : light * (isDirt ? dirt / dirtLikely : through / (1.0 - mirrorLikely - dirtLikely)) / color;
+		}
+		matteAll = MixLight(matte, matteAll, MOST_PICTURES);
+		mirroredAll = MixLight(mirrored, mirroredAll, mix(LEAST_PICTURES, MOST_PICTURES, clamp(rough * 1.5 - 0.1, 0.0, 1.0)));
+	}
+	imageStore(collected, pixel, vec4(matteAll.rgb * color + mirroredAll.rgb * share + direct * lit, 1.0) * WORTH);
+	imageStore(seenFar, pixel, vec4(far));
+	imageStore(seenNormal, pixel, vec4(PackNormal(on.normal), rough, kind));
+	imageStore(matteLight, pixel, matteAll);
+	imageStore(mirroredLight, pixel, mirroredAll);
+	imageStore(seenMotion, pixel, isInside ? vec4(atBefore - at, farBefore, 1.0) : vec4(0.0));
+	imageStore(seenColor, pixel, vec4(ToNumbers(color), 1.0));
+	imageStore(seenMirrored, pixel, vec4(ToNumbers(clamp(share, vec3(0.0), vec3(1.0))), 1.0));
 }
 #elif defined(SHOW)
 // 1: normals, 2: colours, 3: roughness (red) and what is mirrored (green), 4: motion, grey is none, 5: whether the last picture had the same thing where the motion leads.

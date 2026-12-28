@@ -287,7 +287,9 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
   - [x] The scenes of the menus, splitscreen, and the choice in the settings, only with a card that can. Checked: chosen in the dialog and started, not offered without such a card, OpenGL takes over when it is gone;
         all tracks with the validation layers, ASan and UBSan clean, 15 of 15 recordings equal. Not checked: other cards, a real Windows PC, how a replay looks
   - [x] What the camera sees in each pixel, and where that was in the last picture, also for cars, wheels and drivers. The noise filter will need it. Checked by the distance that the last picture had there: it is
-        the same but for what was behind something, thin poles, leaves and grass; cars turn red when their motion is left out on purpose. 1.0 to 1.2 ms at 1280x720, so far only drawn with `FLATOUT_SEE`
+        the same but for what was behind something, thin poles, leaves and grass; cars turn red when their motion is left out on purpose. 1.0 to 1.2 ms at 1280x720, drawn with `FLATOUT_SEE`
+  - [x] One path for each pixel instead of four, mixed with the light that the last 16 pictures had at the same place. Four times as fast in the forest: 14 instead of 53 ms at 1280x720, 30 instead of 117 ms at 1920x1080.
+        What stays in view is calmer than before; what was just hidden, leaves and edges have more noise until the next two steps
   - [ ] Without grain and with 60 pictures a second. Now 30 to 50 ms of the card at 1280x720 on an RX 9060 XT, and 4 paths a pixel leave a grainy picture
   - [ ] Smoke, dust, water, wet ground, lamps, dirt
 - **Button symbols that follow the input**: Xbox or PlayStation symbols as soon as a gamepad is used, Enter and Esc again with the keyboard.
