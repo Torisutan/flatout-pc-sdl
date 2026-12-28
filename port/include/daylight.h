@@ -4,7 +4,7 @@
 #include <windows.h>
 #include <d3d9.h>
 
-// Another time of day (OPTION_DAYLIGHT). The files of each track have three suns and skies, but painted light only for the second one, and the game never chooses another. Here the light of the first one is made out of
+// Another time of day (OPTION_DAYLIGHT). The files of each track have three suns and skies, but painted light only for the second one, and the game never chooses another. Here the light of the first or third one is made out of
 // the painted one while the track is loaded: what the sun gave is taken away, the rest gets the colour of the new sky, and rays through the triangles of the track (LightProbes.cpp) tell where the new sun gets to.
 class LuaValue;
 class Texture;
@@ -15,7 +15,7 @@ int PortChooseDaylight(LuaValue &lightings, const char *stage, int weather);	// 
 void PortChangeDaylight(Scene *scene, TrackObjects *objects, const ModelBuffer *buffers, int numBuffers, int numLeafColors, int numTreePictures);
 void PortChangePlant(DWORD &color);
 void PortChangeLightMap(Texture *texture);	// each time its pixels were read
-bool PortHasOtherDaylight();
+int PortGetDaylight();	// 0: the painted light, else the number of the other sky and one more
 // Shadows.cpp: for SUN_MAP_SIZE x SUN_MAP_SIZE places of a light map how much brighter than in the shade it is in the sun, less one, and the mean
 void PortMeasureSun(IDirect3DTexture9 *texture, float (*result)[4], float *middle);
 

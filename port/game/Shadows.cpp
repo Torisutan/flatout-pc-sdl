@@ -259,10 +259,10 @@ void MeasureSun(IDirect3DTexture9 *texture, float (*result)[4], float *middle)
 void FindSun(const DrawList &ground)
 {
 	static std::string last;		// the track, a new one can be at the same address
-	static bool wasOther;
-	if (wasOther != PortHasOtherDaylight())
+	static int before;
+	if (before != PortGetDaylight())
 		last.clear();
-	wasOther = PortHasOtherDaylight();
+	before = PortGetDaylight();
 	for (const DrawEntry *entry = ground.m_begin; entry != ground.m_end; entry++)
 	{
 		const DeviceTexture *map = (const DeviceTexture *)entry->m_call->m_material->m_texture;

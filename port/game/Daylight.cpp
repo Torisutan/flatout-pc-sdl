@@ -2,6 +2,7 @@
 #include "daylight.h"
 #include <math.h>
 #include <string.h>
+#include <time.h>
 #include <algorithm>
 #include <vector>
 #include "Color.h"
@@ -33,6 +34,7 @@ struct Daylight
 };
 Daylight s_old, s_new;
 bool s_isChanged = false;
+int s_number = 0;		// PortGetDaylight
 std::vector<float> s_seen;	// EDGE x EDGE: how much of the new sun gets to the ground
 
 float ToLight(float number) { return powf(std::max(number, 0.0f), 2.2f); }
@@ -52,6 +54,16 @@ Daylight Read(LuaValue lighting)
 		read.m_sky[i] = ToLight((brights[i] + darks[i]) / 510.0f);
 	}
 	return read;
+}
+
+bool HasSky(LuaValue &lightings, int number, int weather)
+{
+	return number != weather && !lightings[number + 1].IsNil() && !lightings[number + 1]["Atmosphere"].IsNil() && !lightings[number + 1]["HorizonTexture"].IsNil();
+}
+bool IsSame(LuaValue one, LuaValue other)
+{
+	const Vector3 light = one.GetVector3("AmbientColor"), otherLight = other.GetVector3("AmbientColor");
+	return !strcmp(one.GetString("Atmosphere"), other.GetString("Atmosphere")) && light.x == otherLight.x && light.y == otherLight.y && light.z == otherLight.z;
 }
 
 // How much brighter or darker in the numbers of a picture something gets that had and has so much of the sun
@@ -324,9 +336,24 @@ int PortChooseDaylight(LuaValue &lightings, const char *stage, int weather)
 	s_seen.clear();
 	if (GetPortOption(OPTION_DAYLIGHT) <= 0.0f || !PortHasDynamicShadows() || strstr(stage, "Menu"))
 		return weather;
-	const int other = 0;
-	if (weather == other || lightings[other + 1].IsNil() || lightings[other + 1]["Atmosphere"].IsNil() || lightings[other + 1]["HorizonTexture"].IsNil())
+	int choice = (int)GetPortOption(OPTION_DAYLIGHT);
+	if (choice == 3)
+	{
+		// The next of those that the track has: no race looks like the one before. Not GetRandomFloat, the simulation counts on its numbers
+		static unsigned int turn = (unsigned int)time(NULL);
+		int choices[3] = { 0 }, count = 1;
+		for (int i = 1; i <= 2; i++)
+		{
+			const int number = i == 1 ? 0 : 2;
+			if (HasSky(lightings, number, weather) && (i == 1 || count == 1 || !IsSame(lightings[1], lightings[3])))
+				choices[count++] = i;
+		}
+		choice = choices[turn++ % count];
+	}
+	const int other = choice == 2 ? 2 : 0;
+	if (!choice || !HasSky(lightings, other, weather))
 		return weather;
+	s_number = other;
 	s_old = Read(lightings[weather + 1]);
 	s_new = Read(lightings[other + 1]);
 	// Half of what a darker sky takes away is given back, as eyes do: else nothing can be seen in the shade of a forest
@@ -346,7 +373,7 @@ void PortChangeLightMap(Texture *texture)
 		ChangeGround((IDirect3DTexture9 *)((DeviceTexture *)texture)->m_texture, s_seen);
 }
 
-bool PortHasOtherDaylight() { return s_isChanged; }
+int PortGetDaylight() { return s_isChanged ? s_number + 1 : 0; }
 
 void PortChangePlant(DWORD &color)
 {

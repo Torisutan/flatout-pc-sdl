@@ -25,7 +25,7 @@ enum
 	OPTION_AIR,			// 1: sunbeams (air.h), 2: also clouds with depth. Needs OPTION_DYNAMIC
 	OPTION_WEATHER,		// 1: snow falls on the winter tracks (weather.h), 2: also rain on all others, for the wet ground read when the window opens, which needs OPTION_DYNAMIC
 	OPTION_DIRT,		// 1: mud and snow stick to the cars (dirt.h), read when the window opens, needs OPTION_DYNAMIC
-	OPTION_DAYLIGHT,	// 1: the first of the three times of day of a track, for which the game has no painted light (daylight.h), needs OPTION_DYNAMIC
+	OPTION_DAYLIGHT,	// 1 and 2: the first and the third of the three times of day of a track, for which the game has no painted light (daylight.h), 3: another one for each race; needs OPTION_DYNAMIC
 	NUM_PORT_OPTIONS
 };
 float GetPortOption(int option);
