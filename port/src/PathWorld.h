@@ -26,12 +26,13 @@ struct WorldValues
 // The track, or the shape of a thing that moves
 struct RayModel
 {
-	// Copies the triangles and builds the tree, also a second time
-	bool Build(VkCommandBuffer commands, const PathMesh &mesh);
+	// Copies the triangles, also a second time. The tree comes after it
+	bool Copy(VkCommandBuffer commands, const PathMesh &mesh);
 	void Destroy();
 
 	Buffer m_triangles;					// vertices, indices and materials
 	VkDeviceAddress m_vertices = 0, m_indices = 0, m_triangleMaterials = 0;
+	uint32_t m_numTriangles = 0, m_numVertices = 0;
 	uint32_t m_firstOpen = 0;			// the triangles from here on have holes, or are mixed with what is behind them
 	RayTree m_tree;
 };
@@ -70,7 +71,7 @@ private:
 	std::vector<IDirect3DBaseTexture9 *> m_textures;
 	bool m_isNew = false;
 	RayModel m_track;
-	Buffer m_pictures, m_sceneWork;
+	Buffer m_pictures, m_modelWork, m_sceneWork;
 	RayTree m_leaves, m_scene;
 	std::map<int, Model> m_models;
 	int m_lastModel = 0;

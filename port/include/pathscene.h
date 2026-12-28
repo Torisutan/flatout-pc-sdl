@@ -27,10 +27,13 @@ struct PathPicture
 };
 struct PathMesh
 {
+	PathMesh() : m_isBent(false) {}
+
 	std::vector<PathVertex> m_vertices;
 	std::vector<unsigned int> m_indices;			// three for each triangle, seen from the side where they go around with the clock
 	std::vector<unsigned short> m_triangleMaterials;
 	std::vector<PathPicture> m_pictures;
+	bool m_isBent;			// comes anew with nearly each picture, so its tree has to be built fast
 	std::vector<PathMaterial> m_materials;			// their textures come with each view, as the game makes them later: IDirect3DDevice9::SetTrackTextures
 };
 // Something that moves, in one picture

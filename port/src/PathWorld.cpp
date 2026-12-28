@@ -59,8 +59,8 @@ template <typename T> bool CopyToCard(VkCommandBuffer commands, const std::vecto
 	return true;
 }
 
-// Makes the tree when there is none of that size, and builds it
-bool BuildTree(VkCommandBuffer commands, VkAccelerationStructureBuildGeometryInfoKHR &build, const uint32_t *counts, const VkAccelerationStructureBuildRangeInfoKHR *ranges, RayTree &tree, Buffer &work)
+// Makes the tree when there is none of that size. needed: memory for the work
+bool PrepareTree(VkAccelerationStructureBuildGeometryInfoKHR &build, const uint32_t *counts, RayTree &tree, VkDeviceSize &needed)
 {
 	VkAccelerationStructureBuildSizesInfoKHR sizes = { VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR };
 	vk.GetAccelerationStructureBuildSizesKHR(g_card.m_device, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, &build, counts, &sizes);
@@ -70,14 +70,22 @@ bool BuildTree(VkCommandBuffer commands, VkAccelerationStructureBuildGeometryInf
 		if (!tree.Create(build.type, sizes.accelerationStructureSize))
 			return false;
 	}
-	if (work.m_size < sizes.buildScratchSize + WORK_ALIGNMENT)
-	{
-		work.Destroy();
-		if (!work.Create(sizes.buildScratchSize + WORK_ALIGNMENT, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, Buffer::CARD))
-			return false;
-	}
 	build.mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR;
 	build.dstAccelerationStructure = tree.m_tree;
+	needed = sizes.buildScratchSize;
+	return true;
+}
+bool BuildTree(VkCommandBuffer commands, VkAccelerationStructureBuildGeometryInfoKHR &build, const uint32_t *counts, const VkAccelerationStructureBuildRangeInfoKHR *ranges, RayTree &tree, Buffer &work)
+{
+	VkDeviceSize needed;
+	if (!PrepareTree(build, counts, tree, needed))
+		return false;
+	if (work.m_size < needed + WORK_ALIGNMENT)
+	{
+		work.Destroy();
+		if (!work.Create(needed + WORK_ALIGNMENT, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, Buffer::CARD))
+			return false;
+	}
 	build.scratchData.deviceAddress = (work.m_address + WORK_ALIGNMENT - 1) / WORK_ALIGNMENT * WORK_ALIGNMENT;
 	vk.CmdBuildAccelerationStructuresKHR(commands, 1, &build, &ranges);
 	return true;
@@ -134,6 +142,7 @@ void PathWorld::Close()
 	m_models.clear();
 	m_scene.Destroy();
 	m_sceneWork.Destroy();
+	m_modelWork.Destroy();
 }
 
 void PathWorld::Take(PathMesh *mesh)
@@ -209,7 +218,7 @@ void RayModel::Destroy()
 	m_tree.Destroy();
 	*this = RayModel();
 }
-bool RayModel::Build(VkCommandBuffer commands, const PathMesh &mesh)
+bool RayModel::Copy(VkCommandBuffer commands, const PathMesh &mesh)
 {
 	const size_t numTriangles = mesh.m_triangleMaterials.size(), numVertices = mesh.m_vertices.size();
 	if (!numTriangles)
@@ -234,46 +243,100 @@ bool RayModel::Build(VkCommandBuffer commands, const PathMesh &mesh)
 			materials[count++] = mesh.m_triangleMaterials[i];
 		}
 	}
-	if (m_tree.m_tree)		// the last picture may still use both
-		Wait(commands, VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_NONE,
-			VK_PIPELINE_STAGE_2_COPY_BIT | VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, VK_ACCESS_2_TRANSFER_WRITE_BIT | VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR);
 	CopyRoom(commands, room, size, m_triangles);
 	m_vertices = m_triangles.m_address;
 	m_indices = m_vertices + indicesAt;
 	m_triangleMaterials = m_vertices + materialsAt;
-	Wait(commands, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT);
+	m_numTriangles = (uint32_t)numTriangles;
+	m_numVertices = (uint32_t)numVertices;
+	return true;
+}
 
-	VkAccelerationStructureGeometryKHR geometries[2];
-	const uint32_t counts[2] = { m_firstOpen, (uint32_t)numTriangles - m_firstOpen };
-	VkAccelerationStructureBuildRangeInfoKHR ranges[2] = {};
-	for (int i = 0; i < 2; i++)
+// Many at once, side by side: with a wait after each one the drivers and wipers of eight cars take 2.4 ms instead of 0.5
+static void BuildTrees(VkCommandBuffer commands, const std::vector<RayModel *> &models, bool isFast, Buffer &work)
+{
+	const VkDeviceSize most = 32 << 20;		// of memory for the work at once, but for a single large one
+	struct Shape
 	{
-		geometries[i] = { VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR };
-		geometries[i].geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR;
-		// Each one is asked for once, as a mixed one is there by chance
-		geometries[i].flags = i ? VK_GEOMETRY_NO_DUPLICATE_ANY_HIT_INVOCATION_BIT_KHR : VK_GEOMETRY_OPAQUE_BIT_KHR;
-		VkAccelerationStructureGeometryTrianglesDataKHR &triangles = geometries[i].geometry.triangles;
-		triangles = { VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR };
-		triangles.vertexFormat = VK_FORMAT_R32G32B32_SFLOAT;
-		triangles.vertexData.deviceAddress = m_vertices;
-		triangles.vertexStride = sizeof(PathVertex);
-		triangles.maxVertex = (uint32_t)numVertices - 1;
-		triangles.indexType = VK_INDEX_TYPE_UINT32;
-		triangles.indexData.deviceAddress = m_indices;
-		ranges[i].primitiveCount = counts[i];
-		ranges[i].primitiveOffset = i * m_firstOpen * 3 * sizeof(uint32_t);
+		VkAccelerationStructureGeometryKHR m_geometries[2];
+		VkAccelerationStructureBuildRangeInfoKHR m_ranges[2];
+	};
+	std::vector<Shape> shapes(models.size());
+	std::vector<VkAccelerationStructureBuildGeometryInfoKHR> builds;
+	std::vector<const VkAccelerationStructureBuildRangeInfoKHR *> ranges;
+	std::vector<VkDeviceSize> places;
+	VkDeviceSize used = 0;
+	const auto flush = [&]()
+	{
+		if (work.m_size < used + WORK_ALIGNMENT)
+		{
+			work.Destroy();
+			if (!work.Create(used + WORK_ALIGNMENT, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, Buffer::CARD))
+				used = 0;
+		}
+		if (used)
+		{
+			for (size_t i = 0; i < builds.size(); i++)
+				builds[i].scratchData.deviceAddress = (work.m_address + WORK_ALIGNMENT - 1) / WORK_ALIGNMENT * WORK_ALIGNMENT + places[i];
+			vk.CmdBuildAccelerationStructuresKHR(commands, (uint32_t)builds.size(), builds.data(), ranges.data());
+			// For the rays, and for the next ones that use the same memory for the work
+			Wait(commands, VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR,
+				VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR | VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR);
+		}
+		builds.clear();
+		ranges.clear();
+		places.clear();
+		used = 0;
+	};
+	for (size_t n = 0; n < models.size(); n++)
+	{
+		RayModel &model = *models[n];
+		Shape &shape = shapes[n];
+		const uint32_t counts[2] = { model.m_firstOpen, model.m_numTriangles - model.m_firstOpen };
+		for (int i = 0; i < 2; i++)
+		{
+			VkAccelerationStructureGeometryKHR &geometry = shape.m_geometries[i];
+			geometry = { VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR };
+			geometry.geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR;
+			// Each one is asked for once, as a mixed one is there by chance
+			geometry.flags = i ? VK_GEOMETRY_NO_DUPLICATE_ANY_HIT_INVOCATION_BIT_KHR : VK_GEOMETRY_OPAQUE_BIT_KHR;
+			VkAccelerationStructureGeometryTrianglesDataKHR &triangles = geometry.geometry.triangles;
+			triangles = { VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR };
+			triangles.vertexFormat = VK_FORMAT_R32G32B32_SFLOAT;
+			triangles.vertexData.deviceAddress = model.m_vertices;
+			triangles.vertexStride = sizeof(PathVertex);
+			triangles.maxVertex = model.m_numVertices - 1;
+			triangles.indexType = VK_INDEX_TYPE_UINT32;
+			triangles.indexData.deviceAddress = model.m_indices;
+			shape.m_ranges[i] = { counts[i], i * model.m_firstOpen * 3 * (uint32_t)sizeof(uint32_t), 0, 0 };
+		}
+		VkAccelerationStructureBuildGeometryInfoKHR build = { VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR };
+		build.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
+		build.flags = isFast ? VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_BUILD_BIT_KHR : VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR;
+		build.geometryCount = 2;
+		build.pGeometries = shape.m_geometries;
+		VkDeviceSize needed;
+		if (!PrepareTree(build, counts, model.m_tree, needed))
+			continue;
+		if (used + needed > most)
+			flush();
+		builds.push_back(build);
+		ranges.push_back(shape.m_ranges);
+		places.push_back(used);
+		used += (needed + WORK_ALIGNMENT - 1) / WORK_ALIGNMENT * WORK_ALIGNMENT;
 	}
-	VkAccelerationStructureBuildGeometryInfoKHR build = { VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR };
-	build.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
-	build.flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR;
-	build.geometryCount = 2;
-	build.pGeometries = geometries;
-	Buffer work;
-	const bool isBuilt = BuildTree(commands, build, counts, ranges, m_tree, work);
-	work.Destroy();
-	Wait(commands, VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR,
-		VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR);
-	return isBuilt;
+	flush();
+}
+
+// The triangles of the last picture may still be read, and its trees
+static void WaitForLastPicture(VkCommandBuffer commands)
+{
+	Wait(commands, VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR,
+		VK_PIPELINE_STAGE_2_COPY_BIT | VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, VK_ACCESS_2_TRANSFER_WRITE_BIT | VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR | VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR);
+}
+static void WaitForCopies(VkCommandBuffer commands)
+{
+	Wait(commands, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT);
 }
 
 // Triangles stand still, so these are boxes in which the picture can turn. The shader looks whether a ray hits it
@@ -378,7 +441,15 @@ WorldValues PathWorld::Update(VkCommandBuffer commands)
 	if (m_isNew)
 	{
 		m_isNew = false;
-		if (!m_track.Build(commands, m_mesh) || !BuildPictures(commands))
+		Buffer work;		// much more than all others need
+		WaitForLastPicture(commands);
+		if (m_track.Copy(commands, m_mesh))
+		{
+			WaitForCopies(commands);
+			BuildTrees(commands, std::vector<RayModel *>(1, &m_track), false, work);
+		}
+		work.Destroy();
+		if (!m_track.m_tree.m_tree || !BuildPictures(commands))
 			Clear();
 		else if (getenv("FLATOUT_STATS"))
 			fprintf(stderr, "track: %u triangles, %u of them open, %u vertices, %u materials, a tree of %.1f MB\n", (unsigned)m_mesh.m_triangleMaterials.size(), (unsigned)m_mesh.m_triangleMaterials.size() - m_track.m_firstOpen,
@@ -387,7 +458,7 @@ WorldValues PathWorld::Update(VkCommandBuffer commands)
 	}
 	if (!m_track.m_tree.m_tree)
 		return values;
-	unsigned numNew = 0;
+	std::vector<RayModel *> shapes[2];		// the second ones are bent
 	size_t numTriangles = 0;
 	for (auto &found : m_models)
 	{
@@ -395,13 +466,21 @@ WorldValues PathWorld::Update(VkCommandBuffer commands)
 		if (!model.m_isNew)
 			continue;
 		model.m_isNew = false;
-		numNew++;
+		if (shapes[0].empty() && shapes[1].empty())
+			WaitForLastPicture(commands);
 		numTriangles += model.m_mesh.m_triangleMaterials.size();
-		if (!model.Build(commands, model.m_mesh))		// some have nothing to show
+		if (model.Copy(commands, model.m_mesh))
+			shapes[model.m_mesh.m_isBent].push_back(&model);
+		else		// some have nothing to show
 			model.Destroy();
 		ForgetTriangles(model.m_mesh);
 	}
-	if (numNew && getenv("FLATOUT_STATS"))
+	const unsigned numNew = (unsigned)(shapes[0].size() + shapes[1].size());
+	if (numNew)
+		WaitForCopies(commands);
+	for (int isBent = 0; isBent < 2; isBent++)
+		BuildTrees(commands, shapes[isBent], isBent != 0, m_modelWork);
+	if (!shapes[0].empty() && getenv("FLATOUT_STATS"))
 		fprintf(stderr, "things: %u new or changed models with %u triangles, %u things\n", numNew, (unsigned)numTriangles, (unsigned)m_things.size());
 	const VkDeviceAddress things = BuildScene(commands);
 	// Each time, as a texture may get its slot later

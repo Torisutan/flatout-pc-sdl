@@ -164,8 +164,12 @@ Collector *s_collector = NULL;		// between PortTakeTrack and PortTakePlants
 // Those that the renderer has. Never destroyed, as models may go after it when the game ends
 struct KnownModel
 {
+	KnownModel() : m_number(0), m_numParts(0) {}
+
 	int m_number;
 	size_t m_numParts;
+	PathMesh m_shape;				// only of those with bones, before they are bent
+	std::vector<float> m_bones;		// with which the renderer has it
 };
 typedef std::map<const Model *, KnownModel> KnownModels;
 KnownModels &GetKnownModels()
@@ -236,6 +240,60 @@ void MakeMesh(PathMesh &mesh, const Model *model)
 	}
 }
 
+// As pro_skin.sha: the bytes of the colour are a bone and its weight, twice. The matrices lead into the world
+void Bend(PathMesh &mesh, const BoneMatrices &bones)
+{
+	for (size_t i = 0; i < mesh.m_vertices.size(); i++)
+	{
+		PathVertex &vertex = mesh.m_vertices[i];
+		const Vector3 from(vertex.m_place[0], vertex.m_place[1], vertex.m_place[2]);
+		const unsigned int bits = vertex.m_color;
+		float place[3] = { 0.0f, 0.0f, 0.0f };
+		for (int j = 0; j < 2; j++)
+		{
+			const unsigned int bone = bits >> j * 16 & 255;
+			if (bone >= (unsigned int)bones.m_count)
+				continue;
+			Vector3 to;
+			TransformPoint(to, from, bones.m_matrices[bone]);
+			const float weight = (bits >> (j * 16 + 8) & 255) / 255.0f;
+			place[0] += to.x * weight;
+			place[1] += to.y * weight;
+			place[2] += to.z * weight;
+		}
+		memcpy(vertex.m_place, place, sizeof(vertex.m_place));
+		vertex.m_color = 0xFFFFFFFF;
+	}
+	mesh.m_isBent = true;
+}
+
+// A driver or a wiper. The game gives each one a model of its own
+int GetBentModelNumber(const Model *model, const BoneMatrices &bones)
+{
+	KnownModel &known = GetKnownModels()[model];
+	// Vertices without bones, kept as reading them back from a buffer each time is slow
+	if (known.m_shape.m_vertices.empty())
+	{
+		MakeMesh(known.m_shape, model);
+		if (known.m_number)
+			g_direct3DDevice->RemoveModel(known.m_number);
+		known.m_number = 0;
+		known.m_bones.clear();
+	}
+	const size_t numFloats = bones.m_count * 16;
+	const float *floats = &bones.m_matrices[0].m[0][0];
+	if (known.m_number && known.m_bones.size() == numFloats && !memcmp(&known.m_bones[0], floats, numFloats * sizeof(float)))
+		return known.m_number;
+	known.m_bones.assign(floats, floats + numFloats);
+	PathMesh mesh = known.m_shape;
+	Bend(mesh, bones);
+	if (known.m_number)
+		g_direct3DDevice->ChangeModel(known.m_number, &mesh);
+	else
+		known.m_number = g_direct3DDevice->AddModel(&mesh);
+	return known.m_number;
+}
+
 int GetModelNumber(const Model *model)
 {
 	const size_t numParts = model->m_parts.GetCount();
@@ -259,7 +317,9 @@ int GetModelNumber(const Model *model)
 	}
 	PathMesh mesh;
 	MakeMesh(mesh, model);
-	const KnownModel added = { g_direct3DDevice->AddModel(&mesh), numParts };
+	KnownModel added;
+	added.m_number = g_direct3DDevice->AddModel(&mesh);
+	added.m_numParts = numParts;
 	GetKnownModels()[model] = added;
 	return added.m_number;
 }
@@ -268,6 +328,7 @@ void TakeNode(const SceneNode *node, Car *const *insideCars, int numViews)
 {
 	const LodSet *lods;
 	const Matrix *place;
+	const BoneMatrices *bones = NULL;
 	PathThing thing;
 	thing.m_hiddenFrom = 0;
 	if (node->m_unk4 == NODE_TRACK_MODEL)
@@ -278,8 +339,10 @@ void TakeNode(const SceneNode *node, Car *const *insideCars, int numViews)
 	else if (node->m_unk4 == NODE_OBJECT)
 	{
 		const ObjectNode *object = (const ObjectNode *)node;
-		if (object->m_flags & 2 || object->m_bones.m_matrices)		// not shown, or a driver, which is not there yet
+		if (object->m_flags & 2)		// not shown
 			return;
+		if (object->m_bones.m_matrices && object->m_bones.m_count > 0)
+			bones = &object->m_bones;
 		lods = &object->m_lods;
 		place = &object->m_worldMatrix;
 		const Dummy *root = object;
@@ -293,9 +356,12 @@ void TakeNode(const SceneNode *node, Car *const *insideCars, int numViews)
 	const Model *model = lods->m_numLods ? lods->m_lods[lods->m_fixedLod != -1 ? lods->m_fixedLod : 0].m_model : NULL;		// the best one: a mirror may be closer than the camera
 	if (!model || !place || !model->m_parts.GetCount())
 		return;
-	thing.m_model = GetModelNumber(model);
+	thing.m_model = bones ? GetBentModelNumber(model, *bones) : GetModelNumber(model);
 	for (int row = 0; row < 4; row++)
-		memcpy(thing.m_place[row], place->m[row], sizeof(thing.m_place[row]));
+	{
+		for (int column = 0; column < 3; column++)
+			thing.m_place[row][column] = !bones ? place->m[row][column] : row == column ? 1.0f : 0.0f;
+	}
 	const size_t numParts = model->m_parts.GetCount();
 	static std::vector<PathMaterial> materials;
 	static std::vector<IDirect3DBaseTexture9 *> textures, damagedTextures;

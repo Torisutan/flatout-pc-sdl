@@ -282,7 +282,8 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
   - [x] Cars and loose things. Each shape has a tree of its own and is put into the scene anew for each picture: 349 to 581 shapes, 656 to 5347 things a track, 0.6 ms of the processor and 0.15 ms of the card. The forest at 1920x1080 with 4
         rays a pixel now 10.4 ms.
   - [x] Dents: the tree of a shape is built again when the game has bent it, and damaged paint shows
-  - [ ] Drivers, then light, then the choice in the settings
+  - [x] Drivers, at the wheel and in flight, and wipers: bent for each picture, their trees are built together in 0.4 ms
+  - [ ] Light, then the choice in the settings
 - **Button symbols that follow the input**: Xbox or PlayStation symbols as soon as a gamepad is used, Enter and Esc again with the keyboard.
   - [x] In the menus, out of the picture `menucommon`, which every copy of the game has. Y or triangle deletes a profile. The race says START without ENTER
   - [x] The first screen says START instead of PRESS ENTER TO START for a gamepad, and the options name its buttons, triggers and sticks (A or CROSS, RT or R2) instead of BUTTON 1 and RZ-AXIS
