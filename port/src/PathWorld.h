@@ -35,6 +35,7 @@ struct SkyValues
 {
 	float m_sky[offsetof(PathSky, m_textures) / sizeof(float)];
 	uint32_t m_slots[3];
+	float m_sunLight[3], m_skyLight, m_exposure;
 };
 
 // The track, or the shape of a thing that moves

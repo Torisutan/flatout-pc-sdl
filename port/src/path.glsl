@@ -33,7 +33,7 @@ struct World												// WorldValues in PathWorld.h
 	Materials materials;
 	Pictures pictures;
 };
-struct Sky													// PathSky in pathscene.h
+struct Sky													// SkyValues in PathWorld.h, PathSky in pathscene.h
 {
 	vec3 toSun, sunColor;
 	float sunIntensity, domeAmbient;
@@ -41,6 +41,8 @@ struct Sky													// PathSky in pathscene.h
 	float cloudAltitude, cloudVolume, cloudSlope, cloudSize, cloudTiling, cloudAmbient, cloudWind;
 	float horizonRadius, horizonBottom, horizonHeight;
 	uint clouds[2], horizon;
+	vec3 sunLight;			// of something white that faces it
+	float skyLight, exposure;
 };
 struct View { vec3 place, corner, right, down; float near; uvec4 area; };		// ViewValues in PathRenderer.cpp
 layout(buffer_reference, scalar) readonly buffer Values		// PathValues in PathRenderer.cpp
@@ -57,8 +59,7 @@ layout(push_constant) uniform Constants { Values values; uint pass, isClean; };	
 const int SAMPLES = 4;
 const int BOUNCES = 2;
 const float FAR = 100000.0, PI = 3.14159265;
-const float SUN_LIGHT = 2.6;		// of something white that faces it, for the sky as the game paints it
-const float SKY_LIGHT = 2.0;		// the painted sky is darker than one that lights the shade
+const float SKY_COLOR = 0.5;		// how much of its colour the light of the sky keeps, as the eye gets used to it
 const float SUN_SIZE = 0.006;		// half of it as an angle. A bit more than the real one
 
 uint random;
@@ -363,7 +364,7 @@ vec3 GetLight(uint viewNumber, View view, vec2 at)
 	float spread = length(view.down) / float(view.area.w) / size;
 	Hit hit;
 	const float sunCosine = cos(SUN_SIZE);
-	vec3 sun = ToLight(min(values.sky.sunColor, vec3(1.0))) * values.sky.sunIntensity * SUN_LIGHT;
+	vec3 sun = values.sky.sunLight;
 	if (values.world.tree == 0ul)
 		return vec3(0.0);
 	if (!Trace(view.place, direction, view.near * size, spread, 1u << viewNumber, hit))
@@ -390,7 +391,10 @@ vec3 GetLight(uint viewNumber, View view, vec2 at)
 		}
 		const float WIDE = 0.1;		// the light of many directions comes together, so nothing fine is seen in it
 		if (!Follow(on.place, direction, 0.0, WIDE, OTHERS, gl_RayFlagsNoneEXT, on.picture, hit))
-			return light + part * GetSky(view.place, direction, WIDE) * SKY_LIGHT;
+		{
+			vec3 sky = GetSky(view.place, direction, WIDE);
+			return light + part * mix(vec3(dot(sky, vec3(0.2126, 0.7152, 0.0722))), sky, SKY_COLOR) * values.sky.skyLight;
+		}
 		on = GetSurface(hit, on.place, direction, hit.distance * WIDE);
 	}
 }
@@ -417,5 +421,5 @@ void main()
 		all += imageLoad(collected, ivec2(pixel));
 	if (isClean == 0u)
 		imageStore(collected, ivec2(pixel), all);
-	imageStore(picture, ivec2(pixel), vec4(ToNumbers(ToFilm(all.rgb / all.a)), 1.0));
+	imageStore(picture, ivec2(pixel), vec4(ToNumbers(ToFilm(all.rgb / all.a * values.sky.exposure)), 1.0));
 }

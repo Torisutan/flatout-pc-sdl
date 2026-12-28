@@ -1,4 +1,5 @@
 #include "PathWorld.h"
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -16,6 +17,8 @@ struct ThingValues
 	VkDeviceAddress m_vertices, m_indices, m_triangleMaterials;
 	uint32_t m_firstOpen, m_firstMaterial;
 };
+
+const float WHITE = 1.3f;		// for the curve of the film
 
 uint32_t GetSlot(IDirect3DBaseTexture9 *texture) { return texture && texture->GetType() == D3DRTYPE_TEXTURE ? static_cast<PathTexture *>(texture)->m_slot : 0; }
 
@@ -178,6 +181,21 @@ SkyValues PathWorld::GetSky() const
 	memcpy(values.m_sky, &m_sky, sizeof(values.m_sky));
 	for (int i = 0; i < 3; i++)
 		values.m_slots[i] = GetSlot(m_sky.m_textures[i]);
+	// The painted sky is darker than one that lights the shade, and the sun is fitted to it
+	const float SUN_LIGHT = 2.6f, SKY_LIGHT = 2.0f;
+	static const float bright[3] = { 0.2126f, 0.7152f, 0.0722f };
+	const auto toLight = [](float number) { return powf(std::clamp(number, 0.0f, 1.0f), 2.2f); };
+	// How bright something white is that lies flat in the sun. The exposure makes the tracks more alike, but leaves an evening darker than a day
+	float white = 0.0f;
+	for (int i = 0; i < 3; i++)
+	{
+		values.m_sunLight[i] = toLight(m_sky.m_sunColor[i]) * m_sky.m_sunIntensity * SUN_LIGHT;
+		white += values.m_sunLight[i] * bright[i] * std::max(m_sky.m_toSun[1], 0.0f);
+		for (int j = 0; j < PathSky::GRADIENT_SIZE; j++)
+			white += toLight(m_sky.m_gradient[j][i] * m_sky.m_domeAmbient) * bright[i] * SKY_LIGHT * 2.0f * (1.0f - (j + 0.5f) / PathSky::GRADIENT_SIZE) / PathSky::GRADIENT_SIZE;
+	}
+	values.m_skyLight = SKY_LIGHT;
+	values.m_exposure = white > 0.0f ? powf(WHITE / white, 0.7f) : 1.0f;
 	return values;
 }
 
