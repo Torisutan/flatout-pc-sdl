@@ -10,11 +10,11 @@ struct PathVertex
 	float m_place[3];
 	float m_uv[2];
 	unsigned int m_normal;		// of what is round, PackNormal in PathScene.cpp. 0: it is that of the triangle
-	unsigned int m_color;		// as in Direct3D. The alpha of a car says how much of its paint is damaged
+	unsigned int m_color;		// as in Direct3D. The alpha of a car says how much of its paint is damaged. Ground: its place in the light map, 16 bits for u and v
 };
 struct PathMaterial
 {
-	enum { TWO_SIDES = 1, MIXED = 2, CLAMPED_U = 4, CLAMPED_V = 8, LEAVES = 16 };		// mixed: the alpha says how much of it is there. Leaves: many small ones in all directions
+	enum { TWO_SIDES = 1, MIXED = 2, CLAMPED_U = 4, CLAMPED_V = 8, LEAVES = 16, GROUND = 32 };		// mixed: the alpha says how much of it is there. Leaves: many small ones in all directions. Ground: its colour is in the light map
 	unsigned int m_flags;
 	float m_cut;			// where its alpha is not more than this, there is a hole. Less than 0: it has none
 };
@@ -54,6 +54,14 @@ struct PathView
 	float m_near;			// nothing is seen before m_near times this
 };
 
+// The light map is the colour of the ground, painted as it looks under the sun and the sky of the track. Its alpha says how much of the sun gets there
+struct PathGround
+{
+	enum { SIZE = 64 };
+	IDirect3DBaseTexture9 *m_lightMap;
+	float m_sky[3];					// something white in the shade, as a number
+	const float (*m_sun)[4];		// for SIZE x SIZE places of the light map how much brighter it is painted in the sun, less one
+};
 // The sun, and what SkyDome draws. The numbers are those of the game, not yet light
 struct PathSky
 {

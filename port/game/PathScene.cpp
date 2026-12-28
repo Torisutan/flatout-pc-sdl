@@ -16,7 +16,9 @@
 #include "TrackObject.h"
 #include "Tree.h"
 #include "VectorTools.h"
+#include "daylight.h"
 #include "normals.h"
+#include "shadows.h"
 #include "Race.h"
 #include "SkyDome.h"
 
@@ -33,6 +35,7 @@ enum { NODE_OBJECT = 1, NODE_TRACK_MODEL = 6 };		// SceneNode::m_unk4
 // Of the track that the renderer has, one for each material
 std::vector<const Texture *> s_textures;
 const TrackObjects *s_track = NULL;
+const Texture *s_lightMap = NULL;		// until the renderer has it
 
 bool HasLightMap(const Material *material) { return material->m_texture && material->m_unk4 && strstr(material->m_texture->m_name.c_str(), "lightmap"); }
 // The light is made anew, so the ground only has its second texture
@@ -45,6 +48,8 @@ PathMaterial GetMaterial(const Material *material)
 	made.m_cut = material->m_flags & MATERIAL_ALPHA_TEST ? material->m_unk18 / 255.0f : -1.0f;
 	if (material->m_unk14 && material->m_unk8C != SHADER_WATER)		// what is under the water is not seen yet
 		made.m_flags |= PathMaterial::MIXED;
+	if (HasLightMap(material))
+		made.m_flags |= PathMaterial::GROUND;
 	return made;
 }
 unsigned int GetColor(const char *vertex, DWORD format)
@@ -91,6 +96,16 @@ unsigned int GetNormal(const char *vertex, DWORD format)
 }
 int GetTexturePlace(DWORD format) { return 12 + (format & D3DFVF_NORMAL ? 12 : 0) + (format & D3DFVF_DIFFUSE ? 4 : 0) + (format & D3DFVF_SPECULAR ? 4 : 0); }
 
+unsigned int GetLightPlace(const char *coordinates)
+{
+	float at[2];
+	unsigned int packed = 0;
+	memcpy(at, coordinates, sizeof(at));
+	for (int i = 0; i < 2; i++)
+		packed |= (unsigned int)((at[i] < 0.0f ? 0.0f : at[i] > 1.0f ? 1.0f : at[i]) * 65535.0f + 0.5f) << i * 16;
+	return packed;
+}
+
 struct Collector : TrackVisitor
 {
 	PathMesh m_mesh;
@@ -107,6 +122,8 @@ struct Collector : TrackVisitor
 		if (found != m_materials.end())
 			return found->second;
 		s_textures.push_back(GetTexture(material));
+		if (HasLightMap(material))
+			s_lightMap = material->m_texture;
 		m_mesh.m_materials.push_back(GetMaterial(material));
 		return m_materials[material] = (int)m_mesh.m_materials.size() - 1;
 	}
@@ -129,7 +146,7 @@ struct Collector : TrackVisitor
 				memcpy(vertex.m_place, vertices + indices[i] * size, sizeof(vertex.m_place));
 				memcpy(vertex.m_uv, vertices + indices[i] * size + textureAt, sizeof(vertex.m_uv));
 				vertex.m_normal = 0;
-				vertex.m_color = GetColor(vertices + indices[i] * size, call.m_format);
+				vertex.m_color = HasLightMap(m_last) ? GetLightPlace(vertices + indices[i] * size + textureAt - 8) : GetColor(vertices + indices[i] * size, call.m_format);
 				m_mesh.m_vertices.push_back(vertex);
 				m_numbers[number] = (int)m_mesh.m_vertices.size();
 			}
@@ -443,6 +460,7 @@ void PortTakeTrack(TrackObjects *objects, const ModelBuffer *buffers, int numBuf
 	if (!g_direct3DDevice->HasOwnWorld())
 		return;
 	s_textures.clear();
+	s_lightMap = NULL;
 	s_track = objects;
 	delete s_collector;
 	s_collector = new Collector;
@@ -465,6 +483,7 @@ void PortForgetTrack(const TrackObjects *objects)
 	if (!objects || objects != s_track)
 		return;
 	s_textures.clear();
+	s_lightMap = NULL;
 	s_track = NULL;
 	delete s_collector;
 	s_collector = NULL;
@@ -505,6 +524,23 @@ void PortTakeThings(const ActiveNodes *nodes, Car *const *insideCars, int numVie
 	}
 	if (insideCars[numViews - 1])		// as SceneRenderer::FindVisible has left it
 		insideCars[numViews - 1]->SetViewMode(2);
+}
+
+// The painted colour of the ground is that of the shade, and the sky of the track had a colour too: both have to go
+static void TakeGround()
+{
+	if (!s_lightMap || !((const DeviceTexture *)s_lightMap)->m_texture)
+		return;
+	static float sun[SUN_MAP_SIZE * SUN_MAP_SIZE][4];
+	float middle[3];
+	PathGround ground;
+	ground.m_lightMap = ((const DeviceTexture *)s_lightMap)->m_texture;
+	ground.m_sun = sun;
+	PortMeasureSun((IDirect3DTexture9 *)ground.m_lightMap, sun, middle);
+	for (int i = 0; i < 3; i++)
+		ground.m_sky[i] = ((&g_scene->m_ambientColor.x)[i] + (&g_scene->m_ambientBlack.x)[i]) * 0.5f;
+	g_direct3DDevice->SetGround(ground);
+	s_lightMap = NULL;
 }
 
 static void TakeSky()
@@ -570,6 +606,7 @@ void PortTakeView(const CameraView *view)
 		textures[j] = s_textures[j] ? ((const DeviceTexture *)s_textures[j])->m_texture : NULL;
 	if (!textures.empty())
 		g_direct3DDevice->SetTrackTextures(&textures[0], (int)textures.size());
+	TakeGround();
 	TakeSky();
 	const ViewVolume &volume = view->m_volume;
 	const Matrix &place = view->m_worldMatrix;

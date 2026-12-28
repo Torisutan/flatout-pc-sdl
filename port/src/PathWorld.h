@@ -20,16 +20,22 @@ struct RayTree
 // In path.glsl it is Material
 struct MaterialValues
 {
-	uint32_t m_slot, m_damagedSlot, m_flags;		// the second one is 0 when nothing can happen to it
+	uint32_t m_slot, m_damagedSlot, m_flags;		// the second one is 0 when nothing can happen to it, and the light map for the ground
 	float m_cut;
 };
 // In path.glsl it is World
 struct WorldValues
 {
 	VkDeviceAddress m_tree;				// 0: there is nothing
-	VkDeviceAddress m_things, m_materials, m_pictures;
+	VkDeviceAddress m_things, m_materials, m_pictures, m_ground;
 };
 
+// In path.glsl it is Ground
+struct GroundValues
+{
+	float m_sky[4];
+	float m_sun[PathGround::SIZE * PathGround::SIZE][4];
+};
 // In path.glsl it is Sky: PathSky with the places of the textures
 struct SkyValues
 {
@@ -56,6 +62,7 @@ struct PathWorld
 {
 	void Take(PathMesh *mesh);
 	void SetTextures(IDirect3DBaseTexture9 *const *textures, int count);
+	void SetGround(const PathGround &ground);
 	void SetSky(const PathSky &sky);
 	SkyValues GetSky() const;
 	int AddModel(PathMesh *mesh);
@@ -87,6 +94,9 @@ private:
 	PathMesh m_mesh;			// until it is on the card, then only the materials
 	std::vector<IDirect3DBaseTexture9 *> m_textures;
 	PathSky m_sky = {};
+	IDirect3DBaseTexture9 *m_lightMap = NULL;
+	std::vector<GroundValues> m_newGround;		// one, or none when the card has it
+	Buffer m_ground;
 	bool m_isNew = false;
 	RayModel m_track;
 	Buffer m_pictures, m_modelWork, m_sceneWork;

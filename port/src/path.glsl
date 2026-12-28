@@ -12,12 +12,14 @@ layout(set = 1, binding = 1, rgba32f) uniform image2D collected;		// light and t
 
 struct Vertex { vec3 place; vec2 uv; uint normal, color; };
 struct Material { uint slot, damagedSlot, flags; float cut; };		// MaterialValues in PathWorld.cpp
-const uint TWO_SIDES = 1u, MIXED = 2u, LEAVES = 16u;		// PathMaterial in pathscene.h, and 4 and 8 for clamped u and v
+const uint TWO_SIDES = 1u, MIXED = 2u, LEAVES = 16u, GROUND = 32u;		// PathMaterial in pathscene.h, and 4 and 8 for clamped u and v
 layout(buffer_reference, scalar) readonly buffer Vertices { Vertex v[]; };
 layout(buffer_reference, scalar) readonly buffer Numbers { uint n[]; };
 layout(buffer_reference, scalar) readonly buffer Materials { Material m[]; };
 struct Picture { vec3 place; vec2 halfSize; vec4 uv; uint material; };		// PathPicture
 layout(buffer_reference, scalar) readonly buffer Pictures { Picture p[]; };
+layout(buffer_reference, scalar) readonly buffer Ground { vec4 sky; vec4 sun[]; };		// GroundValues in PathWorld.h
+const int GROUND_SIZE = 64;
 struct Thing												// ThingValues in PathWorld.cpp, the first one is the track
 {
 	mat4x3 place;
@@ -32,6 +34,7 @@ struct World												// WorldValues in PathWorld.h
 	Things things;
 	Materials materials;
 	Pictures pictures;
+	Ground ground;
 };
 struct Sky													// SkyValues in PathWorld.h, PathSky in pathscene.h
 {
@@ -232,6 +235,25 @@ vec4 GetCornerColor(Hit hit)
 	return color;
 }
 
+// What the painters gave the ground, without their sun and their sky
+vec3 GetGroundColor(Hit hit, Triangle on, float width)
+{
+	Thing thing = values.world.things.t[hit.thing];
+	vec2 at[3];
+	for (uint i = 0u; i < 3u; i++)
+		at[i] = unpackUnorm2x16(thing.vertices.v[thing.indices.n[hit.number * 3u + i]].color);
+	at[1] -= at[0];
+	at[2] -= at[0];
+	vec2 uv = at[0] + at[1] * hit.at.x + at[2] * hit.at.y;
+	float size = width * sqrt(abs(at[1].x * at[2].y - at[1].y * at[2].x) / length(on.normal));
+	vec4 painted = textureGrad(sampler2D(textures[nonuniformEXT(on.material.damagedSlot)], samplers[7]), uv, vec2(size, 0.0), vec2(0.0, size));
+	Ground ground = values.world.ground;
+	vec2 cell = clamp(uv * float(GROUND_SIZE) - 0.5, vec2(0.0), vec2(float(GROUND_SIZE) - 1.001)), part = fract(cell);
+	int first = int(cell.y) * GROUND_SIZE + int(cell.x);
+	vec3 sun = mix(mix(ground.sun[first].rgb, ground.sun[first + 1].rgb, part.x), mix(ground.sun[first + GROUND_SIZE].rgb, ground.sun[first + GROUND_SIZE + 1].rgb, part.x), part.y);
+	return painted.rgb / ((1.0 + sun * painted.a) * ground.sky.rgb);
+}
+
 // For cameras. spread: how much wider the ray gets with each meter. seenBy: the bit of a view, what has one side is not there from behind then
 bool Trace(vec3 from, vec3 direction, float nearest, float spread, uint seenBy, out Hit hit)
 {
@@ -331,7 +353,10 @@ Surface GetSurface(Hit hit, vec3 from, vec3 direction, float width)
 	{
 		Triangle on = GetTriangle(hit.thing, hit.number);
 		found.color = ReadTexture(on, hit.at, direction, width, on.material.slot + 1u).rgb;
-		float damage = on.material.damagedSlot != 0u ? GetCornerColor(hit).a : 0.0;
+		bool isGround = (on.material.flags & GROUND) != 0u;
+		if (isGround && on.material.damagedSlot != 0u)
+			found.color *= ToLight(GetGroundColor(hit, on, width));
+		float damage = on.material.damagedSlot != 0u && !isGround ? GetCornerColor(hit).a : 0.0;
 		if (damage > 0.0)
 			found.color = mix(found.color, ReadTexture(on, hit.at, direction, width, on.material.damagedSlot + 1u).rgb, damage);
 		found.flatNormal = normalize(on.normal) * (dot(on.normal, direction) > 0.0 ? -1.0 : 1.0);

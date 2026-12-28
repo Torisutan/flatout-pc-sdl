@@ -129,6 +129,9 @@ void PathWorld::Clear()
 {
 	SetTextures(NULL, 0);
 	SetSky({});
+	SetReference(m_lightMap, (IDirect3DBaseTexture9 *)NULL);
+	m_newGround.clear();
+	m_ground.Destroy();
 	m_mesh = PathMesh();
 	m_isNew = false;
 	m_pictures.Destroy();
@@ -164,6 +167,13 @@ void PathWorld::SetTextures(IDirect3DBaseTexture9 *const *textures, int count)
 		SetReference(m_textures[i], textures[i]);
 }
 
+void PathWorld::SetGround(const PathGround &ground)
+{
+	SetReference(m_lightMap, ground.m_lightMap);
+	m_newGround.resize(1);
+	std::copy(ground.m_sky, ground.m_sky + 3, m_newGround[0].m_sky);
+	memcpy(m_newGround[0].m_sun, ground.m_sun, sizeof(m_newGround[0].m_sun));
+}
 void PathWorld::SetSky(const PathSky &sky)
 {
 	IDirect3DBaseTexture9 *textures[3];
@@ -514,8 +524,17 @@ WorldValues PathWorld::Update(VkCommandBuffer commands, bool &hasChanged)
 			model.Destroy();
 		ForgetTriangles(model.m_mesh);
 	}
+	const bool hasNewGround = !m_newGround.empty();
+	if (hasNewGround)
+	{
+		if (shapes[0].empty() && shapes[1].empty())
+			WaitForLastPicture(commands);
+		m_ground.Destroy();
+		CopyToCard(commands, m_newGround, 0, m_ground);
+		m_newGround.clear();
+	}
 	const unsigned numNew = (unsigned)(shapes[0].size() + shapes[1].size());
-	if (numNew)
+	if (numNew || hasNewGround)
 		WaitForCopies(commands);
 	for (int isBent = 0; isBent < 2; isBent++)
 		BuildTrees(commands, shapes[isBent], isBent != 0, m_modelWork);
@@ -529,14 +548,14 @@ WorldValues PathWorld::Update(VkCommandBuffer commands, bool &hasChanged)
 		m_materials.push_back({ GetSlot(texture), GetSlot(damagedTexture), material.m_flags, material.m_cut });
 	};
 	for (size_t i = 0; i < m_mesh.m_materials.size(); i++)
-		add(m_mesh.m_materials[i], i < m_textures.size() ? m_textures[i] : NULL, NULL);
+		add(m_mesh.m_materials[i], i < m_textures.size() ? m_textures[i] : NULL, m_mesh.m_materials[i].m_flags & PathMaterial::GROUND && m_ground.m_address ? m_lightMap : NULL);
 	for (size_t i = 0; i < m_thingMaterials.size(); i++)
 		add(m_thingMaterials[i], m_thingTextures[i * 2], m_thingTextures[i * 2 + 1]);
 	const Room room = TakeRoom(m_materials.size() * sizeof(MaterialValues));
 	if (!things || !room.m_data || !m_scene.m_tree)
 		return values;
 	memcpy(room.m_data, m_materials.data(), m_materials.size() * sizeof(MaterialValues));
-	hasChanged = isNew || numNew || m_things.size() != m_lastThings.size() || !IsSame(m_materials, m_lastMaterials);
+	hasChanged = isNew || numNew || hasNewGround || m_things.size() != m_lastThings.size() || !IsSame(m_materials, m_lastMaterials);
 	for (size_t i = 0; i < m_things.size() && !hasChanged; i++)
 	{
 		const Thing &now = m_things[i], &before = m_lastThings[i];
@@ -545,6 +564,6 @@ WorldValues PathWorld::Update(VkCommandBuffer commands, bool &hasChanged)
 	if (hasChanged)		// else the first one stays, so that nothing creeps away
 		m_lastThings = m_things;
 	std::swap(m_lastMaterials, m_materials);
-	values = { m_scene.m_address, things, room.m_address, m_pictures.m_address };
+	values = { m_scene.m_address, things, room.m_address, m_pictures.m_address, m_ground.m_address };
 	return values;
 }

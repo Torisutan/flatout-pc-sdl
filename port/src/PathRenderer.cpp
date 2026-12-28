@@ -431,6 +431,7 @@ struct PathDevice : NullDevice
 	void ChangeModel(int model, PathMesh *mesh) { m_world.ChangeModel(model, mesh); }
 	void RemoveModel(int model) { m_world.RemoveModel(model); }
 	void AddThing(const PathThing &thing) { m_world.AddThing(thing); }
+	void SetGround(const PathGround &ground) { m_world.SetGround(ground); }
 	void SetSky(const PathSky &sky) { m_world.SetSky(sky); }
 	void AddView(const PathView &view)
 	{
