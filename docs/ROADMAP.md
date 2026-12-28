@@ -189,6 +189,8 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
         trees throw shadows on it (`WATER` in `port/src/surfaces.glsl`). 10 of the 20 track models have water; none uses the textures of wet road that are in the archives. 0.2 to 0.6 ms at 1920x1080 on an RX 9060 XT with
         half of the picture full of water. Checked: both renderers, half and double drawn size, without the smoothing and without "Light", all tracks, 15 of 15 recordings with it on and off, the original look does
         not change, ASan and UBSan clean. Not checked: splitscreen beside water, Windows.
+  - [x] The shadows of cars in the derbies and stunts are no longer nearly black. How much brighter the sun is than the shade is measured in the painted light, and there the painters made it 3 to 5 times:
+        now at most twice (`MOST_SUN` in `port/game/Shadows.cpp`). The other tracks change by 11 of 255 at most
   - [x] Defaults for three kinds of computer (`port/src/Cards.cpp`), as laptops got everything that a fast card can draw. Vulkan tells whether there is a graphics card, graphics built into the processor or only
         the processor itself; with the first two, OpenGL is asked which one draws. 15 to 33 ms, only while some options were never chosen. Tested with made-up lists of chips and screens. **Not measured on
         real built-in graphics:** what to leave out there was chosen by what costs most on a Radeon RX 9060 XT

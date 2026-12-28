@@ -252,7 +252,6 @@ void WriteBlock(unsigned char *block, const float (*pixels)[4])
 		block[12 + i / 4] |= (unsigned char)(numbers[(int)((sums[i] - sums[low]) / range * 3.0f + 0.5f)] << i % 4 * 2);
 }
 
-const float MOST_SUN = 1.2f;	// around the derbies the sun is five times as bright as the shade: with that all new shadows are black
 void ChangeGround(IDirect3DTexture9 *texture, const std::vector<float> &sun)
 {
 	D3DSURFACE_DESC desc;
@@ -280,7 +279,7 @@ void ChangeGround(IDirect3DTexture9 *texture, const std::vector<float> &sun)
 			float olds[3], news[3];
 			for (i = 0; i < 3; i++)
 			{
-				olds[i] = std::min(MOST_SUN, Mix(&strengths[0][i], SUN_MAP_SIZE, 4, (x + 2.0f) / size, (y + 2.0f) / size));
+				olds[i] = Mix(&strengths[0][i], SUN_MAP_SIZE, 4, (x + 2.0f) / size, (y + 2.0f) / size);
 				news[i] = ToNumber((ToLight(1.0f + olds[i]) - 1.0f) * factors[i] + 1.0f) - 1.0f;
 			}
 			for (int j = 0; j < 16; j++)

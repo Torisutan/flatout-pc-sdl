@@ -192,7 +192,8 @@ struct SunSums
 // How much brighter than in the shade the ground is in the sun: the mean of the places in the light map where one lies beside the other, as a small picture over the
 // light map, because the derbies have twice as much in the arena and five times as much around it.
 // The colour comes from many more places than the brightness: it is the same nearly everywhere, but where the ground beside a shadow has another one, a few places gave
-// blue or green shadows
+// blue or green shadows. Not more than MOST_SUN: the painters made the shade around the derbies so dark that a car had a black shadow there
+const float MOST_SUN = 1.0f;
 void MeasureSun(IDirect3DTexture9 *texture, float (*result)[4], float *middle)
 {
 	const int DISTANCE = 6, CELLS = SUN_MAP_SIZE, ENOUGH = 100, MANY = 10000;		// pixels, cells in a row, places for a mean that counts
@@ -243,14 +244,18 @@ void MeasureSun(IDirect3DTexture9 *texture, float (*result)[4], float *middle)
 			float close[3], wide[3] = { 1.0f, 1.0f, 1.0f };
 			bool found = sums.GetMeans(x, y, ENOUGH, close);
 			sums.GetMeans(x, y, MANY, wide);
+			float *cell = result[y * CELLS + x];
 			for (i = 0; i < 3; i++)
 			{
-				float value = 0.6f;		// about that of most tracks
+				cell[i] = 0.6f;		// about that of most tracks
 				if (found)
-					value = expf((close[0] + close[1] + close[2]) * max(0.0f, wide[i]) / max(0.05f, wide[0] + wide[1] + wide[2])) - 1.0f;
-				value = max(0.0f, min(6.0f, value));
-				result[y * CELLS + x][i] = value;
-				middle[i] += value / (CELLS * CELLS);
+					cell[i] = max(0.0f, expf((close[0] + close[1] + close[2]) * max(0.0f, wide[i]) / max(0.05f, wide[0] + wide[1] + wide[2])) - 1.0f);
+			}
+			const float all = (cell[0] + cell[1] + cell[2]) / 3.0f, part = all > MOST_SUN ? MOST_SUN / all : 1.0f;
+			for (i = 0; i < 3; i++)
+			{
+				cell[i] *= part;
+				middle[i] += cell[i] / (CELLS * CELLS);
 			}
 		}
 	}
