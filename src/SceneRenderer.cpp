@@ -186,6 +186,10 @@ void SceneRenderer::FindVisible(int index, const CameraView *view)
 				if (other == car && type == 3)
 					mode = 2;
 				other->SetViewMode(mode);
+#ifdef __PSP__
+				if (mode == 1)
+					other->HideDetails(view);	// port
+#endif
 			}
 		}
 	}

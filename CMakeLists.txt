@@ -147,6 +147,14 @@ if(PSP)
 	execute_process(COMMAND ${CMAKE_LINKER} --verbose OUTPUT_VARIABLE LINKER_SCRIPT)
 	string(REGEX REPLACE "^.*======+\n(.*)\n======+.*$" "\\1" LINKER_SCRIPT "${LINKER_SCRIPT}")
 	string(REGEX REPLACE "(\\*\\(\\.(lib\\.(ent|stub)|sceStub|rodata\\.sce)[^)]*\\))" "KEEP (\\1)" LINKER_SCRIPT "${LINKER_SCRIPT}")
+	# What runs in each step of a race lies together, then what runs in each picture. The processor keeps 16 KB of the program at hand, without this a step
+	# takes up to 5 % longer or not, by chance, after any change.
+	# The list comes from a profile, a name that does not exist any more does no harm
+	set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS port/psp/order.txt)
+	file(STRINGS port/psp/order.txt ORDER)
+	list(TRANSFORM ORDER REPLACE "(.+)" "*(.text.\\1)\n    ")
+	list(JOIN ORDER "" ORDER)
+	string(REPLACE "*(.text .stub" "${ORDER}*(.text .stub" LINKER_SCRIPT "${LINKER_SCRIPT}")
 	if(LINKER_SCRIPT MATCHES "KEEP \\(\\*\\(\\.lib\\.stub\\)\\)")
 		file(WRITE ${CMAKE_BINARY_DIR}/psp.ld "${LINKER_SCRIPT}")
 		target_link_options(flatout PRIVATE -Wl,--gc-sections -Wl,-T,${CMAKE_BINARY_DIR}/psp.ld)

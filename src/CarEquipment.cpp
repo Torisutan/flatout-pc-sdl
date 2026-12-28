@@ -2,6 +2,8 @@
 // File name: inferred (0x42acc0 and 0x42e850..0x42ec60).
 #include <math.h>
 #include <string.h>
+#include "CarLid.h"	// port
+#include "Camera.h"	// port
 #include "Car.h"
 #include "FloatToInt.h"
 #include "Inventory.h"
@@ -373,6 +375,45 @@ void Car::SetViewMode(int mode)
 	for (unsigned int part = 0; part < m_windowParts.GetCount(); part++)
 		m_windowParts[part]->m_unk8 = m_windowParts[part]->m_unk8 & ~0xFF | windowMode;
 }
+
+#ifdef __PSP__
+static void SetHidden(ObjectNode *node, bool isHidden)
+{
+	if (node)
+		node->m_flags = isHidden ? node->m_flags | 2 : node->m_flags & ~2;
+}
+
+// port: each part of a car is a draw of its own, up to 48 of them. This leaves out what nobody can see: the engine below a closed hood, what is below the car, and from some
+// distance on what is only a few pixels large. For a car that is seen from outside, after SetViewMode
+void Car::HideDetails(const CameraView *view)
+{
+	const Vector3 way = *(const Vector3 *)m_body.m_matrix.m[3] - *(const Vector3 *)view->m_worldMatrix.m[3];
+	const float distance = way.Length();
+	const bool isUpright = m_body.m_matrix.m[1][1] > 0.7f;
+	int i;
+	ObjectNode *engine = m_engine.GetCurrent();
+	if (engine && m_hood && m_hood->m_node)
+	{
+		// Some engines look out of the hood
+		const bool isBelow = engine->m_matrix.m[3][1] + engine->m_boxMax.y < m_hood->m_node->m_matrix.m[3][1] + m_hood->m_node->m_boxMax.y;
+		const bool isHidden = m_hood->m_unk10 == 0 && isBelow && isUpright;
+		SetHidden(engine, isHidden);
+		SetHidden(m_unk1074.GetCurrent(), isHidden);
+	}
+	const bool isAbove = isUpright && distance > 4.0f;
+	SetHidden(m_driveshaft, isAbove);
+	for (i = 0; i < 2; i++)
+		SetHidden(m_suspension[i], isAbove);
+	for (i = 0; i < 4; i++)
+	{
+		SetHidden(m_springs[i], isAbove);
+		SetHidden(m_shocks[i], isAbove);
+		SetHidden(m_wheelHubs[i], distance > 7.0f);
+	}
+	SetHidden(m_dash, distance > 9.0f);
+	SetHidden(m_unk2740, distance > 9.0f);
+}
+#endif
 
 // FUNCTION: FLATOUT 0x0042e850
 // name: inferred - called with the entry "Mesh" of the engine, the hood changes with the third one

@@ -364,6 +364,9 @@ public:
 	void ShowUnk1098(int index);	// 0x0042eaf0
 	void UpdateNodes();				// 0x0042e490
 	void SetViewMode(int mode);		// 0x0042e680
+#ifdef __PSP__
+	void HideDetails(const CameraView *view);	// port
+#endif
 	void FindExhausts();			// 0x0042ebd0
 	void FindEnginePlaces();		// 0x0042ec60
 

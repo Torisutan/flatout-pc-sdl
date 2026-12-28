@@ -287,6 +287,7 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
   - [x] Shadows of cars only where the camera looks: 45 ms
   - [x] When many bodies hit each other, a step takes up to 15 ms on the PSP: the race gets slower for that moment instead of standing still
   - [x] Sounds that nobody can hear are not mixed on the PSP: 5 ms less for a picture
+  - [x] Parts of the cars that nobody can see are not drawn on the PSP, and what runs in each step lies together in memory
   - [ ] The rest of the way to 33 and then 16.7 ms on a real PSP. With a chip that draws nothing the processor alone took 38 ms (13 in the emulator): most of it is waiting for the memory
   - [ ] On a real PSP: the menu and the pad by hand, sound, sleep mode, HOME, the memory stick instead of USB
 - **Other systems**: more ARM machines, then consoles such as the Wii, which needs another renderer and the other byte order
