@@ -4,6 +4,7 @@
 #include <cmath>
 #include <math.h>
 #include <cstdint>
+#include <memory>
 #include <thread>
 #include <vector>
 #include "../include/probes.h"
@@ -55,7 +56,7 @@ struct Node
 class Tree
 {
 public:
-	void Build(std::vector<ProbeTriangle> &triangles)
+	void Build(const std::vector<ProbeTriangle> &triangles)
 	{
 		const size_t count = triangles.size();
 		m_boxes.resize(count);
@@ -196,6 +197,17 @@ private:
 	std::vector<Box> m_boxes;
 	std::vector<int> m_order;
 };
+
+// On all cores
+template <class Work> void WorkTogether(const Work &work)
+{
+	std::vector<std::thread> threads;
+	for (unsigned int i = 1; i < std::clamp(std::thread::hardware_concurrency(), 1u, 16u); i++)
+		threads.emplace_back(work);
+	work();
+	for (std::thread &thread : threads)
+		thread.join();
+}
 
 struct Values { float m_values[NUM_PROBE_CONSTANTS][4]; };		// a color each has the mean in x, then how it changes along the three axes
 struct Floor
@@ -351,12 +363,7 @@ private:
 				}
 			}
 		};
-		std::vector<std::thread> threads;
-		for (unsigned int i = 1; i < std::clamp(std::thread::hardware_concurrency(), 1u, 16u); i++)
-			threads.emplace_back(work);
-		work();
-		for (std::thread &thread : threads)
-			thread.join();
+		WorkTogether(work);
 		m_places = {};
 	}
 	static void GetSides(const Vec *rays, const Vec *seen, Vec *sides)
@@ -450,6 +457,7 @@ private:
 	std::vector<Vec> m_places;
 };
 Probes s_probes;
+std::unique_ptr<Tree> s_tree;
 
 }
 
@@ -463,4 +471,28 @@ bool PortGetProbe(const float *place, float values[NUM_PROBE_CONSTANTS][4])
 	for (int i = 0; i < NUM_PROBE_CONSTANTS * 4; i++)
 		values[i / 4][i % 4] = result.m_values[i / 4][i % 4];
 	return true;
+}
+
+void PortStartSunRays(const std::vector<ProbeTriangle> &triangles)
+{
+	s_tree = std::make_unique<Tree>();
+	s_tree->Build(triangles);
+}
+void PortEndSunRays() { s_tree.reset(); }
+void PortTraceSun(const float *direction, const std::vector<float> &places, std::vector<unsigned char> &seen)
+{
+	const size_t count = places.size() / 3;
+	seen.assign(count, 0);
+	std::atomic<size_t> next{ 0 };
+	WorkTogether([&]
+	{
+		for (size_t i; (i = next.fetch_add(4096)) < count; )
+		{
+			for (size_t j = i; j < std::min(i + 4096, count); j++)
+			{
+				float distance = 2000.0f;
+				seen[j] = !s_tree->Trace(Load(&places[j * 3]), Load(direction), distance, (uint32_t)j, true);
+			}
+		}
+	});
 }

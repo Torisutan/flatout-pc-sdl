@@ -1,5 +1,6 @@
 // File name: inferred, see DeviceTexture.h.
 #include "DeviceTexture.h"
+#include "daylight.h"	// port
 #include "materials.h"	// port
 #include "File.h"
 #include "Image.h"
@@ -933,6 +934,7 @@ Texture *RenderDevice::ReloadTexture(Texture *texture, const char *name, int fla
 		result = LoadTextureFromImage(deviceTexture, image, flags);
 		delete image;
 	}
+	PortChangeLightMap(result);	// port
 	int number = 1;
 	for (ListNode<DeviceTexture *> *node = g_deviceTextures.m_next; node != &g_deviceTextures; node = node->m_next)
 	{

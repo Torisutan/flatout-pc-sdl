@@ -15,6 +15,7 @@
 #include "Tree.h"
 #include "normals.h"	// port
 #include "probes.h"	// port
+#include "daylight.h"	// port
 
 // functions the compiler made for the arrays of the loader, not optimized like the loader itself
 // INSTANCE: FLATOUT 0x004cd650 ??_ETrackPart@@UAEPAXI@Z
@@ -455,6 +456,7 @@ void TrackObjects::Load(ActiveNodes *nodes, const char *stage, const char *objec
 		nodes->SetSector(sector, &tree);
 	}
 	delete[] vertexColors;
+	PortChangeDaylight(scene, this, m_buffers, numBuffers, numLeafColors, numPictures);	// port
 	PortMakeProbes(scene, this, m_buffers, numBuffers);	// port
 	if (screen)
 		screen->AddProgress(progress * 0.1f);

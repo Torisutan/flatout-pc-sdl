@@ -156,13 +156,17 @@ void Visit(TrackObjects *objects, const ModelBuffer *buffers, int numBuffers, co
 
 void PortVisitTrack(TrackObjects *objects, const ModelBuffer *buffers, int numBuffers, TrackVisitor &visitor)
 {
-	int i;
+	int i, numVertices = 0;
 	std::vector<int> first(numBuffers);
 	std::vector<char *> memory(numBuffers);
 	for (i = 0; i < numBuffers; i++)
 	{
+		first[i] = numVertices;
 		if (buffers[i].m_type == BUFFER_VERTICES)
+		{
+			numVertices += buffers[i].m_count;
 			memory[i] = (char *)buffers[i].m_vertices->Lock(0, 0, D3DLOCK_READONLY);
+		}
 		else if (buffers[i].m_type == BUFFER_INDICES)
 			memory[i] = (char *)buffers[i].m_indices->Lock(0, 0, D3DLOCK_READONLY);
 	}

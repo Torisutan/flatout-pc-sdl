@@ -20,6 +20,7 @@
 
 #include "reflections.h"	// port
 #include "probes.h"	// port
+#include "daylight.h"	// port
 Scene *g_scene;
 
 // FUNCTION: FLATOUT 0x004b8a10
@@ -131,7 +132,8 @@ void Scene::Load(const char *stage, const char *surfaces, const char *tireDynami
 	else
 		m_maxVisibilitySplit = settings.GetFloat("MaxVisibilitySplit");
 
-	LuaValue lighting = settings["Lighting"][weather + 1];
+	LuaValue lightings = settings["Lighting"];	// port
+	LuaValue lighting = lightings[PortChooseDaylight(lightings, stage, weather) + 1];	// port
 	if (!lighting["Atmosphere"].IsNil())
 		atmosphere = lighting.GetString("Atmosphere");
 	else
@@ -728,7 +730,10 @@ void Scene::LoadPlants()
 	colors.Open(colorsName, STREAM_READ | FILE_UNK8);
 	colors.GetSize();
 	for (i = 0; i < numPlants; i++)
+	{	// port
 		colors.Read(&plants[i].m_color, sizeof(plants[i].m_color));
+		PortChangePlant(plants[i].m_color);	// port
+	}	// port
 	colors.Close();
 	m_plants.m_plants = plants;
 	int numBoxes = m_nodes.m_plantTree.m_numBoxes;

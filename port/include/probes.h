@@ -22,6 +22,10 @@ struct ProbeLight
 };
 void PortStartProbes(std::vector<ProbeTriangle> &triangles, const ProbeLight &light);		// takes the triangles away. The work goes on in threads
 void PortClearProbes();
+// Rays to the sun for daylight.h, on all cores: each place has three numbers, and 1 comes back where the sun is seen
+void PortStartSunRays(const std::vector<ProbeTriangle> &triangles);
+void PortTraceSun(const float *direction, const std::vector<float> &places, std::vector<unsigned char> &seen);
+void PortEndSunRays();
 bool PortGetProbe(const float *place, float values[NUM_PROBE_CONSTANTS][4]);				// false: as in an open field, also while the threads are not done. A replay waits for them
 
 class Scene;
@@ -29,6 +33,7 @@ class TrackObjects;
 struct ModelBuffer;
 struct Matrix;
 void PortMakeProbes(const Scene *scene, TrackObjects *objects, const ModelBuffer *buffers, int numBuffers);
+void PortCollectTriangles(TrackObjects *objects, const ModelBuffer *buffers, int numBuffers, std::vector<ProbeTriangle> &triangles);
 void PortUseProbes(bool on);					// whether what is drawn next takes its light from them
 void PortSetProbe(const Matrix *place);			// before something is drawn there, NULL for a place that is not known
 

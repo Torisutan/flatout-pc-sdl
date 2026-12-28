@@ -118,11 +118,8 @@ float ToLight(float number) { return powf(number > 0.0f ? number : 0.0f, 2.2f); 
 
 }
 
-void PortMakeProbes(const Scene *scene, TrackObjects *objects, const ModelBuffer *buffers, int numBuffers)
+void PortCollectTriangles(TrackObjects *objects, const ModelBuffer *buffers, int numBuffers, std::vector<ProbeTriangle> &triangles)
 {
-	PortClearProbes();
-	if (!HasProbes())
-		return;
 	Collector collector;
 	collector.m_material = NULL;
 	PortVisitTrack(objects, buffers, numBuffers, collector);
@@ -131,6 +128,16 @@ void PortMakeProbes(const Scene *scene, TrackObjects *objects, const ModelBuffer
 		if (objects->m_trees[i].m_far)
 			collector.AddTree(*objects->m_trees[i].m_far);
 	}
+	triangles.swap(collector.m_triangles);
+}
+
+void PortMakeProbes(const Scene *scene, TrackObjects *objects, const ModelBuffer *buffers, int numBuffers)
+{
+	PortClearProbes();
+	if (!HasProbes())
+		return;
+	std::vector<ProbeTriangle> triangles;
+	PortCollectTriangles(objects, buffers, numBuffers, triangles);
 	ProbeLight light;
 	const float *direction = scene->m_lightMatrix.m[2], side = direction[1] < 0.0f ? -1.0f : 1.0f;		// the sun is never below
 	const Vector4 &sun = scene->m_sunColor, &sky = scene->m_ambientColor;
@@ -142,7 +149,7 @@ void PortMakeProbes(const Scene *scene, TrackObjects *objects, const ModelBuffer
 		light.m_sun[j] = more / (dark > 0.02f ? dark : 0.02f);
 		light.m_sun[j] = light.m_sun[j] < 8.0f ? light.m_sun[j] : 8.0f;
 	}
-	PortStartProbes(collector.m_triangles, light);
+	PortStartProbes(triangles, light);
 }
 
 void PortUseProbes(bool on)

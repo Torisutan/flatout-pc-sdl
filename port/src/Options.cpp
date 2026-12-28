@@ -34,6 +34,7 @@ const PortOption g_portOptions[NUM_PORT_OPTIONS] =
 	{ "air", "Air", 0, 2, { { 0, "Original" }, { 1, "Sunbeams" }, { 2, "Sunbeams, clouds" } } },
 	{ "weather", "Weather", 0, 1, { { 0, "Original" }, { 1, "Snow in winter" }, { 2, "Snow and rain" } } },
 	{ "dirt", "Dirty cars", 0, 1, { { 0, "Off" }, { 1, "On" } } },
+	{ "daylight", "Time of day", 0, 0, { { 0, "Original" }, { 1, "Another" } } },
 };
 // English, French, German, Italian, Spanish, Czech, Polish and Hungarian. The font of the dialog has the letters of western Europe, others are without their accents
 static const char *const s_texts[][8] =
@@ -87,6 +88,8 @@ static const char *const s_texts[][8] =
 	{ "Snow in winter", "Neige en hiver", "Schnee im Winter", "Neve d'inverno", "Nieve en invierno", "Sníh v zime", "Snieg zima", "Hó télen" },
 	{ "Snow and rain", "Neige et pluie", "Schnee und Regen", "Neve e pioggia", "Nieve y lluvia", "Sníh a dést", "Snieg i deszcz", "Hó és eso" },
 	{ "Realistic, by place", "Selon le lieu", "Je nach Ort", "Secondo il luogo", "Según el lugar", "Podle místa", "Zalezne od miejsca", "Hely szerint" },
+	{ "Time of day", "Moment du jour", "Tageszeit", "Ora del giorno", "Hora del día", "Denní doba", "Pora dnia", "Napszak" },
+	{ "Another", "Autre", "Andere", "Altra", "Otra", "Jiná", "Inna", "Másik" },
 	{ "Dirty cars", "Voitures sales", "Schmutzige Autos", "Auto sporche", "Coches sucios", "Spinavá auta", "Brudne auta", "Koszos autók" },
 	{ "No limit", "Sans limite", "Unbegrenzt", "Senza limite", "Sin límite", "Bez omezení", "Bez limitu", "Korlátlan" },
 };

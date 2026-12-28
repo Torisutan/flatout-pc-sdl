@@ -24,6 +24,7 @@
 #include "shadows.h"
 #include "ruts.h"
 #include "dirt.h"
+#include "daylight.h"
 #include "probes.h"
 #include "temporal.h"
 #include "weather.h"
@@ -192,10 +193,9 @@ struct SunSums
 // light map, because the derbies have twice as much in the arena and five times as much around it.
 // The colour comes from many more places than the brightness: it is the same nearly everywhere, but where the ground beside a shadow has another one, a few places gave
 // blue or green shadows
-void MeasureSun(IDirect3DTexture9 *texture)
+void MeasureSun(IDirect3DTexture9 *texture, float (*result)[4], float *middle)
 {
 	const int DISTANCE = 6, CELLS = SUN_MAP_SIZE, ENOUGH = 100, MANY = 10000;		// pixels, cells in a row, places for a mean that counts
-	static float result[CELLS * CELLS][4];
 	static SunSums sums;
 	memset(&sums, 0, sizeof(sums));
 	D3DSURFACE_DESC desc;
@@ -235,7 +235,7 @@ void MeasureSun(IDirect3DTexture9 *texture)
 		texture->UnlockRect(0);
 	}
 	sums.Finish();
-	float middle[3] = { 0.0f, 0.0f, 0.0f };
+	middle[0] = middle[1] = middle[2] = 0.0f;
 	for (y = 0; y < CELLS; y++)
 	{
 		for (x = 0; x < CELLS; x++)
@@ -254,17 +254,15 @@ void MeasureSun(IDirect3DTexture9 *texture)
 			}
 		}
 	}
-	for (i = 0; i < 3; i++)
-	{
-		for (int view = 0; view < MAX_VIEWS; view++)
-			s_values[view].m_sun[i] = middle[i];
-	}
-	g_direct3DDevice->SetSunMap(result[0]);
 }
 
 void FindSun(const DrawList &ground)
 {
 	static std::string last;		// the track, a new one can be at the same address
+	static bool wasOther;
+	if (wasOther != PortHasOtherDaylight())
+		last.clear();
+	wasOther = PortHasOtherDaylight();
 	for (const DrawEntry *entry = ground.m_begin; entry != ground.m_end; entry++)
 	{
 		const DeviceTexture *map = (const DeviceTexture *)entry->m_call->m_material->m_texture;
@@ -273,7 +271,12 @@ void FindSun(const DrawList &ground)
 		if (!map || map->m_unk8 != TEXTURE_2D)
 			continue;
 		last = g_scene->m_path.c_str();
-		MeasureSun((IDirect3DTexture9 *)map->m_texture);
+		static float result[SUN_MAP_SIZE * SUN_MAP_SIZE][4];
+		float middle[3];
+		MeasureSun((IDirect3DTexture9 *)map->m_texture, result, middle);
+		for (int view = 0; view < MAX_VIEWS; view++)
+			memcpy(s_values[view].m_sun, middle, sizeof(middle));
+		g_direct3DDevice->SetSunMap(result[0]);
 		if (getenv("FLATOUT_STATS"))
 			fprintf(stderr, "sun %.2f %.2f %.2f\n", s_values[0].m_sun[0], s_values[0].m_sun[1], s_values[0].m_sun[2]);
 		return;
@@ -281,6 +284,8 @@ void FindSun(const DrawList &ground)
 }
 
 }
+
+void PortMeasureSun(IDirect3DTexture9 *texture, float (*result)[4], float *middle) { MeasureSun(texture, result, middle); }
 
 bool g_drawsShadowMap;
 float g_shadowMapDepth = 0.0f;
