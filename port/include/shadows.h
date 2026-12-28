@@ -65,7 +65,7 @@ extern bool g_drawsShadowMap;		// trees are then either near or far: half transp
 void PortDrawShadowMaps(SceneRenderer *renderer, CameraView **views, int numViews);	// between SaveRenderTarget and RestoreRenderTarget
 void PortFindLamps();											// Lamps.cpp, once for a picture
 void PortTakeAllLamps(std::vector<PathLamp> &lamps);				// with the size of each one, for the path tracer
-void PortTakeGlows(std::vector<PathGlow> &glows);				// what the lamps themselves look like
+void PortTakeGlows(std::vector<PathGlow> &glows, const CameraView *const *views, int numViews);	// what lamps, flames and sparks themselves look like
 int PortTakeLamps(const CameraView *view, LampValues *lamps);	// the nearest ones, how many
 const ShadowValues *PortGetShadowValues(int view);			// of this picture, NULL without
 void PortSetShadows(ShadowReceiver receiver, int view = 0);					// for what is drawn next

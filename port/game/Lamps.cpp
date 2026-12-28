@@ -163,11 +163,139 @@ void PortTakeAllLamps(std::vector<PathLamp> &lamps)
 	}
 }
 
+namespace
+{
+
+const float FLAME_STRENGTH = 2.5f, PIECE_STRENGTH = 6.0f, SPARK_STREAK = 5.0f;
+
+// color: as in Direct3D. place in the texture: as in ParticleSprite
+PathGlow GetParticleGlow(const Vector3 &place, DWORD color, float light, int textureAt)
+{
+	PathGlow glow;
+	memset(&glow, 0, sizeof(glow));
+	memcpy(glow.m_place, &place, sizeof(glow.m_place));
+	for (int i = 0; i < 3; i++)
+		glow.m_color[i] = powf((color >> (16 - i * 8) & 255) / 255.0f, 2.2f) * light;
+	glow.m_uv[0] = g_particleTexturePlaces[textureAt & 31];
+	glow.m_uv[1] = g_particleTexturePlaces[(textureAt >> 24) & 31];
+	glow.m_uv[2] = g_particleTexturePlaces[(textureAt >> 16) & 31];
+	glow.m_uv[3] = g_particleTexturePlaces[(textureAt >> 8) & 31];
+	glow.m_least = glow.m_sharpness = 1.0f;
+	glow.m_flags = PathGlow::PARTICLE;
+	glow.m_texture = ((const DeviceTexture *)g_scene->m_unkE80.m_texture)->m_texture;
+	return glow;
+}
+void AddFlame(std::vector<PathGlow> &glows, const Vector3 &place, float size, float angle, DWORD color, float light, int textureAt)
+{
+	if (light <= 0.0f || size <= 0.0f)
+		return;
+	const Vector2 &turn = g_particleTurns[(unsigned short)(int)angle & 1023];
+	PathGlow glow = GetParticleGlow(place, color, light, textureAt);
+	glow.m_right[0] = glow.m_up[1] = turn.x * size;
+	glow.m_right[1] = turn.y * size;
+	glow.m_up[0] = -turn.y * size;
+	glow.m_flags |= PathGlow::TURNS;
+	glows.push_back(glow);
+}
+// As Unk18 of the two systems that shine, but of all cars, as mirrors see those too that the camera does not
+void TakeFlames(std::vector<PathGlow> &glows)
+{
+	const float time = g_particleRenderer.m_unk20, step = g_particleRenderer.m_unk24;
+	for (int i = 0; i < g_particleRenderer.m_unk4.GetCount(); i++)
+	{
+		const ParticleSystem *system = g_particleRenderer.m_unk4.Begin()[i];
+		if (system->m_type == 4)
+		{
+			const ParticlePool<ExhaustParticle> &flames = ((const ExhaustParticleSystem *)system)->m_fires;
+			for (int j = 0; j < (int)flames.m_count; j++)
+			{
+				const ExhaustParticle &flame = flames.m_particles[j];
+				const float age = flame.m_time - time, rest = (flame.m_life - age) / flame.m_life;
+				Vector3 place = flame.m_velocity * age + flame.m_position;
+				if (rest <= 0.0f)
+					continue;
+				if (system->m_car)
+				{
+					const Vector3 onCar = place;
+					TransformPoint(place, onCar, system->m_car->m_body.m_matrix);
+					if (PortMovesParticles())
+						place += PortGetWind(system->m_car, age);
+				}
+				AddFlame(glows, place, (flame.m_grow * age + 1.0f) * flame.m_size, flame.m_angle - flame.m_angleSpeed * age, flame.m_color.m_value, flame.m_color.m_alpha / 255.0f * rest * rest * FLAME_STRENGTH, flame.m_unkC);
+			}
+		}
+		else if (system->m_type == 1)		// splinters that glow
+		{
+			const ParticlePool<DebrisParticle> &pieces = ((const DebrisParticleSystem *)system)->m_unk64;
+			for (int j = 0; j < (int)pieces.m_count; j++)
+			{
+				const DebrisParticle &piece = pieces.m_particles[j];
+				const float age = piece.m_time - time, rest = (piece.m_life - age) / piece.m_life;
+				Vector3 place = piece.m_position - piece.m_velocity * step;
+				if (PortMovesParticles() && piece.m_physical.m_markTime == piece.m_time && piece.m_physical.m_markX == piece.m_position.x)		// PortPlace
+					place = piece.m_physical.m_position + (piece.m_physical.m_before - piece.m_physical.m_position) * step;
+				AddFlame(glows, place, (rest * rest * rest * 0.9f + 0.1f) * piece.m_size, piece.m_angle - piece.m_angleSpeed * age, piece.m_color.m_value, piece.m_color.m_alpha / 255.0f * rest * PIECE_STRENGTH, piece.m_unkC);
+			}
+		}
+	}
+}
+// As DrawParticleStrips and DrawStripVertices. A streak is the way of the spark as the camera saw it that is closest to it, which moves too
+void TakeSparks(std::vector<PathGlow> &glows, const CameraView *const *views, int numViews)
+{
+	const int MOST_STEPS = 6;
+	const float stepTime = g_particleRenderer.m_stepTime, offset = stepTime - g_particleRenderer.m_unk20;
+	const Vector3 gravity(0.0f, g_sparkGravity, 0.0f);
+	for (int i = 0; i < (int)g_sparks.m_count; i++)
+	{
+		const Spark &spark = g_sparks.m_particles[i];
+		const float age = (g_particleRenderer.m_numSteps - spark.m_step) * stepTime + spark.m_time + offset, share = age / spark.m_life;
+		if (age < 0.0f || share >= 1.0f)
+			continue;
+		float lasted = age;
+		Vector3 place = spark.m_velocity * age + spark.m_position + gravity * 0.5f * (age * age), velocity = gravity * age + spark.m_velocity;
+		if (PortMovesParticles() && spark.m_step <= g_particleRenderer.m_numSteps)
+		{
+			const PhysicalPlace &physical = spark.m_physical;
+			place = physical.m_position + (physical.m_before - physical.m_position) * g_particleRenderer.m_unk24;
+			velocity = physical.m_velocity;
+			lasted = std::min(lasted, physical.m_sinceHit);
+		}
+		const CameraView *view = views[0];
+		for (int j = 1; j < numViews; j++)
+		{
+			if ((*(const Vector3 *)views[j]->m_matrix.m[3] - place).LengthSquared() < (*(const Vector3 *)view->m_matrix.m[3] - place).LengthSquared())
+				view = views[j];
+		}
+		if ((*(const Vector3 *)view->m_matrix.m[3] - place).LengthSquared() >= 2500.0f)
+			continue;
+		const int steps = std::max(1, std::min(MOST_STEPS, (int)(lasted * 100.0f) + 1));
+		const float before = steps * 0.01f;
+		Vector3 seen, seenBefore, way;
+		TransformPoint(seen, place, view->m_viewMatrices[0]);
+		TransformPoint(seenBefore, place - velocity * before + gravity * 0.5f * (before * before), view->m_viewMatrices[steps]);
+		Rotate(way, (seen - seenBefore) * 0.5f, view->m_matrix);
+		PathGlow glow = GetParticleGlow(place - way, spark.m_color.m_value, spark.m_color.m_alpha / 255.0f * (1.0f - share * share) * SPARK_STREAK, spark.m_unkC);
+		std::swap(glow.m_uv[0], glow.m_uv[2]);		// it begins where the spark is
+		memcpy(glow.m_right, &way, sizeof(glow.m_right));
+		glow.m_up[0] = spark.m_size;
+		glow.m_flags |= PathGlow::STREAK;
+		if (way.LengthSquared() > 1.0e-6f)
+			glows.push_back(glow);
+	}
+}
+
+}
+
 // As DrawLamps in CarLights.cpp, without the camera
-void PortTakeGlows(std::vector<PathGlow> &glows)
+void PortTakeGlows(std::vector<PathGlow> &glows, const CameraView *const *views, int numViews)
 {
 	const float STRENGTH = 4.0f;
 	PortTakeTrackGlows(glows);
+	if (g_scene && g_scene->m_unkE80.m_texture)
+	{
+		TakeFlames(glows);
+		TakeSparks(glows, views, numViews);
+	}
 	for (int i = 0; i < g_lamps.GetCount(); i++)
 	{
 		const Lamp *lamp = g_lamps.Begin()[i];
@@ -190,7 +318,7 @@ void PortTakeGlows(std::vector<PathGlow> &glows)
 		glow.m_uv[3] = lamp->m_mapping.y;
 		glow.m_least = lamp->m_maxAlpha > 0.0f ? lamp->m_minAlpha / lamp->m_maxAlpha : 0.0f;
 		glow.m_sharpness = lamp->m_sharpness;
-		glow.m_turns = 0;
+		glow.m_flags = 0;
 		glow.m_texture = ((const DeviceTexture *)g_lampMaterial.m_texture)->m_texture;
 		glows.push_back(glow);
 	}

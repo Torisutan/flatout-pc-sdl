@@ -460,10 +460,10 @@ bool PathWorld::BuildGlows(VkCommandBuffer commands)
 	{
 		const PathGlow &glow = m_glows[i];
 		float least[3], most[3];
-		const float radius = sqrtf(glow.m_right[0] * glow.m_right[0] + glow.m_up[1] * glow.m_up[1]);
+		const float radius = 1.4143f * sqrtf(glow.m_right[0] * glow.m_right[0] + glow.m_right[1] * glow.m_right[1]);
 		for (int j = 0; j < 3; j++)
 		{
-			const float reach = glow.m_turns ? radius : fabsf(glow.m_right[j]) + fabsf(glow.m_up[j]) + 0.01f;
+			const float reach = glow.m_flags & PathGlow::TURNS ? radius : fabsf(glow.m_right[j]) + (glow.m_flags & PathGlow::STREAK ? glow.m_up[0] + 0.05f : fabsf(glow.m_up[j]) + 0.01f);		// from far away the shader makes streaks wider
 			least[j] = glow.m_place[j] - reach;
 			most[j] = glow.m_place[j] + reach;
 		}
@@ -685,7 +685,7 @@ WorldValues PathWorld::Update(VkCommandBuffer commands, bool &hasChanged)
 		memcpy(glow.m_glow, &from, sizeof(glow.m_glow));
 		for (size_t j = 0; j < 3; j++)
 			glow.m_glow[offsetof(PathGlow, m_color) / sizeof(float) + j] *= light;
-		glow.m_turns = from.m_turns;
+		glow.m_flags = from.m_flags;
 		glow.m_slot = GetSlot(from.m_texture);
 		memcpy((char *)glows.m_data + i * sizeof(glow), &glow, sizeof(glow));
 		hasNewGlows = hasNewGlows || !IsStill(from.m_place, m_lastGlows[i].m_place, sizeof(glow.m_glow) / sizeof(float));

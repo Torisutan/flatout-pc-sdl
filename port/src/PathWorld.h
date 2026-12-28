@@ -36,8 +36,8 @@ struct WorldValues
 // In path.glsl it is Glow: PathGlow with the place of the texture
 struct WorldGlow
 {
-	float m_glow[offsetof(PathGlow, m_turns) / sizeof(float)];
-	uint32_t m_turns, m_slot;
+	float m_glow[offsetof(PathGlow, m_flags) / sizeof(float)];
+	uint32_t m_flags, m_slot;
 };
 
 // In path.glsl it is Ground

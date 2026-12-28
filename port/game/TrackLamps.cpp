@@ -268,7 +268,7 @@ void PortTakeTrackGlows(std::vector<PathGlow> &glows)
 		glow.m_uv[2] = glow.m_uv[3] = 1.0f;
 		glow.m_least = 0.3f;		// the glass shines a little to the side too
 		glow.m_sharpness = 1.0f;
-		glow.m_turns = 1;
+		glow.m_flags = PathGlow::TURNS;
 		glow.m_texture = ((const DeviceTexture *)GetSpot())->m_texture;
 		glows.push_back(glow);
 	}

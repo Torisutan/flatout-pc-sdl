@@ -57,7 +57,7 @@ struct Thing												// ThingValues in PathWorld.cpp, the first one is the tr
 layout(buffer_reference, scalar) readonly buffer Things { Thing t[]; };
 struct Lamp { vec3 place; float reach; vec3 direction; float cone; vec3 color; float size, housing; };		// PathLamp in pathscene.h
 layout(buffer_reference, scalar) readonly buffer Lamps { Lamp l[]; };
-struct Glow { vec3 place, right, up, direction, color; vec4 uv; float least, sharpness; uint turns, slot; };		// WorldGlow in PathWorld.h, PathGlow in pathscene.h
+struct Glow { vec3 place, right, up, direction, color; vec4 uv; float least, sharpness; uint flags, slot; };		// WorldGlow in PathWorld.h, PathGlow in pathscene.h
 layout(buffer_reference, scalar) readonly buffer Glows { Glow g[]; };
 struct World												// WorldValues in PathWorld.h
 {
@@ -232,7 +232,7 @@ uint GetNumber(uint thing, uint geometry, uint primitive) { return primitive + (
 struct Hit { bool isPicture; uint thing, number; vec2 at; float distance; };		// at: in a triangle, or the uv of a picture
 bool keepsPanes = false;		// for the camera of LIVE: rays go through clean panes, and nearestPane is the first one
 Hit nearestPane;
-const uint OTHERS = 0x80u;
+const uint OTHERS = 0x80u, TURNS = 1u, STREAK = 2u, PARTICLE = 4u;		// the last three of PathGlow
 float farthest = FAR;			// Follow looks no further
 const uint NO_PICTURE = ~0u;
 #ifdef FOLLOWS
@@ -577,19 +577,30 @@ vec3 GetGlow(vec3 from, vec3 direction, float nearest, float far, float spread)
 	{
 		Glow glow = values.world.glows.g[rayQueryGetIntersectionPrimitiveIndexEXT(query, false)];
 		vec3 right = glow.right, up = glow.up, offset = glow.place - from;
-		float facing = -dot(direction, glow.direction), distance;
+		float facing = (glow.flags & PARTICLE) != 0u ? 1.0 : -dot(direction, glow.direction), distance, part = 1.0;
 		if (facing <= 0.0)
 			continue;
-		if (glow.turns != 0u)
+		if ((glow.flags & TURNS) != 0u)
 		{
 			vec3 side = cross(vec3(0.0, 1.0, 0.0), direction);
 			side = dot(side, side) > 1.0e-8 ? normalize(side) : vec3(1.0, 0.0, 0.0);
-			right = side * glow.right.x;
-			up = cross(direction, side) * glow.up.y;
+			vec3 above = cross(direction, side);
+			right = side * glow.right.x + above * glow.right.y;
+			up = side * glow.up.x + above * glow.up.y;
 			distance = dot(offset, direction);
 		}
 		else
 		{
+			if ((glow.flags & STREAK) != 0u)
+			{
+				vec3 side = cross(right, direction);
+				if (dot(side, side) < 1.0e-8)
+					continue;
+				// Not less than a pixel, but as much light as it has
+				float wide = max(up.x, min(length(offset) * spread * 0.7, up.x + 0.04));
+				part = up.x / wide;
+				up = normalize(side) * wide;
+			}
 			vec3 normal = cross(right, up);
 			distance = dot(offset, normal) / dot(direction, normal);
 		}
@@ -601,8 +612,8 @@ vec3 GetGlow(vec3 from, vec3 direction, float nearest, float far, float spread)
 		if (any(greaterThan(abs(at), vec2(1.0))))
 			continue;
 		vec2 slope = (glow.uv.zw - glow.uv.xy) * 0.5 / vec2(length(right), length(up)) * distance * spread;
-		vec3 light = textureGrad(sampler2D(textures[nonuniformEXT(glow.slot + 1u)], samplers[0]), mix(glow.uv.xy, glow.uv.zw, at * 0.5 + 0.5), vec2(slope.x, 0.0), vec2(0.0, slope.y)).rgb;
-		sum += glow.color * light * mix(glow.least, 1.0, pow(facing, glow.sharpness));
+		vec4 light = textureGrad(sampler2D(textures[nonuniformEXT(glow.slot + 1u)], samplers[0]), mix(glow.uv.xy, glow.uv.zw, at * 0.5 + 0.5), vec2(slope.x, 0.0), vec2(0.0, slope.y));
+		sum += glow.color * light.rgb * ((glow.flags & PARTICLE) != 0u ? light.a : 1.0) * part * mix(glow.least, 1.0, pow(facing, glow.sharpness));
 	}
 	return sum;
 }

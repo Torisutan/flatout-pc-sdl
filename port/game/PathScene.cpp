@@ -512,7 +512,7 @@ void PortChangeShape(const DrawCall *shape)
 	if (g_direct3DDevice && g_direct3DDevice->HasOwnWorld())
 		s_changedShapes.insert(shape);
 }
-void PortTakeThings(const ActiveNodes *nodes, Car *const *insideCars, int numViews)
+void PortTakeThings(const ActiveNodes *nodes, Car *const *insideCars, CameraView *const *views, int numViews)
 {
 	if (!g_direct3DDevice->HasOwnWorld())
 		return;
@@ -522,7 +522,7 @@ void PortTakeThings(const ActiveNodes *nodes, Car *const *insideCars, int numVie
 	PortTakeAllLamps(lamps);
 	g_direct3DDevice->SetLamps(lamps.empty() ? NULL : &lamps[0], (int)lamps.size());
 	std::vector<PathGlow> glows;
-	PortTakeGlows(glows);
+	PortTakeGlows(glows, views, numViews);
 	g_direct3DDevice->SetGlows(glows.empty() ? NULL : &glows[0], (int)glows.size());
 	// Other rays than those of its camera find a car whose driver looks out of it
 	for (i = 0; i < numViews; i++)

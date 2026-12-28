@@ -267,7 +267,7 @@ void SceneRenderer::DrawRace(CameraView **views, int drawArrows, const float *fo
 			visible++;
 		}
 	}
-	PortTakeThings(m_nodes, m_insideCars, numViewports);	// port
+	PortTakeThings(m_nodes, m_insideCars, views, numViewports);	// port
 	for (i = 0; i < numViewports; i++)
 	{
 		CameraView *view = views[i];
@@ -554,7 +554,7 @@ void SceneRenderer::Draw(CameraView **views)
 	device->SetCameraMatrix(view->m_worldMatrix);
 	device->SetProjection(view->m_volume);
 	Car *noCar = NULL;	// port
-	PortTakeThings(&g_scene->m_nodes, &noCar, 1);	// port
+	PortTakeThings(&g_scene->m_nodes, &noCar, &view, 1);	// port
 	PortTakeView(view, time);	// port
 	g_scene->DrawSky(view, time);
 

@@ -92,13 +92,14 @@ struct PathLamp
 // A picture that only adds light to what is behind it: the shine of a lamp. Not the light that falls on things, that is a PathLamp
 struct PathGlow
 {
+	enum { TURNS = 1, STREAK = 2, PARTICLE = 4 };	// to whoever looks, or only around m_right. Particle: it shines to all sides, and its alpha counts
 	float m_place[3];
-	float m_right[3], m_up[3];	// from the middle to its edges. When it turns to whoever looks only their lengths count
+	float m_right[3], m_up[3];	// from the middle to its edges. When it turns they are as whoever looks sees them, x is to the right and y up. Streak: only m_up[0], half of its width
 	float m_direction[3];		// where it shines to
 	float m_color[3];			// 1: as bright as white paper
 	float m_uv[4];				// at the edge against m_right and that against m_up, then at the two others
 	float m_least, m_sharpness;	// from the side, and how fast it gets less towards there. From behind there is nothing
-	unsigned int m_turns;		// to whoever looks
+	unsigned int m_flags;
 	IDirect3DBaseTexture9 *m_texture;
 };
 
@@ -125,7 +126,7 @@ struct PlantSettings;
 void PortTakeTrack(TrackObjects *objects, const ModelBuffer *buffers, int numBuffers);		// when all of it is loaded but the grass
 void PortTakePlants(const PlantSettings &settings, int numPlants);		// always comes after it
 void PortForgetTrack(const TrackObjects *objects);
-void PortTakeThings(const ActiveNodes *nodes, Car *const *insideCars, int numViews);		// once for each picture. insideCars: in which the camera of a view sits, or NULL
+void PortTakeThings(const ActiveNodes *nodes, Car *const *insideCars, CameraView *const *views, int numViews);		// once for each picture. insideCars: in which the camera of a view sits, or NULL
 void PortForgetModel(const Model *model);
 void PortChangeShape(const DrawCall *shape);		// a part of a model has got a dent, or is whole again
 void PortTakeView(const CameraView *view, int time);		// after SetViewport, once for each picture. time: as for Scene::DrawSky
