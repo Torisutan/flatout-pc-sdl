@@ -122,7 +122,7 @@ const float MOST_SHINE = 40.0;		// of the sun. White anyway, and more would only
 const float LAMP_GLASS = 4.0;		// how bright the glass of a lamp is that is on, in the numbers of a picture that is as bright as it should be
 const float SHARD_ALPHA = 31.0 / 255.0;		// PathMaterial, how dirty flying glass is
 const float SHARP = 0.11;			// what is less rough shows the lamps as a mirror does, all else only their shine
-const float SUN_SIZE = 0.006;		// half of it as an angle. A bit more than the real one
+const float SUN_DISC = 0.006, SUN_SIZE = 0.0012;		// half of it as an angle: as it is seen, and for the edges of shadows. The real one has 0.0047, but then the shadows of leaves are only spots
 
 uint random;
 float ToPart(uint state)
@@ -637,7 +637,7 @@ vec3 GetRay(View view, vec2 at, out float size, out float spread)
 
 vec3 GetSkyOrSun(vec3 from, vec3 direction, float spread)
 {
-	return GetSky(from, direction, spread) + (dot(direction, values.sky.toSun) > cos(SUN_SIZE) ? values.sky.sunLight * 20.0 : vec3(0.0));
+	return GetSky(from, direction, spread) + (dot(direction, values.sky.toSun) > cos(SUN_DISC) ? values.sky.sunLight * 20.0 : vec3(0.0));
 }
 
 // A bit of glass is so fast that the light of the last pictures does not fit to what is behind it, so it is a layer without noise as smoke is: the sky in it, whatever stands before that, and its dust
@@ -1246,7 +1246,7 @@ void AskNeighbours(View view, ivec2 pixel, Seen here, out float edge, out vec2 b
 		squares += now * now * same;
 		count += same;
 	}
-	edge = here.kind < 1.5 && numShadows > 0.0 ? exp2(sumFar / numShadows) * SUN_SIZE / (here.far * here.spread) : 0.0;
+	edge = here.kind < 1.5 && numShadows > 0.0 ? exp2(sumFar / numShadows) * SUN_SIZE * 0.5 / (here.far * here.spread) : 0.0;		// half of it: the rays already make the edge soft, and SMOOTH takes the rest of the noise
 	bright.x = sum / count;
 	bright.y = count < 12.0 ? 1.0e6 : UNSURE * sqrt(max(squares / count - bright.x * bright.x, 0.0) / count) + 0.05 * bright.x;
 }
