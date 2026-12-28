@@ -17,14 +17,20 @@ layout(buffer_reference, scalar) readonly buffer Numbers { uint n[]; };
 layout(buffer_reference, scalar) readonly buffer Materials { Material m[]; };
 struct Picture { vec3 place; vec2 halfSize; vec4 uv; uint material; };		// PathPicture
 layout(buffer_reference, scalar) readonly buffer Pictures { Picture p[]; };
+struct Thing												// ThingValues in PathWorld.cpp, the first one is the track
+{
+	mat4x3 place;
+	Vertices vertices;
+	Numbers indices, triangleMaterials;
+	uint firstOpen, firstMaterial;
+};
+layout(buffer_reference, scalar) readonly buffer Things { Thing t[]; };
 struct World												// WorldValues in PathWorld.h
 {
 	uint64_t tree;
-	Vertices vertices;
-	Numbers indices, triangleMaterials;
+	Things things;
 	Materials materials;
 	Pictures pictures;
-	uint firstOpen, unused;
 };
 struct View { vec3 place, corner, right, down; float near; uvec4 area; };		// ViewValues in PathRenderer.cpp
 layout(buffer_reference, scalar) readonly buffer Values		// PathValues in PathRenderer.cpp
@@ -61,10 +67,17 @@ struct Triangle
 	vec3 normal;			// to the side from which it is seen, twice as long as the triangle is large
 	Material material;
 };
-Triangle GetTriangle(uint number)
+Triangle GetTriangle(uint thingNumber, uint number)
 {
-	Vertex a = values.world.vertices.v[values.world.indices.n[number * 3]], b = values.world.vertices.v[values.world.indices.n[number * 3 + 1]], c = values.world.vertices.v[values.world.indices.n[number * 3 + 2]];
-	Triangle found = Triangle(a.place, b.place - a.place, c.place - a.place, a.uv, b.uv - a.uv, c.uv - a.uv, vec3(0.0), values.world.materials.m[values.world.triangleMaterials.n[number]]);
+	Thing thing = values.world.things.t[thingNumber];
+	Vertex a = thing.vertices.v[thing.indices.n[number * 3]], b = thing.vertices.v[thing.indices.n[number * 3 + 1]], c = thing.vertices.v[thing.indices.n[number * 3 + 2]];
+	Triangle found = Triangle(a.place, b.place - a.place, c.place - a.place, a.uv, b.uv - a.uv, c.uv - a.uv, vec3(0.0), values.world.materials.m[thing.firstMaterial + thing.triangleMaterials.n[number]]);
+	if (thingNumber != 0u)
+	{
+		found.a = thing.place * vec4(found.a, 1.0);
+		found.b = mat3(thing.place) * found.b;
+		found.c = mat3(thing.place) * found.c;
+	}
 	found.normal = cross(found.b, found.c);
 	return found;
 }
@@ -102,82 +115,96 @@ vec4 ReadPicture(Picture picture, vec2 uv, float width, uint slot)
 	return textureGrad(sampler2D(textures[nonuniformEXT(slot)], samplers[0]), uv, vec2(slope.x, 0.0), vec2(0.0, slope.y));
 }
 
-uint GetNumber(uint geometry, uint primitive) { return primitive + geometry * values.world.firstOpen; }
+uint GetNumber(uint thing, uint geometry, uint primitive) { return primitive + (geometry != 0u ? values.world.things.t[thing].firstOpen : 0u); }
 
-struct Hit { bool isPicture; uint number; vec2 at; float distance; };		// at: in a triangle, or the uv of a picture
-// spread: how much wider the ray gets with each meter. isCamera: what has one side is not there from behind
-bool Trace(vec3 from, vec3 direction, float nearest, float spread, bool isCamera, out Hit hit)
+struct Hit { bool isPicture; uint thing, number; vec2 at; float distance; };		// at: in a triangle, or the uv of a picture
+const uint OTHERS = 0x80u;
+// isExact: asks for each triangle, also for those that stop every ray
+bool Follow(vec3 from, vec3 direction, float nearest, float spread, uint seenBy, bool isExact, out Hit hit)
 {
-	for (int i = 0; i < 16; i++)
+	bool isCamera = seenBy != OTHERS;
+	rayQueryEXT query;
+	rayQueryInitializeEXT(query, accelerationStructureEXT(values.world.tree), isExact ? gl_RayFlagsNoOpaqueEXT : gl_RayFlagsNoneEXT, seenBy, from, nearest, direction, FAR);
+	uint pictureNumber = 0u;
+	vec2 pictureAt = vec2(0.0);
+	while (rayQueryProceedEXT(query))
 	{
-		rayQueryEXT query;
-		rayQueryInitializeEXT(query, accelerationStructureEXT(values.world.tree), 0, 0xFF, from, nearest, direction, FAR);
-		uint pictureNumber = 0u;
-		vec2 pictureAt = vec2(0.0);
-		while (rayQueryProceedEXT(query))
+		if (rayQueryGetIntersectionTypeEXT(query, false) == gl_RayQueryCandidateIntersectionAABBEXT)
 		{
-			if (rayQueryGetIntersectionTypeEXT(query, false) == gl_RayQueryCandidateIntersectionAABBEXT)
+			uint number = rayQueryGetIntersectionPrimitiveIndexEXT(query, false);
+			Picture picture = values.world.pictures.p[number];
+			float distance;
+			vec2 uv;
+			if (!FindPicture(picture, from, direction, distance, uv) || distance <= nearest || (rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionNoneEXT && distance >= rayQueryGetIntersectionTEXT(query, true)))
+				continue;
+			Material material = values.world.materials.m[picture.material];
+			float alpha = ReadPicture(picture, uv, distance * spread, material.slot).a;
+			if (alpha > material.cut && alpha > GetRandomOf(number + 0x80000000u))
 			{
-				uint number = rayQueryGetIntersectionPrimitiveIndexEXT(query, false);
-				Picture picture = values.world.pictures.p[number];
-				float distance;
-				vec2 uv;
-				if (!FindPicture(picture, from, direction, distance, uv) || distance <= nearest || (rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionNoneEXT && distance >= rayQueryGetIntersectionTEXT(query, true)))
-					continue;
-				Material material = values.world.materials.m[picture.material];
-				float alpha = ReadPicture(picture, uv, distance * spread, material.slot).a;
-				if (alpha > material.cut && alpha > GetRandomOf(number + 0x80000000u))
-				{
-					rayQueryGenerateIntersectionEXT(query, distance);
-					pictureNumber = number;
-					pictureAt = uv;
-				}
-				continue;
+				rayQueryGenerateIntersectionEXT(query, distance);
+				pictureNumber = number;
+				pictureAt = uv;
 			}
-			uint number = GetNumber(rayQueryGetIntersectionGeometryIndexEXT(query, false), rayQueryGetIntersectionPrimitiveIndexEXT(query, false));
-			Triangle on = GetTriangle(number);
-			if (isCamera && (on.material.flags & TWO_SIDES) == 0 && dot(on.normal, direction) > 0.0)
-				continue;
-			float alpha = ReadTexture(on, rayQueryGetIntersectionBarycentricsEXT(query, false), direction, rayQueryGetIntersectionTEXT(query, false) * spread, on.material.slot).a;
-			// Half of the rays go through what is half there
-			if (alpha > on.material.cut && ((on.material.flags & MIXED) == 0 || alpha > GetRandomOf(number)))
-				rayQueryConfirmIntersectionEXT(query);
+			continue;
 		}
-		if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT)
-			return false;
-		if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionGeneratedEXT)
+		uint thing = rayQueryGetIntersectionInstanceCustomIndexEXT(query, false), number = GetNumber(thing, rayQueryGetIntersectionGeometryIndexEXT(query, false), rayQueryGetIntersectionPrimitiveIndexEXT(query, false));
+		Triangle on = GetTriangle(thing, number);
+		if (isCamera && (on.material.flags & TWO_SIDES) == 0 && dot(on.normal, direction) > 0.0)
+			continue;
+		if (on.material.cut < 0.0 && (on.material.flags & MIXED) == 0)
 		{
-			hit = Hit(true, pictureNumber, pictureAt, rayQueryGetIntersectionTEXT(query, true));
-			return true;
+			rayQueryConfirmIntersectionEXT(query);
+			continue;
 		}
-		hit = Hit(false, GetNumber(rayQueryGetIntersectionGeometryIndexEXT(query, true), rayQueryGetIntersectionPrimitiveIndexEXT(query, true)), rayQueryGetIntersectionBarycentricsEXT(query, true), rayQueryGetIntersectionTEXT(query, true));
-		if (!isCamera)
-			return true;
-		Triangle on = GetTriangle(hit.number);
-		if ((on.material.flags & TWO_SIDES) != 0 || dot(on.normal, direction) <= 0.0)
-			return true;
-		nearest = hit.distance * 1.00001 + 0.0001;
+		float alpha = ReadTexture(on, rayQueryGetIntersectionBarycentricsEXT(query, false), direction, rayQueryGetIntersectionTEXT(query, false) * spread, on.material.slot).a;
+		// Half of the rays go through what is half there
+		if (alpha > on.material.cut && ((on.material.flags & MIXED) == 0 || alpha > GetRandomOf(number + thing * 0x1000000u)))
+			rayQueryConfirmIntersectionEXT(query);
 	}
-	return false;
+	if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT)
+		return false;
+	if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionGeneratedEXT)
+	{
+		hit = Hit(true, 0u, pictureNumber, pictureAt, rayQueryGetIntersectionTEXT(query, true));
+		return true;
+	}
+	uint thing = rayQueryGetIntersectionInstanceCustomIndexEXT(query, true);
+	hit = Hit(false, thing, GetNumber(thing, rayQueryGetIntersectionGeometryIndexEXT(query, true), rayQueryGetIntersectionPrimitiveIndexEXT(query, true)), rayQueryGetIntersectionBarycentricsEXT(query, true),
+		rayQueryGetIntersectionTEXT(query, true));
+	return true;
+}
+
+// spread: how much wider the ray gets with each meter. seenBy: the bit of a view for its camera, what has one side is not there from behind then
+bool Trace(vec3 from, vec3 direction, float nearest, float spread, uint seenBy, out Hit hit)
+{
+	if (!Follow(from, direction, nearest, spread, seenBy, false, hit))
+		return false;
+	if (seenBy == OTHERS || hit.isPicture)
+		return true;
+	// The card does not know which triangles have one side. Going on behind it is not enough: the front of a sheet of metal lies in the same place as its back
+	Triangle on = GetTriangle(hit.thing, hit.number);
+	if ((on.material.flags & TWO_SIDES) != 0 || dot(on.normal, direction) <= 0.0)
+		return true;
+	return Follow(from, direction, nearest, spread, seenBy, true, hit);
 }
 
 vec3 ToNumbers(vec3 light) { return mix(light * 12.92, 1.055 * pow(light, vec3(1.0 / 2.4)) - 0.055, greaterThan(light, vec3(0.0031308))); }
 
-vec3 GetLight(View view, vec2 at)
+vec3 GetLight(uint viewNumber, View view, vec2 at)
 {
 	vec3 direction = view.corner + view.right * at.x + view.down * at.y;
 	float size = length(direction);
 	direction /= size;
 	Hit hit;
 	float spread = length(view.down) / float(view.area.w) / size;
-	if (values.world.tree == 0ul || !Trace(view.place, direction, view.near * size, spread, true, hit))
+	if (values.world.tree == 0ul || !Trace(view.place, direction, view.near * size, spread, 1u << viewNumber, hit))
 		return vec3(0.35, 0.5, 0.7);
 	if (hit.isPicture)
 	{
 		Picture picture = values.world.pictures.p[hit.number];
 		return ReadPicture(picture, hit.at, hit.distance * spread, values.world.materials.m[picture.material].slot + 1u).rgb;
 	}
-	Triangle on = GetTriangle(hit.number);
+	Triangle on = GetTriangle(hit.thing, hit.number);
 	return ReadTexture(on, hit.at, direction, hit.distance * spread, on.material.slot + 1u).rgb;
 }
 
@@ -196,7 +223,7 @@ void main()
 		GetRandom();
 		// As in Direct3D 9, the middle of a pixel is where its number is, not half a pixel further
 		for (int j = 0; j < SAMPLES; j++)
-			light += GetLight(view, (vec2(pixel - view.area.xy) - 0.5 + vec2(GetRandom(), GetRandom())) / vec2(view.area.zw)) / float(SAMPLES);
+			light += GetLight(i, view, (vec2(pixel - view.area.xy) - 0.5 + vec2(GetRandom(), GetRandom())) / vec2(view.area.zw)) / float(SAMPLES);
 		break;
 	}
 	imageStore(picture, ivec2(pixel), vec4(ToNumbers(light), 1.0));

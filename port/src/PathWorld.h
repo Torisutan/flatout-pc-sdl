@@ -20,31 +20,62 @@ struct RayTree
 struct WorldValues
 {
 	VkDeviceAddress m_tree;				// 0: there is nothing
-	VkDeviceAddress m_vertices, m_indices, m_triangleMaterials, m_materials, m_pictures;
-	uint32_t m_firstOpen;				// the triangles from here on have holes, or are mixed with what is behind them
-	uint32_t m_unused;					// C++ fills up to 8 bytes, GLSL does not
+	VkDeviceAddress m_things, m_materials, m_pictures;
+};
+
+// The track, or the shape of a thing that moves
+struct RayModel
+{
+	// Copies the triangles and builds the tree
+	bool Build(VkCommandBuffer commands, const PathMesh &mesh);
+	void Destroy();
+
+	Buffer m_triangles;					// vertices, indices and materials
+	VkDeviceAddress m_vertices = 0, m_indices = 0, m_triangleMaterials = 0;
+	uint32_t m_firstOpen = 0;			// the triangles from here on have holes, or are mixed with what is behind them
+	RayTree m_tree;
 };
 
 struct PathWorld
 {
 	void Take(PathMesh *mesh);
 	void SetTextures(IDirect3DBaseTexture9 *const *textures, int count);
+	int AddModel(PathMesh *mesh);
+	void RemoveModel(int number);
+	void AddThing(const PathThing &thing);
+	void ClearThings();
 	// Between pictures. Copies and builds what is new
 	WorldValues Update(VkCommandBuffer commands);
 	void Close();
 
 private:
+	struct Model : RayModel
+	{
+		PathMesh m_mesh;		// until it is on the card, then only the materials
+		bool m_isNew = true;
+	};
+	struct Thing
+	{
+		int m_model;
+		float m_place[4][3];
+		unsigned int m_hiddenFrom;
+		uint32_t m_firstMaterial;
+	};
 	void Clear();
-	bool BuildTrack(VkCommandBuffer commands);
 	bool BuildPictures(VkCommandBuffer commands);
-	void BuildScene(VkCommandBuffer commands);
+	VkDeviceAddress BuildScene(VkCommandBuffer commands);		// the values of the things
 
 	PathMesh m_mesh;			// until it is on the card, then only the materials
 	std::vector<IDirect3DBaseTexture9 *> m_textures;
 	bool m_isNew = false;
-	uint32_t m_firstOpen = 0;
-	Buffer m_vertices, m_indices, m_triangleMaterials, m_pictures, m_sceneWork;
-	RayTree m_track, m_leaves, m_scene;
+	RayModel m_track;
+	Buffer m_pictures, m_sceneWork;
+	RayTree m_leaves, m_scene;
+	std::map<int, Model> m_models;
+	int m_lastModel = 0;
+	std::vector<Thing> m_things;
+	std::vector<PathMaterial> m_thingMaterials;		// of all things, one after the other
+	std::vector<IDirect3DBaseTexture9 *> m_thingTextures;
 };
 
 #endif

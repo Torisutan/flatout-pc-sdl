@@ -9,6 +9,8 @@
 #include "VectorMath.h"
 
 class IndexBuffer;
+class Model;
+void PortForgetModel(const Model *model);	// port
 class Material;
 class VertexBuffer;
 
@@ -69,7 +71,7 @@ class Model : public RefCounted
 {
 public:
 	Model() : m_updater(NULL) {}
-	virtual ~Model() { delete m_updater; }
+	virtual ~Model() { PortForgetModel(this); delete m_updater; }	// port: PortForgetModel
 
 	Bounds m_bounds;				// +0x08
 	Array<DrawCall *> m_parts;		// +0x30

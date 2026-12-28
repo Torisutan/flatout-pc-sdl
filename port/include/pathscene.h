@@ -32,6 +32,15 @@ struct PathMesh
 	std::vector<PathPicture> m_pictures;
 	std::vector<PathMaterial> m_materials;			// their textures come with each view, as the game makes them later: IDirect3DDevice9::SetTrackTextures
 };
+// Something that moves, in one picture
+struct PathThing
+{
+	int m_model;						// of IDirect3DDevice9::AddModel
+	float m_place[4][3];				// where its x, y and z go, and its middle
+	unsigned int m_hiddenFrom;			// a bit for each view, for a camera that sits in it
+	const PathMaterial *m_materials;	// as many as the model has. They may change at any time
+	IDirect3DBaseTexture9 *const *m_textures;
+};
 // From where a viewport sees the world. A point of the picture is in the direction m_corner + m_right * x + m_down * y, both from 0 to 1
 struct PathView
 {
@@ -39,13 +48,18 @@ struct PathView
 	float m_near;			// nothing is seen before m_near times this
 };
 
+class ActiveNodes;
+class Car;
 class CameraView;
+class Model;
 class TrackObjects;
 struct ModelBuffer;
 struct PlantSettings;
 void PortTakeTrack(TrackObjects *objects, const ModelBuffer *buffers, int numBuffers);		// when all of it is loaded but the grass
 void PortTakePlants(const PlantSettings &settings, int numPlants);		// always comes after it
 void PortForgetTrack(const TrackObjects *objects);
+void PortTakeThings(const ActiveNodes *nodes, Car *const *insideCars, int numViews);		// once for each picture. insideCars: in which the camera of a view sits, or NULL
+void PortForgetModel(const Model *model);
 void PortTakeView(const CameraView *view);		// after SetViewport, once for each picture
 
 #endif

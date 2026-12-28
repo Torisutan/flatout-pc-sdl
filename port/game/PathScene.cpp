@@ -4,6 +4,8 @@
 #include <math.h>
 #include <string.h>
 #include "Camera.h"
+#include "Car.h"
+#include "DeviceBuffers.h"
 #include "DeviceTexture.h"
 #include "LineBatch.h"
 #include "Material.h"
@@ -14,6 +16,7 @@
 #include "Tree.h"
 #include "VectorTools.h"
 #include "normals.h"
+#include "Race.h"
 
 extern IDirect3DDevice9 *g_direct3DDevice;
 
@@ -23,10 +26,26 @@ namespace
 // Bits of Material::m_flags, see Shader::SetStates
 enum { MATERIAL_TWO_SIDES = 1, MATERIAL_CLAMPS = 0x3C, MATERIAL_ALPHA_TEST = 0x40 };
 enum { SHADER_WATER = 25 };
+enum { NODE_OBJECT = 1, NODE_TRACK_MODEL = 6 };		// SceneNode::m_unk4
 
 // Of the track that the renderer has, one for each material
 std::vector<const Texture *> s_textures;
 const TrackObjects *s_track = NULL;
+
+bool HasLightMap(const Material *material) { return material->m_texture && material->m_unk4 && strstr(material->m_texture->m_name.c_str(), "lightmap"); }
+// The light is made anew, so the ground only has its second texture
+const Texture *GetTexture(const Material *material) { return HasLightMap(material) ? material->m_unk4 : material->m_texture; }
+PathMaterial GetMaterial(const Material *material)
+{
+	const int clamps = HasLightMap(material) ? material->m_flags >> 4 : material->m_flags >> 2;
+	PathMaterial made;
+	made.m_flags = (material->m_flags & MATERIAL_TWO_SIDES ? PathMaterial::TWO_SIDES : 0) | (clamps & 1 ? PathMaterial::CLAMPED_U : 0) | (clamps & 2 ? PathMaterial::CLAMPED_V : 0);
+	made.m_cut = material->m_flags & MATERIAL_ALPHA_TEST ? material->m_unk18 / 255.0f : -1.0f;
+	if (material->m_unk14 && material->m_unk8C != SHADER_WATER)		// what is under the water is not seen yet
+		made.m_flags |= PathMaterial::MIXED;
+	return made;
+}
+int GetTexturePlace(DWORD format) { return 12 + (format & D3DFVF_NORMAL ? 12 : 0) + (format & D3DFVF_DIFFUSE ? 4 : 0) + (format & D3DFVF_SPECULAR ? 4 : 0); }
 
 struct Collector : TrackVisitor
 {
@@ -38,22 +57,13 @@ struct Collector : TrackVisitor
 
 	Collector() : m_last(NULL), m_material(0) {}
 
-	static bool HasLightMap(const Material *material) { return material->m_texture && material->m_unk4 && strstr(material->m_texture->m_name.c_str(), "lightmap"); }
 	int AddMaterial(const Material *material)
 	{
 		const std::map<const Material *, int>::iterator found = m_materials.find(material);
 		if (found != m_materials.end())
 			return found->second;
-		// The light is made anew, so the ground only has its second texture
-		const bool hasLightMap = HasLightMap(material);
-		s_textures.push_back(hasLightMap ? material->m_unk4 : material->m_texture);
-		const int clamps = hasLightMap ? material->m_flags >> 4 : material->m_flags >> 2;
-		PathMaterial added;
-		added.m_flags = (material->m_flags & MATERIAL_TWO_SIDES ? PathMaterial::TWO_SIDES : 0) | (clamps & 1 ? PathMaterial::CLAMPED_U : 0) | (clamps & 2 ? PathMaterial::CLAMPED_V : 0);
-		added.m_cut = material->m_flags & MATERIAL_ALPHA_TEST ? material->m_unk18 / 255.0f : -1.0f;
-		if (material->m_unk14 && material->m_unk8C != SHADER_WATER)		// what is under the water is not seen yet
-			added.m_flags |= PathMaterial::MIXED;
-		m_mesh.m_materials.push_back(added);
+		s_textures.push_back(GetTexture(material));
+		m_mesh.m_materials.push_back(GetMaterial(material));
 		return m_materials[material] = (int)m_mesh.m_materials.size() - 1;
 	}
 	void Visit(const DrawCall &call, const char *vertices, int size, int first, const int *indices)
@@ -63,8 +73,7 @@ struct Collector : TrackVisitor
 			m_last = call.m_material;
 			m_material = AddMaterial(m_last);
 		}
-		const DWORD format = call.m_format;
-		const int textureAt = 12 + (format & D3DFVF_NORMAL ? 12 : 0) + (format & D3DFVF_DIFFUSE ? 4 : 0) + (format & D3DFVF_SPECULAR ? 4 : 0) + (HasLightMap(m_last) ? 8 : 0);
+		const int textureAt = GetTexturePlace(call.m_format) + (HasLightMap(m_last) ? 8 : 0);
 		for (int i = 0; i < 3; i++)
 		{
 			const int number = first + indices[i];
@@ -143,6 +152,136 @@ struct Collector : TrackVisitor
 };
 Collector *s_collector = NULL;		// between PortTakeTrack and PortTakePlants
 
+// Those that the renderer has. Never destroyed, as models may go after it when the game ends
+struct KnownModel
+{
+	int m_number;
+	size_t m_numParts;
+};
+typedef std::map<const Model *, KnownModel> KnownModels;
+KnownModels &GetKnownModels()
+{
+	static KnownModels *models = new KnownModels;
+	return *models;
+}
+
+// The vertices of a part are either in a buffer, or in memory where the game changes them
+void AddPart(PathMesh &mesh, const DrawCall &call, int material)
+{
+	const bool isStrip = call.m_primitiveType == D3DPT_TRIANGLESTRIP;
+	if ((!isStrip && call.m_primitiveType != D3DPT_TRIANGLELIST) || (!call.m_memory && !call.m_vertexBuffer) || (call.m_numIndices && !call.m_indices && !call.m_indexBuffer))
+		return;
+	const int size = call.m_vertexSize, lowest = call.m_numIndices ? call.m_unk20 : 0, numVertices = call.m_numVertices, textureAt = GetTexturePlace(call.m_format);
+	const char *vertices = call.m_memory ? call.m_memory : (const char *)call.m_vertexBuffer->Lock(0, 0, D3DLOCK_READONLY);
+	const unsigned short *indices = !call.m_numIndices ? NULL : call.m_indexBuffer ? (const unsigned short *)call.m_indexBuffer->Lock(0, 0, D3DLOCK_READONLY) : call.m_indices;
+	const char *from = !vertices || call.m_memory ? vertices : vertices + (call.m_firstVertex + lowest) * size;
+	const unsigned short *numbers = indices && call.m_indexBuffer ? indices + call.m_firstIndex : indices;
+	const unsigned int first = (unsigned int)mesh.m_vertices.size();
+	int i;
+	if (from && (numbers || !call.m_numIndices))
+	{
+		for (i = 0; i < numVertices; i++)
+		{
+			PathVertex vertex = {};
+			memcpy(vertex.m_place, from + i * size, sizeof(vertex.m_place));
+			if (call.m_format & D3DFVF_TEXCOUNT_MASK)
+				memcpy(vertex.m_uv, from + i * size + textureAt, sizeof(vertex.m_uv));
+			mesh.m_vertices.push_back(vertex);
+		}
+		for (i = 0; i < call.m_numPrimitives; i++)
+		{
+			const int start = isStrip ? i : i * 3;
+			int corners[3];
+			bool isInside = true;
+			for (int j = 0; j < 3; j++)
+			{
+				const int index = start + (isStrip && (i & 1) && j ? 3 - j : j);
+				corners[j] = numbers ? numbers[index] - lowest : index;
+				isInside = isInside && corners[j] >= 0 && corners[j] < numVertices;
+			}
+			if (!isInside)
+				continue;
+			for (int k = 0; k < 3; k++)
+				mesh.m_indices.push_back(first + corners[k]);
+			mesh.m_triangleMaterials.push_back((unsigned short)material);
+		}
+	}
+	if (vertices && !call.m_memory)
+		call.m_vertexBuffer->Unlock();
+	if (indices && call.m_indexBuffer)
+		call.m_indexBuffer->Unlock();
+}
+
+int GetModelNumber(const Model *model)
+{
+	const size_t numParts = model->m_parts.GetCount();
+	const KnownModels::iterator found = GetKnownModels().find(model);
+	if (found != GetKnownModels().end())
+	{
+		if (found->second.m_numParts == numParts)
+			return found->second.m_number;
+		PortForgetModel(model);
+	}
+	PathMesh mesh;
+	for (size_t i = 0; i < numParts; i++)
+	{
+		AddPart(mesh, *model->m_parts.m_begin[i], (int)i);
+		mesh.m_materials.push_back(GetMaterial(model->m_parts.m_begin[i]->m_material));
+	}
+	const KnownModel added = { g_direct3DDevice->AddModel(&mesh), numParts };
+	GetKnownModels()[model] = added;
+	return added.m_number;
+}
+
+void TakeNode(const SceneNode *node, Car *const *insideCars, int numViews)
+{
+	const LodSet *lods;
+	const Matrix *place;
+	PathThing thing;
+	thing.m_hiddenFrom = 0;
+	if (node->m_unk4 == NODE_TRACK_MODEL)
+	{
+		lods = &((const TrackModel *)node)->m_lods;
+		place = ((const TrackModel *)node)->m_matrix;
+	}
+	else if (node->m_unk4 == NODE_OBJECT)
+	{
+		const ObjectNode *object = (const ObjectNode *)node;
+		if (object->m_flags & 2 || object->m_bones.m_matrices)		// not shown, or a driver, which is not there yet
+			return;
+		lods = &object->m_lods;
+		place = &object->m_worldMatrix;
+		const Dummy *root = object;
+		while (root->m_parent)
+			root = root->m_parent;
+		for (int i = 0; i < numViews; i++)
+			thing.m_hiddenFrom |= insideCars[i] && insideCars[i]->m_rootNode == root ? 1 << i : 0;
+	}
+	else
+		return;
+	const Model *model = lods->m_numLods ? lods->m_lods[lods->m_fixedLod != -1 ? lods->m_fixedLod : 0].m_model : NULL;		// the best one: a mirror may be closer than the camera
+	if (!model || !place || !model->m_parts.GetCount())
+		return;
+	thing.m_model = GetModelNumber(model);
+	for (int row = 0; row < 4; row++)
+		memcpy(thing.m_place[row], place->m[row], sizeof(thing.m_place[row]));
+	const size_t numParts = model->m_parts.GetCount();
+	static std::vector<PathMaterial> materials;
+	static std::vector<IDirect3DBaseTexture9 *> textures;
+	materials.resize(numParts);
+	textures.resize(numParts);
+	for (size_t j = 0; j < numParts; j++)
+	{
+		const Material *material = model->m_parts.m_begin[j]->m_material;
+		const Texture *texture = GetTexture(material);
+		materials[j] = GetMaterial(material);
+		textures[j] = texture ? ((const DeviceTexture *)texture)->m_texture : NULL;
+	}
+	thing.m_materials = &materials[0];
+	thing.m_textures = &textures[0];
+	g_direct3DDevice->AddThing(thing);
+}
+
 }
 
 void PortTakeTrack(TrackObjects *objects, const ModelBuffer *buffers, int numBuffers)
@@ -176,6 +315,36 @@ void PortForgetTrack(const TrackObjects *objects)
 	s_collector = NULL;
 	if (g_direct3DDevice)
 		g_direct3DDevice->SetTrack(NULL);
+}
+
+void PortForgetModel(const Model *model)
+{
+	const KnownModels::iterator found = GetKnownModels().find(model);
+	if (found == GetKnownModels().end())
+		return;
+	if (g_direct3DDevice)
+		g_direct3DDevice->RemoveModel(found->second.m_number);
+	GetKnownModels().erase(found);
+}
+void PortTakeThings(const ActiveNodes *nodes, Car *const *insideCars, int numViews)
+{
+	if (!g_direct3DDevice->HasOwnWorld())
+		return;
+	int i;
+	// Other rays than those of its camera find a car whose driver looks out of it
+	for (i = 0; i < numViews; i++)
+	{
+		if (insideCars[i])
+			insideCars[i]->SetViewMode(1);
+	}
+	const NodeList &list = nodes->m_list;
+	for (i = 0; list.m_leaves && i < list.m_unk28 * list.m_unk28; i++)
+	{
+		for (const NodePlace *place = (const NodePlace *)(list.m_leaves[i].m_nodes & ~(uintptr_t)3); place; place = place->m_next)
+			TakeNode(place->m_node, insideCars, numViews);
+	}
+	if (insideCars[numViews - 1])		// as SceneRenderer::FindVisible has left it
+		insideCars[numViews - 1]->SetViewMode(2);
 }
 
 void PortTakeView(const CameraView *view)

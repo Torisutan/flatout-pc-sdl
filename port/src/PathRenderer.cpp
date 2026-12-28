@@ -402,6 +402,9 @@ struct PathDevice : NullDevice
 	bool HasOwnWorld() const { return true; }
 	void SetTrack(PathMesh *mesh) { m_world.Take(mesh); }
 	void SetTrackTextures(IDirect3DBaseTexture9 *const *textures, int count) { m_world.SetTextures(textures, count); }
+	int AddModel(PathMesh *mesh) { return m_world.AddModel(mesh); }
+	void RemoveModel(int model) { m_world.RemoveModel(model); }
+	void AddThing(const PathThing &thing) { m_world.AddThing(thing); }
 	void AddView(const PathView &view)
 	{
 		const D3DVIEWPORT9 &area = m_states.m_viewport;
@@ -415,6 +418,7 @@ struct PathDevice : NullDevice
 		{
 			m_panels.Clear();
 			m_views.clear();
+			m_world.ClearThings();
 		}
 		m_isShown = false;
 		return D3D_OK;

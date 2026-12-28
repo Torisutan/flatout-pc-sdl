@@ -15,6 +15,13 @@ struct MaterialValues
 	uint32_t m_slot, m_flags;
 	float m_cut;
 };
+// In path.glsl it is Thing
+struct ThingValues
+{
+	float m_place[4][3];
+	VkDeviceAddress m_vertices, m_indices, m_triangleMaterials;
+	uint32_t m_firstOpen, m_firstMaterial;
+};
 
 void Wait(VkCommandBuffer commands, VkPipelineStageFlags2 fromStage, VkAccessFlags2 fromAccess, VkPipelineStageFlags2 toStage, VkAccessFlags2 toAccess)
 {
@@ -29,13 +36,8 @@ void Wait(VkCommandBuffer commands, VkPipelineStageFlags2 fromStage, VkAccessFla
 	vk.CmdPipelineBarrier2(commands, &info);
 }
 
-template <typename T> bool CopyToCard(VkCommandBuffer commands, const std::vector<T> &from, VkBufferUsageFlags usage, Buffer &to)
+void CopyRoom(VkCommandBuffer commands, const Room &room, VkDeviceSize size, Buffer &to)
 {
-	const VkDeviceSize size = from.size() * sizeof(T);
-	const Room room = TakeRoom(size);
-	if (!room.m_data || !to.Create(size, usage | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, Buffer::CARD))
-		return false;
-	memcpy(room.m_data, from.data(), size);
 	VkBufferCopy2 region = { VK_STRUCTURE_TYPE_BUFFER_COPY_2 };
 	region.srcOffset = room.m_offset;
 	region.size = size;
@@ -45,11 +47,20 @@ template <typename T> bool CopyToCard(VkCommandBuffer commands, const std::vecto
 	copy.regionCount = 1;
 	copy.pRegions = &region;
 	vk.CmdCopyBuffer2(commands, &copy);
+}
+template <typename T> bool CopyToCard(VkCommandBuffer commands, const std::vector<T> &from, VkBufferUsageFlags usage, Buffer &to)
+{
+	const VkDeviceSize size = from.size() * sizeof(T);
+	const Room room = TakeRoom(size);
+	if (!room.m_data || !to.Create(size, usage | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, Buffer::CARD))
+		return false;
+	memcpy(room.m_data, from.data(), size);
+	CopyRoom(commands, room, size, to);
 	return true;
 }
 
 // Makes the tree when there is none of that size, and builds it
-bool Build(VkCommandBuffer commands, VkAccelerationStructureBuildGeometryInfoKHR &build, const uint32_t *counts, const VkAccelerationStructureBuildRangeInfoKHR *ranges, RayTree &tree, Buffer &work)
+bool BuildTree(VkCommandBuffer commands, VkAccelerationStructureBuildGeometryInfoKHR &build, const uint32_t *counts, const VkAccelerationStructureBuildRangeInfoKHR *ranges, RayTree &tree, Buffer &work)
 {
 	VkAccelerationStructureBuildSizesInfoKHR sizes = { VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR };
 	vk.GetAccelerationStructureBuildSizesKHR(g_card.m_device, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, &build, counts, &sizes);
@@ -70,6 +81,13 @@ bool Build(VkCommandBuffer commands, VkAccelerationStructureBuildGeometryInfoKHR
 	build.scratchData.deviceAddress = (work.m_address + WORK_ALIGNMENT - 1) / WORK_ALIGNMENT * WORK_ALIGNMENT;
 	vk.CmdBuildAccelerationStructuresKHR(commands, 1, &build, &ranges);
 	return true;
+}
+
+void ForgetTriangles(PathMesh &mesh)
+{
+	mesh.m_vertices = {};
+	mesh.m_indices = {};
+	mesh.m_triangleMaterials = {};
 }
 }
 
@@ -103,9 +121,6 @@ void PathWorld::Clear()
 	SetTextures(NULL, 0);
 	m_mesh = PathMesh();
 	m_isNew = false;
-	m_vertices.Destroy();
-	m_indices.Destroy();
-	m_triangleMaterials.Destroy();
 	m_pictures.Destroy();
 	m_track.Destroy();
 	m_leaves.Destroy();
@@ -113,6 +128,10 @@ void PathWorld::Clear()
 void PathWorld::Close()
 {
 	Clear();
+	ClearThings();
+	for (auto &model : m_models)
+		model.second.Destroy();
+	m_models.clear();
 	m_scene.Destroy();
 	m_sceneWork.Destroy();
 }
@@ -134,33 +153,84 @@ void PathWorld::SetTextures(IDirect3DBaseTexture9 *const *textures, int count)
 		SetReference(m_textures[i], textures[i]);
 }
 
-bool PathWorld::BuildTrack(VkCommandBuffer commands)
+int PathWorld::AddModel(PathMesh *mesh)
 {
+	Model &model = m_models[++m_lastModel];
+	std::swap(model.m_mesh, *mesh);
+	return m_lastModel;
+}
+void PathWorld::RemoveModel(int number)
+{
+	const auto found = m_models.find(number);
+	if (found == m_models.end())
+		return;
+	found->second.Destroy();
+	m_models.erase(found);
+}
+void PathWorld::AddThing(const PathThing &thing)
+{
+	const auto found = m_models.find(thing.m_model);
+	if (found == m_models.end())
+		return;
+	Thing added = { thing.m_model, {}, thing.m_hiddenFrom, (uint32_t)m_thingMaterials.size() };
+	memcpy(added.m_place, thing.m_place, sizeof(added.m_place));
+	m_things.push_back(added);
+	const size_t count = found->second.m_mesh.m_materials.size();
+	m_thingMaterials.insert(m_thingMaterials.end(), thing.m_materials, thing.m_materials + count);
+	for (size_t i = 0; i < count; i++)
+	{
+		m_thingTextures.push_back(NULL);
+		SetReference(m_thingTextures.back(), thing.m_textures[i]);
+	}
+}
+void PathWorld::ClearThings()
+{
+	for (IDirect3DBaseTexture9 *&texture : m_thingTextures)
+		SetReference(texture, (IDirect3DBaseTexture9 *)NULL);
+	m_thingTextures.clear();
+	m_thingMaterials.clear();
+	m_things.clear();
+}
+
+void RayModel::Destroy()
+{
+	m_triangles.Destroy();
+	m_tree.Destroy();
+	*this = RayModel();
+}
+bool RayModel::Build(VkCommandBuffer commands, const PathMesh &mesh)
+{
+	const size_t numTriangles = mesh.m_triangleMaterials.size(), numVertices = mesh.m_vertices.size();
+	if (!numTriangles)
+		return false;
+	const VkDeviceSize indicesAt = numVertices * sizeof(PathVertex), materialsAt = indicesAt + numTriangles * 3 * sizeof(uint32_t), size = materialsAt + numTriangles * sizeof(uint32_t);
+	const Room room = TakeRoom(size);
+	if (!room.m_data || (m_triangles.m_size < size && (m_triangles.Destroy(), !m_triangles.Create(size, VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, Buffer::CARD))))
+		return false;
+	memcpy(room.m_data, mesh.m_vertices.data(), indicesAt);
+	uint32_t *indices = (uint32_t *)((char *)room.m_data + indicesAt), *materials = (uint32_t *)((char *)room.m_data + materialsAt), count = 0;
 	// First what stops every ray: the card does not have to ask the shader there
-	const size_t numTriangles = m_mesh.m_triangleMaterials.size();
-	std::vector<uint32_t> indices, materials;
-	indices.reserve(numTriangles * 3);
-	materials.reserve(numTriangles);
 	for (int isOpen = 0; isOpen < 2; isOpen++)
 	{
 		if (isOpen)
-			m_firstOpen = (uint32_t)materials.size();
+			m_firstOpen = count;
 		for (size_t i = 0; i < numTriangles; i++)
 		{
-			const PathMaterial &material = m_mesh.m_materials[m_mesh.m_triangleMaterials[i]];
+			const PathMaterial &material = mesh.m_materials[mesh.m_triangleMaterials[i]];
 			if ((material.m_cut >= 0.0f || material.m_flags & PathMaterial::MIXED) != (isOpen != 0))
 				continue;
-			indices.insert(indices.end(), &m_mesh.m_indices[i * 3], &m_mesh.m_indices[i * 3] + 3);
-			materials.push_back(m_mesh.m_triangleMaterials[i]);
+			memcpy(indices + count * 3, &mesh.m_indices[i * 3], 3 * sizeof(uint32_t));
+			materials[count++] = mesh.m_triangleMaterials[i];
 		}
 	}
-	const VkBufferUsageFlags source = VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR;
-	if (!CopyToCard(commands, m_mesh.m_vertices, source, m_vertices) || !CopyToCard(commands, indices, source, m_indices) || !CopyToCard(commands, materials, 0, m_triangleMaterials))
-		return false;
+	CopyRoom(commands, room, size, m_triangles);
+	m_vertices = m_triangles.m_address;
+	m_indices = m_vertices + indicesAt;
+	m_triangleMaterials = m_vertices + materialsAt;
 	Wait(commands, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT);
 
 	VkAccelerationStructureGeometryKHR geometries[2];
-	const uint32_t counts[2] = { m_firstOpen, (uint32_t)materials.size() - m_firstOpen };
+	const uint32_t counts[2] = { m_firstOpen, (uint32_t)numTriangles - m_firstOpen };
 	VkAccelerationStructureBuildRangeInfoKHR ranges[2] = {};
 	for (int i = 0; i < 2; i++)
 	{
@@ -171,11 +241,11 @@ bool PathWorld::BuildTrack(VkCommandBuffer commands)
 		VkAccelerationStructureGeometryTrianglesDataKHR &triangles = geometries[i].geometry.triangles;
 		triangles = { VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR };
 		triangles.vertexFormat = VK_FORMAT_R32G32B32_SFLOAT;
-		triangles.vertexData.deviceAddress = m_vertices.m_address;
+		triangles.vertexData.deviceAddress = m_vertices;
 		triangles.vertexStride = sizeof(PathVertex);
-		triangles.maxVertex = (uint32_t)m_mesh.m_vertices.size() - 1;
+		triangles.maxVertex = (uint32_t)numVertices - 1;
 		triangles.indexType = VK_INDEX_TYPE_UINT32;
-		triangles.indexData.deviceAddress = m_indices.m_address;
+		triangles.indexData.deviceAddress = m_indices;
 		ranges[i].primitiveCount = counts[i];
 		ranges[i].primitiveOffset = i * m_firstOpen * 3 * sizeof(uint32_t);
 	}
@@ -185,16 +255,10 @@ bool PathWorld::BuildTrack(VkCommandBuffer commands)
 	build.geometryCount = 2;
 	build.pGeometries = geometries;
 	Buffer work;
-	const bool isBuilt = Build(commands, build, counts, ranges, m_track, work);
+	const bool isBuilt = BuildTree(commands, build, counts, ranges, m_tree, work);
 	work.Destroy();
 	Wait(commands, VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR,
 		VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR);
-	if (getenv("FLATOUT_STATS"))
-		fprintf(stderr, "track: %u triangles, %u of them open, %u vertices, %u materials, a tree of %.1f MB\n", (unsigned)numTriangles, (unsigned)counts[1], (unsigned)m_mesh.m_vertices.size(), (unsigned)m_mesh.m_materials.size(),
-			m_track.m_buffer.m_size / 1048576.0);
-	m_mesh.m_vertices = {};
-	m_mesh.m_indices = {};
-	m_mesh.m_triangleMaterials = {};
 	return isBuilt;
 }
 
@@ -227,7 +291,7 @@ bool PathWorld::BuildPictures(VkCommandBuffer commands)
 	build.geometryCount = 1;
 	build.pGeometries = &geometry;
 	const VkAccelerationStructureBuildRangeInfoKHR range = { count, 0, 0, 0 };
-	const bool isBuilt = Build(commands, build, &count, &range, m_leaves, work);
+	const bool isBuilt = BuildTree(commands, build, &count, &range, m_leaves, work);
 	source.Destroy();
 	work.Destroy();
 	Wait(commands, VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR,
@@ -238,26 +302,42 @@ bool PathWorld::BuildPictures(VkCommandBuffer commands)
 	return isBuilt;
 }
 
-void PathWorld::BuildScene(VkCommandBuffer commands)
+VkDeviceAddress PathWorld::BuildScene(VkCommandBuffer commands)
 {
 	std::vector<VkAccelerationStructureInstanceKHR> instances;
-	const RayTree *trees[] = { &m_track, &m_leaves };
-	for (uint32_t kind = 0; kind < 2; kind++)
+	std::vector<ThingValues> things;
+	const float still[4][3] = { { 1.0f, 0.0f, 0.0f }, { 0.0f, 1.0f, 0.0f }, { 0.0f, 0.0f, 1.0f }, { 0.0f, 0.0f, 0.0f } };
+	const auto add = [&](const RayTree &tree, const float (*place)[3], uint32_t seenBy)
 	{
-		if (!trees[kind]->m_tree)
-			continue;
 		VkAccelerationStructureInstanceKHR instance = {};
-		for (int i = 0; i < 3; i++)
-			instance.transform.matrix[i][i] = 1.0f;
-		instance.instanceCustomIndex = kind;
-		instance.mask = 0xFF;
-		instance.accelerationStructureReference = trees[kind]->m_address;
+		for (int i = 0; i < 12; i++)
+			instance.transform.matrix[i % 3][i / 3] = place[i / 3][i % 3];
+		instance.instanceCustomIndex = (uint32_t)things.size();
+		instance.mask = seenBy;
+		instance.accelerationStructureReference = tree.m_address;
 		instances.push_back(instance);
+	};
+	const auto addModel = [&](const RayModel &model, const float (*place)[3], uint32_t seenBy, uint32_t firstMaterial)
+	{
+		add(model.m_tree, place, seenBy);
+		ThingValues values = { {}, model.m_vertices, model.m_indices, model.m_triangleMaterials, model.m_firstOpen, firstMaterial };
+		memcpy(values.m_place, place, sizeof(values.m_place));
+		things.push_back(values);
+	};
+	if (m_leaves.m_tree)
+		add(m_leaves, still, 0xFF);
+	addModel(m_track, still, 0xFF, 0);		// always the first one
+	for (const Thing &thing : m_things)
+	{
+		const auto model = m_models.find(thing.m_model);
+		if (model != m_models.end() && model->second.m_tree.m_tree)
+			addModel(model->second, thing.m_place, 0xFF & ~thing.m_hiddenFrom, (uint32_t)m_mesh.m_materials.size() + thing.m_firstMaterial);
 	}
-	const Room room = TakeRoom(instances.size() * sizeof(instances[0]));
-	if (!room.m_data)
-		return;
+	const Room room = TakeRoom(instances.size() * sizeof(instances[0])), values = TakeRoom(things.size() * sizeof(things[0]));
+	if (!room.m_data || !values.m_data)
+		return 0;
 	memcpy(room.m_data, instances.data(), instances.size() * sizeof(instances[0]));
+	memcpy(values.m_data, things.data(), things.size() * sizeof(things[0]));
 
 	VkAccelerationStructureGeometryKHR geometry = { VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR };
 	geometry.geometryType = VK_GEOMETRY_TYPE_INSTANCES_KHR;
@@ -273,8 +353,9 @@ void PathWorld::BuildScene(VkCommandBuffer commands)
 	// The last picture may still follow its rays, or build
 	Wait(commands, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR,
 		VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR | VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR);
-	Build(commands, build, &count, &range, m_scene, m_sceneWork);
+	BuildTree(commands, build, &count, &range, m_scene, m_sceneWork);
 	Wait(commands, VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR);
+	return values.m_address;
 }
 
 WorldValues PathWorld::Update(VkCommandBuffer commands)
@@ -283,22 +364,45 @@ WorldValues PathWorld::Update(VkCommandBuffer commands)
 	if (m_isNew)
 	{
 		m_isNew = false;
-		if (!BuildTrack(commands) || !BuildPictures(commands))
+		if (!m_track.Build(commands, m_mesh) || !BuildPictures(commands))
 			Clear();
+		else if (getenv("FLATOUT_STATS"))
+			fprintf(stderr, "track: %u triangles, %u of them open, %u vertices, %u materials, a tree of %.1f MB\n", (unsigned)m_mesh.m_triangleMaterials.size(), (unsigned)m_mesh.m_triangleMaterials.size() - m_track.m_firstOpen,
+				(unsigned)m_mesh.m_vertices.size(), (unsigned)m_mesh.m_materials.size(), m_track.m_tree.m_buffer.m_size / 1048576.0);
+		ForgetTriangles(m_mesh);
 	}
-	if (!m_track.m_tree)
+	if (!m_track.m_tree.m_tree)
 		return values;
-	BuildScene(commands);
+	unsigned numNew = 0;
+	size_t numTriangles = 0;
+	for (auto &found : m_models)
+	{
+		Model &model = found.second;
+		if (!model.m_isNew)
+			continue;
+		model.m_isNew = false;
+		numNew++;
+		numTriangles += model.m_mesh.m_triangleMaterials.size();
+		if (!model.Build(commands, model.m_mesh))		// some have nothing to show
+			model.Destroy();
+		ForgetTriangles(model.m_mesh);
+	}
+	if (numNew && getenv("FLATOUT_STATS"))
+		fprintf(stderr, "things: %u new models with %u triangles, %u things\n", numNew, (unsigned)numTriangles, (unsigned)m_things.size());
+	const VkDeviceAddress things = BuildScene(commands);
 	// Each time, as a texture may get its slot later
-	const Room room = TakeRoom(m_mesh.m_materials.size() * sizeof(MaterialValues));
-	if (!room.m_data || !m_scene.m_tree)
+	const Room room = TakeRoom((m_mesh.m_materials.size() + m_thingMaterials.size()) * sizeof(MaterialValues));
+	if (!things || !room.m_data || !m_scene.m_tree)
 		return values;
 	MaterialValues *to = (MaterialValues *)room.m_data;
-	for (size_t i = 0; i < m_mesh.m_materials.size(); i++)
+	const auto add = [&](const PathMaterial &material, IDirect3DBaseTexture9 *texture)
 	{
-		IDirect3DBaseTexture9 *texture = i < m_textures.size() ? m_textures[i] : NULL;
-		*to++ = { texture && texture->GetType() == D3DRTYPE_TEXTURE ? static_cast<PathTexture *>(texture)->m_slot : 0, m_mesh.m_materials[i].m_flags, m_mesh.m_materials[i].m_cut };
-	}
-	values = { m_scene.m_address, m_vertices.m_address, m_indices.m_address, m_triangleMaterials.m_address, room.m_address, m_pictures.m_address, m_firstOpen, 0 };
+		*to++ = { texture && texture->GetType() == D3DRTYPE_TEXTURE ? static_cast<PathTexture *>(texture)->m_slot : 0, material.m_flags, material.m_cut };
+	};
+	for (size_t i = 0; i < m_mesh.m_materials.size(); i++)
+		add(m_mesh.m_materials[i], i < m_textures.size() ? m_textures[i] : NULL);
+	for (size_t i = 0; i < m_thingMaterials.size(); i++)
+		add(m_thingMaterials[i], m_thingTextures[i]);
+	values = { m_scene.m_address, things, room.m_address, m_pictures.m_address };
 	return values;
 }

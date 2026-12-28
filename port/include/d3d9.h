@@ -7,6 +7,7 @@
 
 struct ShaderCode;	// port/src/ShaderCode.h
 struct PathMesh;
+struct PathThing;
 struct PathView;
 
 enum D3DFORMAT
@@ -416,6 +417,9 @@ struct IDirect3DDevice9 : IUnknown
 	virtual bool HasOwnWorld() const { return false; }							// it draws the world itself, and only takes menus and gauges from the game
 	virtual void SetTrack(PathMesh *) {}										// see pathscene.h. It takes the triangles away. NULL: there is no track
 	virtual void SetTrackTextures(IDirect3DBaseTexture9 *const *, int) {}		// one for each of its materials, NULL is white
+	virtual int AddModel(PathMesh *) { return 0; }								// the shape of things that move, takes the triangles away. The result is never 0
+	virtual void RemoveModel(int) {}
+	virtual void AddThing(const PathThing &) {}									// until the picture is shown
 	virtual void AddView(const PathView &) {}									// for the viewport that is set, until the picture is shown
 	virtual bool HasShadowMaps() const { return false; }
 	virtual bool HasShadowMap(UINT) const { return false; }						// drawn before, and still there

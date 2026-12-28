@@ -267,6 +267,7 @@ void SceneRenderer::DrawRace(CameraView **views, int drawArrows, const float *fo
 			visible++;
 		}
 	}
+	PortTakeThings(m_nodes, m_insideCars, numViewports);	// port
 	for (i = 0; i < numViewports; i++)
 	{
 		CameraView *view = views[i];
