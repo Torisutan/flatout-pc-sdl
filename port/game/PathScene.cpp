@@ -54,6 +54,41 @@ unsigned int GetColor(const char *vertex, DWORD format)
 		memcpy(&color, vertex + 12 + (format & D3DFVF_NORMAL ? 12 : 0), sizeof(color));
 	return color;
 }
+// On an octahedron that is folded into a square, 16 bits for each side
+unsigned int PackNormal(const Vector3 &normal)
+{
+	const float size = fabsf(normal.x) + fabsf(normal.y) + fabsf(normal.z);
+	if (!(size > 1.0e-6f))
+		return 0;
+	float x = normal.x / size, y = normal.y / size;
+	if (normal.z < 0.0f)
+	{
+		const float folded = (1.0f - fabsf(y)) * (x < 0.0f ? -1.0f : 1.0f);
+		y = (1.0f - fabsf(x)) * (y < 0.0f ? -1.0f : 1.0f);
+		x = folded;
+	}
+	const unsigned int packed = (unsigned int)((x * 0.5f + 0.5f) * 65535.0f + 0.5f) | (unsigned int)((y * 0.5f + 0.5f) * 65535.0f + 0.5f) << 16;
+	return packed ? packed : 1;
+}
+Vector3 UnpackNormal(unsigned int packed)
+{
+	float x = (packed & 65535) / 32767.5f - 1.0f, y = (packed >> 16) / 32767.5f - 1.0f;
+	const float z = 1.0f - fabsf(x) - fabsf(y);
+	if (z < 0.0f)
+	{
+		const float folded = (1.0f - fabsf(y)) * (x < 0.0f ? -1.0f : 1.0f);
+		y = (1.0f - fabsf(x)) * (y < 0.0f ? -1.0f : 1.0f);
+		x = folded;
+	}
+	return Vector3(x, y, z);		// not of length 1
+}
+unsigned int GetNormal(const char *vertex, DWORD format)
+{
+	Vector3 normal(0.0f, 0.0f, 0.0f);
+	if (format & D3DFVF_NORMAL)
+		memcpy(&normal, vertex + 12, sizeof(normal));
+	return PackNormal(normal);
+}
 int GetTexturePlace(DWORD format) { return 12 + (format & D3DFVF_NORMAL ? 12 : 0) + (format & D3DFVF_DIFFUSE ? 4 : 0) + (format & D3DFVF_SPECULAR ? 4 : 0); }
 
 struct Collector : TrackVisitor
@@ -93,6 +128,7 @@ struct Collector : TrackVisitor
 				PathVertex vertex;
 				memcpy(vertex.m_place, vertices + indices[i] * size, sizeof(vertex.m_place));
 				memcpy(vertex.m_uv, vertices + indices[i] * size + textureAt, sizeof(vertex.m_uv));
+				vertex.m_normal = 0;
 				vertex.m_color = GetColor(vertices + indices[i] * size, call.m_format);
 				m_mesh.m_vertices.push_back(vertex);
 				m_numbers[number] = (int)m_mesh.m_vertices.size();
@@ -100,6 +136,15 @@ struct Collector : TrackVisitor
 			m_mesh.m_indices.push_back(m_numbers[number] - 1);
 		}
 		m_mesh.m_triangleMaterials.push_back((unsigned short)m_material);
+	}
+	void AddNormals()
+	{
+		if (m_mesh.m_indices.empty())
+			return;
+		std::vector<Vector3> normals;
+		PortMakeNormals(&m_mesh.m_vertices[0], sizeof(PathVertex), (int)m_mesh.m_vertices.size(), &m_mesh.m_indices[0], m_mesh.m_indices.size(), normals);
+		for (size_t i = 0; i < normals.size(); i++)
+			m_mesh.m_vertices[i].m_normal = PackNormal(normals[i]);
 	}
 	// scale: of the tree
 	void AddPicture(const TreePicture &picture, const Vector3 &place, const Vector3 &scale, const Material *material)
@@ -151,7 +196,7 @@ struct Collector : TrackVisitor
 			{
 				const float side = j == 0 || j == 3 ? 1.0f : -1.0f;
 				const bool isTop = j > 1;
-				const PathVertex vertex = { { x + cosf(angle) * width * side, y + (isTop ? height : 0.0f), z + sinf(angle) * width * side }, { (column + (side > 0.0f ? 1 : 0)) * 0.25f, (kind + (isTop ? 0 : 1)) * 0.25f }, plant.m_color };
+				const PathVertex vertex = { { x + cosf(angle) * width * side, y + (isTop ? height : 0.0f), z + sinf(angle) * width * side }, { (column + (side > 0.0f ? 1 : 0)) * 0.25f, (kind + (isTop ? 0 : 1)) * 0.25f }, 0, plant.m_color };
 				m_mesh.m_vertices.push_back(vertex);
 			}
 			static const int corners[6] = { 0, 1, 2, 0, 2, 3 };
@@ -204,6 +249,7 @@ void AddPart(PathMesh &mesh, const DrawCall &call, int material)
 			memcpy(vertex.m_place, from + i * size, sizeof(vertex.m_place));
 			if (call.m_format & D3DFVF_TEXCOUNT_MASK)
 				memcpy(vertex.m_uv, from + i * size + textureAt, sizeof(vertex.m_uv));
+			vertex.m_normal = GetNormal(from + i * size, call.m_format);
 			vertex.m_color = GetColor(from + i * size, call.m_format);
 			mesh.m_vertices.push_back(vertex);
 		}
@@ -250,20 +296,26 @@ void Bend(PathMesh &mesh, const BoneMatrices &bones)
 		PathVertex &vertex = mesh.m_vertices[i];
 		const Vector3 from(vertex.m_place[0], vertex.m_place[1], vertex.m_place[2]);
 		const unsigned int bits = vertex.m_color;
+		const Vector3 along = UnpackNormal(vertex.m_normal);
 		float place[3] = { 0.0f, 0.0f, 0.0f };
+		Vector3 normal(0.0f, 0.0f, 0.0f);
 		for (int j = 0; j < 2; j++)
 		{
 			const unsigned int bone = bits >> j * 16 & 255;
 			if (bone >= (unsigned int)bones.m_count)
 				continue;
 			Vector3 to;
-			TransformPoint(to, from, bones.m_matrices[bone]);
+			const Matrix &matrix = bones.m_matrices[bone];
+			TransformPoint(to, from, matrix);
 			const float weight = (bits >> (j * 16 + 8) & 255) / 255.0f;
+			for (int k = 0; k < 3; k++)
+				(&normal.x)[k] += (along.x * matrix.m[0][k] + along.y * matrix.m[1][k] + along.z * matrix.m[2][k]) * weight;
 			place[0] += to.x * weight;
 			place[1] += to.y * weight;
 			place[2] += to.z * weight;
 		}
 		memcpy(vertex.m_place, place, sizeof(vertex.m_place));
+		vertex.m_normal = vertex.m_normal ? PackNormal(normal) : 0;
 		vertex.m_color = 0xFFFFFFFF;
 	}
 	mesh.m_isBent = true;
@@ -396,6 +448,7 @@ void PortTakeTrack(TrackObjects *objects, const ModelBuffer *buffers, int numBuf
 	s_collector = new Collector;
 	PortVisitTrack(objects, buffers, numBuffers, *s_collector);
 	PortVisitTrees(objects, buffers, numBuffers, *s_collector);
+	s_collector->AddNormals();
 	s_collector->AddLeaves(objects);
 }
 void PortTakePlants(const PlantSettings &settings, int numPlants)

@@ -9,7 +9,7 @@ layout(set = 0, binding = 0) uniform sampler samplers[8];
 layout(set = 0, binding = 1) uniform texture2D textures[];
 layout(set = 1, binding = 0, rgba8) uniform writeonly image2D picture;
 
-struct Vertex { vec3 place; vec2 uv; uint color; };
+struct Vertex { vec3 place; vec2 uv; uint normal, color; };
 struct Material { uint slot, damagedSlot, flags; float cut; };		// MaterialValues in PathWorld.cpp
 const uint TWO_SIDES = 1u, MIXED = 2u, LEAVES = 16u;		// PathMaterial in pathscene.h, and 4 and 8 for clamped u and v
 layout(buffer_reference, scalar) readonly buffer Vertices { Vertex v[]; };
@@ -191,6 +191,23 @@ bool Follow(vec3 from, vec3 direction, float nearest, float spread, uint seenBy,
 	return true;
 }
 
+// PackNormal in PathScene.cpp. That of the triangle when it has none, and always to the side of that
+vec3 GetNormal(Thing thing, uint thingNumber, uint corner, vec3 flatNormal)
+{
+	uint bits = thing.vertices.v[corner].normal;
+	if (bits == 0u)
+		return flatNormal;
+	vec2 at = unpackUnorm2x16(bits) * 2.0 - 1.0;
+	vec3 normal = vec3(at, 1.0 - abs(at.x) - abs(at.y));
+	if (normal.z < 0.0)
+		normal.xy = (1.0 - abs(at.yx)) * mix(vec2(1.0), vec2(-1.0), lessThan(at, vec2(0.0)));
+	if (thingNumber != 0u)
+		normal = mat3(thing.place) * normal;
+	normal = normalize(normal);
+	float same = dot(normal, flatNormal);
+	return abs(same) < 0.25 ? flatNormal : same < 0.0 ? -normal : normal;		// in a dent they may have nothing to do with each other
+}
+
 // Painted at the corners, mixed between them. Red, green, blue
 vec4 GetCornerColor(Hit hit)
 {
@@ -284,13 +301,13 @@ vec3 GetInCone(vec3 around, float cosine)
 
 struct Surface
 {
-	vec3 place, normal, color;		// normal: to the side of the ray, color: how much of the light goes on
+	vec3 place, normal, flatNormal, color;		// normals: to the side of the ray, that of the triangle and that of the round thing that it belongs to. color: how much of the light goes on
 	uint picture;					// or NO_PICTURE
 	bool isLeaves;
 };
 Surface GetSurface(Hit hit, vec3 from, vec3 direction, float width)
 {
-	Surface found = Surface(from + direction * hit.distance, -direction, vec3(0.0), NO_PICTURE, true);
+	Surface found = Surface(from + direction * hit.distance, -direction, -direction, vec3(0.0), NO_PICTURE, true);
 	if (hit.isPicture)
 	{
 		Picture picture = values.world.pictures.p[hit.number];
@@ -304,14 +321,25 @@ Surface GetSurface(Hit hit, vec3 from, vec3 direction, float width)
 		float damage = on.material.damagedSlot != 0u ? GetCornerColor(hit).a : 0.0;
 		if (damage > 0.0)
 			found.color = mix(found.color, ReadTexture(on, hit.at, direction, width, on.material.damagedSlot + 1u).rgb, damage);
-		found.normal = normalize(on.normal) * (dot(on.normal, direction) > 0.0 ? -1.0 : 1.0);
+		found.flatNormal = normalize(on.normal) * (dot(on.normal, direction) > 0.0 ? -1.0 : 1.0);
 		found.isLeaves = (on.material.flags & LEAVES) != 0u;
 		// From the triangle itself, and not from the ray: that is closer to it far away
-		found.place = on.a + on.b * hit.at.x + on.c * hit.at.y;
+		vec3 way = on.b * hit.at.x + on.c * hit.at.y;		// from the first corner
+		found.place = on.a + way;
+		// Rays start where the round thing would be, or its shadow on itself gets the edges of the triangles (Hanika, "Hacking the Shadow Terminator")
+		Thing thing = values.world.things.t[hit.thing];
+		vec3 parts = vec3(1.0 - hit.at.x - hit.at.y, hit.at), corners[3] = vec3[3](vec3(0.0), on.b, on.c), sum = vec3(0.0);
+		for (uint i = 0u; i < 3u; i++)
+		{
+			vec3 normal = GetNormal(thing, hit.thing, thing.indices.n[hit.number * 3u + i], found.flatNormal);
+			sum += normal * parts[i];
+			found.place -= normal * min(dot(way - corners[i], normal), 0.0) * parts[i];
+		}
+		found.normal = normalize(sum);
 	}
 	found.color = min(found.color, vec3(0.9));
 	vec3 size = abs(found.place);
-	found.place += found.normal * (0.001 + max(max(size.x, size.y), size.z) * 4.0e-7);
+	found.place += found.flatNormal * (0.001 + max(max(size.x, size.y), size.z) * 4.0e-7);
 	return found;
 }
 
@@ -346,6 +374,7 @@ vec3 GetLight(uint viewNumber, View view, vec2 at)
 		{
 			float square = GetRandom(), angle = GetRandom() * 2.0 * PI;
 			direction = Turn(on.normal, vec3(vec2(cos(angle), sin(angle)) * sqrt(square), sqrt(1.0 - square)));
+			direction -= on.flatNormal * min(dot(direction, on.flatNormal), 0.0) * 2.0;		// not into the triangle
 		}
 		const float WIDE = 0.1;		// the light of many directions comes together, so nothing fine is seen in it
 		if (!Follow(on.place, direction, 0.0, WIDE, OTHERS, gl_RayFlagsNoneEXT, on.picture, hit))

@@ -119,6 +119,18 @@ void SmoothPlace(const std::vector<Corner> &corners, size_t from, size_t to, std
 	}
 }
 
+void Smooth(std::vector<Corner> &corners, std::vector<Vector3> &normals)
+{
+	std::sort(corners.begin(), corners.end());
+	size_t from, to;
+	for (from = 0; from < corners.size(); from = to)
+	{
+		for (to = from + 1; to < corners.size() && corners[to].IsAt(corners[from]); to++)
+			;
+		SmoothPlace(corners, from, to, normals);
+	}
+}
+
 // All triangles of a part
 void Visit(const DrawCall &call, const ModelBuffer *buffers, int numBuffers, const std::vector<char *> &memory, const std::vector<int> &first, TrackVisitor &visitor)
 {
@@ -197,6 +209,16 @@ void PortVisitTrack(TrackObjects *objects, const ModelBuffer *buffers, int numBu
 void PortVisitTrees(TrackObjects *objects, const ModelBuffer *buffers, int numBuffers, TrackVisitor &visitor) { LockAndVisit(NULL, objects, NULL, buffers, numBuffers, visitor); }
 void PortVisitModel(const Model &model, const ModelBuffer *buffers, int numBuffers, TrackVisitor &visitor) { LockAndVisit(NULL, NULL, &model, buffers, numBuffers, visitor); }
 
+void PortMakeNormals(const void *vertices, int size, int numVertices, const unsigned int *indices, size_t numIndices, std::vector<Vector3> &normals)
+{
+	std::vector<Corner> corners;
+	corners.reserve(numIndices);
+	for (size_t i = 0; i + 3 <= numIndices; i += 3)
+		AddTriangle(corners, (const char *)vertices, size, 0, (const int *)indices + i);
+	normals.assign(numVertices, Make(0.0f, 0.0f, 0.0f));
+	Smooth(corners, normals);
+}
+
 void PortAddNormals(TrackObjects *objects, ModelBuffer *buffers, int numBuffers)
 {
 	if (GetPortOption(OPTION_RELIEF) <= 0.0f && GetPortOption(OPTION_MATERIALS) <= 0.0f)
@@ -224,15 +246,8 @@ void PortAddNormals(TrackObjects *objects, ModelBuffer *buffers, int numBuffers)
 	} visitor;
 	visitor.m_corners = &corners;
 	Visit(objects, buffers, numBuffers, memory, first, visitor);
-	std::sort(corners.begin(), corners.end());
 	std::vector<Vector3> normals(numVertices, Make(0.0f, 0.0f, 0.0f));
-	size_t from, to;
-	for (from = 0; from < corners.size(); from = to)
-	{
-		for (to = from + 1; to < corners.size() && corners[to].IsAt(corners[from]); to++)
-			;
-		SmoothPlace(corners, from, to, normals);
-	}
+	Smooth(corners, normals);
 
 	for (i = 0; i < numBuffers; i++)
 	{

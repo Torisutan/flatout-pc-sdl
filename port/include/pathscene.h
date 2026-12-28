@@ -9,6 +9,7 @@ struct PathVertex
 {
 	float m_place[3];
 	float m_uv[2];
+	unsigned int m_normal;		// of what is round, PackNormal in PathScene.cpp. 0: it is that of the triangle
 	unsigned int m_color;		// as in Direct3D. The alpha of a car says how much of its paint is damaged
 };
 struct PathMaterial
