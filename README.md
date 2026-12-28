@@ -39,7 +39,8 @@ smoke, dust and spray that are lit by the sun. It is an extra choice next to the
 | <img src="docs/pictures/path-ice.jpg" alt="A race on a frozen lake in the snow, path tracing"> | <img src="docs/pictures/path-racing.jpg" alt="The start on the race track, path tracing"> |
 | <img src="docs/pictures/path-rain.jpg" alt="The start in the rain, path tracing"> | <img src="docs/pictures/path-rain-derby.jpg" alt="A derby in the rain in the evening, path tracing"> |
 
-The goal is 60 pictures a second on a Radeon RX 9060 XT.
+A Radeon RX 9060 XT holds 60 pictures a second at 1920x1080 in whole races, in the forest and in the rain too: the size that is drawn follows the speed of the card, and FSR 3.1 makes the picture sharp again.
+On Windows, FSR 4 can be chosen instead, but nobody has tried that on a real Windows PC yet.
 
 ## Goals
 

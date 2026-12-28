@@ -99,8 +99,8 @@
       "id": "renderer",
       "label": "Renderer",
       "group": "Display",
-      "help": "OpenGL 3.3 helps when the driver shows wrong pictures. Vulkan is new and little tested.",
-      "choices": [{"label": "Automatic", "set": {"renderer": "0"}}, {"label": "OpenGL 3.3", "set": {"renderer": "3.3"}}, {"label": "Vulkan", "set": {"renderer": "1"}}],
+      "help": "OpenGL 3.3 helps when the driver shows wrong pictures. Vulkan is new and little tested. Path tracing follows all light through the scene. It needs a fast graphics card with ray tracing, such as a Radeon RX 9060 XT for 60 pictures a second at 1920x1080; without one the game uses OpenGL.",
+      "choices": [{"label": "Automatic", "set": {"renderer": "0"}}, {"label": "OpenGL 3.3", "set": {"renderer": "3.3"}}, {"label": "Vulkan", "set": {"renderer": "1"}}, {"label": "Path tracing", "set": {"renderer": "2"}}],
       "defaults": {"renderer": "0"}
     },
     {
@@ -122,14 +122,15 @@
       "id": "scale",
       "label": "Drawn Size",
       "group": "Quality",
-      "help": "2x2 is the finest picture, for fast graphics cards only. 2/3 and 1/2 draw the race smaller and make it larger over time, for large screens when the rest is too slow.",
+      "help": "Automatic: path tracing draws as large as the graphics card manages 60 times a second, everything else as large as the screen. 2x2 is the finest picture, for fast graphics cards only. 2/3 and 1/2 draw the race smaller and make it larger over time, for large screens when the rest is too slow.",
       "choices": [
+        {"label": "Automatic", "set": {"scale": "0"}},
         {"label": "1/2", "set": {"scale": "0.5"}},
         {"label": "2/3", "set": {"scale": "0.67"}},
         {"label": "As the screen", "set": {"scale": "1"}},
         {"label": "2x2", "set": {"scale": "2"}}
       ],
-      "defaults": {"scale": "1"}
+      "defaults": {"scale": "0"}
     },
     {
       "id": "dynamic",
@@ -321,7 +322,7 @@
     {"id": "pictures", "label": "Open Pictures", "open": "pictures", "help": "F12 saves one in a race."}
   ],
   "exit_codes": {
-    "20": "The folder of the game is not complete. The game on Steam and on discs needs the patch 1.1: patch1.bfs, patch.ini and flatout.exe of version 1.1. The game from GOG needs its flatout.exe and the folder data. The log says what is missing."
+    "20": "The folder of the game is not complete. Version 1.0, from a disc or the betas of Steam, needs the patch 1.1: patch1.bfs, patch.ini and its flatout.exe. The game from GOG needs its flatout.exe and the folder data. The log says what is missing."
   },
   "looks": {"graphics": "opengl"},
   "system": {
