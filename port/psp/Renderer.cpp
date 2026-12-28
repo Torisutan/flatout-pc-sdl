@@ -1825,7 +1825,8 @@ struct GeDevice : NullDevice
 	// here at four planes a bit closer than that, and at the one in front of the camera
 	struct Corner { float m_coordinates[2]; unsigned int m_color; float m_normal[3], m_position[3], m_clip[4]; };
 	enum { NUM_PLANES = 5 };
-	static constexpr float LIMIT = 7.0f, SEEN = 1.02f;		// in halves of the picture
+	// In halves of the picture. It is less high than wide, so there is twice the room above and below: 2048 / 240 = 8.5, 2048 / 136 = 15
+	static constexpr float LIMIT = 7.0f, LIMIT_Y = LIMIT * 2.0f, SEEN = 1.02f;
 	static float GetDistance(const Corner &corner, int plane)
 	{
 		switch (plane)
@@ -1833,8 +1834,8 @@ struct GeDevice : NullDevice
 		case 0: return corner.m_clip[2] + corner.m_clip[3];
 		case 1: return corner.m_clip[3] * LIMIT - corner.m_clip[0];
 		case 2: return corner.m_clip[3] * LIMIT + corner.m_clip[0];
-		case 3: return corner.m_clip[3] * LIMIT - corner.m_clip[1];
-		default: return corner.m_clip[3] * LIMIT + corner.m_clip[1];
+		case 3: return corner.m_clip[3] * LIMIT_Y - corner.m_clip[1];
+		default: return corner.m_clip[3] * LIMIT_Y + corner.m_clip[1];
 		}
 	}
 	void Transform(Corner &corner) const
@@ -1901,11 +1902,11 @@ struct GeDevice : NullDevice
 		float __attribute__((aligned(16))) planes[5][4];
 		for (int i = 0; i < 4; i++)
 		{
-			float x = m[i * 4], y = m[i * 4 + 1], w = m[i * 4 + 3] * LIMIT;
+			float x = m[i * 4], y = m[i * 4 + 1], w = m[i * 4 + 3] * LIMIT, wy = m[i * 4 + 3] * LIMIT_Y;
 			planes[0][i] = w - x;
 			planes[1][i] = w + x;
-			planes[2][i] = w - y;
-			planes[3][i] = w + y;
+			planes[2][i] = wy - y;
+			planes[3][i] = wy + y;
 			planes[4][i] = m[i * 4 + 2] + m[i * 4 + 3];
 		}
 		__asm__ volatile (
@@ -2106,6 +2107,7 @@ struct GeDevice : NullDevice
 			"vscl.q	R203, R203, S320\n"
 			"vsub.q	C600, R203, R200\n"
 			"vadd.q	C610, R203, R200\n"
+			"vadd.q	R203, R203, R203\n"		// LIMIT_Y
 			"vsub.q	C620, R203, R201\n"
 			"vadd.q	C630, R203, R201\n"
 			"vtfm4.q	C700, M400, C300\n"
@@ -2196,7 +2198,7 @@ struct GeDevice : NullDevice
 			const int side = i < 4 ? i : i - 5;
 			float plane[4];
 			for (int k = 0; k < 4; k++)
-				plane[k] = i == 4 ? m[k * 4 + 2] + m[k * 4 + 3] : m[k * 4 + 3] * (i < 4 ? SEEN : LIMIT) + (side & 1 ? 1.0f : -1.0f) * m[k * 4 + (side >> 1)];
+				plane[k] = i == 4 ? m[k * 4 + 2] + m[k * 4 + 3] : m[k * 4 + 3] * (i < 4 ? SEEN : i < 7 ? LIMIT : LIMIT_Y) + (side & 1 ? 1.0f : -1.0f) * m[k * 4 + (side >> 1)];
 			if (i < 4)
 				memcpy(planes[i], plane, sizeof(plane));
 			(i < 4 ? lengths[0][i] : i == 4 ? lengths[2][0] : lengths[1][i - 5]) = sqrtf(plane[0] * plane[0] + plane[1] * plane[1] + plane[2] * plane[2]);
