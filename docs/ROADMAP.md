@@ -303,7 +303,8 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
   - [x] Flames, glowing splinters and sparks are seen too: flames turn to whoever looks, sparks are streaks along their way as the camera saw it. No engine burned in the recorded derbies, so the flames were
     looked at in a test build that lights every engine
   - [ ] Without grain and with 60 pictures a second. Now 30 to 50 ms of the card at 1280x720 on an RX 9060 XT, and 4 paths a pixel leave a grainy picture
-  - [ ] Smoke, dust, water, wet ground, dirt
+  - [x] Lakes and puddles: waves, the sun and the shore in them, and the ground shows through where they are not deep. At most 0.2 ms at 1920x1080 drawn at 2/3. Some grain in the waves while driving
+  - [ ] Smoke, dust, splashes, wet ground, dirt
 - **Button symbols that follow the input**: Xbox or PlayStation symbols as soon as a gamepad is used, Enter and Esc again with the keyboard.
   - [x] In the menus, out of the picture `menucommon`, which every copy of the game has. Y or triangle deletes a profile. The race says START without ENTER
   - [x] The first screen says START instead of PRESS ENTER TO START for a gamepad, and the options name its buttons, triggers and sticks (A or CROSS, RT or R2) instead of BUTTON 1 and RZ-AXIS

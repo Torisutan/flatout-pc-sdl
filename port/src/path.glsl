@@ -37,7 +37,7 @@ layout(set = 1, binding = 20, rgba16f) uniform image2D glowLight;		// of what sh
 
 struct Vertex { vec3 place; vec2 uv; uint normal, color; };
 struct Material { uint slot, damagedSlot, flags; float cut; uint mapSlot; float roughness, reflectance, metal; };		// WorldMaterial in PathWorld.h
-const uint TWO_SIDES = 1u, MIXED = 2u, LEAVES = 16u, GROUND = 32u, MAP_NORMALS = 64u, MAP_ROUGHNESS = 128u, PAINT = 256u, GLASS = 512u, SHINES = 1024u;		// PathMaterial in pathscene.h, and 4 and 8 for clamped u and v. MAP: PathWorld.cpp
+const uint TWO_SIDES = 1u, MIXED = 2u, LEAVES = 16u, GROUND = 32u, MAP_NORMALS = 64u, MAP_ROUGHNESS = 128u, PAINT = 256u, GLASS = 512u, SHINES = 1024u, WATER = 2048u;		// PathMaterial in pathscene.h, and 4 and 8 for clamped u and v. MAP: PathWorld.cpp
 layout(buffer_reference, scalar) readonly buffer Vertices { Vertex v[]; };
 layout(buffer_reference, scalar) readonly buffer Numbers { uint n[]; };
 layout(buffer_reference, scalar) readonly buffer Materials { Material m[]; };
@@ -78,6 +78,8 @@ struct Sky													// SkyValues in PathWorld.h, PathSky in pathscene.h
 	vec3 gradient[64];
 	float cloudAltitude, cloudVolume, cloudSlope, cloudSize, cloudTiling, cloudAmbient, cloudWind;
 	float horizonRadius, horizonBottom, horizonHeight;
+	vec4 waves[2];
+	vec3 waterColor;
 	uint clouds[2], horizon;
 	vec3 sunLight;			// of something white that faces it
 	float skyLight, exposure;
@@ -234,6 +236,8 @@ bool keepsPanes = false;		// for the camera of LIVE: rays go through clean panes
 Hit nearestPane;
 const uint OTHERS = 0x80u, TURNS = 1u, STREAK = 2u, PARTICLE = 4u;		// the last three of PathGlow
 float farthest = FAR;			// Follow looks no further
+bool keepsWater = false;		// for cameras: rays go through water too, and nearestWater is where. Beyond farthest: there was none
+Hit nearestWater;
 const uint NO_PICTURE = ~0u;
 #ifdef FOLLOWS
 rayQueryEXT query;				// one for all: on an RX 9060 XT a second one in the shader costs 1 to 1.6 ms
@@ -270,6 +274,18 @@ bool Follow(vec3 from, vec3 direction, float nearest, float spread, uint seenBy,
 		Triangle on = GetTriangle(thing, number);
 		if (isCamera && (on.material.flags & TWO_SIDES) == 0 && dot(on.normal, direction) > 0.0)
 			continue;
+		// Whoever looks from above finds the water, and then asks what is under it. Light gets out of it and to what is in it
+		if ((on.material.flags & WATER) != 0u)
+		{
+			if (direction.y < 0.0)
+			{
+				if (!keepsWater)
+					rayQueryConfirmIntersectionEXT(query);
+				else if (rayQueryGetIntersectionTEXT(query, false) < nearestWater.distance)
+					nearestWater = Hit(false, thing, number, rayQueryGetIntersectionBarycentricsEXT(query, false), rayQueryGetIntersectionTEXT(query, false));
+			}
+			continue;
+		}
 		if (on.material.cut < 0.0 && (on.material.flags & MIXED) == 0)
 		{
 			rayQueryConfirmIntersectionEXT(query);
@@ -453,6 +469,29 @@ void AddPaint(inout vec3 color, float polished, out float rough, out vec3 mirror
 	color *= 1.0 - chrome;
 }
 
+// ---- Water ----
+const float WATER_REFLECTANCE = 0.02, WATER_ROUGH = 0.06, WAVES = 0.35, CLEAR = 1.6, SHORE = 0.04, WAVE_SPREAD = 0.015;		// how steep the waves are, then meters: a way through water after which a third of the light is left, and how deep it is where it begins to mirror. The last one: a pixel has waves of many slopes in it, so what they mirror is that wide
+// Two pictures of waves that move over each other. width: of the ray at that place
+vec3 GetWaves(vec3 place, vec3 direction, float width, uint slot)
+{
+	vec2 along = dot(direction.xz, direction.xz) > 1.0e-8 ? normalize(direction.xz) : vec2(1.0, 0.0), across = vec2(-along.y, along.x) * width, sum = vec2(0.0);
+	along *= width / max(abs(direction.y), 0.01);
+	for (int i = 0; i < 2; i++)
+	{
+		vec4 waves = values.sky.waves[i];
+		sum += textureGrad(sampler2D(textures[nonuniformEXT(slot)], samplers[0]), place.xz * waves.xy + waves.zw, along * waves.xy, across * waves.xy).xy;
+	}
+	sum = (sum - 1.0) * WAVES;
+	return normalize(vec3(sum.x, 1.0, sum.y));
+}
+// How much of what is seen the water mirrors, and how much comes from what lies under it. The rest is its own colour. way: through the water, as if light went on straight
+void GetWaterParts(vec3 normal, vec3 direction, float way, out float mirror, out float through)
+{
+	float deep = way * abs(direction.y), bent = sqrt(1.0 - (1.0 - direction.y * direction.y) / (1.33 * 1.33));		// it goes down steeper than it looks
+	mirror = GetMirrored(vec3(WATER_REFLECTANCE), WATER_ROUGH, max(-dot(normal, direction), 0.0)).x * clamp(deep / SHORE, 0.0, 1.0);
+	through = (1.0 - mirror) * exp(-(deep / bent + deep) / CLEAR);		// and before that the light came down to there
+}
+
 struct Surface
 {
 	vec3 place, normal, flatNormal, color;		// normals: to the side of the ray, that of the triangle and that of the round thing that it belongs to. color: how much of the light goes on
@@ -521,6 +560,13 @@ Surface GetSurface(Hit hit, vec3 from, vec3 direction, float width)
 				found.rough = 0.1;
 				found.mirrored = vec3(1.0);
 			}
+		}
+		else if ((on.material.flags & WATER) != 0u)
+		{
+			// The camera adds the waves (GetWaves): here they cost 0.6 to 1 ms, as this is at many places in the shader
+			found.color = ToLight(values.sky.waterColor);
+			found.rough = WATER_ROUGH;
+			found.mirrored = vec3(WATER_REFLECTANCE);
 		}
 		else if (on.material.reflectance > 0.0)
 		{
@@ -675,7 +721,7 @@ void Collect(Surface on, vec3 camera, vec3 direction, float spread, out vec3 mat
 	vec3 sun = values.sky.sunLight, part = vec3(1.0);
 	matte = mirrored = share = direct = vec3(0.0);
 	shadow = 0.0;
-	bool isInMirror = false;
+	bool isInMirror = false, isInWater = false;		// what is seen in it
 	float dull = 0.0;		// the roughest thing so far: behind it a small bright spot would only be noise
 	Hit hit;
 	for (int i = 0; ; i++)
@@ -738,6 +784,7 @@ void Collect(Surface on, vec3 camera, vec3 direction, float spread, out vec3 mat
 			{
 				part /= share;
 				isInMirror = true;
+				isInWater = rough <= WATER_ROUGH;		// nothing else is that smooth
 			}
 			wide = rough;
 		}
@@ -756,13 +803,13 @@ void Collect(Surface on, vec3 camera, vec3 direction, float spread, out vec3 mat
 		{
 			// Something dark gives little back: most paths from there end, and the others count for them. Measured: a third less time, and no more noise that can be seen
 			vec3 back = i > 0 ? part : color;		// at first the colour is not in the part yet
-			float brightest = max(max(back.r, back.g), back.b), worth = i > 0 ? clamp(brightest * 0.6, 0.05, 1.0) : clamp(brightest * 4.0, 0.3, 1.0);
+			float brightest = max(max(back.r, back.g), back.b), worth = i > 0 ? clamp(brightest * 0.6, isInWater ? 0.6 : 0.05, 1.0) : clamp(brightest * 4.0, 0.3, 1.0);
 			if (GetRandom() >= worth)
 				return;
 			part /= worth;
 		}
 		dull = max(dull, min(wide, 0.6));
-		float ends = max(0.1 * wide * wide, spread);		// the light of many directions comes together, so nothing fine is seen in it
+		float ends = max(isInWater ? WAVE_SPREAD : 0.1 * wide * wide, spread);		// the light of many directions comes together, so nothing fine is seen in it
 		bool isLost = !Follow(on.place, direction, 0.0, ends, OTHERS, gl_RayFlagsNoneEXT, on.picture, hit), showsLamps = i == 0 && isMirrored && rough <= SHARP;
 		if (showsLamps)
 			mirrored += part * GetGlow(on.place, direction, 0.0, isLost ? FAR : hit.distance, spread);
@@ -791,9 +838,35 @@ vec3 GetLight(uint viewNumber, View view, vec2 at)
 	Hit hit;
 	if (values.world.tree == 0ul)
 		return vec3(0.0);
-	if (!Trace(view.place, direction, view.near * size, spread, 1u << viewNumber, hit))
+	keepsWater = true;
+	nearestWater.distance = FAR;
+	bool isFound = Trace(view.place, direction, view.near * size, spread, 1u << viewNumber, hit);
+	keepsWater = false;
+	bool isUnderWater = isFound && nearestWater.distance < hit.distance;
+	Hit under = hit;
+	if (nearestWater.distance < (isFound ? hit.distance : FAR))
+	{
+		isFound = true;
+		hit = nearestWater;
+	}
+	if (!isFound)
 		return GetSkyOrSun(view.place, direction, spread) + GetGlow(view.place, direction, view.near * size, FAR, spread);
 	Surface on = GetSurface(hit, view.place, direction, hit.distance * spread);
+	if (isUnderWater)
+	{
+		on.normal = GetWaves(on.place, direction, hit.distance * spread, GetTriangle(hit.thing, hit.number).material.slot);
+		float mirror, through, chance = GetRandom();
+		GetWaterParts(on.normal, direction, under.distance - hit.distance, mirror, through);
+		if (chance < mirror)
+		{
+			on.color = vec3(0.0);
+			on.mirrored = vec3(1.0);
+		}
+		else if (chance < mirror + through)
+			on = GetSurface(under, view.place, direction, under.distance * spread);
+		else
+			on.mirrored = vec3(0.0);
+	}
 	Collect(on, view.place, direction, spread, matte, mirrored, share, direct, shadow);
 	return matte * on.color + mirrored * share + (shadow > 0.0 ? vec3(0.0) : direct) + on.glow + GetGlow(view.place, direction, view.near * size, hit.distance, spread);
 }
@@ -875,7 +948,7 @@ vec4 MixLight(vec3 now, vec4 before, float most)
 // Measured: more paths for what was hidden before cost half as much again and help little
 void main()
 {
-	const float MOST_PICTURES = 16.0, LEAST_PICTURES = 6.0;		// for matte light, and for what is mirrored as in a mirror: that moves in another way than the thing
+	const float MOST_PICTURES = 16.0, LEAST_PICTURES = 6.0, WAVE_PICTURES = 2.0;		// for matte light, and for what is mirrored as in a mirror: that moves in another way than the thing, and waves are fast
 	ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
 	if (any(greaterThanEqual(pixel, ivec2(values.SIZE))))
 		return;
@@ -901,9 +974,23 @@ void main()
 	vec3 direction = GetRay(view, at / vec2(view.AREA.zw), size, spread), way = direction;
 	const float fine = spread * float(view.drawn.w) / float(view.area.w);		// textures as sharp as the picture shows them
 	Hit hit;
-	keepsPanes = true;
-	nearestPane.distance = FAR;
+	keepsPanes = keepsWater = true;
+	nearestPane.distance = nearestWater.distance = FAR;
 	bool isSky = !Trace(view.place, direction, view.near * size, fine, 1u << viewNumber, hit);
+	keepsWater = false;
+	bool isUnderWater = false;
+	float glowsUntil = isSky ? FAR : hit.distance;
+	if (nearestWater.distance < glowsUntil)
+	{
+		// Water is a pane too when something lies under it. Behind a window it is as deep as it can be
+		isUnderWater = !isSky && nearestWater.distance < nearestPane.distance;
+		glowsUntil = nearestWater.distance;
+		if (isUnderWater)
+			nearestPane = nearestWater;
+		else
+			hit = nearestWater;
+		isSky = false;
+	}
 	Surface on = Surface(vec3(0.0), -direction, -direction, vec3(1.0), NO_PICTURE, false, 1.0, vec3(0.0), vec3(0.0));
 	if (!isSky)
 	{
@@ -911,7 +998,7 @@ void main()
 		way = GetBefore(hit, view.place + direction * hit.distance) - last.place;
 	}
 	keepsPanes = false;
-	imageStore(glowLight, pixel, vec4(min(on.glow + GetGlow(view.place, direction, view.near * size, isSky ? FAR : hit.distance, fine), vec3(30000.0)), 0.0));
+	imageStore(glowLight, pixel, vec4(min(on.glow + GetGlow(view.place, direction, view.near * size, glowsUntil, fine), vec3(30000.0)), 0.0));
 	// The part of each side of the view, as GetRay adds them up
 	vec3 parts = inverse(mat3(last.right, last.down, last.corner)) * way;
 	vec2 atBefore = parts.xy / max(parts.z, 1.0e-6) * vec2(view.AREA.zw);
@@ -937,13 +1024,24 @@ void main()
 			Collect(on, view.place, direction, fine, matte, mirrored, share, direct, shadow);
 		else
 		{
-			// There are three things to see, and the path goes to one of them: the dirt on the pane, what it mirrors, and what is behind
+			// There are three things to see, and the path goes to one of them: the dirt on the pane or the colour of the water, what it mirrors, and what is behind
 			Triangle triangle = GetTriangle(nearestPane.thing, nearestPane.number);
 			keepsPanes = true;
 			Surface pane = GetSurface(nearestPane, view.place, direction, nearestPane.distance * fine), seen = on;
 			keepsPanes = false;
-			float dirt = ReadTexture(triangle, nearestPane.at, direction, nearestPane.distance * fine, triangle.material.slot).a;
-			float mirror = (1.0 - dirt) * GetPane(triangle, nearestPane.thing, nearestPane.number, nearestPane.at, direction), through = 1.0 - dirt - mirror;
+			float dirt, mirror, through;
+			if (isUnderWater)
+			{
+				pane.normal = GetWaves(pane.place, direction, nearestPane.distance * fine, triangle.material.slot);
+				GetWaterParts(pane.normal, direction, hit.distance - nearestPane.distance, mirror, through);
+				dirt = 1.0 - mirror - through;
+			}
+			else
+			{
+				dirt = ReadTexture(triangle, nearestPane.at, direction, nearestPane.distance * fine, triangle.material.slot).a;
+				mirror = (1.0 - dirt) * GetPane(triangle, nearestPane.thing, nearestPane.number, nearestPane.at, direction);
+				through = 1.0 - dirt - mirror;
+			}
 			float mirrorLikely = clamp(mirror, 0.15, 0.5), dirtLikely = dirt * (1.0 - mirrorLikely), chance = GetRandom();
 			bool isMirror = chance < mirrorLikely, isDirt = !isMirror && chance < mirrorLikely + dirtLikely;
 			color = max(pane.color * dirt + on.color * through, vec3(0.001));
@@ -969,7 +1067,7 @@ void main()
 		}
 		now = dot(MixLight(matte, vec4(0.0), 1.0).rgb, BRIGHTNESS);
 		matteAll = MixLight(matte, matteAll, MOST_PICTURES);
-		mirroredAll = MixLight(mirrored, mirroredAll, mix(LEAST_PICTURES, MOST_PICTURES, clamp(rough * 1.5 - 0.1, 0.0, 1.0)));
+		mirroredAll = MixLight(mirrored, mirroredAll, isUnderWater ? WAVE_PICTURES : mix(LEAST_PICTURES, MOST_PICTURES, clamp(rough * 1.5 - 0.1, 0.0, 1.0)));
 	}
 	imageStore(collected, pixel, vec4(direct, direct == vec3(0.0) ? -1.0 : shadow));		// for FILTER
 	imageStore(seenFar, pixel, vec4(far));

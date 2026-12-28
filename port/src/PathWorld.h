@@ -49,7 +49,7 @@ struct GroundValues
 // In path.glsl it is Sky: PathSky with the places of the textures
 struct SkyValues
 {
-	float m_sky[offsetof(PathSky, m_textures) / sizeof(float)];
+	float m_sky[(offsetof(PathSky, m_waterColor) + sizeof(PathSky::m_waterColor)) / sizeof(float)];		// not up to the textures: there may be a gap before pointers
 	uint32_t m_slots[3];
 	float m_sunLight[3], m_skyLight, m_exposure;
 };

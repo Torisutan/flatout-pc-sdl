@@ -12,6 +12,7 @@
 #include "Material.h"
 #include "Model.h"
 #include "Plant.h"
+#include "Shader.h"
 #include "TrackNodes.h"
 #include "TrackObject.h"
 #include "Tree.h"
@@ -46,8 +47,10 @@ PathMaterial GetMaterial(const Material *material)
 	PathMaterial made;
 	made.m_flags = (material->m_flags & MATERIAL_TWO_SIDES ? PathMaterial::TWO_SIDES : 0) | (clamps & 1 ? PathMaterial::CLAMPED_U : 0) | (clamps & 2 ? PathMaterial::CLAMPED_V : 0);
 	made.m_cut = material->m_flags & MATERIAL_ALPHA_TEST ? material->m_unk18 / 255.0f : -1.0f;
-	if (material->m_unk14 && material->m_unk8C != SHADER_WATER)		// what is under the water is not seen yet
+	if (material->m_unk14)
 		made.m_flags |= PathMaterial::MIXED;
+	if (material->m_unk8C == SHADER_WATER)
+		made.m_flags |= PathMaterial::MIXED | PathMaterial::WATER;
 	if (HasLightMap(material))
 		made.m_flags |= PathMaterial::GROUND;
 	if (material->m_unk8C == SHADER_CAR_PAINT)
@@ -610,6 +613,16 @@ static void TakeSky(int time)
 		}
 		sky.m_textures[2] = dome.m_unk1B10.m_texture ? ((const DeviceTexture *)dome.m_unk1B10.m_texture)->m_texture : NULL;
 	}
+	for (i = 0; i < 2; i++)		// as pro_water.sha
+	{
+		const Vector4 &waves = g_waterConstants[i];
+		sky.m_waves[i][0] = waves.x;
+		sky.m_waves[i][1] = waves.y;
+		sky.m_waves[i][2] = (float)fmod(time * 0.001 * waves.z, 1.0);
+		sky.m_waves[i][3] = (float)fmod(time * 0.001 * waves.w, 1.0);
+	}
+	for (i = 0; i < 3; i++)
+		sky.m_waterColor[i] = (&g_scene->m_waterColorMin.x)[i];
 	g_direct3DDevice->SetSky(sky);
 }
 

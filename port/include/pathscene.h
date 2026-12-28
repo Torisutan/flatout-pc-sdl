@@ -14,7 +14,7 @@ struct PathVertex
 };
 struct PathMaterial
 {
-	enum { TWO_SIDES = 1, MIXED = 2, CLAMPED_U = 4, CLAMPED_V = 8, LEAVES = 16, GROUND = 32, PAINT = 256, GLASS = 512, SHINES = 1024 };		// mixed: the alpha says how much of it is there. Leaves: many small ones in all directions. Ground: its colour is in the light map. Paint: the alpha says how polished it is. Glass: how dirty. Shines: the glass of a lamp that is on
+	enum { TWO_SIDES = 1, MIXED = 2, CLAMPED_U = 4, CLAMPED_V = 8, LEAVES = 16, GROUND = 32, PAINT = 256, GLASS = 512, SHINES = 1024, WATER = 2048 };		// mixed: the alpha says how much of it is there. Leaves: many small ones in all directions. Ground: its colour is in the light map. Paint: the alpha says how polished it is. Glass: how dirty. Shines: the glass of a lamp that is on. Water: its texture has the normals of waves, see PathSky
 	unsigned int m_flags;
 	float m_cut;			// where its alpha is not more than this, there is a hole. Less than 0: it has none
 };
@@ -74,6 +74,8 @@ struct PathSky
 	float m_cloudAltitude, m_cloudVolume, m_cloudSlope, m_cloudSize;		// 0: there are none
 	float m_cloudTiling, m_cloudAmbient, m_cloudWind;
 	float m_horizonRadius, m_horizonBottom, m_horizonHeight;		// 0: there is none
+	float m_waves[2][4];		// two layers of waves on all water: how often the texture is there in each meter along x and z, and how far it has moved
+	float m_waterColor[3];		// where it is deep
 	IDirect3DBaseTexture9 *m_textures[3];		// of the layers and of the horizon
 };
 
