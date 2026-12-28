@@ -18,6 +18,8 @@ struct ThingValues
 	float m_place[4][3];
 	VkDeviceAddress m_vertices, m_indices, m_triangleMaterials;
 	uint32_t m_firstOpen, m_firstMaterial;
+	float m_placeBefore[4][3];			// in the last picture
+	VkDeviceAddress m_verticesBefore;	// or 0 when they are the same
 };
 
 const float WHITE = 1.3f;		// for the curve of the film
@@ -238,7 +240,7 @@ void PathWorld::AddThing(const PathThing &thing)
 	const auto found = m_models.find(thing.m_model);
 	if (found == m_models.end())
 		return;
-	Thing added = { thing.m_model, {}, thing.m_hiddenFrom, (uint32_t)m_thingMaterials.size() };
+	Thing added = { thing.m_object, thing.m_model, {}, thing.m_hiddenFrom, (uint32_t)m_thingMaterials.size() };
 	memcpy(added.m_place, thing.m_place, sizeof(added.m_place));
 	m_things.push_back(added);
 	const size_t count = found->second.m_mesh.m_materials.size();
@@ -264,6 +266,7 @@ void PathWorld::ClearThings()
 void RayModel::Destroy()
 {
 	m_triangles.Destroy();
+	m_trianglesBefore.Destroy();
 	m_tree.Destroy();
 	*this = RayModel();
 }
@@ -443,22 +446,39 @@ VkDeviceAddress PathWorld::BuildScene(VkCommandBuffer commands)
 		instance.accelerationStructureReference = tree.m_address;
 		instances.push_back(instance);
 	};
-	const auto addModel = [&](const RayModel &model, const float (*place)[3], uint32_t seenBy, uint32_t firstMaterial)
+	const auto addModel = [&](const RayModel &model, const float (*place)[3], const float (*placeBefore)[3], uint32_t seenBy, uint32_t firstMaterial)
 	{
 		add(model.m_tree, place, seenBy);
-		ThingValues values = { {}, model.m_vertices, model.m_indices, model.m_triangleMaterials, model.m_firstOpen, firstMaterial };
+		ThingValues values = { {}, model.m_vertices, model.m_indices, model.m_triangleMaterials, model.m_firstOpen, firstMaterial, {}, model.m_verticesBefore };
 		memcpy(values.m_place, place, sizeof(values.m_place));
+		memcpy(values.m_placeBefore, placeBefore, sizeof(values.m_placeBefore));
 		things.push_back(values);
 	};
 	if (m_leaves.m_tree)
 		add(m_leaves, still, 0xFF);
-	addModel(m_track, still, 0xFF, 0);		// always the first one
-	for (const Thing &thing : m_things)
+	addModel(m_track, still, still, 0xFF, 0);		// always the first one
+	std::map<const void *, const Thing *> before;		// only when they are not in the same order as in the last picture
+	const auto findBefore = [&](size_t number) -> const Thing &
 	{
+		const Thing &thing = m_things[number];
+		if (number < m_thingsBefore.size() && m_thingsBefore[number].m_object == thing.m_object && m_thingsBefore[number].m_model == thing.m_model)
+			return m_thingsBefore[number];
+		if (before.empty())
+		{
+			for (const Thing &other : m_thingsBefore)
+				before[other.m_object] = &other;
+		}
+		const auto found = before.find(thing.m_object);
+		return found != before.end() && found->second->m_model == thing.m_model ? *found->second : thing;
+	};
+	for (size_t i = 0; i < m_things.size(); i++)
+	{
+		const Thing &thing = m_things[i];
 		const auto model = m_models.find(thing.m_model);
 		if (model != m_models.end() && model->second.m_tree.m_tree)
-			addModel(model->second, thing.m_place, 0xFF & ~thing.m_hiddenFrom, (uint32_t)m_mesh.m_materials.size() + thing.m_firstMaterial);
+			addModel(model->second, thing.m_place, findBefore(i).m_place, 0xFF & ~thing.m_hiddenFrom, (uint32_t)m_mesh.m_materials.size() + thing.m_firstMaterial);
 	}
+	m_thingsBefore = m_things;
 	const Room room = TakeRoom(instances.size() * sizeof(instances[0])), values = TakeRoom(things.size() * sizeof(things[0]));
 	if (!room.m_data || !values.m_data)
 		return 0;
@@ -514,12 +534,18 @@ WorldValues PathWorld::Update(VkCommandBuffer commands, bool &hasChanged)
 	for (auto &found : m_models)
 	{
 		Model &model = found.second;
+		model.m_verticesBefore = 0;
 		if (!model.m_isNew)
 			continue;
 		model.m_isNew = false;
 		if (shapes[0].empty() && shapes[1].empty())
 			WaitForLastPicture(commands);
 		numTriangles += model.m_mesh.m_triangleMaterials.size();
+		if (model.m_mesh.m_isBent && model.m_numVertices == model.m_mesh.m_vertices.size())
+		{
+			model.m_verticesBefore = model.m_vertices;
+			std::swap(model.m_triangles, model.m_trianglesBefore);
+		}
 		if (model.Copy(commands, model.m_mesh))
 			shapes[model.m_mesh.m_isBent].push_back(&model);
 		else		// some have nothing to show

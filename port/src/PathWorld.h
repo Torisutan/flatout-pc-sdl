@@ -54,6 +54,8 @@ struct RayModel
 	void Destroy();
 
 	Buffer m_triangles;					// vertices, indices and materials
+	Buffer m_trianglesBefore;			// of what bends, as it was in the last picture
+	VkDeviceAddress m_verticesBefore = 0;	// 0: nothing has bent
 	VkDeviceAddress m_vertices = 0, m_indices = 0, m_triangleMaterials = 0;
 	uint32_t m_numTriangles = 0, m_numVertices = 0;
 	uint32_t m_firstOpen = 0;			// the triangles from here on have holes, or are mixed with what is behind them
@@ -84,6 +86,7 @@ private:
 	};
 	struct Thing
 	{
+		const void *m_object;
 		int m_model;
 		float m_place[4][3];
 		unsigned int m_hiddenFrom;
@@ -105,7 +108,7 @@ private:
 	RayTree m_leaves, m_scene;
 	std::map<int, Model> m_models;
 	int m_lastModel = 0;
-	std::vector<Thing> m_things, m_lastThings;
+	std::vector<Thing> m_things, m_lastThings, m_thingsBefore;		// those of the picture before, last: of the one since which nothing moves
 	std::vector<WorldMaterial> m_materials, m_lastMaterials;
 	std::vector<PathMaterial> m_thingMaterials;		// of all things, one after the other
 	std::vector<IDirect3DBaseTexture9 *> m_thingTextures;		// two for each, the second one is that of damaged paint

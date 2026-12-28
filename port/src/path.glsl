@@ -1,4 +1,5 @@
-// The picture of the path tracer in three passes. The first one collects light, MEASURE finds how bright it is all together and DEVELOP makes numbers for the screen of it.
+// The picture of the path tracer in passes. The first one collects light, MEASURE finds how bright it is all together and DEVELOP makes numbers for the screen of it.
+// SEE keeps what the camera sees and how it moves, so far only for SHOW, which draws that as colours (FLATOUT_SEE)
 // Rays from the camera go on from thing to thing until they find the sky, and each thing asks for the sun. Things are dull, and some have a shine over that
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_nonuniform_qualifier : require
@@ -10,6 +11,14 @@ layout(set = 0, binding = 0) uniform sampler samplers[8];
 layout(set = 0, binding = 1) uniform texture2D textures[];
 layout(set = 1, binding = 0, rgba8) uniform writeonly image2D picture;
 layout(set = 1, binding = 1, rgba32f) uniform image2D collected;		// light and the number of rays, as long as nothing moves
+// What the camera sees in the middle of each pixel, from SEE. Before: the same of the last picture
+layout(set = 1, binding = 2, r32f) uniform image2D seenFar;			// how far away, 0: the sky
+layout(set = 1, binding = 3, r32f) uniform readonly image2D seenFarBefore;
+layout(set = 1, binding = 4, rgba16f) uniform image2D seenNormal;		// on an octahedron, roughness, and what it is: 0 the track, 1 a thing, 2 leaves, 3 the sky
+layout(set = 1, binding = 5, rgba16f) uniform readonly image2D seenNormalBefore;
+layout(set = 1, binding = 6, rgba16f) uniform image2D seenMotion;		// by how many pixels it was elsewhere in the last picture, how far away it was then, and whether that was in the view
+layout(set = 1, binding = 7, rgba8) uniform image2D seenColor;		// as numbers for the screen
+layout(set = 1, binding = 8, rgba8) uniform image2D seenMirrored;
 
 struct Vertex { vec3 place; vec2 uv; uint normal, color; };
 struct Material { uint slot, damagedSlot, flags; float cut; uint mapSlot; float roughness, reflectance, metal; };		// WorldMaterial in PathWorld.h
@@ -27,6 +36,8 @@ struct Thing												// ThingValues in PathWorld.cpp, the first one is the tr
 	Vertices vertices;
 	Numbers indices, triangleMaterials;
 	uint firstOpen, firstMaterial;
+	mat4x3 placeBefore;			// in the last picture
+	Vertices verticesBefore;	// or 0
 };
 layout(buffer_reference, scalar) readonly buffer Things { Thing t[]; };
 struct World												// WorldValues in PathWorld.h
@@ -56,10 +67,11 @@ layout(buffer_reference, scalar) readonly buffer Values		// PathValues in PathRe
 	uvec2 size;
 	float time;		// seconds
 	uint numViews;
-	View views[4];
+	View views[4], viewsBefore[4];
+	uint hasBefore;
 };
 layout(buffer_reference, scalar) buffer Eyes { float bright[4]; };		// for each view, the logarithm to 2 of how bright a picture they are used to
-layout(push_constant) uniform Constants { Values values; Eyes eyes; uint pass; float share; };		// PassConstants in PathRenderer.cpp. pass: how many went into collected already. share: how much of the new picture the eyes get used to
+layout(push_constant) uniform Constants { Values values; Eyes eyes; uint pass; float share; uint show; };		// PassConstants in PathRenderer.cpp. pass: how many went into collected already. share: how much of the new picture the eyes get used to
 
 const int SAMPLES = 4;
 const int BOUNCES = 2;
@@ -478,12 +490,19 @@ Surface GetSurface(Hit hit, vec3 from, vec3 direction, float width)
 	return found;
 }
 
-vec3 GetLight(uint viewNumber, View view, vec2 at)
+// size: of a direction whose part to the front is 1. spread: how much wider the ray of a pixel gets with each meter
+vec3 GetRay(View view, vec2 at, out float size, out float spread)
 {
 	vec3 direction = view.corner + view.right * at.x + view.down * at.y;
-	float size = length(direction);
-	direction /= size;
-	float spread = length(view.down) / float(view.area.w) / size;
+	size = length(direction);
+	spread = length(view.down) / float(view.area.w) / size;
+	return direction / size;
+}
+
+vec3 GetLight(uint viewNumber, View view, vec2 at)
+{
+	float size, spread;
+	vec3 direction = GetRay(view, at, size, spread);
 	Hit hit;
 	const float sunCosine = cos(SUN_SIZE);
 	vec3 sun = values.sky.sunLight;
@@ -552,7 +571,110 @@ uint FindView(uvec2 pixel)
 	return i;
 }
 
-#ifdef MEASURE
+vec2 PackNormal(vec3 normal)
+{
+	normal /= abs(normal.x) + abs(normal.y) + abs(normal.z);
+	return normal.z >= 0.0 ? normal.xy : (1.0 - abs(normal.yx)) * mix(vec2(1.0), vec2(-1.0), lessThan(normal.xy, vec2(0.0)));
+}
+vec3 UnpackNormal(vec2 at)
+{
+	vec3 normal = vec3(at, 1.0 - abs(at.x) - abs(at.y));
+	if (normal.z < 0.0)
+		normal.xy = (1.0 - abs(at.yx)) * mix(vec2(1.0), vec2(-1.0), lessThan(at, vec2(0.0)));
+	return normalize(normal);
+}
+
+#ifdef SEE
+// Where the place was in the last picture
+vec3 GetBefore(Hit hit, vec3 place)
+{
+	if (hit.isPicture || hit.thing == 0u)
+		return place;
+	Thing thing = values.world.things.t[hit.thing];
+	Vertices vertices = uint64_t(thing.verticesBefore) != 0ul ? thing.verticesBefore : thing.vertices;
+	vec3 parts = vec3(1.0 - hit.at.x - hit.at.y, hit.at), before = vec3(0.0);
+	for (uint i = 0u; i < 3u; i++)
+		before += vertices.v[thing.indices.n[hit.number * 3u + i]].place * parts[i];
+	return thing.placeBefore * vec4(before, 1.0);
+}
+void main()
+{
+	ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+	if (any(greaterThanEqual(pixel, ivec2(values.size))))
+		return;
+	uint viewNumber = FindView(uvec2(pixel));
+	if (viewNumber == values.numViews || values.world.tree == 0ul)
+	{
+		imageStore(seenFar, pixel, vec4(0.0));
+		imageStore(seenNormal, pixel, vec4(0.0, 0.0, 1.0, 3.0));
+		imageStore(seenMotion, pixel, vec4(0.0));
+		imageStore(seenColor, pixel, vec4(0.0));
+		imageStore(seenMirrored, pixel, vec4(0.0));
+		return;
+	}
+	View view = values.views[viewNumber], last = values.viewsBefore[viewNumber];
+	StartRandom(uvec2(pixel));
+	float size, spread;
+	vec2 at = vec2(uvec2(pixel) - view.area.xy);
+	vec3 direction = GetRay(view, at / vec2(view.area.zw), size, spread), way = direction;
+	Hit hit;
+	bool isSky = !Trace(view.place, direction, view.near * size, spread, 1u << viewNumber, hit);
+	Surface on = Surface(vec3(0.0), -direction, -direction, vec3(0.0), NO_PICTURE, false, 1.0, vec3(0.0));
+	if (!isSky)
+	{
+		on = GetSurface(hit, view.place, direction, hit.distance * spread);
+		way = GetBefore(hit, view.place + direction * hit.distance) - last.place;
+	}
+	// The part of each side of the view, as GetRay adds them up
+	vec3 parts = inverse(mat3(last.right, last.down, last.corner)) * way;
+	vec2 atBefore = parts.xy / max(parts.z, 1.0e-6);
+	bool isInside = values.hasBefore != 0u && parts.z > 0.0 && all(greaterThanEqual(atBefore, vec2(0.0))) && all(lessThan(atBefore, vec2(1.0)));
+	imageStore(seenFar, pixel, vec4(isSky ? 0.0 : hit.distance));
+	imageStore(seenNormal, pixel, vec4(PackNormal(on.normal), on.rough, isSky ? 3.0 : hit.isPicture ? 2.0 : hit.thing != 0u ? 1.0 : 0.0));
+	imageStore(seenMotion, pixel, isInside ? vec4(atBefore * vec2(view.area.zw) - at, isSky ? 0.0 : length(way), 1.0) : vec4(0.0));
+	imageStore(seenColor, pixel, vec4(ToNumbers(on.color), 1.0));
+	imageStore(seenMirrored, pixel, vec4(ToNumbers(clamp(on.mirrored, vec3(0.0), vec3(1.0))), 1.0));
+}
+#elif defined(SHOW)
+// 1: normals, 2: colours, 3: roughness (red) and what is mirrored (green), 4: motion, grey is none, 5: whether the last picture had the same thing where the motion leads.
+// Green: yes, red: no, so it was behind something or the motion is wrong, blue: it was outside
+void main()
+{
+	ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+	if (any(greaterThanEqual(pixel, ivec2(values.size))))
+		return;
+	vec4 normal = imageLoad(seenNormal, pixel), motion = imageLoad(seenMotion, pixel);
+	vec3 color = vec3(0.0);
+	if (show == 1u)
+		color = UnpackNormal(normal.xy) * 0.5 + 0.5;
+	else if (show == 2u)
+		color = imageLoad(seenColor, pixel).rgb;
+	else if (show == 3u)
+		color = vec3(normal.z, imageLoad(seenMirrored, pixel).g, 0.0);
+	else if (show == 4u)
+		color = vec3(clamp(motion.xy * 0.02 + 0.5, 0.0, 1.0), 0.5);
+	else if (motion.w == 0.0)
+		color = vec3(0.0, 0.0, 1.0);
+	else
+	{
+		// One of the four around it is enough. On what lies flat a pixel reaches far, up to that much is no difference
+		uint viewNumber = FindView(uvec2(pixel));
+		View view = values.views[viewNumber];
+		float size, spread;
+		vec3 direction = GetRay(view, vec2(uvec2(pixel) - view.area.xy) / vec2(view.area.zw), size, spread);
+		float most = max(0.01, spread / max(abs(dot(UnpackNormal(normal.xy), direction)), 0.001));
+		ivec2 first = ivec2(floor(vec2(pixel) + motion.xy));
+		float least = 1.0;
+		for (int i = 0; i < 4; i++)
+		{
+			float far = imageLoad(seenFarBefore, clamp(first + ivec2(i & 1, i >> 1), ivec2(0), ivec2(values.size) - 1)).r;
+			least = min(least, abs(far - motion.z) / max(motion.z, 0.01));
+		}
+		color = least < most ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+	}
+	imageStore(picture, pixel, vec4(color, 1.0));
+}
+#elif defined(MEASURE)
 // A group for each view. Places all over it are enough
 const uint MEASURED = 32u;		// in a row
 shared float sums[64];

@@ -245,6 +245,8 @@ struct PathValues
 	float m_time;
 	uint32_t m_numViews;
 	ViewValues m_views[MAX_VIEWS];
+	ViewValues m_viewsBefore[MAX_VIEWS];	// of the last picture
+	uint32_t m_hasBefore;					// 0: there was none, or with other views
 };
 
 // In path.glsl it is Constants
@@ -253,6 +255,7 @@ struct PassConstants
 	VkDeviceAddress m_values, m_eyes;
 	uint32_t m_pass;
 	float m_share;
+	uint32_t m_show;
 };
 
 // What one pass wrote, for the next one
@@ -289,6 +292,8 @@ struct PathDevice : NullDevice
 		}
 		OpenPathMemory();
 		m_timer.Open();
+		if (const char *show = getenv("FLATOUT_SEE"))
+			m_show = atoi(show);
 		MakePass();
 		MakePicture();
 		m_panels.Open();
@@ -312,6 +317,8 @@ struct PathDevice : NullDevice
 		m_world.Close();
 		m_picture.Destroy();
 		m_collected.Destroy();
+		for (Image &image : m_seen)
+			image.Destroy();
 		m_eyes.Destroy();
 		m_timer.Close();
 		ClosePathMemory();
@@ -336,6 +343,8 @@ struct PathDevice : NullDevice
 		m_depth = new MemorySurface(parameters->BackBufferWidth, parameters->BackBufferHeight, parameters->AutoDepthStencilFormat, D3DUSAGE_DEPTHSTENCIL);
 		m_picture.Destroy();
 		m_collected.Destroy();
+		for (Image &image : m_seen)
+			image.Destroy();
 		MakePicture();
 		return D3D_OK;
 	}
@@ -564,9 +573,17 @@ struct PathDevice : NullDevice
 		if (!room.m_data)
 			return;
 		m_timer.Begin("trees");
+		const bool isRepeated = m_isShown && m_hasSeen;		// the same once more, as for a screenshot: what was before it stays
 		bool hasChanged;
-		PathValues values = { m_world.Update(commands, hasChanged), m_world.GetSky(), { m_picture.m_width, m_picture.m_height }, (GetClock() % 1000000) * 0.001f, (uint32_t)m_views.size(), {} };
+		PathValues values = { m_world.Update(commands, hasChanged), m_world.GetSky(), { m_picture.m_width, m_picture.m_height }, (GetClock() % 1000000) * 0.001f, (uint32_t)m_views.size(), {}, {}, 0 };
 		std::copy(m_views.begin(), m_views.end(), values.m_views);
+		values.m_hasBefore = m_hasSeen && m_viewsBefore.size() == m_views.size();
+		for (size_t i = 0; i < m_views.size() && values.m_hasBefore; i++)
+		{
+			values.m_viewsBefore[i] = m_viewsBefore[i];
+			values.m_hasBefore = !memcmp(m_viewsBefore[i].m_area, m_views[i].m_area, sizeof(m_views[i].m_area));
+		}
+		m_viewsBefore = m_views;
 		memcpy(room.m_data, &values, sizeof(values));
 		// As long as nothing moves, as in a pause, the rays of all pictures are put together. Only the clock goes on
 		values.m_time = m_last.m_time;
@@ -586,10 +603,12 @@ struct PathDevice : NullDevice
 		// The eyes start anew with a race, and take about a second for a forest
 		const float EYES = 0.7f, time = (GetClock() % 1000000) * 0.001f, passed = time - m_eyesTime;
 		const bool isStart = m_numEyes != values.m_numViews;
-		const PassConstants constants = { room.m_address, m_eyes.m_address, m_numPasses, isStart ? 1.0f : passed > 0.0f ? 1.0f - expf(-passed / EYES) : 0.0f };
+		const PassConstants constants = { room.m_address, m_eyes.m_address, m_numPasses, isStart ? 1.0f : passed > 0.0f ? 1.0f - expf(-passed / EYES) : 0.0f, m_show };
 		m_numEyes = values.m_numViews;
 		m_eyesTime = time;
-		const VkDescriptorSet sets[] = { GetTextureSet(), m_set };
+		if (!isRepeated)
+			m_side = !m_side;
+		const VkDescriptorSet sets[] = { GetTextureSet(), m_set[m_side] };
 		m_timer.Begin("world");
 		vk.CmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_COMPUTE, m_layout, 0, 2, sets, 0, NULL);
 		vk.CmdPushConstants(commands, m_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(constants), &constants);
@@ -600,6 +619,15 @@ struct PathDevice : NullDevice
 			vk.CmdDispatch(commands, width, height, 1);
 			m_numPasses++;
 		}
+		if (m_show && !isRepeated)
+		{
+			m_timer.Begin("see");
+			for (const Image &image : m_seen)
+				ChangeUse(commands, image.m_image, m_hasSeen ? KEPT : LOST, KEPT);
+			m_hasSeen = true;
+			vk.CmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, m_passes[SEE]);
+			vk.CmdDispatch(commands, width, height, 1);
+		}
 		m_timer.Begin("develop");
 		WaitForPass(commands);
 		if (values.m_numViews)
@@ -608,7 +636,7 @@ struct PathDevice : NullDevice
 			vk.CmdDispatch(commands, values.m_numViews, 1, 1);
 			WaitForPass(commands);
 		}
-		vk.CmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, m_passes[DEVELOP]);
+		vk.CmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, m_passes[m_show ? SHOW : DEVELOP]);
 		vk.CmdDispatch(commands, width, height, 1);
 		ChangeUse(commands, m_picture.m_image, WRITTEN, DRAWN);
 		m_timer.Begin("panels");
@@ -636,19 +664,29 @@ struct PathDevice : NullDevice
 		m_picture.Create(m_parameters.BackBufferWidth, m_parameters.BackBufferHeight, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
 		m_collected.Create(m_parameters.BackBufferWidth, m_parameters.BackBufferHeight, VK_FORMAT_R32G32B32A32_SFLOAT, VK_IMAGE_USAGE_STORAGE_BIT);
 		m_numPasses = 0;
-		const VkDescriptorImageInfo pictures[] = { { VK_NULL_HANDLE, m_picture.m_view, VK_IMAGE_LAYOUT_GENERAL }, { VK_NULL_HANDLE, m_collected.m_view, VK_IMAGE_LAYOUT_GENERAL } };
-		VkWriteDescriptorSet write = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET };
-		write.dstSet = m_set;
-		write.descriptorCount = 2;		// one binding after the other
-		write.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-		write.pImageInfo = pictures;
-		vk.UpdateDescriptorSets(g_card.m_device, 1, &write, 0, NULL);
+		static const VkFormat formats[NUM_SEEN] = { VK_FORMAT_R32_SFLOAT, VK_FORMAT_R32_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R8G8B8A8_UNORM };
+		for (int i = 0; i < NUM_SEEN; i++)
+			m_seen[i].Create(m_parameters.BackBufferWidth, m_parameters.BackBufferHeight, formats[i], VK_IMAGE_USAGE_STORAGE_BIT);
+		m_hasSeen = false;
+		for (int side = 0; side < 2; side++)
+		{
+			// The bindings of path.glsl, one after the other. The first four of m_seen are two pairs: this picture and the last one
+			VkDescriptorImageInfo pictures[NUM_PICTURES] = { { VK_NULL_HANDLE, m_picture.m_view, VK_IMAGE_LAYOUT_GENERAL }, { VK_NULL_HANDLE, m_collected.m_view, VK_IMAGE_LAYOUT_GENERAL } };
+			for (int i = 0; i < NUM_SEEN; i++)
+				pictures[2 + i] = { VK_NULL_HANDLE, m_seen[i < 4 ? i ^ side : i].m_view, VK_IMAGE_LAYOUT_GENERAL };
+			VkWriteDescriptorSet write = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET };
+			write.dstSet = m_set[side];
+			write.descriptorCount = NUM_PICTURES;
+			write.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+			write.pImageInfo = pictures;
+			vk.UpdateDescriptorSets(g_card.m_device, 1, &write, 0, NULL);
+		}
 	}
 
 	void MakePass()
 	{
-		VkDescriptorSetLayoutBinding bindings[2] = {};		// the picture and what was collected
-		for (uint32_t i = 0; i < 2; i++)
+		VkDescriptorSetLayoutBinding bindings[NUM_PICTURES] = {};
+		for (uint32_t i = 0; i < NUM_PICTURES; i++)
 		{
 			bindings[i].binding = i;
 			bindings[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
@@ -656,20 +694,21 @@ struct PathDevice : NullDevice
 			bindings[i].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
 		}
 		VkDescriptorSetLayoutCreateInfo setLayout = { VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO };
-		setLayout.bindingCount = 2;
+		setLayout.bindingCount = NUM_PICTURES;
 		setLayout.pBindings = bindings;
 		CheckVulkan(vk.CreateDescriptorSetLayout(g_card.m_device, &setLayout, NULL, &m_setLayout), "vkCreateDescriptorSetLayout");
-		const VkDescriptorPoolSize size = { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 2 };
+		const VkDescriptorPoolSize size = { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, NUM_PICTURES * 2 };
 		VkDescriptorPoolCreateInfo pool = { VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO };
-		pool.maxSets = 1;
+		pool.maxSets = 2;
 		pool.poolSizeCount = 1;
 		pool.pPoolSizes = &size;
 		CheckVulkan(vk.CreateDescriptorPool(g_card.m_device, &pool, NULL, &m_sets), "vkCreateDescriptorPool");
 		VkDescriptorSetAllocateInfo set = { VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO };
 		set.descriptorPool = m_sets;
-		set.descriptorSetCount = 1;
-		set.pSetLayouts = &m_setLayout;
-		CheckVulkan(vk.AllocateDescriptorSets(g_card.m_device, &set, &m_set), "vkAllocateDescriptorSets");
+		const VkDescriptorSetLayout both[] = { m_setLayout, m_setLayout };
+		set.descriptorSetCount = 2;
+		set.pSetLayouts = both;
+		CheckVulkan(vk.AllocateDescriptorSets(g_card.m_device, &set, m_set), "vkAllocateDescriptorSets");
 
 		const VkPushConstantRange values = { VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(PassConstants) };
 		VkPipelineLayoutCreateInfo layout = { VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO };
@@ -679,7 +718,8 @@ struct PathDevice : NullDevice
 		layout.pushConstantRangeCount = 1;
 		layout.pPushConstantRanges = &values;
 		CheckVulkan(vk.CreatePipelineLayout(g_card.m_device, &layout, NULL, &m_layout), "vkCreatePipelineLayout");
-		static const struct { const unsigned int *m_words; size_t m_size; } codes[NUM_PASSES] = { { s_pathCode, sizeof(s_pathCode) }, { s_measureCode, sizeof(s_measureCode) }, { s_developCode, sizeof(s_developCode) } };
+		static const struct { const unsigned int *m_words; size_t m_size; } codes[NUM_PASSES] = { { s_pathCode, sizeof(s_pathCode) }, { s_seeCode, sizeof(s_seeCode) },
+			{ s_measureCode, sizeof(s_measureCode) }, { s_developCode, sizeof(s_developCode) }, { s_showCode, sizeof(s_showCode) } };
 		for (int i = 0; i < NUM_PASSES; i++)
 		{
 			VkShaderModule module = VK_NULL_HANDLE;
@@ -702,7 +742,11 @@ struct PathDevice : NullDevice
 	Frame m_frames[NUM_FRAMES] = {};
 	int m_frame = 0;
 	Swapchain m_swapchain;
-	Image m_picture, m_collected;
+	enum { NUM_SEEN = 7, NUM_PICTURES = 2 + NUM_SEEN };
+	Image m_picture, m_collected, m_seen[NUM_SEEN];
+	bool m_side = false, m_hasSeen = false;		// which half of the pairs in m_seen is that of this picture, and whether there is a last one
+	std::vector<ViewValues> m_viewsBefore;
+	uint32_t m_show = 0;			// FLATOUT_SEE: what the camera sees as colours, see SHOW in path.glsl
 	uint32_t m_numPasses = 0;
 	PathValues m_last = {};			// of the last picture
 	PassTimer m_timer;
@@ -714,9 +758,9 @@ struct PathDevice : NullDevice
 	bool m_isShown = false;
 	VkDescriptorSetLayout m_setLayout = VK_NULL_HANDLE;
 	VkDescriptorPool m_sets = VK_NULL_HANDLE;
-	VkDescriptorSet m_set = VK_NULL_HANDLE;
+	VkDescriptorSet m_set[2] = {};		// in turns
 	VkPipelineLayout m_layout = VK_NULL_HANDLE;
-	enum { TRACE, MEASURE, DEVELOP, NUM_PASSES };
+	enum { TRACE, SEE, MEASURE, DEVELOP, SHOW, NUM_PASSES };
 	VkPipeline m_passes[NUM_PASSES] = {};
 	Buffer m_eyes;					// a number for each view, that of the last picture
 	uint32_t m_numEyes = 0;

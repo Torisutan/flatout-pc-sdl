@@ -40,6 +40,7 @@ struct PathMesh
 // Something that moves, in one picture
 struct PathThing
 {
+	const void *m_object;				// the same in each picture, only compared
 	int m_model;						// of IDirect3DDevice9::AddModel
 	float m_place[4][3];				// where its x, y and z go, and its middle
 	unsigned int m_hiddenFrom;			// a bit for each view, for a camera that sits in it

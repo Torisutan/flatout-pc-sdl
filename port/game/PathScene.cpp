@@ -405,6 +405,7 @@ void TakeNode(const SceneNode *node, Car *const *insideCars, int numViews)
 	const Matrix *place;
 	const BoneMatrices *bones = NULL;
 	PathThing thing;
+	thing.m_object = node;
 	thing.m_hiddenFrom = 0;
 	if (node->m_unk4 == NODE_TRACK_MODEL)
 	{
