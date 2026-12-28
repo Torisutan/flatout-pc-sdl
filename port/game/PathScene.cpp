@@ -1,5 +1,6 @@
 // The world for the path tracer, see pathscene.h
 #include "pathscene.h"
+#include "weather.h"
 #include <map>
 #include <set>
 #include <math.h>
@@ -664,6 +665,7 @@ static void TakeGround()
 
 static void TakeSky(int time)
 {
+	const float SUN_IN_RAIN = 0.1f;		// less than PortGetSunInRain, as here the clouds light all things by themselves
 	const SkyDome &dome = *g_scene->m_sky.m_sky;
 	PathSky sky = {};
 	int i;
@@ -712,6 +714,16 @@ static void TakeSky(int time)
 			dome.m_unk1AD8.m_vertexBuffer->Unlock();
 		}
 		sky.m_textures[2] = dome.m_unk1B10.m_texture ? ((const DeviceTexture *)dome.m_unk1B10.m_texture)->m_texture : NULL;
+	}
+	float weather[4];
+	PortGetWeather(weather);
+	if (weather[3] == WEATHER_RAIN)
+	{
+		sky.m_rain = 1.0f + (float)fmod(time * 0.001, 1000.0);
+		sky.m_sunIntensity *= SUN_IN_RAIN;
+		const float grey = sky.m_sunColor[0] * 0.299f + sky.m_sunColor[1] * 0.587f + sky.m_sunColor[2] * 0.114f;
+		for (i = 0; i < 3; i++)
+			sky.m_sunColor[i] = grey * 0.8f + sky.m_sunColor[i] * 0.2f;
 	}
 	for (i = 0; i < 2; i++)		// as pro_water.sha
 	{

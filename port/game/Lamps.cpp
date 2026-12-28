@@ -381,7 +381,7 @@ void PortTakeGlows(std::vector<PathGlow> &glows, const CameraView *const *views,
 		glows.push_back(glow);
 	}
 	for (int view = 0; view < numViews; view++)
-		PortTakeFlakes(glows, views[view]);		// the last ones, as there can be too many
+		PortTakeFlakes(glows, views[view], view);		// the last ones, as there can be too many
 }
 
 int PortTakeLamps(const CameraView *view, LampValues *lamps)

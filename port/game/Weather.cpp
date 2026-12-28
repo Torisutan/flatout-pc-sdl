@@ -51,6 +51,16 @@ float GetKind()
 	return wanted > 1.0f ? WEATHER_RAIN : 0.0f;
 }
 
+// Drops are lines, as long as they fly while the eye looks, seen from the car
+Vector3 GetStreak(int number)
+{
+	Vector3 streak(WIND_X, -RAIN_FALL, WIND_Z);
+	const Player *player = g_race->m_viewports[number].m_player;
+	if (player && player->m_car)
+		streak -= player->m_car->m_body.m_speed;
+	return streak * min(DROP_TIME, LONGEST / streak.Length());
+}
+
 void AddCorner(FlakeVertex *&vertex, const Vector3 &position, unsigned int color)
 {
 	vertex->m_position = position;
@@ -116,12 +126,7 @@ void PortDrawWeather(const CameraView *view, int number, bool isMotion)
 	const ViewVolume &volume = view->m_volume;
 	const float wide = volume.m_right / volume.m_near, high = volume.m_top / volume.m_near, pixel = 2.0f * high / g_renderDevice->m_height, farthest = (CELLS - 1) * WEATHER_CELL;
 	const int first[3] = { (int)floorf((eye.x - snow[0]) / WEATHER_CELL) - CELLS, (int)floorf((eye.y - snow[1]) / WEATHER_CELL) - CELLS, (int)floorf((eye.z - snow[2]) / WEATHER_CELL) - CELLS };
-	// Drops are lines, as long as they fly while the eye looks, seen from the car
-	Vector3 streak(WIND_X, -RAIN_FALL, WIND_Z);
-	const Player *player = g_race->m_viewports[number].m_player;
-	if (player && player->m_car)
-		streak -= player->m_car->m_body.m_speed;
-	streak *= min(DROP_TIME, LONGEST / streak.Length());
+	const Vector3 streak = GetStreak(number);
 	const float round = ROUND_CELL + (rains ? LONGEST * 0.5f : 0.0f);
 	FlakeVertex vertices[VERTICES_AT_ONCE];
 	int count = 0;
@@ -228,13 +233,14 @@ void PortDrawWeather(const CameraView *view, int number, bool isMotion)
 }
 
 // The flakes of PortDrawWeather as particles, so that each one gets the light of the place where it is
-void PortTakeFlakes(std::vector<PathGlow> &glows, const CameraView *view)
+void PortTakeFlakes(std::vector<PathGlow> &glows, const CameraView *view, int number)
 {
-	const float WHITE = 0.85f, SOFT = 1.5f;		// how much light snow gives back, and how much wider the soft edge makes a flake
+	const float WHITE = 0.85f, CLEAR = 0.7f, SOFT = 1.5f;		// how much light snow and a drop give back, and how much wider the soft edge makes a flake
 	float snow[4];
 	PortGetWeather(snow);
-	if (snow[3] != WEATHER_SNOW)
+	if (snow[3] == 0.0f)
 		return;
+	const bool rains = snow[3] == WEATHER_RAIN;
 	const Matrix &matrix = view->m_worldMatrix;
 	const Vector3 &right = *(const Vector3 *)matrix.m[0], &up = *(const Vector3 *)matrix.m[1], &forward = *(const Vector3 *)matrix.m[2], &eye = *(const Vector3 *)matrix.m[3];
 	const ViewVolume &volume = view->m_volume;
@@ -243,17 +249,44 @@ void PortTakeFlakes(std::vector<PathGlow> &glows, const CameraView *view)
 	const int numCells = 2 * CELLS + 1, all = numCells * numCells * numCells;
 	PathGlow glow;
 	memset(&glow, 0, sizeof(glow));
-	glow.m_color[0] = glow.m_color[1] = glow.m_color[2] = WHITE;
+	glow.m_color[0] = glow.m_color[1] = glow.m_color[2] = rains ? CLEAR : WHITE;
 	glow.m_sharpness = 1.0f;
-	glow.m_flags = PathGlow::TURNS | PathGlow::PARTICLE | PathGlow::COVERS | PathGlow::ROUND;
+	glow.m_flags = (rains ? PathGlow::STREAK : PathGlow::TURNS) | PathGlow::PARTICLE | PathGlow::COVERS | PathGlow::ROUND;
+	if (rains)
+	{
+		const Vector3 half = GetStreak(number) * 0.5f;
+		memcpy(glow.m_right, &half, sizeof(glow.m_right));
+		glow.m_up[0] = DROP * SOFT;		// the shader makes it as wide as a pixel, and thinner for that
+	}
+	const float round = ROUND_CELL + (rains ? LONGEST * 0.5f : 0.0f);
 	for (int cell = 0; cell < all; cell++)
 	{
 		const int x = first[0] + cell % numCells, y = first[1] + cell / numCells % numCells, z = first[2] + cell / (numCells * numCells);
 		const Vector3 middle(x * WEATHER_CELL + snow[0] + WEATHER_CELL * 0.5f - eye.x, y * WEATHER_CELL + snow[1] + WEATHER_CELL * 0.5f - eye.y, z * WEATHER_CELL + snow[2] + WEATHER_CELL * 0.5f - eye.z);
-		if (middle.Dot(forward) + ROUND_CELL <= NEAREST || middle.LengthSquared() >= (farthest + ROUND_CELL) * (farthest + ROUND_CELL))
+		const float cellAhead = middle.Dot(forward) + round;
+		if (cellAhead <= NEAREST || middle.LengthSquared() >= (farthest + round) * (farthest + round) || fabsf(middle.Dot(right)) >= cellAhead * wide + round || fabsf(middle.Dot(up)) >= cellAhead * high + round)
 			continue;
 		const int a = Mix(Mix(Mix(Wrap(x)) + Wrap(y)) + Wrap(z)), b = Mix(a + 17), c = Mix(b + 31);
 		Vector3 place((x + (a + 0.5f) / WEATHER_REPEAT) * WEATHER_CELL + snow[0], (y + (b + 0.5f) / WEATHER_REPEAT) * WEATHER_CELL + snow[1], (z + (c + 0.5f) / WEATHER_REPEAT) * WEATHER_CELL + snow[2]);
+		for (int drop = 0, hash = c; rains && drop < DROPS; drop++)
+		{
+			const Vector3 distance = place - eye;
+			const float ahead = distance.Dot(forward), far = distance.Length();
+			if (ahead > NEAREST && far < farthest)
+			{
+				glow.m_least = DROP_ALPHA * min(1.0f, 2.0f * (1.0f - far / farthest)) * min(1.0f, (ahead - NEAREST) * 2.0f);
+				memcpy(glow.m_place, &place, sizeof(glow.m_place));
+				glows.push_back(glow);
+			}
+			hash = Mix(hash + 5);
+			place.x = (x + (hash + 0.5f) / WEATHER_REPEAT) * WEATHER_CELL + snow[0];
+			hash = Mix(hash + 11);
+			place.y = (y + (hash + 0.5f) / WEATHER_REPEAT) * WEATHER_CELL + snow[1];
+			hash = Mix(hash + 23);
+			place.z = (z + (hash + 0.5f) / WEATHER_REPEAT) * WEATHER_CELL + snow[2];
+		}
+		if (rains)
+			continue;
 		place.x += SWAY * sinf(place.y + a);
 		place.z += SWAY * sinf(place.y * 0.8f + b);
 		const Vector3 distance = place - eye;

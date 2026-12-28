@@ -76,6 +76,7 @@ struct PathSky
 	float m_cloudAltitude, m_cloudVolume, m_cloudSlope, m_cloudSize;		// 0: there are none
 	float m_cloudTiling, m_cloudAmbient, m_cloudWind;
 	float m_horizonRadius, m_horizonBottom, m_horizonHeight;		// 0: there is none
+	float m_rain;			// 0: it does not rain, else 1 and more: seconds that go on, for the rings in the puddles
 	float m_waves[2][4];		// two layers of waves on all water: how often the texture is there in each meter along x and z, and how far it has moved
 	float m_waterColor[3];		// where it is deep
 	IDirect3DBaseTexture9 *m_textures[3];		// of the layers and of the horizon

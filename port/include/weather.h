@@ -17,6 +17,6 @@ float PortGetSunInRain();								// how much of it gets through the clouds, 1 wh
 bool PortIsWeatherLate();								// drawn when the pictures are mixed (temporal.h), or small flakes would leave dots behind. Not when it is drawn smaller, as the depth is gone then
 void PortGetSnowWay(const float *before, const float *now, float *way);		// of all flakes, but for their swaying
 void PortDrawWeather(const CameraView *view, int number, bool isMotion = false);	// after what is half transparent, or the snow into the map of temporal.h
-void PortTakeFlakes(std::vector<PathGlow> &glows, const CameraView *view);		// for path tracing (pathscene.h): the flakes that this camera sees
+void PortTakeFlakes(std::vector<PathGlow> &glows, const CameraView *view, int number);		// for path tracing (pathscene.h): the flakes or drops that this camera sees
 
 #endif

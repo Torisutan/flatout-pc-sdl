@@ -311,7 +311,9 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
   - [x] Falling snow, the same flakes as in the other renderers, each with its own light
   - [x] Smoke, dust, splashes, dirt and splinters: they hide what is behind them, and each one gets its own light from the sun, the sky and the lamps. Nothing without them, 0.2 to 0.9 ms in thick dust at 1920x1080 drawn at 2/3. They throw no shadows yet
   - [x] The loose pieces of the port and broken glass throw shadows and shine, and tyres leave marks on the ground. Less than 0.1 ms
-  - [ ] Rain, wet ground, dirt on cars
+  - [x] Rain ("Weather: Snow and rain"): one grey ceiling of clouds, a weak sun with wide soft edges of the shadows, drops with their own light, a film of water on what lies flat, and puddles with rings that mirror what is around
+    (`AddRain` in `port/src/path.glsl`). 1.5 to 3 ms at 1920x1080 drawn at 2/3, about 1 ms of it for the wet ground and 0.4 for the drops. In the forest that is 18 ms, too much for 60 pictures a second. Nothing without rain
+  - [ ] Drops and dirt on cars
 - **Button symbols that follow the input**: Xbox or PlayStation symbols as soon as a gamepad is used, Enter and Esc again with the keyboard.
   - [x] In the menus, out of the picture `menucommon`, which every copy of the game has. Y or triangle deletes a profile. The race says START without ENTER
   - [x] The first screen says START instead of PRESS ENTER TO START for a gamepad, and the options name its buttons, triggers and sticks (A or CROSS, RT or R2) instead of BUTTON 1 and RZ-AXIS

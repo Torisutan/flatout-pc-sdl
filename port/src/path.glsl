@@ -80,6 +80,7 @@ struct Sky													// SkyValues in PathWorld.h, PathSky in pathscene.h
 	vec3 gradient[64];
 	float cloudAltitude, cloudVolume, cloudSlope, cloudSize, cloudTiling, cloudAmbient, cloudWind;
 	float horizonRadius, horizonBottom, horizonHeight;
+	float rain;				// 0: none, else seconds that go on
 	vec4 waves[2];
 	vec3 waterColor;
 	uint clouds[2], horizon;
@@ -118,11 +119,12 @@ const float FAR = 100000.0, PI = 3.14159265;
 const vec3 BRIGHTNESS = vec3(0.2126, 0.7152, 0.0722);
 const float SKY_COLOR = 0.5;		// how much of its colour the light of the sky keeps, as the eye gets used to it
 const float THROUGH = 1.7;			// leaves let nearly as much light through as their picture says that they give back
+float GetSunSize() { return values.sky.rain > 0.0 ? 0.03 : 0.0012; }		// half of it as an angle, for the edges of shadows. The real one has 0.0047, but then the shadows of leaves are only spots. Clouds make it wide
 const float MOST_SHINE = 40.0;		// of the sun. White anyway, and more would only be noise
 const float LAMP_GLASS = 4.0;		// how bright the glass of a lamp is that is on, in the numbers of a picture that is as bright as it should be
 const float SHARD_ALPHA = 31.0 / 255.0;		// PathMaterial, how dirty flying glass is
 const float SHARP = 0.11;			// what is less rough shows the lamps as a mirror does, all else only their shine
-const float SUN_DISC = 0.006, SUN_SIZE = 0.0012;		// half of it as an angle: as it is seen, and for the edges of shadows. The real one has 0.0047, but then the shadows of leaves are only spots
+const float SUN_DISC = 0.006;		// half of it as an angle, as it is seen
 
 uint random;
 float ToPart(uint state)
@@ -420,6 +422,12 @@ vec3 GetSky(vec3 from, vec3 direction, float width)
 		float alpha = i == 0u ? fade : min(power * 2.0 + 0.5, 1.0) * fade;
 		color = mix(color, min(cloud.rgb * light * 2.0, vec3(1.0)), min(cloud.a * alpha * 2.0, 1.0));
 	}
+	if (sky.rain > 0.0)
+	{
+		// One grey ceiling, a little brighter where the clouds were
+		float grey = dot(color, vec3(0.299, 0.587, 0.114));
+		color = mix(color, mix(0.48, grey, 0.3) * vec3(0.96, 1.0, 1.04), 0.95);
+	}
 	if (sky.horizonHeight > 0.0 && level > 0.0)
 	{
 		// Four strips of the texture, one below the other, go around. Under them the lowest line goes on
@@ -429,6 +437,7 @@ vec3 GetSky(vec3 from, vec3 direction, float width)
 			float around = fract(atan(direction.z, direction.x) / (2.0 * PI)) * 4.0;
 			vec2 uv = vec2(fract(around) * (255.0 / 256.0) + 1.0 / 512.0, floor(around) * 0.25 + 1.0 / 512.0 + (1.0 - max(height, 0.0)) * (0.25 - 1.0 / 256.0));
 			vec4 land = textureGrad(sampler2D(textures[nonuniformEXT(sky.horizon)], samplers[0]), uv, vec2(width * 2.0 / PI, 0.0), vec2(0.0, width * sky.horizonRadius / sky.horizonHeight * 0.25));
+			land.rgb = sky.rain > 0.0 ? mix(land.rgb, color * 0.8, 0.5) : land.rgb;		// far away behind much of it
 			color = mix(color, land.rgb, land.a);
 		}
 	}
@@ -676,6 +685,45 @@ void AddIce(inout Surface on, Hit hit, vec3 direction, float spread)
 	on.normal = normalize(mix(on.flatNormal, on.normal, 0.3 + 0.7 * frost) + vec3(bent.x, 0.0, bent.y) * (0.035 / (1.0 + wide * 4.0)));
 }
 
+// ---- Rain: a film of water on all that lies flat, puddles in the ground, and rings around the drops in both. As in surfaces.glsl ----
+const float WET_DARK = 0.5, PUDDLE_DARK = 0.32, FILM_ROUGH = 0.38, RING_CELL = 0.4, RING_END = 16.0, RING_TIME = 0.7;		// how dark: as light
+float GetPart(ivec2 cell, uint number) { return float(((uint(cell.x) * 1597334677u ^ uint(cell.y) * 3812015801u ^ number * 2912667907u) * 1597334677u) >> 16u) / 65535.0; }
+float GetSpots(vec2 at)
+{
+	ivec2 cell = ivec2(floor(at));
+	vec2 part = fract(at);
+	part *= part * (3.0 - 2.0 * part);
+	return mix(mix(GetPart(cell, 7u), GetPart(cell + ivec2(1, 0), 7u), part.x), mix(GetPart(cell + ivec2(0, 1), 7u), GetPart(cell + ivec2(1, 1), 7u), part.x), part.y);
+}
+void AddRain(inout Surface on, Hit hit)
+{
+	if (values.sky.rain == 0.0 || on.isLeaves || hit.isPicture || on.flatNormal.y < 0.3)
+		return;
+	Triangle under = GetTriangle(hit.thing, hit.number);
+	if ((under.material.flags & (PAINT | GLASS | WATER)) != 0u)
+		return;
+	float wet = smoothstep(0.3, 0.8, on.flatNormal.y), puddle = 0.0;
+	vec2 place = on.place.xz, tilt = vec2(0.0);
+	if ((under.material.flags & GROUND) != 0u)		// the lower places fill first, they are the dark ones
+		puddle = smoothstep(0.58, 0.64, GetSpots(mat2(0.8, 0.6, -0.6, 0.8) * place * 0.3) * 0.65 + GetSpots(mat2(0.6, -0.8, 0.8, 0.6) * place + 40.0) * 0.35 + (0.45 - sqrt(dot(on.color, BRIGHTNESS))) * 0.2) * smoothstep(0.95, 0.99, on.flatNormal.y);
+	float near = clamp(2.0 - 2.0 * hit.distance / RING_END, 0.0, 1.0);
+	for (uint i = 0u; i < 3u && near > 0.0; i++)
+	{
+		vec2 at = place / RING_CELL + float(i) * vec2(0.37, 0.61);
+		ivec2 cell = ivec2(floor(at));
+		float time = values.sky.rain / RING_TIME + GetPart(cell, i), age = fract(time);
+		uint drop = uint(time) * 3u + i;		// each one at another place
+		vec2 away = (fract(at) - 0.3 - 0.4 * vec2(GetPart(cell, drop + 20u), GetPart(cell, drop + 150000u))) * RING_CELL;
+		float far = length(away), off = far - age * RING_CELL * 0.3;
+		tilt += away / max(far, 0.001) * (sin(off * 140.0) * exp(-abs(off) * 50.0) * (1.0 - age));
+	}
+	tilt *= near * mix(0.1, 0.35, puddle);
+	on.color *= mix(1.0, mix(WET_DARK, PUDDLE_DARK, puddle), wet);
+	on.normal = normalize(mix(on.normal, on.flatNormal, max(puddle, 0.4 * wet)) + vec3(tilt.x, 0.0, tilt.y));
+	on.rough = mix(on.rough, mix(min(on.rough, FILM_ROUGH), 0.05, puddle), wet);
+	on.mirrored = max(on.mirrored, vec3(WATER_REFLECTANCE * wet));
+}
+
 // The mark of a tyre is paint on what lies under it. spread: how much wider the ray gets with each meter
 void AddMark(inout Surface on, vec3 direction, float spread)
 {
@@ -696,7 +744,7 @@ vec3 GetRay(View view, vec2 at, out float size, out float spread)
 
 vec3 GetSkyOrSun(vec3 from, vec3 direction, float spread)
 {
-	return GetSky(from, direction, spread) + (dot(direction, values.sky.toSun) > cos(SUN_DISC) ? values.sky.sunLight * 20.0 : vec3(0.0));
+	return GetSky(from, direction, spread) + (dot(direction, values.sky.toSun) > cos(SUN_DISC) && values.sky.rain == 0.0 ? values.sky.sunLight * 20.0 : vec3(0.0));
 }
 
 // A bit of glass is so fast that the light of the last pictures does not fit to what is behind it, so it is a layer without noise as smoke is: the sky in it, whatever stands before that, and its dust
@@ -768,7 +816,7 @@ vec4 GetGlow(vec3 from, vec3 direction, float nearest, float far, float spread)
 		if ((glow.flags & COVERS) != 0u)
 		{
 			// They come in any order: how much gets through all of them is the same in each, and the colour is mostly that of the nearest and of what is solid. No edges where they stand in the ground
-			float fades = 1.0 / (0.6 * length(right)), alpha = min(light.a * glow.least, 1.0) * clamp((far - distance) * fades, 0.0, 1.0) * clamp((distance - nearest) * fades, 0.0, 1.0), weight = alpha * (0.03 + alpha * alpha) / (distance * distance);
+			float fades = 1.0 / (0.6 * length(right)), alpha = min(light.a * glow.least * part, 1.0) * clamp((far - distance) * fades, 0.0, 1.0) * clamp((distance - nearest) * fades, 0.0, 1.0), weight = alpha * (0.03 + alpha * alpha) / (distance * distance);
 			covering += glow.color * light.rgb * weight;
 			weights += weight;
 			through *= 1.0 - alpha;
@@ -831,7 +879,7 @@ vec3 GetLamp(Surface on, out vec3 direction)
 // The sun on the thing itself: direct when nothing is before it, and in shadow how far away that is, 0: nothing
 void Collect(Surface on, vec3 camera, vec3 direction, float spread, out vec3 matte, out vec3 mirrored, out vec3 share, out vec3 direct, out float shadow)
 {
-	const float sunCosine = cos(SUN_SIZE);
+	const float sunCosine = cos(GetSunSize());
 	const vec3 BRIGHT = vec3(0.2126, 0.7152, 0.0722);
 	vec3 sun = values.sky.sunLight, part = vec3(1.0);
 	matte = mirrored = share = direct = vec3(0.0);
@@ -975,6 +1023,7 @@ vec3 GetLight(uint viewNumber, View view, vec2 at)
 	AddIce(on, hit, direction, spread);
 	if (nearestMark.distance < hit.distance)
 		AddMark(on, direction, spread);
+	AddRain(on, hit);
 	if (isUnderWater)
 	{
 		on.normal = GetWaves(on.place, direction, hit.distance * spread, GetTriangle(hit.thing, hit.number).material.slot);
@@ -1166,6 +1215,7 @@ void main()
 		AddIce(on, hit, direction, fine);
 		if (nearestMark.distance < hit.distance)
 			AddMark(on, direction, fine);
+		AddRain(on, hit);
 		way = GetBefore(hit, view.place + direction * hit.distance) - last.place;
 	}
 	keepsPanes = false;
@@ -1320,7 +1370,7 @@ void AskNeighbours(View view, ivec2 pixel, Seen here, out float edge, out vec2 b
 		squares += now * now * same;
 		count += same;
 	}
-	edge = here.kind < 1.5 && numShadows > 0.0 ? exp2(sumFar / numShadows) * SUN_SIZE * 0.5 / (here.far * here.spread) : 0.0;		// half of it: the rays already make the edge soft, and SMOOTH takes the rest of the noise
+	edge = here.kind < 1.5 && numShadows > 0.0 ? exp2(sumFar / numShadows) * GetSunSize() * 0.5 / (here.far * here.spread) : 0.0;		// half of it: the rays already make the edge soft, and SMOOTH takes the rest of the noise
 	bright.x = sum / count;
 	bright.y = count < 12.0 ? 1.0e6 : UNSURE * sqrt(max(squares / count - bright.x * bright.x, 0.0) / count) + 0.05 * bright.x;
 }
