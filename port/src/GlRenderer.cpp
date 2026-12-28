@@ -12,11 +12,13 @@
 #include "Resources.h"
 #include "shadows.h"
 #include "Surfaces.h"
+#include "air.h"
 #include "occlusion.h"
 #include "OcclusionShaders.h"
 #include "glow.h"
 #include "GlowShaders.h"
 #include "temporal.h"
+#include "AirShaders.h"
 #include "TemporalShaders.h"
 #undef APIENTRY
 #include <SDL3/SDL_opengl.h>
@@ -670,6 +672,12 @@ struct GlDevice : Counted<IDirect3DDevice9>
 			for (GLuint program : m_glowPrograms)
 				gl.DeleteProgram(program);
 		}
+		if (m_airBuffer)
+		{
+			gl.DeleteBuffers(1, &m_airBuffer);
+			for (GLuint program : m_airPrograms)
+				gl.DeleteProgram(program);
+		}
 		if (m_temporalBuffer)
 		{
 			FreeTemporalMaps();
@@ -1226,8 +1234,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		static const char *const removed[] = { "layout(FIRST_PLACE) ", "layout(SECOND_PLACE) ", "layout(THIRD_PLACE) ", "layout(PICTURE_PLACE) ", "layout(COORDINATES_PLACE) ", "layout(location = 0) ", " BLOCK_PLACE" };
 		for (const char *part : removed)
 		{
-			size_t place = text.find(part);
-			if (place != std::string::npos)
+			for (size_t place; (place = text.find(part)) != std::string::npos;)
 				text.erase(place, strlen(part));
 		}
 		return text;
@@ -1596,6 +1603,48 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		gl.BlendFunc(GL_ZERO, GL_SRC_COLOR);
 		gl.UseProgram(m_occlusionPrograms[1]);
 		gl.DrawArrays(GL_TRIANGLES, 0, 3);
+		s_timer.Begin(s_timer.m_screenPart);
+		EndScreenDraws();
+	}
+	// ---- Sunbeams (air.h) ----
+	enum { AIR_BLOCK = 5 };
+	void DrawAir(const AirValues &wanted, int firstMap)
+	{
+		if (!m_shadowMaps || !m_hiddenMap || m_target != m_screen)
+			return;
+		FlushDraws();
+		if (!m_airBuffer)
+		{
+			gl.GenBuffers(1, &m_airBuffer);
+			m_airPrograms[0] = MakeScreenProgram(s_airText, "FIND", "third", SHADOW_UNIT, "second", HIDDEN_UNIT, "Air", AIR_BLOCK);
+			m_airPrograms[1] = MakeScreenProgram(s_airText, "USE", "first", DEPTH_UNIT, "second", HIDDEN_UNIT, "Air", AIR_BLOCK);
+		}
+		s_timer.Begin(PART_OCCLUSION);
+		AirValues values = wanted;
+		SetArea(values.m_area, m_viewport, 1);
+		values.m_look[0] = (float)m_scale;
+		for (int i = 0; i < NUM_AIR_MAPS; i++)
+			values.m_tiles[i][0] = (float)(firstMap + i);
+		gl.BindBufferBase(GL_UNIFORM_BUFFER, AIR_BLOCK, m_airBuffer);
+		gl.BufferData(GL_UNIFORM_BUFFER, sizeof(values), &values, GL_STREAM_DRAW);
+		StartScreenDraws();
+		gl.BindFramebuffer(GL_FRAMEBUFFER, m_hiddenFrame);
+		int left = m_viewport.X / 2, top = m_viewport.Y / 2, width = (m_viewport.X + m_viewport.Width + 1) / 2 - left, height = (m_viewport.Y + m_viewport.Height + 1) / 2 - top;
+		gl.Viewport(left, top, width, height);
+		gl.Scissor(left, top, width, height);
+		for (int i = 0; i < 2; i++)
+		{
+			if (i)
+			{
+				m_targetChanged = m_viewportChanged = true;
+				UseTarget();
+				gl.Enable(GL_BLEND);
+				gl.BlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+			}
+			gl.UseProgram(m_airPrograms[i]);
+			gl.Uniform1i(gl.GetUniformLocation(m_airPrograms[i], "first"), values.m_look[1] > 0.0f ? (int)MOTION_UNIT : (int)DEPTH_UNIT);
+			gl.DrawArrays(GL_TRIANGLES, 0, 3);
+		}
 		s_timer.Begin(s_timer.m_screenPart);
 		EndScreenDraws();
 	}
@@ -2016,6 +2065,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 	UINT m_depthWidth = 0, m_depthHeight = 0;
 	bool m_inDepthMap = false, m_inMotion = false, m_motionHoles = false;
 	GLuint m_temporalBuffer = 0, m_motionDepth = 0, m_temporalMaps[NUM_TEMPORAL_MAPS] = {}, m_temporalFrames[NUM_TEMPORAL_MAPS] = {}, m_temporalPrograms[NUM_TEMPORAL_PROGRAMS] = {};
+	GLuint m_airBuffer = 0, m_airPrograms[2] = {};
 	int m_temporalWidth = 0, m_temporalHeight = 0, m_history = 0;		// the last one says which of the two is new
 	bool m_hasHistory = false;
 	bool m_wide = false;		// the screen has 16 bits a colour

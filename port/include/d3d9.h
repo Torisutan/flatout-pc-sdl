@@ -361,6 +361,7 @@ struct IDirect3DCubeTexture9 : IDirect3DBaseTexture9
 
 struct ShadowValues;
 struct OcclusionValues;
+struct AirValues;
 struct GlowValues;
 struct TemporalValues;
 struct IDirect3DDevice9 : IUnknown
@@ -419,6 +420,7 @@ struct IDirect3DDevice9 : IUnknown
 	virtual bool BeginDepthMap() { return false; }
 	virtual void EndDepthMap() {}
 	virtual void DrawOcclusion(const OcclusionValues &) {}
+	virtual void DrawAir(const AirValues &, int) {}			// for the viewport, with the first shadow map of the view
 	virtual void SetSceneSize(float) {}						// less than 1: viewports of the screen are that much smaller, until MixPictures has made the picture large
 	virtual bool BeginMotion() { return false; }				// see temporal.h: after EndDepthMap, then for each viewport the camera and with SetMotion what is drawn next
 	virtual void DrawCameraMotion(const TemporalValues &) {}

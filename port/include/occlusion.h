@@ -16,7 +16,10 @@ struct OcclusionValues
 
 class CameraView;
 class SceneRenderer;
+class ViewVolume;
 void PortDrawDepth(SceneRenderer *renderer, CameraView **views, int numViews);			// the lists have to be filled. They stay so
+bool PortHasDepth();								// of this picture
+OcclusionValues PortGetDepthValues(const ViewVolume &volume);
 void PortDrawOcclusion(SceneRenderer *renderer, CameraView **views, int numViews);		// after all that is solid
 void PortSetDepthView(SceneRenderer *renderer, CameraView *view, int index);			// for the particles that are drawn next, NULL: without
 void PortFadeParticles(bool on);

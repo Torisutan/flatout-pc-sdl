@@ -58,6 +58,7 @@ extern bool g_drawsShadowMap;		// trees are then either near or far: half transp
 void PortDrawShadowMaps(SceneRenderer *renderer, CameraView **views, int numViews);	// between SaveRenderTarget and RestoreRenderTarget
 void PortFindLamps();											// Lamps.cpp, once for a picture
 int PortTakeLamps(const CameraView *view, LampValues *lamps);	// the nearest ones, how many
+const ShadowValues *PortGetShadowValues(int view);			// of this picture, NULL without
 void PortSetShadows(ShadowReceiver receiver, int view = 0);					// for what is drawn next
 
 #endif

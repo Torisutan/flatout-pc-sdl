@@ -284,6 +284,8 @@ bool PortHasDynamicShadows()
 	return g_direct3DDevice->HasShadowMaps() && GetPortOption(OPTION_DYNAMIC) > 0.0f;
 }
 
+const ShadowValues *PortGetShadowValues(int view) { return s_drawn && view < MAX_VIEWS ? &s_values[view] : NULL; }
+
 void PortSetShadows(ShadowReceiver receiver, int view)
 {
 	if (!PortHasDynamicShadows())

@@ -184,6 +184,10 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
         each pixel, to its place in the last picture (`FindOnScreen` in `port/src/surfaces.glsl`). What is not on the screen comes from the cube of the surroundings as before. So the underside of what is seen from above, and
         what is beyond the edges, are not there. It changes 12 of 48 tracks at the start, 6 with ice and 6 stunt arenas. 0.4 to 0.7 ms at 1920x1080 on an RX 9060 XT.
         Checked: both renderers, splitscreen, the race drawn at half size, all tracks, 15 of 15 recordings with it on and off, the original look does not change, ASan and UBSan clean. Not seen yet: a wet road; not checked: Windows.
+  - [x] Sunbeams ("Air", on by default but on small ARM boards). The way from the camera to each pixel is followed through the shadow maps of the track in 24 steps, at half the width and height (`port/src/air.glsl`); what is in
+        the sun becomes a thin haze that shows most towards the sun. Air that is in the sun all the way stays nearly clear, so open tracks hardly change. Shadows of cars are not in it. 0.5 to 0.6 ms at 1920x1080 on an
+        RX 9060 XT. Checked: both renderers, splitscreen, the race drawn at half size, without the smoothing over time, all tracks, 15 of 15 recordings with it on and off, the original look does not change, ASan and
+        UBSan clean. Not checked: Windows.
   - [x] Bright light that glows, with more range than 8 bits a colour ("Bright light", on by default but on small ARM boards). The picture has 16 bits a colour and keeps what is brighter than white;
         before the instruments are drawn that goes through five smaller pictures and back over it, each view of a splitscreen for itself (`port/src/glow.glsl`). How bright something is counts as the eye
         sees it, otherwise a blue sky glows as well. Checked: forest, racing, winter, derby, stunt and splitscreen; OpenGL and Vulkan the same but for single pixels, with and without

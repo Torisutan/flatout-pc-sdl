@@ -24,6 +24,7 @@
 #include "Settings.h"
 #include "pieces.h"	// port
 #include "glow.h"	// port
+#include "air.h"
 #include "occlusion.h"	// port
 #include "temporal.h"	// port
 #include "reflections.h"	// port
@@ -411,6 +412,7 @@ void SceneRenderer::DrawRace(CameraView **views, int drawArrows, const float *fo
 		SetViewport(i, view);
 		DrawPlants(view, device, view->m_nearClipping);
 	}
+	PortDrawAir(this, views, numViewports);	// port
 	for (i = 0; i < numViewports; i++)
 	{
 		SetViewport(i, views[i]);

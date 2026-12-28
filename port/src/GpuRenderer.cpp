@@ -12,11 +12,13 @@
 #include "Resources.h"
 #include "SpirvShader.h"
 #include "Surfaces.h"
+#include "air.h"
 #include "occlusion.h"
 #include "OcclusionShaders.h"
 #include "glow.h"
 #include "GlowShaders.h"
 #include "temporal.h"
+#include "AirShaders.h"
 #include "TemporalShaders.h"
 #include "Window.h"
 
@@ -674,6 +676,8 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 			FreeShader(shader);
 		for (SDL_GPUTexture *map : m_glowMaps)
 			Free(map);
+		for (SDL_GPUShader *shader : m_airShaders)
+			FreeShader(shader);
 		for (SDL_GPUShader *shader : m_temporalShaders)
 			FreeShader(shader);
 		for (SDL_GPUTexture *map : m_temporalMaps)
@@ -926,7 +930,7 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 		EndShadowMaps();
 		m_inDepthMap = false;
 	}
-	enum Mixing { REPLACE, MULTIPLY, ADD };
+	enum Mixing { REPLACE, MULTIPLY, ADD, OVER };
 	// For the whole viewport, in the pass that is open. With MULTIPLY and onScreen into the picture of the game
 	template<class VALUES> bool DrawOnScreen(SDL_GPUShader *shader, const VALUES &values, const D3DVIEWPORT9 &place, SDL_GPUTexture *first, SDL_GPUTexture *second, SDL_GPUSampler *sampler,
 		Mixing mixing, bool onScreen, bool wide, SDL_GPUTexture *third = NULL)
@@ -939,7 +943,7 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 		key.m_depthFunction = D3DCMP_ALWAYS;
 		key.m_blend = mixing != REPLACE;
 		key.m_source = mixing == MULTIPLY ? D3DBLEND_ZERO : D3DBLEND_ONE;
-		key.m_destination = mixing == MULTIPLY ? D3DBLEND_SRCCOLOR : mixing == ADD ? D3DBLEND_ONE : D3DBLEND_ZERO;
+		key.m_destination = mixing == MULTIPLY ? D3DBLEND_SRCCOLOR : mixing == ADD ? D3DBLEND_ONE : mixing == OVER ? D3DBLEND_INVSRCALPHA : D3DBLEND_ZERO;
 		key.m_samples = onScreen ? m_key.m_samples : (DWORD)SDL_GPU_SAMPLECOUNT_1;
 		key.m_hasDepth = onScreen && m_key.m_hasDepth;
 		key.m_mask = onScreen ? m_key.m_mask : 15;
@@ -981,6 +985,8 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 		m_occlusionShaders[0] = MakeOcclusionShader(s_screenVertexCode, false);
 		m_occlusionShaders[1] = MakeOcclusionShader(s_findCode, true);
 		m_occlusionShaders[2] = MakeOcclusionShader(s_useCode, true);
+		m_airShaders[0] = MakeOcclusionShader(s_airFindCode, true, 3);
+		m_airShaders[1] = MakeOcclusionShader(s_airUseCode, true);
 		m_glowShaders[0] = MakeOcclusionShader(s_glowFirstCode, true);
 		m_glowShaders[1] = MakeOcclusionShader(s_glowDownCode, true);
 		m_glowShaders[2] = MakeOcclusionShader(s_glowUpCode, true);
@@ -1200,6 +1206,43 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 			DrawOnScreen(m_occlusionShaders[2], values, place, m_depthMap, m_hiddenMap, m_pointSampler, MULTIPLY, true, m_key.m_wide != 0);
 		ForgetBound();
 	}
+	// ---- Sunbeams (air.h) ----
+	void DrawAir(const AirValues &wanted, int firstMap)
+	{
+		if (!m_shadowMaps || !m_hiddenMap || m_target != m_screen)
+			return;
+		AirValues values = wanted;
+		const DWORD scale = m_scale;
+		SetArea(values.m_area, m_viewport, 1);
+		values.m_look[0] = (float)scale;
+		for (int i = 0; i < NUM_AIR_MAPS; i++)
+			FillTile(values.m_tiles[i], firstMap + i);
+		D3DVIEWPORT9 place = m_viewport;
+		place.X = m_viewport.X / 2;
+		place.Y = m_viewport.Y / 2;
+		place.Width = (m_viewport.X + m_viewport.Width + 1) / 2 - place.X;
+		place.Height = (m_viewport.Y + m_viewport.Height + 1) / 2 - place.Y;
+		SDL_GPUTexture *distances = values.m_look[1] > 0.0f ? m_temporalMaps[MAP_MOTION] : m_depthMap;
+		StartMapPass(m_hiddenMap, SDL_GPU_LOADOP_LOAD);
+		bool found = DrawOnScreen(m_airShaders[0], values, place, distances, m_noTexture->m_texture, m_pointSampler, REPLACE, false, false, m_shadowMaps);
+		m_list.Add(Command::END);
+		place = m_viewport;
+		place.X *= scale;
+		place.Y *= scale;
+		place.Width *= scale;
+		place.Height *= scale;
+		if (BeginPass() && found)
+			DrawOnScreen(m_airShaders[1], values, place, distances, m_hiddenMap, m_pointSampler, OVER, true, m_key.m_wide != 0);
+		ForgetBound();
+	}
+	void FillTile(float *tile, int map) const
+	{
+		float columns = (float)min(m_numMaps, (UINT)TILES_IN_ROW), rows = (float)((m_numMaps + TILES_IN_ROW - 1) / TILES_IN_ROW);
+		tile[0] = map % TILES_IN_ROW / columns;
+		tile[1] = map / TILES_IN_ROW / rows;
+		tile[2] = 1 / columns;
+		tile[3] = 1 / rows;
+	}
 	bool HasShadowMaps() const { return GetMapFormat() != SDL_GPU_TEXTUREFORMAT_INVALID && !m_noMaps; }
 	bool HasShadowMap(UINT map) const { return (m_drawnMaps & 1u << map) != 0; }
 	HRESULT BeginShadowMap(UINT map, UINT size, UINT count)
@@ -1279,13 +1322,7 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 			all.m_values.m_beforeArea[i] /= i & 1 ? m_temporalHeight : m_temporalWidth;
 		float columns = (float)min(m_numMaps, (UINT)TILES_IN_ROW), rows = (float)((m_numMaps + TILES_IN_ROW - 1) / TILES_IN_ROW);
 		for (int i = 0; i < NUM_SHADOW_MAPS; i++)
-		{
-			float *tile = all.m_tiles[i];
-			tile[0] = (first + i) % TILES_IN_ROW / columns;
-			tile[1] = (first + i) / TILES_IN_ROW / rows;
-			tile[2] = 1 / columns;
-			tile[3] = 1 / rows;
-		}
+			FillTile(all.m_tiles[i], first + i);
 		all.m_point[0] = 1 / (columns * m_mapSize);
 		all.m_point[1] = 1 / (rows * m_mapSize);
 		m_list.AddData(Command::SHADOW_DATA, &all, sizeof(all));
@@ -2148,7 +2185,7 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 	bool m_inDepthMap = false, m_noDepthMap = false, m_wide = false;
 	SDL_GPUTexture *m_glowMaps[NUM_GLOW_LEVELS] = {};
 	SDL_GPUSampler *m_glowSampler = NULL;
-	SDL_GPUShader *m_glowShaders[4] = {}, *m_temporalShaders[NUM_TEMPORAL_SHADERS] = {};
+	SDL_GPUShader *m_glowShaders[4] = {}, *m_airShaders[2] = {}, *m_temporalShaders[NUM_TEMPORAL_SHADERS] = {};
 	SDL_GPUTexture *m_temporalMaps[NUM_TEMPORAL_MAPS] = {}, *m_motionDepth = NULL;
 	UINT m_temporalWidth = 0, m_temporalHeight = 0;
 	int m_history = 0;		// which of the two is new

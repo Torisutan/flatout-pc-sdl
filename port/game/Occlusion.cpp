@@ -26,19 +26,20 @@ private:
 	KeptList &operator=(const KeptList &);
 };
 
-OcclusionValues GetValues(const ViewVolume &volume)
+}
+
+OcclusionValues PortGetDepthValues(const ViewVolume &volume)
 {
 	OcclusionValues values = {
 		{ volume.m_right / volume.m_near, volume.m_top / volume.m_near, volume.m_far / (volume.m_far - volume.m_near), volume.m_far * volume.m_near / (volume.m_near - volume.m_far) },
 		{ 0.0f, 0.0f, 0.0f, 0.0f }, { REACH, STRENGTH, FADE_START, 1.0f / FADE }, { 0.0f, 1.0f / SMOKE_FADE, 0.0f, 0.0f } };
 	return values;
 }
-
-}
+bool PortHasDepth() { return s_drawn; }
 
 void PortDrawDepth(SceneRenderer *renderer, CameraView **views, int numViews)
 {
-	s_drawn = (GetPortOption(OPTION_OCCLUSION) > 0.0f || GetPortOption(OPTION_EDGES) > 0.0f || GetPortOption(OPTION_CALM) > 0.0f) && g_direct3DDevice->BeginDepthMap();
+	s_drawn = (GetPortOption(OPTION_OCCLUSION) > 0.0f || GetPortOption(OPTION_EDGES) > 0.0f || GetPortOption(OPTION_CALM) > 0.0f || GetPortOption(OPTION_AIR) > 0.0f) && g_direct3DDevice->BeginDepthMap();
 	if (!s_drawn)
 		return;
 	static const int layers[] = { 3, 0, 2, 1 };
@@ -69,7 +70,7 @@ void PortDrawOcclusion(SceneRenderer *renderer, CameraView **views, int numViews
 	for (int i = 0; i < numViews; i++)
 	{
 		renderer->SetViewport(i, views[i]);
-		g_direct3DDevice->DrawOcclusion(GetValues(views[i]->m_volume));
+		g_direct3DDevice->DrawOcclusion(PortGetDepthValues(views[i]->m_volume));
 	}
 }
 
@@ -79,7 +80,7 @@ void PortSetDepthView(SceneRenderer *renderer, CameraView *view, int index)
 	if (!s_fades)
 		return;
 	renderer->SetViewport(index, view);
-	g_direct3DDevice->SetDepthValues(GetValues(view->m_volume));
+	g_direct3DDevice->SetDepthValues(PortGetDepthValues(view->m_volume));
 }
 
 void PortFadeParticles(bool on)

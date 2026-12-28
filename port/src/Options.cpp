@@ -31,6 +31,7 @@ const PortOption g_portOptions[NUM_PORT_OPTIONS] =
 	{ "light", "Light", 0, 1, { { 0, "Original" }, { 1, "Realistic" } } },
 	{ "lamps", "Brake lights and fire", 0, 1, { { 0, "Original" }, { 1, "Light the surroundings" } } },
 	{ "calm", "Flicker", 0, 1, { { 0, "Original" }, { 1, "Smoothed over time" } } },
+	{ "air", "Air", 0, 1, { { 0, "Original" }, { 1, "Sunbeams" } } },
 };
 // English, French, German, Italian, Spanish, Czech, Polish and Hungarian. The font of the dialog has the letters of western Europe, others are without their accents
 static const char *const s_texts[][8] =
@@ -75,6 +76,8 @@ static const char *const s_texts[][8] =
 	{ "Light the surroundings", "Éclairent les environs", "Beleuchten die Umgebung", "Illuminano i dintorni", "Iluminan el entorno", "Osvetlují okolí", "Oswietlaja otoczenie", "Megvilágítják a környezetet" },
 	{ "Flicker", "Scintillement", "Flimmern", "Sfarfallio", "Parpadeo", "Blikání", "Migotanie", "Vibrálás" },
 	{ "Smoothed over time", "Lissé dans le temps", "Über die Zeit geglättet", "Attenuato nel tempo", "Suavizado en el tiempo", "Vyhlazené v case", "Wygladzone w czasie", "Idoben simitott" },
+	{ "Air", "Air", "Luft", "Aria", "Aire", "Vzduch", "Powietrze", "Levego" },
+	{ "Sunbeams", "Rayons de soleil", "Sonnenstrahlen", "Raggi di sole", "Rayos de sol", "Slunecní paprsky", "Promienie slonca", "Napsugarak" },
 	{ "No limit", "Sans limite", "Unbegrenzt", "Senza limite", "Sin límite", "Bez omezení", "Bez limitu", "Korlátlan" },
 };
 const char *TranslateOption(const char *text, int language)

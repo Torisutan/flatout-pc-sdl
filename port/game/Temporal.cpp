@@ -280,6 +280,9 @@ void PortDrawMotion(SceneRenderer *renderer, CameraView **views, int numViews)
 	g_direct3DDevice->EndMotion();
 }
 
+bool PortHasMotion() { return s_isDrawn; }
+unsigned int PortGetPictureNumber() { return s_picture % 64; }		// stays the same when nothing mixes the pictures
+
 bool PortGetLastPicture(int view, float *values)
 {
 	values[0] = values[1] = values[2] = values[3] = 0.0f;
