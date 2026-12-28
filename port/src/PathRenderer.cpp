@@ -2,6 +2,7 @@
 // those for menus and gauges are drawn (PathPanels.cpp). So far there is no light but that of the sun and the sky. FLATOUT_RENDERER=2 starts it, the settings do not offer it yet.
 #include "Vulkan.h"
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
@@ -249,9 +250,23 @@ struct PathValues
 // In path.glsl it is Constants
 struct PassConstants
 {
-	VkDeviceAddress m_values;
-	uint32_t m_pass, m_isClean;
+	VkDeviceAddress m_values, m_eyes;
+	uint32_t m_pass;
+	float m_share;
 };
+
+// What one pass wrote, for the next one
+void WaitForPass(VkCommandBuffer commands)
+{
+	VkMemoryBarrier2 barrier = { VK_STRUCTURE_TYPE_MEMORY_BARRIER_2 };
+	barrier.srcStageMask = barrier.dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+	barrier.srcAccessMask = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+	barrier.dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+	VkDependencyInfo info = { VK_STRUCTURE_TYPE_DEPENDENCY_INFO };
+	info.memoryBarrierCount = 1;
+	info.pMemoryBarriers = &barrier;
+	vk.CmdPipelineBarrier2(commands, &info);
+}
 
 struct PathDevice : NullDevice
 {
@@ -289,13 +304,15 @@ struct PathDevice : NullDevice
 		SetReference(m_states.m_vertices, (IDirect3DVertexBuffer9 *)NULL);
 		SetReference(m_states.m_indices, (IDirect3DIndexBuffer9 *)NULL);
 		SetReference(m_states.m_declaration, (IDirect3DVertexDeclaration9 *)NULL);
-		vk.DestroyPipeline(g_card.m_device, m_pass, NULL);
+		for (VkPipeline pass : m_passes)
+			vk.DestroyPipeline(g_card.m_device, pass, NULL);
 		vk.DestroyPipelineLayout(g_card.m_device, m_layout, NULL);
 		vk.DestroyDescriptorPool(g_card.m_device, m_sets, NULL);
 		vk.DestroyDescriptorSetLayout(g_card.m_device, m_setLayout, NULL);
 		m_world.Close();
 		m_picture.Destroy();
 		m_collected.Destroy();
+		m_eyes.Destroy();
 		m_timer.Close();
 		ClosePathMemory();
 		for (Frame &frame : m_frames)
@@ -566,14 +583,33 @@ struct PathDevice : NullDevice
 			m_last = values;
 		}
 		ChangeUse(commands, m_collected.m_image, m_numPasses ? KEPT : LOST, KEPT);
-		const PassConstants constants = { room.m_address, m_numPasses, m_numPasses >= MAX_PASSES };
-		m_numPasses += !constants.m_isClean;
+		// The eyes start anew with a race, and take about a second for a forest
+		const float EYES = 0.7f, time = (GetClock() % 1000000) * 0.001f, passed = time - m_eyesTime;
+		const bool isStart = m_numEyes != values.m_numViews;
+		const PassConstants constants = { room.m_address, m_eyes.m_address, m_numPasses, isStart ? 1.0f : passed > 0.0f ? 1.0f - expf(-passed / EYES) : 0.0f };
+		m_numEyes = values.m_numViews;
+		m_eyesTime = time;
 		const VkDescriptorSet sets[] = { GetTextureSet(), m_set };
 		m_timer.Begin("world");
-		vk.CmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, m_pass);
 		vk.CmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_COMPUTE, m_layout, 0, 2, sets, 0, NULL);
 		vk.CmdPushConstants(commands, m_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(constants), &constants);
-		vk.CmdDispatch(commands, (m_picture.m_width + 7) / 8, (m_picture.m_height + 7) / 8, 1);
+		const uint32_t width = (m_picture.m_width + 7) / 8, height = (m_picture.m_height + 7) / 8;
+		if (m_numPasses < MAX_PASSES)		// else it is clean
+		{
+			vk.CmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, m_passes[TRACE]);
+			vk.CmdDispatch(commands, width, height, 1);
+			m_numPasses++;
+		}
+		m_timer.Begin("develop");
+		WaitForPass(commands);
+		if (values.m_numViews)
+		{
+			vk.CmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, m_passes[MEASURE]);
+			vk.CmdDispatch(commands, values.m_numViews, 1, 1);
+			WaitForPass(commands);
+		}
+		vk.CmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, m_passes[DEVELOP]);
+		vk.CmdDispatch(commands, width, height, 1);
 		ChangeUse(commands, m_picture.m_image, WRITTEN, DRAWN);
 		m_timer.Begin("panels");
 		m_panels.Draw(commands, m_picture);
@@ -643,19 +679,24 @@ struct PathDevice : NullDevice
 		layout.pushConstantRangeCount = 1;
 		layout.pPushConstantRanges = &values;
 		CheckVulkan(vk.CreatePipelineLayout(g_card.m_device, &layout, NULL, &m_layout), "vkCreatePipelineLayout");
-		VkShaderModule module = VK_NULL_HANDLE;
-		VkShaderModuleCreateInfo code = { VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO };
-		code.codeSize = sizeof(s_pathCode);
-		code.pCode = s_pathCode;
-		CheckVulkan(vk.CreateShaderModule(g_card.m_device, &code, NULL, &module), "vkCreateShaderModule");
-		VkComputePipelineCreateInfo pass = { VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO };
-		pass.stage = { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO };
-		pass.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
-		pass.stage.module = module;
-		pass.stage.pName = "main";
-		pass.layout = m_layout;
-		CheckVulkan(vk.CreateComputePipelines(g_card.m_device, VK_NULL_HANDLE, 1, &pass, NULL, &m_pass), "vkCreateComputePipelines");
-		vk.DestroyShaderModule(g_card.m_device, module, NULL);
+		static const struct { const unsigned int *m_words; size_t m_size; } codes[NUM_PASSES] = { { s_pathCode, sizeof(s_pathCode) }, { s_measureCode, sizeof(s_measureCode) }, { s_developCode, sizeof(s_developCode) } };
+		for (int i = 0; i < NUM_PASSES; i++)
+		{
+			VkShaderModule module = VK_NULL_HANDLE;
+			VkShaderModuleCreateInfo code = { VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO };
+			code.codeSize = codes[i].m_size;
+			code.pCode = codes[i].m_words;
+			CheckVulkan(vk.CreateShaderModule(g_card.m_device, &code, NULL, &module), "vkCreateShaderModule");
+			VkComputePipelineCreateInfo pass = { VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO };
+			pass.stage = { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO };
+			pass.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+			pass.stage.module = module;
+			pass.stage.pName = "main";
+			pass.layout = m_layout;
+			CheckVulkan(vk.CreateComputePipelines(g_card.m_device, VK_NULL_HANDLE, 1, &pass, NULL, &m_passes[i]), "vkCreateComputePipelines");
+			vk.DestroyShaderModule(g_card.m_device, module, NULL);
+		}
+		m_eyes.Create(MAX_VIEWS * sizeof(float), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, Buffer::CARD);
 	}
 
 	Frame m_frames[NUM_FRAMES] = {};
@@ -675,7 +716,11 @@ struct PathDevice : NullDevice
 	VkDescriptorPool m_sets = VK_NULL_HANDLE;
 	VkDescriptorSet m_set = VK_NULL_HANDLE;
 	VkPipelineLayout m_layout = VK_NULL_HANDLE;
-	VkPipeline m_pass = VK_NULL_HANDLE;
+	enum { TRACE, MEASURE, DEVELOP, NUM_PASSES };
+	VkPipeline m_passes[NUM_PASSES] = {};
+	Buffer m_eyes;					// a number for each view, that of the last picture
+	uint32_t m_numEyes = 0;
+	float m_eyesTime = 0.0f;
 };
 }
 

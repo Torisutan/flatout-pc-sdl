@@ -1,4 +1,5 @@
-// The picture of the path tracer: rays from the camera go on from thing to thing until they find the sky, and each thing asks for the sun. Things are dull, and some have a shine over that
+// The picture of the path tracer in three passes. The first one collects light, MEASURE finds how bright it is all together and DEVELOP makes numbers for the screen of it.
+// Rays from the camera go on from thing to thing until they find the sky, and each thing asks for the sun. Things are dull, and some have a shine over that
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_nonuniform_qualifier : require
 #extension GL_EXT_ray_query : require
@@ -57,12 +58,14 @@ layout(buffer_reference, scalar) readonly buffer Values		// PathValues in PathRe
 	uint numViews;
 	View views[4];
 };
-layout(push_constant) uniform Constants { Values values; uint pass, isClean; };		// pass: how many went into collected already
+layout(buffer_reference, scalar) buffer Eyes { float bright[4]; };		// for each view, the logarithm to 2 of how bright a picture they are used to
+layout(push_constant) uniform Constants { Values values; Eyes eyes; uint pass; float share; };		// PassConstants in PathRenderer.cpp. pass: how many went into collected already. share: how much of the new picture the eyes get used to
 
 const int SAMPLES = 4;
 const int BOUNCES = 2;
 const float FAR = 100000.0, PI = 3.14159265;
 const float SKY_COLOR = 0.5;		// how much of its colour the light of the sky keeps, as the eye gets used to it
+const float THROUGH = 1.7;			// leaves let nearly as much light through as their picture says that they give back
 const float MOST_SHINE = 40.0;		// of the sun. White anyway, and more would only be noise
 const float SUN_SIZE = 0.006;		// half of it as an angle. A bit more than the real one
 
@@ -399,7 +402,7 @@ Surface GetSurface(Hit hit, vec3 from, vec3 direction, float width)
 	if (hit.isPicture)
 	{
 		Picture picture = values.world.pictures.p[hit.number];
-		found.color = ReadPicture(picture, hit.at, width, values.world.materials.m[picture.material].slot + 1u).rgb;
+		found.color = ReadPicture(picture, hit.at, width, values.world.materials.m[picture.material].slot + 1u).rgb * THROUGH;
 		found.picture = hit.number;
 	}
 	else
@@ -418,7 +421,6 @@ Surface GetSurface(Hit hit, vec3 from, vec3 direction, float width)
 			seen = mix(seen, damaged, damage);
 		}
 		found.flatNormal = normalize(on.normal) * (dot(on.normal, direction) > 0.0 ? -1.0 : 1.0);
-		found.isLeaves = (on.material.flags & LEAVES) != 0u;
 		// From the triangle itself, and not from the ray: that is closer to it far away
 		vec3 way = on.b * hit.at.x + on.c * hit.at.y;		// from the first corner
 		found.place = on.a + way;
@@ -432,7 +434,8 @@ Surface GetSurface(Hit hit, vec3 from, vec3 direction, float width)
 			found.place -= normal * min(dot(way - corners[i], normal), 0.0) * parts[i];
 		}
 		found.normal = normalize(sum);
-		found.color = min(seen.rgb, vec3(0.9));
+		found.isLeaves = (on.material.flags & LEAVES) != 0u;
+		found.color = min(seen.rgb * (found.isLeaves ? THROUGH : 1.0), vec3(0.9));
 		if ((on.material.flags & PAINT) != 0u)
 			AddPaint(found.color, seen.a, found.rough, found.mirrored);
 		else if ((on.material.flags & GLASS) != 0u)
@@ -540,27 +543,71 @@ vec3 GetLight(uint viewNumber, View view, vec2 at)
 	}
 }
 
+// Which view a pixel belongs to, or numViews
+uint FindView(uvec2 pixel)
+{
+	uint i = 0u;
+	while (i < values.numViews && (any(lessThan(pixel, values.views[i].area.xy)) || any(greaterThanEqual(pixel, values.views[i].area.xy + values.views[i].area.zw))))
+		i++;
+	return i;
+}
+
+#ifdef MEASURE
+// A group for each view. Places all over it are enough
+const uint MEASURED = 32u;		// in a row
+shared float sums[64];
+void main()
+{
+	uint viewNumber = gl_WorkGroupID.x, here = gl_LocalInvocationIndex;
+	uvec4 area = values.views[viewNumber].area;
+	float sum = 0.0;
+	for (uint i = here; i < MEASURED * MEASURED; i += 64u)
+	{
+		vec4 all = imageLoad(collected, ivec2(area.xy + (uvec2(i % MEASURED, i / MEASURED) * 2u + 1u) * area.zw / (MEASURED * 2u)));
+		sum += log2(clamp(dot(all.rgb, vec3(0.2126, 0.7152, 0.0722)) / max(all.a, 1.0) * values.sky.exposure, 0.002, 2.0));
+	}
+	sums[here] = sum;
+	barrier();
+	if (here != 0u)
+		return;
+	sum = 0.0;
+	for (int i = 0; i < 64; i++)
+		sum += sums[i];
+	sum /= float(MEASURED * MEASURED);
+	eyes.bright[viewNumber] = share < 1.0 ? mix(eyes.bright[viewNumber], sum, share) : sum;
+}
+#elif defined(DEVELOP)
 void main()
 {
 	uvec2 pixel = gl_GlobalInvocationID.xy;
 	if (any(greaterThanEqual(pixel, values.size)))
 		return;
+	uint viewNumber = FindView(pixel);
 	vec3 light = vec3(0.0);
-	for (uint i = 0u; i < values.numViews && isClean == 0u; i++)
+	if (viewNumber < values.numViews)
 	{
-		View view = values.views[i];
-		if (any(lessThan(pixel, view.area.xy)) || any(greaterThanEqual(pixel, view.area.xy + view.area.zw)))
-			continue;
-		StartRandom(pixel);
-		// As in Direct3D 9, the middle of a pixel is where its number is, not half a pixel further
-		for (int j = 0; j < SAMPLES; j++)
-			light += GetLight(i, view, (vec2(pixel - view.area.xy) - 0.5 + vec2(GetRandom(), GetRandom())) / vec2(view.area.zw));
-		break;
+		// Eyes get used to a dark forest and to bright snow, but not all the way: it is still a dark forest
+		const float MIDDLE = -3.3, USED = 0.5, MOST_DARKER = -1.0, MOST_BRIGHTER = 2.0;
+		vec4 all = imageLoad(collected, ivec2(pixel));
+		light = all.rgb / all.a * values.sky.exposure * exp2(clamp((MIDDLE - eyes.bright[viewNumber]) * USED, MOST_DARKER, MOST_BRIGHTER));
 	}
-	vec4 all = isClean == 0u ? vec4(light, SAMPLES) : vec4(0.0);
-	if (pass > 0u)
-		all += imageLoad(collected, ivec2(pixel));
-	if (isClean == 0u)
-		imageStore(collected, ivec2(pixel), all);
-	imageStore(picture, ivec2(pixel), vec4(ToNumbers(ToFilm(all.rgb / all.a * values.sky.exposure)), 1.0));
+	imageStore(picture, ivec2(pixel), vec4(ToNumbers(ToFilm(light)), 1.0));
 }
+#else
+void main()
+{
+	uvec2 pixel = gl_GlobalInvocationID.xy;
+	if (any(greaterThanEqual(pixel, values.size)))
+		return;
+	uint viewNumber = FindView(pixel);
+	if (viewNumber == values.numViews)
+		return;
+	View view = values.views[viewNumber];
+	StartRandom(pixel);
+	vec4 all = pass > 0u ? imageLoad(collected, ivec2(pixel)) : vec4(0.0);
+	// As in Direct3D 9, the middle of a pixel is where its number is, not half a pixel further
+	for (int i = 0; i < SAMPLES; i++)
+		all += vec4(GetLight(viewNumber, view, (vec2(pixel - view.area.xy) - 0.5 + vec2(GetRandom(), GetRandom())) / vec2(view.area.zw)), 1.0);
+	imageStore(collected, ivec2(pixel), all);
+}
+#endif

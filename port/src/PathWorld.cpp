@@ -194,7 +194,7 @@ SkyValues PathWorld::GetSky() const
 	for (int i = 0; i < 3; i++)
 		values.m_slots[i] = GetSlot(m_sky.m_textures[i]);
 	// The painted sky is darker than one that lights the shade, and the sun is fitted to it
-	const float SUN_LIGHT = 2.6f, SKY_LIGHT = 2.0f;
+	const float SUN_LIGHT = 2.6f, SKY_LIGHT = 2.8f;
 	static const float bright[3] = { 0.2126f, 0.7152f, 0.0722f };
 	const auto toLight = [](float number) { return powf(std::clamp(number, 0.0f, 1.0f), 2.2f); };
 	// How bright something white is that lies flat in the sun. The exposure makes the tracks more alike, but leaves an evening darker than a day

@@ -48,7 +48,7 @@ modern()
 	words "$work/out.spv"
 	echo "};"
 }
-modern path.glsl s_pathCode > "$work/path.h"
+{ modern path.glsl s_pathCode; modern path.glsl s_measureCode comp MEASURE; modern path.glsl s_developCode comp DEVELOP; } > "$work/path.h"
 { modern panels.glsl s_panelVertexCode vert VERTEX; modern panels.glsl s_panelPixelCode frag; } > "$work/panels.h"
 mv "$work/panels.h" PanelShaders.h
 mv "$work/path.h" PathShaders.h
