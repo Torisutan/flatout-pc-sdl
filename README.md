@@ -14,39 +14,38 @@ You need your own copy of the game. There are no game files in this repo.
 
 ## Pictures
 
-The same moment of the same race. Both sides are drawn by the port: on the left with the settings of the original, in 1024x768, on the right with what the port chooses for a computer with a graphics card, in 1920x1080.
+The same moment of the same race, all drawn by the port: with the settings of the original in 1024x768, with what the port chooses for a computer with a graphics card in 1920x1080, and with path tracing in 1920x1080.
 
-| As in the original | With all options of the port |
-|---|---|
-| <img src="docs/pictures/forest-original.jpg" alt="A race in the forest, settings of the original"> | <img src="docs/pictures/forest-port.jpg" alt="A race in the forest, all options of the port"> |
-| <img src="docs/pictures/start-original.jpg" alt="The start of a race, settings of the original"> | <img src="docs/pictures/start-port.jpg" alt="The start of a race, all options of the port"> |
-| <img src="docs/pictures/derby-original.jpg" alt="A derby, settings of the original"> | <img src="docs/pictures/derby-port.jpg" alt="A derby, all options of the port"> |
-| <img src="docs/pictures/winter-original.jpg" alt="A race on ice, settings of the original"> | <img src="docs/pictures/winter-port.jpg" alt="A race on ice, all options of the port"> |
+| As in the original | Enhanced | Path tracing |
+|---|---|---|
+| <img src="docs/pictures/forest-original.jpg" alt="A race in the forest, settings of the original"> | <img src="docs/pictures/forest-port.jpg" alt="A race in the forest, all options of the port"> | <img src="docs/pictures/forest-path.jpg" alt="A race in the forest, path tracing"> |
+| <img src="docs/pictures/start-original.jpg" alt="The start of a race, settings of the original"> | <img src="docs/pictures/start-port.jpg" alt="The start of a race, all options of the port"> | <img src="docs/pictures/start-path.jpg" alt="The start of a race, path tracing"> |
+| <img src="docs/pictures/derby-original.jpg" alt="A derby, settings of the original"> | <img src="docs/pictures/derby-port.jpg" alt="A derby, all options of the port"> | <img src="docs/pictures/derby-path.jpg" alt="A derby, path tracing"> |
+| <img src="docs/pictures/winter-original.jpg" alt="A race on ice, settings of the original"> | <img src="docs/pictures/winter-port.jpg" alt="A race on ice, all options of the port"> | <img src="docs/pictures/winter-path.jpg" alt="A race on ice, path tracing"> |
 
-New on the right: wide screens, up to four times the draw distance, shadows of everything on everything, light that is added up as light, sunbeams and clouds with a body, real surroundings in the
-paint of the cars, mirrors of ice, wet road and water, deep ground with ruts, dirt on the cars, falling snow, brake lamps that light the road, more flying pieces, soft smoke. Rain and another time of day can be
-turned on as well. Each one can be switched off, and none of them changes the physics.
+**Enhanced** has wide screens, up to four times the draw distance, shadows of everything on everything, light that is added up as light, sunbeams and clouds with a body, real surroundings in the paint of the cars,
+mirrors of ice, wet road and water, frozen lakes that one sees into, deep ground with ruts, dirt on the cars, falling snow, brake lamps that light the road, more flying pieces and soft smoke.
 
-### Upcoming: path tracing
+**Path tracing** is a renderer of its own that follows the light through the whole scene: real shadows, light that bounces from one thing to the next, reflections in paint, glass and water, and smoke, dust and spray
+that are lit by the sun and throw shadows. It is a choice in the settings (`-setup`) and needs Vulkan and a graphics card with ray tracing, such as GeForce RTX, Radeon RX 6000, Intel Arc or newer.
+A Radeon RX 9060 XT holds 60 pictures a second at 1920x1080 in whole races, in the rain too: the size that is drawn follows the speed of the card, and FSR 3.1 makes the picture sharp again.
+On Windows, FSR 4 can be chosen instead, but nobody has tried that on a real Windows PC yet.
 
-A new renderer that's still in the works and not in a release yet. It follows the light through the whole scene: real shadows, light that bounces from one thing to the next, reflections in paint, glass and water, and
-smoke, dust and spray that are lit by the sun. It is an extra choice next to the others and needs a graphics card with ray tracing and Vulkan. The pictures are from races as they are driven, in 1920x1080.
+**Rain** can be turned on for both. The puddles start small and fill during the race, each race has others, and the wheels throw water out of them. **Another time of day** can be chosen as well.
+
+Each option can be switched off, and none of them changes the physics. More pictures with path tracing, those in the rain with full puddles, as late in a race:
 
 | | |
 |---|---|
-| <img src="docs/pictures/path-forest.jpg" alt="A race in the forest, path tracing"> | <img src="docs/pictures/path-lake.jpg" alt="Through the lake, path tracing"> |
-| <img src="docs/pictures/path-derby.jpg" alt="A derby, path tracing"> | <img src="docs/pictures/path-pit.jpg" alt="The start in the gravel pit, path tracing"> |
-| <img src="docs/pictures/path-ice.jpg" alt="A race on a frozen lake in the snow, path tracing"> | <img src="docs/pictures/path-racing.jpg" alt="The start on the race track, path tracing"> |
-| <img src="docs/pictures/path-rain.jpg" alt="The start in the rain, path tracing"> | <img src="docs/pictures/path-rain-derby.jpg" alt="A derby in the rain in the evening, path tracing"> |
-
-A Radeon RX 9060 XT holds 60 pictures a second at 1920x1080 in whole races, in the forest and in the rain too: the size that is drawn follows the speed of the card, and FSR 3.1 makes the picture sharp again.
-On Windows, FSR 4 can be chosen instead, but nobody has tried that on a real Windows PC yet.
+| <img src="docs/pictures/path-pit.jpg" alt="The start in the gravel pit, path tracing"> | <img src="docs/pictures/path-lake.jpg" alt="Through the lake, path tracing"> |
+| <img src="docs/pictures/path-rain.jpg" alt="Through puddles in the rain, path tracing"> | <img src="docs/pictures/path-rain-derby.jpg" alt="A derby in the rain in the evening, path tracing"> |
+| <img src="docs/pictures/path-ice.jpg" alt="A race on a frozen lake in the snow, path tracing"> | <img src="docs/pictures/path-forest.jpg" alt="A race in the forest, path tracing"> |
 
 ## Goals
 
 - Runs natively on other systems than Windows. Linux came first, on PCs and ARM, then Windows; macOS after that. Consoles like the Wii and PSP are planned for later.
 - The simulation is bit-identical to v1.1: same input, same race. Video and sound are as close as possible.
-- OpenGL first, with rendering, sound, input and files behind interfaces, so that other backends can be added.
+- Rendering, sound, input and files are behind interfaces, so that other backends can be added. So far there are OpenGL, Vulkan and a path tracer.
 
 ## Plan
 
@@ -63,9 +62,14 @@ On Windows, FSR 4 can be chosen instead, but nobody has tried that on a real Win
 - [x] 64-bit Windows
 - [ ] macOS: builds, starts and has a package, a race on a Mac was not tried yet
 - [x] Multiplayer in the local network
-- [x] A package for Linux
+- [ ] Multiplayer over the internet
+- [x] Packages for Linux, Windows and macOS, and files for Arch Linux (`port/linux/arch`)
+- [x] Vulkan
+- [x] Better graphics, each one an option
+- [x] Path tracing
+- [ ] Path tracing and the other new effects on a real Windows PC, and on cards of NVIDIA and Intel
 
-What is left for the first release is in [docs/RELEASE_0.1.md](docs/RELEASE_0.1.md), what comes later in [docs/ROADMAP.md](docs/ROADMAP.md).
+What is done and what comes next in detail is in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Building
 
@@ -84,7 +88,7 @@ On macOS: `brew install cmake ninja sdl3`, then the same.
 
 `-DBUILD_32=ON` builds with 32 bits like the original, which needs SDL3 with 32 bits (`lib32-sdl3` on Arch Linux).
 
-The folder needs the archives of the game, `patch1.bfs` and `flatout.exe` of the patch 1.1, or `flatout.exe` and the folder `data` of the version of GOG. [docs/PORTING.md](docs/PORTING.md) describes how the port works.
+The folder needs the files of the game as GOG or Steam install them, or those of the disc with the patch 1.1 (`patch1.bfs` and `flatout.exe`). [docs/PORTING.md](docs/PORTING.md) describes how the port works.
 
 The game starts in full screen, `FLATOUT_WINDOW=1` starts it in a window. Alt+Enter switches.
 
