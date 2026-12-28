@@ -1537,9 +1537,11 @@ bool IsInView(View view, ivec2 pixel) { return all(greaterThanEqual(pixel, ivec2
 void AskNeighbours(View view, ivec2 pixel, Seen here, out float edge, out vec2 bright)
 {
 	float sumFar = 0.0, numShadows = 0.0, sum = 0.0, squares = 0.0, count = 0.0;
+	// Each pixel asks others: with the same steps for all, one bright pixel would be seen as a grid of dots around it
+	const ivec2 moved = ivec2(fract(52.9829189 * fract(0.06711056 * float(pixel.x) + 0.00583715 * float(pixel.y))) * 9.0) / ivec2(1, 3) % 3 - 1;
 	for (int i = 0; i < 49; i++)
 	{
-		ivec2 other = pixel + (ivec2(i % 7, i / 7) - 3) * 3;
+		ivec2 other = pixel + (ivec2(i % 7, i / 7) - 3) * 3 + moved;
 		if (!IsInView(view, other))
 			continue;
 		float shadow = imageLoad(collected, other).a, same = other == pixel ? 1.0 : GetSame(here, GetSeen(view, other), 6.0), now = imageLoad(nowLight, other).r;

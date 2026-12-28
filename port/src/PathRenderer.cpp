@@ -15,6 +15,7 @@
 #include "PathShaders.h"
 #include "PathWorld.h"
 #include "Port.h"
+#include "Upscaler.h"
 #include "Window.h"
 
 namespace
@@ -261,11 +262,11 @@ struct PassConstants
 	uint32_t m_show, m_chance;
 };
 
-// From -0.5 to 0.5, and any few pictures after each other lie well apart (Halton). base: 2 or 3
-float GetJitter(uint32_t picture, uint32_t base)
+// From -0.5 to 0.5, and any few pictures after each other lie well apart (Halton). count: pictures until it begins again, base: 2 or 3
+float GetJitter(uint32_t picture, uint32_t count, uint32_t base)
 {
 	float value = 0.0f, part = 1.0f;
-	for (uint32_t i = picture % 16 + 1; i; i /= base)
+	for (uint32_t i = picture % count + 1; i; i /= base)
 	{
 		part /= base;
 		value += part * (i % base);
@@ -348,6 +349,7 @@ struct PathDevice : NullDevice
 		if (const char *show = getenv("FLATOUT_SEE"))
 			m_show = atoi(show);
 		MakePass();
+		m_upscaler.Open();
 		MakePicture();
 		m_panels.Open();
 		m_screen = m_target;
@@ -368,6 +370,7 @@ struct PathDevice : NullDevice
 		vk.DestroyDescriptorPool(g_card.m_device, m_sets, NULL);
 		vk.DestroyDescriptorSetLayout(g_card.m_device, m_setLayout, NULL);
 		m_world.Close();
+		m_upscaler.Close();
 		m_picture.Destroy();
 		m_collected.Destroy();
 		for (Image &image : m_seen)
@@ -394,6 +397,7 @@ struct PathDevice : NullDevice
 			m_depth->Release();
 		m_screen = m_target = new MemorySurface(parameters->BackBufferWidth, parameters->BackBufferHeight, parameters->BackBufferFormat, D3DUSAGE_RENDERTARGET);
 		m_depth = new MemorySurface(parameters->BackBufferWidth, parameters->BackBufferHeight, parameters->AutoDepthStencilFormat, D3DUSAGE_DEPTHSTENCIL);
+		m_upscaler.Forget();
 		m_picture.Destroy();
 		m_collected.Destroy();
 		for (Image &image : m_seen)
@@ -635,12 +639,7 @@ struct PathDevice : NullDevice
 		const bool isRepeated = m_isShown && m_hasSeen;		// the same once more, as for a screenshot: what was before it stays
 		bool hasChanged;
 		PathValues values = { m_world.Update(commands, hasChanged), m_world.GetSky(), { m_picture.m_width, m_picture.m_height }, {}, (GetClock() % 1000000) * 0.001f, (uint32_t)m_views.size(), {}, {}, 0, {}, {} };
-		for (int i = 0; i < 2; i++)
-		{
-			values.m_jitter[i] = GetJitter(m_numPictures + 1, i + 2);		// if it gets live
-			values.m_jitterBefore[i] = GetJitter(m_numPictures, i + 2);
-		}
-		// OPTION_SCALE: fewer rays, and SMOOTH makes the whole size of several pictures
+		// OPTION_SCALE: fewer rays, and m_upscaler makes the whole size of several pictures
 		const float size = GetPortOption(OPTION_SCALE), drawn = size > 0.0f ? std::clamp(size, 0.25f, 1.0f) : m_drawnSize.m_size;
 		for (int i = 0; i < 2; i++)
 			values.m_drawnSize[i] = max(1, (int)(values.m_size[i] * drawn + 0.5f));
@@ -652,6 +651,14 @@ struct PathDevice : NullDevice
 				view.m_drawn[i + 2] = max(1, (int)((view.m_area[i] + view.m_area[i + 2]) * drawn + 0.5f) - (int)view.m_drawn[i]);
 			}
 		}
+		Upscaler::View upscaled[MAX_VIEWS];
+		for (int i = 0; i < 2; i++)		// if it gets live. FSR wants its places around the middle of its own pixels
+		{
+			values.m_jitter[i] = GetJitter(m_numPictures + 1, Upscaler::GetNumJitters(drawn), i + 2) + 0.5f - 0.5f * drawn;
+			values.m_jitterBefore[i] = m_jitterBefore[i];
+		}
+		for (size_t i = 0; i < m_views.size(); i++)
+			upscaled[i] = { &m_views[i].m_view, m_views[i].m_area, m_views[i].m_drawn, { values.m_jitter[0], values.m_jitter[1] } };
 		std::copy(m_views.begin(), m_views.end(), values.m_views);
 		values.m_hasBefore = m_hasSeen && m_viewsBefore.size() == m_views.size();
 		for (size_t i = 0; i < m_views.size() && values.m_hasBefore; i++)
@@ -680,6 +687,7 @@ struct PathDevice : NullDevice
 			m_numPasses = 0;
 			m_numPictures++;
 			m_side = !m_side;
+			std::copy(values.m_jitter, values.m_jitter + 2, m_jitterBefore);
 			m_viewsBefore = m_views;
 		}
 		ChangeUse(commands, m_collected.m_image, m_hasSeen && !isLive ? KEPT : LOST, KEPT);
@@ -690,6 +698,9 @@ struct PathDevice : NullDevice
 		m_numEyes = values.m_numViews;
 		m_eyesTime = time;
 		const VkDescriptorSet sets[] = { GetTextureSet(), m_set[m_side] };
+		// With the first picture the pictures of the upscaler are made, as large as they can get
+		const Upscaler::Inputs inputs = { m_seen[MATTE_ONE].m_view, { m_seen[0].m_view, m_seen[1].m_view }, m_seen[SEEN_MOTION].m_view, m_seen[GLOW_LIGHT].m_view, m_collected.m_view };
+		const bool isUpscaled = isLive && hasWorld && m_upscaler.Fit(upscaled, values.m_numViews, size > 0.0f ? drawn : 1.0f, inputs);
 		m_timer.Begin("world");
 		vk.CmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_COMPUTE, m_layout, 0, 2, sets, 0, NULL);
 		vk.CmdPushConstants(commands, m_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(constants), &constants);
@@ -724,8 +735,18 @@ struct PathDevice : NullDevice
 				vk.CmdDispatch(commands, drawnWidth, drawnHeight, 1);
 			}
 			WaitForPass(commands);
-			vk.CmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, m_passes[SMOOTH]);
-			vk.CmdDispatch(commands, width, height, 1);
+			m_timer.Begin("upscale");
+			if (isUpscaled)
+			{
+				m_upscaler.Draw(commands, upscaled, m_side, m_world.GetSky().m_exposure * 0.3f, passed, !values.m_hasBefore);		// the same brightness as in SMOOTH
+				vk.CmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_COMPUTE, m_layout, 0, 2, sets, 0, NULL);
+				vk.CmdPushConstants(commands, m_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(constants), &constants);
+			}
+			else
+			{
+				vk.CmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, m_passes[SMOOTH]);
+				vk.CmdDispatch(commands, width, height, 1);
+			}
 		}
 		else if (m_numPasses < MAX_PASSES && (!isRepeated || m_isClean))		// else it is without noise, or only wanted once more
 		{
@@ -850,7 +871,7 @@ struct PathDevice : NullDevice
 	Frame m_frames[NUM_FRAMES] = {};
 	int m_frame = 0;
 	Swapchain m_swapchain;
-	enum { NUM_PAIRS = 5, NUM_SEEN = NUM_PAIRS * 2 + 9, NUM_PICTURES = 2 + NUM_SEEN };
+	enum { NUM_PAIRS = 5, SEEN_MOTION = NUM_PAIRS * 2 + 1, MATTE_ONE = NUM_PAIRS * 2 + 4, GLOW_LIGHT = NUM_PAIRS * 2 + 8, NUM_SEEN, NUM_PICTURES = 2 + NUM_SEEN };
 	Image m_picture, m_collected, m_seen[NUM_SEEN];
 	bool m_side = false, m_hasSeen = false;		// which half of the pairs in m_seen is that of this picture, and whether there is a last one
 	std::vector<ViewValues> m_viewsBefore;
@@ -861,6 +882,8 @@ struct PathDevice : NullDevice
 	PathValues m_last = {};			// of the last picture
 	PassTimer m_timer;
 	DrawnSize m_drawnSize;
+	Upscaler m_upscaler;
+	float m_jitterBefore[2] = {};
 	PanelStates m_states;
 	Panels m_panels;
 	PathWorld m_world;

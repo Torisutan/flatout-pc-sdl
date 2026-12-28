@@ -308,6 +308,9 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
     and 15 in the gravel pit and the derby (these two before the last improvement). Where only little light comes back, few paths ask for the sun and count for the others
   - [x] "Drawn size: Automatic", the standard: the path tracer measures the card and draws the race larger or smaller (`DrawnSize` in `port/src/PathRenderer.cpp`), without a jump, as the light of the pictures before is kept. So the forest in the
     rain, too slow at 2/3 (99 of 100 pictures in 19.3 ms), stays at 0.56 to 0.66 (15.5 ms), and the race track is sharper than before at 0.84 to 0.94. Not checked: other graphics cards
+  - [x] FSR 3.1 by AMD (MIT licence, `port/src/Upscaler.cpp`) instead of the own step that made the small picture large. Against pictures with 32 to 48 paths a pixel, while driving at 1920x1080: at 2/3 the likeness (SSIM) is 0.57 instead of 0.48
+    in the forest, 0.67 instead of 0.62 in snow and 0.80 instead of 0.76 in the gravel pit, and fine detail is nearly twice as strong. At the full size it is better too, 0.83 instead of 0.79. It takes 0.7 ms on an RX 9060 XT, 0.45 more than before.
+    The sharper picture showed that the noise filter made fields of dots out of single bright paths: now each pixel asks other neighbours
   - [x] Lakes and puddles: waves, the sun and the shore in them, and the ground shows through where they are not deep. At most 0.2 ms at 1920x1080 drawn at 2/3. Some grain in the waves while driving
   - [x] Frozen lakes, which is nearly all ice of the game: one sees into it, with cracks and clouds of bubbles at several depths, frost where its texture is bright, and it mirrors what is around where it is clear
     (`AddIce` in `port/src/path.glsl`). There is nothing under the ice in the tracks, so the depth is made up. With the snow 0.2 to 0.3 ms at 1920x1080 drawn at 2/3

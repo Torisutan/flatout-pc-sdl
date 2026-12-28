@@ -12,3 +12,6 @@ The versions that are in `flatout.exe`, because scripts, archives and rounding d
 
 `theora` is the decoder of libtheora 1.2.0 (https://downloads.xiph.org/releases/theora/, sha256 of the archive 279327339903b544c28a92aeada7d0dcfd0397b59c2f368cc698ac56f515906e):
 the files of `lib` that decoding needs, unchanged and without the code for single processors. `include/ogg/ogg.h` is ours and only has the types that it takes from libogg.
+
+`fsr3` has the shaders of the FSR 3.1.4 upscaler from the FidelityFX SDK 1.1.4 by AMD (https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK, tag v1.1.4, MIT licence): the files of `sdk/include/FidelityFX/gpu` and
+`sdk/src/backends/vk/shaders/fsr3upscaler` that they need, unchanged. `tools/shaders.sh` corrects one format in its own copy and makes `port/src/FsrShaders.h`, `port/src/Upscaler.cpp` runs them.

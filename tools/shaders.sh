@@ -1,5 +1,5 @@
 #!/bin/bash
-# Makes port/src/OcclusionShaders.h, GlowShaders.h, AirShaders.h, TemporalShaders.h, SurfaceShaders.h, PathShaders.h and PanelShaders.h from the .glsl files beside them. Needs glslangValidator and spirv-val, and only after a change of the shaders
+# Makes port/src/OcclusionShaders.h, GlowShaders.h, AirShaders.h, TemporalShaders.h, SurfaceShaders.h, PathShaders.h and PanelShaders.h from the .glsl files beside them, and FsrShaders.h also from third_party/fsr3. Needs glslangValidator and spirv-val, and only after a change of the shaders
 set -e
 cd "$(dirname "$0")/../port/src"
 work=$(mktemp -d)
@@ -50,6 +50,27 @@ modern()
 }
 { modern path.glsl s_pathCode; modern path.glsl s_smokeCode comp SMOKE; modern path.glsl s_liveCode comp LIVE; modern path.glsl s_airCode comp AIR; modern path.glsl s_filterCode comp FILTER; modern path.glsl s_smoothCode comp SMOOTH; modern path.glsl s_showCode comp SHOW; modern path.glsl s_measureCode comp MEASURE; modern path.glsl s_developCode comp DEVELOP; } > "$work/path.h"
 { modern panels.glsl s_panelVertexCode vert VERTEX; modern panels.glsl s_panelPixelCode frag; } > "$work/panels.h"
+# FSR 3.1 by AMD, unchanged but for the history of the brightness: GLSL has 8 bits for it, HLSL 16. fsr PASS NAME
+cp -r ../../third_party/fsr3 "$work/fsr"
+sed -i 's/FSR3UPSCALER_BIND_UAV_LUMA_HISTORY, rgba8)/FSR3UPSCALER_BIND_UAV_LUMA_HISTORY, rgba16f)/' "$work/fsr/fsr3upscaler/ffx_fsr3upscaler_callbacks_glsl.h"
+fsr()
+{
+	local option options=(FFX_GPU=1 FFX_GLSL=1 FFX_HALF=0)
+	for option in UPSAMPLE_SAMPLERS_USE_DATA_HALF=0 ACCUMULATE_SAMPLERS_USE_DATA_HALF=0 REPROJECT_SAMPLERS_USE_DATA_HALF=1 UPSAMPLE_USE_LANCZOS_TYPE=2 REPROJECT_USE_LANCZOS_TYPE=0 HDR_COLOR_INPUT=1 \
+		LOW_RESOLUTION_MOTION_VECTORS=1 JITTERED_MOTION_VECTORS=0 INVERTED_DEPTH=1 APPLY_SHARPENING=0; do
+		options+=("FFX_FSR3UPSCALER_OPTION_$option")
+	done
+	glslangValidator -S comp -V --target-env vulkan1.2 "${options[@]/#/-D}" -I"$work/fsr" -I"$work/fsr/fsr3upscaler" "$work/fsr/passes/ffx_fsr3upscaler_$1_pass.glsl" -o "$work/out.spv" >&2
+	spirv-val --target-env vulkan1.2 "$work/out.spv"
+	echo "// Made by tools/shaders.sh from third_party/fsr3 (MIT licence of AMD), do not edit"
+	echo "static const unsigned int $2[] ="
+	echo "{"
+	words "$work/out.spv"
+	echo "};"
+}
+{ modern upscale.glsl s_fsrBeginCode comp BEGIN; fsr prepare_inputs s_fsrInputsCode; fsr luma_pyramid s_fsrBrightnessCode; fsr shading_change_pyramid s_fsrChangesCode; fsr shading_change s_fsrChangeCode; fsr prepare_reactivity s_fsrReactivityCode; \
+	fsr luma_instability s_fsrFlickerCode; fsr accumulate s_fsrMixCode; modern upscale.glsl s_fsrEndCode comp END; } > "$work/fsr.h"
+mv "$work/fsr.h" FsrShaders.h
 mv "$work/panels.h" PanelShaders.h
 mv "$work/path.h" PathShaders.h
 mv "$work/occlusion.h" OcclusionShaders.h

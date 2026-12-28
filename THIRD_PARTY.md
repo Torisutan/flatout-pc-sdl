@@ -108,3 +108,5 @@ The films are decoded by libtheora (`third_party/theora`), Copyright (C) 2002-20
 beside it is the patent grant of On2 for VP3.
 
 The headers of Vulkan (`third_party/vulkan`), Copyright 2015-2026 The Khronos Group Inc., are used under the MIT licence: `third_party/vulkan/LICENSE`.
+
+Path tracing makes its picture larger with the shaders of FidelityFX Super Resolution 3.1 (`third_party/fsr3`), Copyright (C) 2024 Advanced Micro Devices, Inc., under the MIT licence: `third_party/fsr3/LICENSE.txt`.
