@@ -5,43 +5,36 @@
 #ifdef __PSP__
 #include <pspthreadman.h>
 
-// The one of the C++ library looks for the thread by its name, twice every time, which takes longer than what is done under the lock
+// The one of the C++ library looks for the thread by its name, twice every time, and asks the system for the lock itself: all that takes longer than what is done
+// under the lock. Two threads hardly ever want it at the same time, then one of them sleeps for a moment
 class RecursiveLock
 {
 public:
 	void lock()
 	{
-		const int thread = sceKernelGetThreadId();
-		// Only this thread can have written its own number there
-		if (__atomic_load_n(&m_thread, __ATOMIC_RELAXED) != thread)
-		{
-			m_mutex.lock();
-			__atomic_store_n(&m_thread, thread, __ATOMIC_RELAXED);
-		}
-		m_depth++;
+		while (!try_lock())
+			sceKernelDelayThread(50);
 	}
 	bool try_lock()
 	{
 		const int thread = sceKernelGetThreadId();
+		// Only this thread can have written its own number there
 		if (__atomic_load_n(&m_thread, __ATOMIC_RELAXED) != thread)
 		{
-			if (!m_mutex.try_lock())
+			int none = 0;
+			if (!__atomic_compare_exchange_n(&m_thread, &none, thread, false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED))
 				return false;
-			__atomic_store_n(&m_thread, thread, __ATOMIC_RELAXED);
 		}
 		m_depth++;
 		return true;
 	}
 	void unlock()
 	{
-		if (--m_depth)
-			return;
-		__atomic_store_n(&m_thread, 0, __ATOMIC_RELAXED);
-		m_mutex.unlock();
+		if (!--m_depth)
+			__atomic_store_n(&m_thread, 0, __ATOMIC_RELEASE);
 	}
 
 private:
-	std::mutex m_mutex;
 	int m_thread = 0, m_depth = 0;
 };
 #else

@@ -84,6 +84,7 @@ inline LaterSin PortSin(float x) { return LaterSin(x); }
 inline LaterCos PortCos(float x) { return LaterCos(x); }
 inline LaterAtan PortAtan(float x) { return LaterAtan(x); }
 inline Extended PortAtan2(float y, float x) { return Extended(FastAtan2(y, x)); }
+inline Extended PortPow(float x, float y) { return Extended(FastPow(x, y)); }
 #endif
 inline Extended PortTan(double x) { return Extended(tan(x)); }
 inline Extended PortAtan(double x) { return Extended(atan(x)); }

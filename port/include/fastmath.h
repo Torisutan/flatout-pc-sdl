@@ -5,6 +5,7 @@ double FastSin(float x);
 double FastCos(float x);
 double FastAtan(float x);
 double FastAtan2(float y, float x);
+double FastPow(float x, float y);		// remembers the last results: the camera wants the same three in every step, and one takes 20000 clocks
 int FastRound(double x);				// to the nearest, for less than 2 ^ 31
 float FastMultiply(double a, float b);	// rounded once
 

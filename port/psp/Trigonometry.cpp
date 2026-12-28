@@ -477,6 +477,35 @@ float AtanTimes(float x, float factor)
 	return CalculateAtanQuickly(product, x, factor) ? product : FastMultiply(FastAtan(x), factor);
 }
 
+// See fastmath.h. Another thread may come in between at any place: a result counts only when its x and y are the same before and after reading it, and while it is
+// written x is one that is never looked for
+double FastPow(float x, float y)
+{
+	enum { NUM = 8, NONE = 0x7FFFFFFF };
+	static volatile struct { u32 m_x, m_y; double m_result; } s_last[NUM];
+	static volatile unsigned int s_next;
+	u32 a, b;
+	__builtin_memcpy(&a, &x, 4);
+	__builtin_memcpy(&b, &y, 4);
+	if (a == NONE || !a)		// 0 also stands in the places not used yet
+		return pow((double)x, (double)y);
+	for (int i = 0; i < NUM; i++)
+	{
+		if (s_last[i].m_x != a || s_last[i].m_y != b)
+			continue;
+		const double result = s_last[i].m_result;
+		if (s_last[i].m_x == a && s_last[i].m_y == b)
+			return result;
+	}
+	const double result = pow((double)x, (double)y);
+	const unsigned int next = s_next++ % NUM;
+	s_last[next].m_x = NONE;
+	s_last[next].m_y = b;
+	s_last[next].m_result = result;
+	s_last[next].m_x = a;
+	return result;
+}
+
 // See fastmath.h
 float ToFloat(double value)
 {
