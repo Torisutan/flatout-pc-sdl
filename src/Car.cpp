@@ -1213,7 +1213,10 @@ void Car::Unk42ee60()
 		ray.m_length = length;
 		ray.m_unk40 = 1.0f / length;
 		if (track->CastRay(ray, start, 0, direction, &hit, 4, NULL))
+		{
 			m_unk1D34->Unk4705c0(wheel, this);
+			PortWashCar(this, 1.0f);	// port
+		}
 	}
 }
 

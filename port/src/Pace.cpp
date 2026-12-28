@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
+#include "DrawnSize.h"
 #include "Port.h"
 
 typedef unsigned long long Time;	// microseconds
@@ -69,6 +70,12 @@ static unsigned GetTimeLeft(Time now, unsigned period)
 		// The work did not fit. Tried again after a while, and later each time, as finishing each picture first costs time then
 		if (s_pause && --s_pause)
 			return 0;
+		// Trying costs a few pictures that are late. Not when the card alone, or both one after the other, already take too long
+		if (GetCardTime() * 1000.0f + (s_drawn - s_started) + s_margin > period)
+		{
+			s_pause = PAUSE;
+			return 0;
+		}
 		s_isLate = true;
 		s_numWorks = 0;
 		return 0;
@@ -122,6 +129,7 @@ void WaitForNextPicture(float delay)
 	else if (!waits && limit >= 10.0f)
 		period = (unsigned)(1000000.0f / limit);
 	Count(now, period, delay);
+	RecordPicture((unsigned)(now - s_shown), (unsigned)(s_drawn - s_started), (unsigned)s_waitedFor);
 	if (!waits && limit < 0.0f)
 	{
 		s_waitedFor = 0;

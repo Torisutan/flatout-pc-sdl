@@ -1,5 +1,6 @@
 // The path tracer, a renderer of its own beside those that draw what the game draws. It will take the scene of the game itself and follow the light through it; of the calls of the game only
 // those for menus and gauges are drawn (PathPanels.cpp). So far there is no light but that of the sun and the sky. FLATOUT_RENDERER=2 or "Path tracing" in the settings starts it
+#include "DrawnSize.h"
 #include "Vulkan.h"
 #include <algorithm>
 #include <cmath>
@@ -273,44 +274,6 @@ float GetJitter(uint32_t picture, uint32_t count, uint32_t base)
 	}
 	return value - 0.5f;
 }
-
-// OPTION_SCALE 0: as large as the card can draw 60 pictures a second, or as many as OPTION_LIMIT lets through when that is less
-struct DrawnSize
-{
-	// ms: how long the card took for the last picture with this frame
-	void Take(float ms, int frame)
-	{
-		const int MANY = 4, CALM = 8;		// pictures for one answer, and answers with time to spare before the next picture gets larger
-		const float SPARE = 0.92f, LARGER = 0.84f, STEP = 1.0f / 32.0f, LEAST = 0.4f;
-		if (ms <= 0.0f || m_ofFrame[frame] != m_size)		// a still picture, or one from before the last change
-			return;
-		m_sum += ms;
-		if (++m_count < MANY)
-			return;
-		const float limit = GetPortOption(OPTION_LIMIT), most = 1000.0f / (limit > 0.0f ? std::min(limit, 60.0f) : 60.0f) * SPARE, mean = m_sum / m_count;
-		m_sum = 0.0f;
-		m_count = 0;
-		m_numCalm = mean < most * LARGER ? m_numCalm + 1 : 0;
-		float size = m_size;
-		if (mean > most)		// the time goes with the number of rays
-			size = floorf(m_size * std::max(sqrtf(most / mean), 0.7f) / STEP) * STEP;
-		else if (m_numCalm >= CALM)
-			size += STEP;
-		size = std::clamp(size, LEAST, 1.0f);
-		if (size == m_size)
-			return;
-		m_size = size;
-		m_numCalm = 0;
-		static const bool isWritten = getenv("FLATOUT_STATS") != NULL;
-		if (isWritten)
-			fprintf(stderr, "drawn size: %.3f after %.1f ms\n", m_size, mean);
-	}
-
-	float m_size = 0.6875f;
-	float m_ofFrame[NUM_FRAMES] = {};		// 0: it had no picture of its own
-	float m_sum = 0.0f;
-	int m_count = 0, m_numCalm = 0;
-};
 
 // What one pass wrote, for the next one
 void WaitForPass(VkCommandBuffer commands)
@@ -623,7 +586,7 @@ struct PathDevice : NullDevice
 		vk.ResetCommandPool(g_card.m_device, frame.m_pool, 0);
 		Begin(frame.m_commands[Frame::PICTURE]);
 		m_timer.BeginFrame(m_frame, frame.m_commands[Frame::PICTURE]);
-		m_drawnSize.Take(m_timer.m_last, m_frame);
+		m_drawnSize.Take(m_timer.m_last, m_sizeOfFrame[m_frame]);
 		BeginPathFrame(m_frame, frame.m_commands[Frame::COPIES]);
 		CopyTextures();
 		return frame;
@@ -681,7 +644,7 @@ struct PathDevice : NullDevice
 		if (hasChanged)
 			m_last = values;
 		const bool isLive = !isRepeated && (hasChanged || !m_hasSeen);
-		m_drawnSize.m_ofFrame[m_frame] = isLive && hasWorld ? drawn : 0.0f;		// a loading screen says nothing
+		m_sizeOfFrame[m_frame] = isLive && hasWorld ? drawn : 0.0f;		// a loading screen says nothing
 		if (isLive)
 		{
 			m_numPasses = 0;
@@ -881,7 +844,8 @@ struct PathDevice : NullDevice
 	bool m_isClean = false;			// a picture for a comparison: only from passes of its own
 	PathValues m_last = {};			// of the last picture
 	PassTimer m_timer;
-	DrawnSize m_drawnSize;
+	DrawnSize m_drawnSize { 0.6875f, 0.4f };
+	float m_sizeOfFrame[NUM_FRAMES] = {};		// 0: it had no picture of its own
 	Upscaler m_upscaler;
 	float m_jitterBefore[2] = {};
 	PanelStates m_states;

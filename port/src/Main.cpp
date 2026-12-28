@@ -35,7 +35,7 @@ int main(int count, char **arguments)
 			commandLine += (commandLine.empty() ? "" : " ") + std::string(arguments[i]);
 	}
 	OpenLog(userFolder);
-	ChoosePicture(!getenv("FO_SCRIPT") || getenv("FO_PICTURE"));	// a comparison with a recording only needs the simulation
+	ChoosePicture(!getenv("FO_SCRIPT") || getenv("FO_PICTURE") || getenv("FO_RECORD"));	// a comparison with a recording only needs the simulation
 	StartReplay();	// before the folder changes, its files are relative to the one of the caller
 	if (!ChooseFolders(folder, userFolder))
 		return EXIT_NO_GAME;

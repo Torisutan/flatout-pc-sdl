@@ -394,7 +394,7 @@ int RaceLoop::Drive(SceneRenderer *renderer, int isReplay)
 			inactiveDevice = NULL;
 			continue;
 		}
-		g_frameTime = clock.GetNextFrameTime();
+		g_frameTime = PortPlayRound(clock.GetNextFrameTime());	// port
 		if (g_networkScript)
 			g_networkScript->Update(g_frameTime);
 		blinkTime += g_frameTime;
@@ -425,6 +425,7 @@ int RaceLoop::Drive(SceneRenderer *renderer, int isReplay)
 				Sleep(1);
 			continue;
 		}
+		PortRecordRound(time - time % step);	// port
 		g_controllerManager->Poll();
 		restTime = time % step;
 		time -= restTime;

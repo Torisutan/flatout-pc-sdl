@@ -31,6 +31,8 @@ long long GetTimeOfDay();
 
 // Called whenever the game has fetched all messages, which it does once per frame
 void ReplayFrame();
+void NoteKey(int key, bool down);		// for FO_RECORD, as the next one
+void RecordPicture(unsigned int interval, unsigned int work, unsigned int waited);
 void StartReplay();
 // The keyboard hook of the game with a key of Windows
 void SendKey(int virtualKey, bool down, bool repeated = false);

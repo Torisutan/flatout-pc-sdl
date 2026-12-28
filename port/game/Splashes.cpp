@@ -6,6 +6,7 @@
 #include <map>
 #include "Car.h"
 #include "ParticleSystem.h"
+#include "dirt.h"
 #include "Race.h"
 #include "RenderDevice.h"
 #include "options.h"
@@ -149,6 +150,7 @@ void PortSplash(const Car *car)
 		const float puddle = GetPuddle(place, car->m_groundNormals[i].y);
 		if (puddle <= 0.1f)
 			continue;
+		PortWashCar(car, puddle);
 		Vector4 color = g_scene->m_unkD60;		// that of all dust and smoke of the track: water of the road is clear, only from the ground beside it it takes some of that
 		const float grey = color.x * 0.299f + color.y * 0.587f + color.z * 0.114f, share = surface <= 2 ? 0.0f : 0.6f;
 		color.x = grey + (color.x - grey) * share;

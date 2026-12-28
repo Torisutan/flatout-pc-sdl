@@ -214,6 +214,12 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
   - [x] Dirt on the cars ("Dirty cars", on by default but on small ARM boards), new as well. `port/game/Dirt.cpp` counts how far the wheels of each car roll over which ground, and `GetDirt` in `port/src/surfaces.glsl` makes
         patches of mud, sand and snow from that. Less than 0.1 ms. Not dirty: windows, parts that have come off, and drivers. The dirt is the same on both sides, whichever wheels were in the mud. Checked: both renderers,
         splitscreen, half size, in the rain, without each of the other effects, all tracks, 15 of 15 recordings with it on and off, off looks as before, ASan and UBSan clean. Not checked: Windows, the replay of a race.
+  - [x] Dirt that starts with a few spots, grows over a long race, wears off slowly and is washed off by puddles and water, at the wish of the owner. The wheels have an amount of their own: soon there, never thick
+  - [x] No more stutter with all effects in 4K: the card needed 19 to 24 ms for a picture. "Drawn size: Automatic" now finds a size that is fast enough with OpenGL and Vulkan too (`DrawnSize.h`), and the pace no
+        longer tries to finish each picture first when the card is too slow for that, which cost some late pictures each time. Half a minute in the forest at 3840x2160 on a Radeon RX 9060 XT, in real time without a
+        screen: 60.0 pictures a second and 1 late one instead of 36.7 and 527 with Vulkan; 60.0 and none with OpenGL
+  - [x] A race that a person drove can be drawn again, step by step the same (`FO_RECORD` and `FO_PLAY` in `port/game/Replay.cpp`)
+  - [ ] The first race after an update has a hitch of 0.4 s with OpenGL, while the driver compiles the shaders
   - [x] Another time of day ("Time of day", off by default), new as well. Each track has three suns and skies in its files, but painted light only for the second. `port/game/Daylight.cpp` turns the painted light into that of the first:
         rays to both suns (`port/src/LightProbes.cpp`) tell what each vertex and each place of the light map had and gets, and the colours change by that. Leaves, plants and far trees get one factor for all. 0.2 to 1.2 seconds while loading
         on 16 threads. A dark sky gives back half of what it takes away, or a forest is black. Checked: all tracks are drawn, the recordings are equal with it, both renderers. The third sky and one that changes with each race are choices too, checked with four races in a row. Not yet:

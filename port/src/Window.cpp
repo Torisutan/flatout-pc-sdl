@@ -199,6 +199,7 @@ static void FetchEvents()
 
 void SendKey(int virtualKey, bool down, bool repeated)
 {
+	NoteKey(virtualKey, down);
 	if (s_keyboardHook)
 		s_keyboardHook(HC_ACTION, virtualKey, down ? (repeated ? 0x40000001 : 1) : (LPARAM)0xC0000001);
 }

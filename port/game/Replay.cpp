@@ -13,8 +13,13 @@
 // the states of its menu.
 //
 // FO_KEYS presses keys at certain times in such a game, see PressKeys.
+//
+// FO_RECORD=FILE is for a person: the race of FO_SCRIPT starts, all else is as usual, and the file gets a line for each round of the race loop,
+// "S milliseconds keys..", and for each picture, "P microseconds since the last one, of them work, waited, time of the race".
+// FO_PLAY=FILE gives a replay the same milliseconds and keys instead of FO_INPUT and FO_FRAMETIME, so it is the same drive.
 // FO_SCRIPT, FO_INPUT, FO_TRACE, FO_WHEELS, FO_STEPS and FO_FRAMETIME have the same meaning as for tools/trace/trace.cpp.
 #include <unistd.h>
+#include <set>
 #include "Application.h"
 #include "Controller.h"
 #include "DriverList.h"
@@ -41,6 +46,12 @@ static std::string s_raceScript;
 // a row holds until the next one
 struct Input { unsigned int m_frame; unsigned char m_keys[2]; };
 static std::vector<Input> s_input;
+
+static FILE *s_record;
+struct Round { unsigned int m_time; std::vector<int> m_keys; };
+static std::vector<Round> s_rounds;		// of FO_PLAY
+static size_t s_round;
+static std::set<int> s_heldKeys;
 
 static std::string ReadAll(const char *variable)
 {
@@ -98,6 +109,13 @@ void StartReplay()
 	s_script = ReadAll("FO_SCRIPT");
 	if (s_script.empty())
 		return;
+	if (const char *name = getenv("FO_TRACE"))
+		s_out = fopen(name, "wb");
+	if (const char *name = getenv("FO_RECORD"))
+	{
+		s_record = fopen(name, "w");
+		return;
+	}
 	s_replay = true;
 	s_mainThread = GetCurrentThreadId();
 	if (const char *text = getenv("FO_FRAMETIME"))
@@ -109,8 +127,6 @@ void StartReplay()
 		s_races = atoi(text);
 		s_raceScript = s_script;
 	}
-	if (const char *name = getenv("FO_TRACE"))
-		s_out = fopen(name, "wb");
 	if (const char *name = getenv("FO_WHEELS"))
 		s_wheels = fopen(name, "wb");
 	std::istringstream lines(ReadAll("FO_INPUT"));
@@ -130,6 +146,66 @@ void StartReplay()
 		}
 		s_input.push_back(input);
 	}
+	std::istringstream rounds(ReadAll("FO_PLAY"));
+	while (std::getline(rounds, line))
+	{
+		std::istringstream numbers(line);
+		char kind;
+		Round round;
+		if (!(numbers >> kind >> round.m_time) || kind != 'S')
+			continue;
+		for (int key; numbers >> key;)
+			round.m_keys.push_back(key);
+		s_rounds.push_back(round);
+	}
+}
+
+void NoteKey(int key, bool down)
+{
+	if (down)
+		s_heldKeys.insert(key);
+	else
+		s_heldKeys.erase(key);
+}
+
+// The race loop, before it reads the keys. time: that this round simulates
+void PortRecordRound(unsigned int time)
+{
+	if (!s_record)
+		return;
+	fprintf(s_record, "S %u", time);
+	for (int key : s_heldKeys)
+		fprintf(s_record, " %d", key);
+	fputc('\n', s_record);
+	fflush(s_record);
+}
+void RecordPicture(unsigned int interval, unsigned int work, unsigned int waited)
+{
+	if (s_record)
+		fprintf(s_record, "P %u %u %u %d\n", interval, work, waited, g_race ? g_race->m_unk1E24C : 0);
+}
+
+static void Stop(int code);
+// The race loop: how long its round was. The keys of that are held from now on
+unsigned int PortPlayRound(unsigned int time)
+{
+	if (!s_replay || s_rounds.empty())
+		return time;
+	if (s_round == s_rounds.size())
+		Stop(0);
+	const Round &round = s_rounds[s_round++];
+	const std::set<int> held = s_heldKeys;
+	for (int key : held)
+	{
+		if (std::find(round.m_keys.begin(), round.m_keys.end(), key) == round.m_keys.end())
+			SendKey(key, false);
+	}
+	for (int key : round.m_keys)
+	{
+		if (!held.count(key))
+			SendKey(key, true);
+	}
+	return round.m_time;
 }
 
 static void Stop(int code)
@@ -404,6 +480,8 @@ void ReplayFrame()
 	{
 		static bool drive = getenv("FO_DRIVE") != NULL;
 		PressKeys();
+		if (s_record)
+			RunScript();
 		if (drive && g_game)
 			DriveLive();
 		return;
@@ -416,7 +494,7 @@ void ReplayFrame()
 	RunScript();
 	if (!s_raceScript.empty())
 		DriveRaces();
-	else if (s_step)
+	else if (s_step && s_rounds.empty())
 		HoldInput(s_frame - s_firstFrame);
 }
 
@@ -471,7 +549,7 @@ static void WriteWheels(Player **player, unsigned int count)
 
 void PortBeforeStep()
 {
-	if (!s_replay)
+	if (!s_replay && !s_record)
 		return;
 	const LinkedList<RigidBody *> &active = g_race->m_world.m_activeBodies;
 	unsigned int header[8] = { s_step, (unsigned int)g_race->m_unk1E24C, s_frame, 0, 2166136261u, 0, 0, PortRandState() };
@@ -513,6 +591,6 @@ void PortBeforeStep()
 		s_firstFrame = s_frame;
 		fprintf(stderr, "replay: first step, %u cars, %u active bodies\n", header[6], header[5]);
 	}
-	if (++s_step == s_maxSteps)
+	if (++s_step == s_maxSteps && s_replay && s_rounds.empty())
 		Stop(0);
 }

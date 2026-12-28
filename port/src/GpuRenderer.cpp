@@ -4,10 +4,15 @@
 // In a list of its own it came too late for the first stage of the Raspberry Pi 4 (V3DV of Mesa 26.2), which then missed the newest vertices. When something is
 // overwritten that a draw of the same picture still reads, it gets new memory.
 #include <algorithm>
+#include <condition_variable>
+#include <deque>
 #include <map>
+#include <mutex>
 #include <set>
+#include <thread>
 #include <stdio.h>
 #include <string.h>
+#include "DrawnSize.h"
 #include "Pictures.h"
 #include "Resources.h"
 #include "ruts.h"
@@ -590,6 +595,74 @@ struct CommandList
 	std::vector<char> m_data;
 };
 
+// How long the card works on each picture. The interface of SDL has no clock of the card, so a thread waits for the end of each
+struct CardClock
+{
+	struct Picture { SDL_GPUFence *m_fence; Uint64 m_begun; float m_size, m_ms; };
+	void Add(SDL_GPUFence *fence, Uint64 begun, float size)
+	{
+		if (!m_thread.joinable())
+		{
+			m_ends = false;
+			m_thread = std::thread([this] { Run(); });
+		}
+		std::lock_guard<std::mutex> lock(m_mutex);
+		m_waiting.push_back({ fence, begun, size, 0.0f });
+		m_added.notify_one();
+	}
+	void Take()
+	{
+		std::deque<Picture> done;
+		{
+			std::lock_guard<std::mutex> lock(m_mutex);
+			done.swap(m_done);
+		}
+		for (const Picture &picture : done)
+			TakeCardTime(picture.m_ms, picture.m_size);
+	}
+	void Close()
+	{
+		if (!m_thread.joinable())
+			return;
+		{
+			std::lock_guard<std::mutex> lock(m_mutex);
+			m_ends = true;
+			m_added.notify_one();
+		}
+		m_thread.join();
+		m_done.clear();
+	}
+private:
+	void Run()
+	{
+		Uint64 before = 0;
+		for (;;)
+		{
+			Picture picture;
+			{
+				std::unique_lock<std::mutex> lock(m_mutex);
+				m_added.wait(lock, [this] { return m_ends || !m_waiting.empty(); });
+				if (m_waiting.empty())
+					return;
+				picture = m_waiting.front();
+				m_waiting.pop_front();
+			}
+			SDL_WaitForGPUFences(s_gpu, true, &picture.m_fence, 1);
+			SDL_ReleaseGPUFence(s_gpu, picture.m_fence);
+			const Uint64 now = SDL_GetTicksNS();
+			picture.m_ms = (now - max(picture.m_begun, before)) * 1e-6f;		// it begins when the one before is done
+			before = now;
+			std::lock_guard<std::mutex> lock(m_mutex);
+			m_done.push_back(picture);
+		}
+	}
+	std::mutex m_mutex;
+	std::condition_variable m_added;
+	std::deque<Picture> m_waiting, m_done;
+	std::thread m_thread;
+	bool m_ends = false;
+} s_cardClock;
+
 struct GpuDevice : Counted<IDirect3DDevice9>
 {
 	static const int NUM_RENDER_STATES = 210, NUM_SAMPLER_STATES = 14, CLEAR_STRIDE = 20;
@@ -702,6 +775,7 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 		}
 		for (auto &entry : m_samplers)
 			SDL_ReleaseGPUSampler(s_gpu, entry.second);
+		s_cardClock.Close();
 		s_uploader.Close();
 		s_bufferPool.Close();
 		s_opened = false;
@@ -789,13 +863,23 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 		if (isMeasured)
 			SDL_WaitForGPUIdle(s_gpu);
 		Uint64 begun = SDL_GetTicksNS();	// GetPreciseClock stands still in a replay
-		if (!SDL_SubmitGPUCommandBuffer(commands))
+		if (m_hasRace && !IsReplay())
+		{
+			if (SDL_GPUFence *fence = SDL_SubmitGPUCommandBufferAndAcquireFence(commands))
+				s_cardClock.Add(fence, begun, m_shownSize);
+			else
+				ShowError("draw");
+		}
+		else if (!SDL_SubmitGPUCommandBuffer(commands))
 			ShowError("draw");
 		if (isMeasured)
 		{
 			SDL_WaitForGPUIdle(s_gpu);
 			CountTime((SDL_GetTicksNS() - begun) * 1e-6f);
+			if (m_hasRace)
+				TakeCardTime((SDL_GetTicksNS() - begun) * 1e-6f, m_shownSize);
 		}
+		m_hasRace = false;
 		FreeOld();
 		s_bufferPool.EndPicture();
 	}
@@ -1096,6 +1180,8 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 			return;
 		if (isFirst)
 			m_history ^= 1;
+		m_hasRace = true;
+		m_shownSize = GetDrawnSize();
 		TemporalValues values = FillTemporal(wanted, m_wantedViewport, m_scale);
 		SetArea(values.m_before, m_viewport, m_scale);
 		if (!m_hasHistory)
@@ -1388,6 +1474,7 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 		Resolve();
 		static const bool isMeasured = IsReplay() && getenv("FLATOUT_STATS");
 		Submit(isMeasured);
+		s_cardClock.Take();
 		// Before the window is touched: its next buffer may only be free when the screen has shown the last one
 		if (IsPictureFinishedFirst())
 			SDL_WaitForGPUIdle(s_gpu);
@@ -1987,7 +2074,11 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 		info.target_info.num_color_targets = !key.m_isShadowMap;
 		info.target_info.has_depth_stencil_target = key.m_hasDepth != 0;
 		info.target_info.depth_stencil_format = key.m_isShadowMap ? GetMapFormat() : GetDepthFormat();
+		const Uint64 begun = SDL_GetTicksNS();
 		pipeline = info.vertex_shader && info.fragment_shader ? SDL_CreateGPUGraphicsPipeline(s_gpu, &info) : NULL;
+		static const bool isWritten = getenv("FLATOUT_STATS") != NULL;
+		if (isWritten && SDL_GetTicksNS() - begun > 2000000)
+			fprintf(stderr, "pipeline made in %.1f ms, clock %u\n", (SDL_GetTicksNS() - begun) * 1e-6, GetClock());
 		if (!pipeline)
 			ShowError("pipeline");
 		return pipeline;
@@ -1995,7 +2086,8 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 	SDL_GPUSampler *GetSampler(const DWORD (&states)[NUM_SAMPLER_STATES])
 	{
 		std::vector<DWORD> key = { states[D3DSAMP_ADDRESSU], states[D3DSAMP_ADDRESSV], states[D3DSAMP_ADDRESSW], states[D3DSAMP_MINFILTER], states[D3DSAMP_MAGFILTER],
-			states[D3DSAMP_MIPFILTER], states[D3DSAMP_MAXANISOTROPY] };
+			states[D3DSAMP_MIPFILTER], states[D3DSAMP_MAXANISOTROPY],
+			(DWORD)(int)(GetDrawnSize() * 256.0f) };
 		SDL_GPUSampler *&sampler = m_samplers[key];
 		if (sampler)
 			return sampler;
@@ -2248,6 +2340,8 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 	SDL_GPUShader *m_glowShaders[4] = {}, *m_airShaders[2] = {}, *m_temporalShaders[NUM_TEMPORAL_SHADERS] = {};
 	SDL_GPUTexture *m_temporalMaps[NUM_TEMPORAL_MAPS] = {}, *m_motionDepth = NULL;
 	UINT m_temporalWidth = 0, m_temporalHeight = 0;
+	bool m_hasRace = false;		// in this picture
+	float m_shownSize = 1.0f;
 	int m_history = 0;		// which of the two is new
 	bool m_hasHistory = false, m_inMotion = false, m_motionHoles = false, m_noTemporal = false;
 	int m_glowWidth = 0, m_glowHeight = 0;

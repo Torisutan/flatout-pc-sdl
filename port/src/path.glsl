@@ -773,7 +773,7 @@ void AddDirt(inout Surface on, vec4 dirt[3], float size)
 	vec3 at = vec3(dot(right, on.place) - dirt[2].w * 4096.0, dot(up, on.place) - dirt[0].w * 4096.0, dot(forward, on.place) - dirt[1].w * 4096.0);
 	// Thrown up from the ground, and the air behind the car carries it to the back
 	float low = 1.0 - smoothstep(0.1, 1.0, at.y) + 0.35 * max(-dot(on.normal, forward), 0.0) - 0.25 * max(dot(on.normal, up), 0.0);
-	vec2 much = dirt[2].xy, start = 1.3 - much * 0.8;
+	vec2 much = dirt[2].xy, start = 1.48 - sqrt(much) * 0.62;
 	if (low * 0.6 + 1.0 < min(start.x, start.y) - 0.22)		// clean whatever the lumps are
 		return;
 	// Each layer is turned, else the cells show as a grid. What is finer than a pixel goes to its mean
@@ -781,8 +781,8 @@ void AddDirt(inout Surface on, vec4 dirt[3], float size)
 	vec3 a = turned * at, b = turned * a, c = turned * b, d = turned * c;
 	float fine = mix(GetLumps(c * 41.0), 0.5, smoothstep(0.012, 0.03, size)), finest = mix(GetLumps(d * 97.0), 0.5, smoothstep(0.005, 0.012, size));
 	float lumps = GetLumps(a * 4.0) * 0.4 + GetLumps(b * 13.0 + 9.0) * 0.28 + fine * 0.2 + finest * 0.12;
-	vec2 share = smoothstep(start - 0.22, start + 0.28, vec2(low * 0.6 + lumps)) * min(much * 6.0, 1.0);
-	float grain = (fine + finest) * 0.5, all = 1.0 - (1.0 - share.x * 0.9) * (1.0 - share.y * 0.88);
+	vec2 share = smoothstep(start - 0.22, start + 0.28, vec2(low * 0.6 + lumps)) * min(much * 20.0, 1.0);
+	float grain = (fine + finest) * 0.5, all = 1.0 - (1.0 - share.x * (0.6 + 0.2 * much.x)) * (1.0 - share.y * (0.6 + 0.2 * much.y));
 	vec3 mud = mix(vec3(0.27, 0.195, 0.13), vec3(0.45, 0.36, 0.25), dirt[2].z) * (0.7 + 0.6 * grain), white = vec3(0.68, 0.72, 0.77) * (0.85 + 0.3 * grain);
 	on.color = mix(on.color, ToLight(mix(mud, white, share.y)), all);
 	on.rough = mix(on.rough, 0.9, all);

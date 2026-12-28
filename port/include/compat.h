@@ -116,6 +116,8 @@ extern "C" void PortQsort(void *base, size_t count, size_t width, int (*compare)
 
 #ifdef __cplusplus
 void PortBeforeStep();	// port/game/Replay.cpp
+unsigned int PortPlayRound(unsigned int time);	// the same: a race that a person drove, again
+void PortRecordRound(unsigned int time);
 struct CollisionShape;
 void PortOrderShape(CollisionShape *shape);
 #endif

@@ -7,6 +7,7 @@
 #include <string>
 #include <type_traits>
 #include <vector>
+#include "DrawnSize.h"
 #include "GlShader.h"
 #include "Pictures.h"
 #include "Resources.h"
@@ -241,6 +242,65 @@ struct PartTimer
 		fprintf(stderr, "\n");
 	}
 } s_timer;
+
+// How long the card works on each picture, for DrawnSize.h
+struct CardClock
+{
+	enum { NUM_PICTURES = 4 };
+	struct Picture { GLuint m_queries[2]; float m_size; bool m_isUsed; } m_pictures[NUM_PICTURES];
+	bool m_on = false;
+	int m_picture = 0;
+	float m_size = 0.0f;		// of the race in this picture, 0 without one
+	PFNGLQUERYCOUNTERPROC m_queryCounter;
+	PFNGLGETQUERYOBJECTUI64VPROC m_getResult;
+
+	void Open()
+	{
+		PFNGLGENQUERIESPROC make = (PFNGLGENQUERIESPROC)FindGlFunction("glGenQueries");
+		m_queryCounter = (PFNGLQUERYCOUNTERPROC)FindGlFunction("glQueryCounter");
+		m_getResult = (PFNGLGETQUERYOBJECTUI64VPROC)FindGlFunction("glGetQueryObjectui64v");
+		m_on = (!IsReplay() || getenv("FLATOUT_STATS")) && HasAutomaticSize() && HasGlExtension("GL_ARB_timer_query") && make && m_queryCounter && m_getResult;
+		m_picture = 0;
+		m_size = 0.0f;
+		for (Picture &picture : m_pictures)
+		{
+			if (m_on)
+				make(2, picture.m_queries);
+			picture.m_isUsed = false;
+		}
+		Begin();
+	}
+	void Close()
+	{
+		PFNGLDELETEQUERIESPROC remove = (PFNGLDELETEQUERIESPROC)FindGlFunction("glDeleteQueries");
+		for (int i = 0; m_on && i < NUM_PICTURES; i++)
+			remove(2, m_pictures[i].m_queries);
+		m_on = false;
+	}
+	void Begin()
+	{
+		if (m_on)
+			m_queryCounter(m_pictures[m_picture].m_queries[0], GL_TIMESTAMP);
+	}
+	void End()
+	{
+		if (!m_on)
+			return;
+		Picture &now = m_pictures[m_picture];
+		m_queryCounter(now.m_queries[1], GL_TIMESTAMP);
+		now.m_size = m_size;
+		now.m_isUsed = true;
+		m_size = 0.0f;
+		m_picture = (m_picture + 1) % NUM_PICTURES;
+		const Picture &old = m_pictures[m_picture];		// three pictures ago, so it is done
+		if (!old.m_isUsed || old.m_size <= 0.0f)
+			return;
+		GLuint64 times[2];
+		for (int i = 0; i < 2; i++)
+			m_getResult(old.m_queries[i], GL_QUERY_RESULT, &times[i]);
+		TakeCardTime((times[1] - times[0]) * 1e-6f, old.m_size);
+	}
+} s_cardClock;
 
 bool LoadFunctions()
 {
@@ -626,11 +686,13 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		if (GetPortOption(OPTION_RENDERER) != 3.3f && version[0] * 10 + version[1] >= 46)
 			s_collector.Open();
 		s_timer.Open();
+		s_cardClock.Open();
 	}
 	~GlDevice()
 	{
 		s_collector.Close();
 		s_timer.Close();
+		s_cardClock.Close();
 		for (IDirect3DBaseTexture9 *&texture : m_textures)
 			SetReference(texture, (IDirect3DBaseTexture9 *)NULL);
 		SetReference(m_target, (IDirect3DSurface9 *)NULL);
@@ -712,6 +774,16 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		gl.GetIntegerv(GL_MAX_SAMPLES, &most);
 		return min((int)wanted, most);
 	}
+	// Of the textures, for the size that is drawn
+	void SetLevels()
+	{
+		const float size = GetDrawnSize();
+		if (size == m_levelsFor)
+			return;
+		m_levelsFor = size;
+		for (GLuint sampler : m_samplers)
+			gl.SamplerParameterf(sampler, GL_TEXTURE_LOD_BIAS, GetPortOption(OPTION_CALM) > 0.0f || size < 1.0f ? GetCalmLevels(size) : 0.0f);
+	}
 	void MakeScreen()
 	{
 		UINT width = m_parameters.BackBufferWidth, height = m_parameters.BackBufferHeight;
@@ -725,8 +797,8 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		g_hasRuts = GetPortOption(OPTION_RELIEF) > 2.0f;
 		g_dirtyCars = GetPortOption(OPTION_DIRT) > 0.0f;
 		g_wetGround = GetPortOption(OPTION_WEATHER) > 1.0f;
-		for (GLuint sampler : m_samplers)
-			gl.SamplerParameterf(sampler, GL_TEXTURE_LOD_BIAS, GetPortOption(OPTION_CALM) > 0.0f || GetDrawnSize() < 1.0f ? GetCalmLevels(GetDrawnSize()) : 0.0f);
+		m_levelsFor = 0.0f;
+		SetLevels();
 		m_materials = GetPortOption(OPTION_MATERIALS) > 0.0f;
 		int samples = LimitSamples(GetSamples(m_parameters.MultiSampleType), width * m_scale, height * m_scale);
 		m_screen = new GlSurface(width, height, m_parameters.BackBufferFormat, D3DUSAGE_RENDERTARGET, samples, m_scale, m_wide);
@@ -834,8 +906,11 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		gl.BlitFramebuffer(0, 0, from[0] * m_scale, from[1] * m_scale, left, bottom + shownHeight, left + shownWidth, bottom, GL_COLOR_BUFFER_BIT, GL_LINEAR);
 		gl.Enable(GL_SCISSOR_TEST);
 		s_timer.EndPicture();
+		s_cardClock.End();
 		SwapWindow();
 		LimitQueue();
+		s_cardClock.Begin();
+		SetLevels();
 		ShowCounts();
 		m_targetChanged = true;
 		static bool shown;
@@ -1423,6 +1498,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		s_timer.Begin(PART_MIXED);
 		if (isFirst)
 			m_history ^= 1;
+		s_cardClock.m_size = GetDrawnSize();
 		TemporalValues values = wanted;
 		if (!m_hasHistory)
 			values.m_look[0] = 1.0f;
@@ -2076,6 +2152,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 	int m_scale = 1;
 	float m_sceneSize = 1.0f;
 	D3DVIEWPORT9 m_wantedViewport = {};
+	float m_levelsFor = 0.0f;
 	GLuint m_vertexArray = 0, m_drawFrame = 0, m_screenFrame = 0, m_mixedFrame = 0, m_samplers[NUM_SAMPLERS];
 	IDirect3DSurface9 *m_target = NULL, *m_depth = NULL;
 	D3DVIEWPORT9 m_viewport = {};

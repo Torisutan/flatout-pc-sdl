@@ -18,10 +18,11 @@ namespace
 
 struct Dirt
 {
-	Dirt() : m_isKnown(false), m_mud(0.0f), m_snow(0.0f), m_sand(0.0f) {}
+	Dirt() : m_isKnown(false), m_way(0.0f), m_mud(0.0f), m_snow(0.0f), m_sand(0.0f), m_wheels(0.0f) {}
 	bool m_isKnown;
-	float m_x, m_z;
+	float m_x, m_z, m_way;		// the last one of this step
 	float m_mud, m_snow, m_sand;
+	float m_wheels;		// mud on them: soon there, and soon gone, but never thick
 };
 enum Kind { HARD, MUD, SAND, SNOW };
 struct Ground
@@ -41,10 +42,17 @@ const Ground GROUNDS[] =
 	{ SNOW, 1.0f }, { SNOW, 1.0f },		// snow
 	{ SAND, 0.8f }, { MUD, 0.4f }, { MUD, 0.7f }, { SAND, 0.9f }, { HARD, 0.0f }, { MUD, 1.0f }, { SNOW, 1.0f }		// beside them: bank of sand, grass, forest, sand, rock, mould, snow. The rest are things
 };
-const float MUD_WAY = 700.0f, SNOW_WAY = 400.0f, SNOW_FALLS = 1200.0f, MUD_FALLS = 6000.0f, MUD_WASHED = 1500.0f, LONGEST = 3.0f;		// meters
+// Meters. It grows towards how much the ground gives, slower the closer it is, and what is more than that falls off again
+const float MUD_WAY = 3000.0f, SNOW_WAY = 1800.0f, SAND_WAY = 500.0f, SNOW_FALLS = 2500.0f, MUD_FALLS = 9000.0f, MUD_WASHED = 2500.0f, WATER_WASHES = 60.0f, LONGEST = 3.0f;
+const float WHEELS_WAY = 150.0f, WHEELS_FALLS = 600.0f, WHEELS_MOST = 0.55f, WHEELS_SNOW = 0.4f;
 
 std::map<const Car *, Dirt> s_dirt;
-std::map<const Material *, const Car *> s_cars;
+struct Owner
+{
+	const Car *m_car;
+	bool m_isWheel;
+};
+std::map<const Material *, Owner> s_cars;
 bool s_isUsed = false, s_isSet = false;
 
 bool HasDirt() { return GetPortOption(OPTION_DIRT) > 0.0f && (PortHasDynamicShadows() || g_direct3DDevice->HasOwnWorld()); }
@@ -77,6 +85,7 @@ void PortDirtyCar(const Car *car)
 	dirt.m_isKnown = true;
 	dirt.m_x = place[0];
 	dirt.m_z = place[2];
+	dirt.m_way = way > LONGEST ? 0.0f : way;
 	if (way <= 0.0f || way > LONGEST)		// put somewhere else
 		return;
 	for (int i = 0; i < 4; i++)
@@ -86,20 +95,34 @@ void PortDirtyCar(const Car *car)
 			continue;
 		const Ground &ground = GROUNDS[surface];
 		const float part = way * 0.25f, more = part * ground.m_much;
-		if (ground.m_kind == SNOW)
-			dirt.m_snow += (1.0f - dirt.m_snow) * more / SNOW_WAY;
+		const float wheels = ground.m_kind == MUD || ground.m_kind == SAND ? ground.m_much * WHEELS_MOST : 0.0f;
+		dirt.m_wheels += (wheels - dirt.m_wheels) * part / (wheels > dirt.m_wheels ? WHEELS_WAY : WHEELS_FALLS);
+		if (ground.m_kind == SNOW && dirt.m_snow < ground.m_much)
+			dirt.m_snow += (ground.m_much - dirt.m_snow) * part / SNOW_WAY;
 		else
 			dirt.m_snow -= dirt.m_snow * part / SNOW_FALLS;
 		if (ground.m_kind == MUD || ground.m_kind == SAND)
 		{
-			dirt.m_mud += (1.0f - dirt.m_mud) * more / MUD_WAY;
-			dirt.m_sand += ((ground.m_kind == SAND ? 1.0f : 0.0f) - dirt.m_sand) * more / MUD_WAY * 2.0f;
+			dirt.m_mud += max(ground.m_much - dirt.m_mud, 0.0f) * part / MUD_WAY;
+			dirt.m_sand += ((ground.m_kind == SAND ? 1.0f : 0.0f) - dirt.m_sand) * more / SAND_WAY;
 		}
-		else
+		if ((ground.m_kind != MUD && ground.m_kind != SAND) || dirt.m_mud > ground.m_much)
 			dirt.m_mud -= dirt.m_mud * part / MUD_FALLS;
 		if (PortGetSunInRain() < 1.0f)
 			dirt.m_mud -= dirt.m_mud * part / MUD_WASHED;
 	}
+}
+
+void PortWashCar(const Car *car, float share)
+{
+	std::map<const Car *, Dirt>::iterator found = s_dirt.find(car);
+	if (found == s_dirt.end())
+		return;
+	Dirt &dirt = found->second;
+	const float rest = 1.0f - min(dirt.m_way * 0.25f * share / WATER_WASHES, 1.0f);
+	dirt.m_mud *= rest;
+	dirt.m_snow *= rest;
+	dirt.m_wheels *= rest;
 }
 
 void PortFindDirtyCars()
@@ -113,7 +136,11 @@ void PortFindDirtyCars()
 		if (!car || !s_dirt.count(car))
 			continue;
 		for (unsigned int j = 0; j < (unsigned int)car->m_materials.GetCount(); j++)
-			s_cars[car->m_materials.m_begin[j]] = car;
+		{
+			const Material *material = car->m_materials.m_begin[j];
+			const Owner owner = { car, material->m_name == "tire" };
+			s_cars[material] = owner;
+		}
 	}
 }
 
@@ -125,22 +152,24 @@ void PortUseDirt(bool on)
 
 bool PortGetDirt(const Material *material, DirtValues &values)
 {
-	std::map<const Material *, const Car *>::const_iterator found = s_cars.find(material);
+	std::map<const Material *, Owner>::const_iterator found = s_cars.find(material);
 	if (found == s_cars.end())
 		return false;
-	const Car *car = found->second;
+	const Car *car = found->second.m_car;
+	const bool isWheel = found->second.m_isWheel;
 	const Dirt &dirt = s_dirt[car];
 	const Matrix &place = car->m_rootNode->m_worldMatrix;
 	const Vector3 &right = *(const Vector3 *)place.m[0], &up = *(const Vector3 *)place.m[1], &forward = *(const Vector3 *)place.m[2], &origin = *(const Vector3 *)place.m[3];
 	const CenterBox &box = car->m_startBox;
+	const float mud = isWheel ? dirt.m_wheels : dirt.m_mud, snow = isWheel ? min(dirt.m_snow, WHEELS_SNOW) : dirt.m_snow;
 	const DirtValues now =
 	{
 		{ up.x, up.y, up.z, (GetDistance(up, origin) + box.m_center.y - box.m_halfSize.y) * DIRT_SCALE },
 		{ forward.x, forward.y, forward.z, (GetDistance(forward, origin) + box.m_center.z) * DIRT_SCALE },
-		{ dirt.m_mud, dirt.m_snow, dirt.m_sand, (GetDistance(right, origin) + box.m_center.x) * DIRT_SCALE }
+		{ mud, snow, dirt.m_sand, (GetDistance(right, origin) + box.m_center.x) * DIRT_SCALE }
 	};
 	memcpy(values, now, sizeof(values));
-	return dirt.m_mud + dirt.m_snow > 0.0f;
+	return mud + snow > 0.0f;
 }
 
 void PortSetDirt(const Material *material)

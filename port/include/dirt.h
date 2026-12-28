@@ -12,6 +12,7 @@ class Car;
 class Material;
 void PortCleanCars();								// at the start of a race
 void PortDirtyCar(const Car *car);					// in each step
+void PortWashCar(const Car *car, float share);		// a wheel is in water in this step, 1 where it is deep
 void PortFindDirtyCars();							// once for a picture
 void PortUseDirt(bool on);							// whether what is drawn next can have dirt
 void PortSetDirt(const Material *material);			// before something is drawn with it

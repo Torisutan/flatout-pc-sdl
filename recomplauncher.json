@@ -122,7 +122,7 @@
       "id": "scale",
       "label": "Drawn Size",
       "group": "Quality",
-      "help": "Automatic: path tracing draws as large as the graphics card manages 60 times a second, everything else as large as the screen. 2x2 is the finest picture, for fast graphics cards only. 2/3 and 1/2 draw the race smaller and make it larger over time, for large screens when the rest is too slow.",
+      "help": "Automatic: the race is drawn as large as the graphics card manages 60 times a second. 2x2 is the finest picture, for fast graphics cards only. 2/3 and 1/2 draw the race smaller and make it larger over time, for large screens when the rest is too slow.",
       "choices": [
         {"label": "Automatic", "set": {"scale": "0"}},
         {"label": "1/2", "set": {"scale": "0.5"}},
@@ -284,7 +284,7 @@
       "id": "dirt",
       "label": "Dirty Cars",
       "group": "Effects",
-      "help": "Mud, sand and snow stick to the cars. Needs dynamic shadows.",
+      "help": "Mud, sand and snow slowly gather on the cars, water washes them off. Needs dynamic shadows.",
       "when": {"dynamic": "1"},
       "choices": [
         {"label": "Off (original)", "set": {"dirt": "0"}},
