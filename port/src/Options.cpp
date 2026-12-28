@@ -33,6 +33,7 @@ const PortOption g_portOptions[NUM_PORT_OPTIONS] =
 	{ "calm", "Flicker", 0, 1, { { 0, "Original" }, { 1, "Smoothed over time" } } },
 	{ "air", "Air", 0, 2, { { 0, "Original" }, { 1, "Sunbeams" }, { 2, "Sunbeams, clouds" } } },
 	{ "weather", "Weather", 0, 1, { { 0, "Original" }, { 1, "Snow in winter" }, { 2, "Snow and rain" } } },
+	{ "dirt", "Dirty cars", 0, 1, { { 0, "Off" }, { 1, "On" } } },
 };
 // English, French, German, Italian, Spanish, Czech, Polish and Hungarian. The font of the dialog has the letters of western Europe, others are without their accents
 static const char *const s_texts[][8] =
@@ -85,6 +86,7 @@ static const char *const s_texts[][8] =
 	{ "Weather", "Météo", "Wetter", "Meteo", "Clima", "Pocasí", "Pogoda", "Idojárás" },
 	{ "Snow in winter", "Neige en hiver", "Schnee im Winter", "Neve d'inverno", "Nieve en invierno", "Sníh v zime", "Snieg zima", "Hó télen" },
 	{ "Snow and rain", "Neige et pluie", "Schnee und Regen", "Neve e pioggia", "Nieve y lluvia", "Sníh a dést", "Snieg i deszcz", "Hó és eso" },
+	{ "Dirty cars", "Voitures sales", "Schmutzige Autos", "Auto sporche", "Coches sucios", "Spinavá auta", "Brudne auta", "Koszos autók" },
 	{ "No limit", "Sans limite", "Unbegrenzt", "Senza limite", "Sin límite", "Bez omezení", "Bez limitu", "Korlátlan" },
 };
 const char *TranslateOption(const char *text, int language)

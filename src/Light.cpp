@@ -11,6 +11,7 @@
 #include "Tree.h"
 #include "VectorTools.h"
 #include "shadows.h"	// port
+#include "dirt.h"	// port
 
 enum
 {
@@ -1163,6 +1164,7 @@ void DrawLists::DrawEntries(Material *material)
 	for (int pass = 0; pass < numPasses; pass++)
 	{
 		device->BeginPass(pass);
+		PortSetDirt(material);	// port
 		for (DrawEntry **next = m_entries.Begin(); next != m_entries.End(); next++)
 		{
 			DrawEntry *entry = *next;

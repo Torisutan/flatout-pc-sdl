@@ -23,6 +23,7 @@
 #include "reflections.h"
 #include "shadows.h"
 #include "ruts.h"
+#include "dirt.h"
 #include "temporal.h"
 #include "weather.h"
 
@@ -305,6 +306,7 @@ void PortSetShadows(ShadowReceiver receiver, int view)
 		if (receiver == SHADOWS_GROUND)
 			g_direct3DDevice->UseRuts(view);
 	}
+	PortUseDirt(s_drawn && receiver == SHADOWS_LIT);
 	g_direct3DDevice->SetRenderState(D3DRS_PORT_SHADOWS, s_drawn ? receiver : SHADOWS_NONE);
 }
 
@@ -408,6 +410,7 @@ void PortDrawShadowMaps(SceneRenderer *renderer, CameraView **views, int numView
 	s_drawn = true;
 	PortFindLamps();
 	PortSendRuts(views, numViews);
+	PortFindDirtyCars();
 	for (i = 0; i < numViews; i++)
 		s_drawn = s_drawn && DrawMaps(renderer, views[i], i, numViews);
 	g_drawsShadowMap = false;

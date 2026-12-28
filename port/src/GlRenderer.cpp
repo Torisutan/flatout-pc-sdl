@@ -723,6 +723,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		m_relief = GetPortOption(OPTION_RELIEF) > 0.0f;
 		g_deepGround = GetPortOption(OPTION_RELIEF) > 1.0f;
 		g_hasRuts = GetPortOption(OPTION_RELIEF) > 2.0f;
+		g_dirtyCars = GetPortOption(OPTION_DIRT) > 0.0f;
 		g_wetGround = GetPortOption(OPTION_WEATHER) > 1.0f;
 		for (GLuint sampler : m_samplers)
 			gl.SamplerParameterf(sampler, GL_TEXTURE_LOD_BIAS, GetPortOption(OPTION_CALM) > 0.0f || GetPortOption(OPTION_SCALE) < 1.0f ? GetCalmLevels(GetPortOption(OPTION_SCALE)) : 0.0f);

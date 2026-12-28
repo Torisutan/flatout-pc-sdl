@@ -19,6 +19,7 @@ struct SurfaceSettings
 	float m_rain;				// how much of a film of water stays on the ground in the rain, 0 without. On paint: 1 with drops
 	float m_ruts;				// the depth in meters of the ruts of the wheels, 0 without
 	int m_wetRuts;				// water stays in them, also when it does not rain
+	int m_dirt;					// what belongs to a car gets dirty
 	int m_alphaFunction;		// these two only for Vulkan, OpenGL has them as uniforms
 	float m_alphaReference;
 };
@@ -31,6 +32,7 @@ struct Surface
 };
 extern bool g_linearLight;	// OPTION_LIGHT when the window opened
 extern bool g_deepGround;	// OPTION_RELIEF 2, the same
+extern bool g_dirtyCars;	// OPTION_DIRT, the same
 extern bool g_hasRuts;		// OPTION_RELIEF 3, the same
 extern bool g_wetGround;	// OPTION_WEATHER 2, the same
 // False: the translated shader is needed. The arguments are those of WritePixelShader. material: 0 without OPTION_MATERIALS, else 1 + m_material of the texture

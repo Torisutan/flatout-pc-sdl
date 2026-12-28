@@ -19,8 +19,9 @@ layout(constant_id = 13) const float DEEP = 0.0;			// meters between the lowest 
 layout(constant_id = 14) const float RAIN = 0.0;			// how much of a film of water stays on it in the rain
 layout(constant_id = 15) const float RUTS = 0.0;			// how deep the wheels press into it, in meters
 layout(constant_id = 16) const int WET_RUTS = 0;		// and that water stays there
-layout(constant_id = 17) const int alphaFunction = 8;	// D3DCMPFUNC
-layout(constant_id = 18) const float alphaReference = 0.0;
+layout(constant_id = 17) const int DIRT = 0;			// mud and snow stick to it when it belongs to a car
+layout(constant_id = 18) const int alphaFunction = 8;	// D3DCMPFUNC
+layout(constant_id = 19) const float alphaReference = 0.0;
 #define FROM(number) layout(location = number) in
 #define TEXTURE(number) layout(set = 2, binding = number) uniform
 #define BLOCK(number) layout(std140, set = 3, binding = number) uniform
@@ -811,6 +812,50 @@ vec3 StayOnSide(samplerCube picture, vec3 at)
 }
 #endif
 
+#if defined(THING) || defined(PAINT)
+// ---- Mud and snow on the cars (dirt.h). at: a place in the car, in meters ----
+float GetLump(uvec3 cell)		// without a division, as there are 32 of them for a pixel
+{
+	uint x = cell.x * 1597334677u ^ cell.y * 3812015801u ^ cell.z * 2798796415u;
+	x = (x ^ (x >> 15u)) * 2246822519u;
+	return float((x ^ (x >> 13u)) & 0xffffu) / 65535.0;
+}
+float GetLumps(vec3 at)
+{
+	uvec3 low = uvec3(ivec3(floor(at)));
+	vec3 part = fract(at);
+	part *= part * (3.0 - 2.0 * part);
+	vec4 near = vec4(GetLump(low), GetLump(low + uvec3(1u, 0u, 0u)), GetLump(low + uvec3(0u, 1u, 0u)), GetLump(low + uvec3(1u, 1u, 0u)));
+	low.z += 1u;
+	vec4 sides = mix(near, vec4(GetLump(low), GetLump(low + uvec3(1u, 0u, 0u)), GetLump(low + uvec3(0u, 1u, 0u)), GetLump(low + uvec3(1u, 1u, 0u))), part.z);
+	vec2 rows = mix(sides.xy, sides.zw, part.y);
+	return mix(rows.x, rows.y, part.x);
+}
+// The colour and how much of the surface is under it
+vec4 GetDirt(vec3 normal, Pixel here)
+{
+	if (DIRT == 0 || pc[5].x + pc[5].y <= 0.01)
+		return vec4(0.0);
+	vec3 up = pc[3].xyz, forward = pc[4].xyz, right = cross(up, forward);
+	vec3 at = vec3(dot(right, here.m_place) - pc[5].w * 4096.0, dot(up, here.m_place) - pc[3].w * 4096.0, dot(forward, here.m_place) - pc[4].w * 4096.0);
+	// Thrown up from the ground, and the air behind the car carries it to the back
+	float low = 1.0 - smoothstep(0.1, 1.0, at.y) + 0.35 * max(-dot(normal, forward), 0.0) - 0.25 * max(dot(normal, up), 0.0);
+	vec2 much = pc[5].xy, start = 1.3 - much * 0.8;
+	float size = length(fwidth(at));
+	if (low * 0.6 + 1.0 < min(start.x, start.y) - 0.22)		// clean whatever the lumps are
+		return vec4(0.0);
+	// Each layer is turned, else the cells show as a grid. What is finer than a pixel goes to its mean
+	const mat3 turned = mat3(0.36, 0.48, -0.8, -0.8, 0.6, 0.0, 0.48, 0.64, 0.6);
+	vec3 a = turned * at, b = turned * a, c = turned * b, d = turned * c;
+	float fine = mix(GetLumps(c * 41.0), 0.5, smoothstep(0.012, 0.03, size)), finest = mix(GetLumps(d * 97.0), 0.5, smoothstep(0.005, 0.012, size));
+	float lumps = GetLumps(a * 4.0) * 0.4 + GetLumps(b * 13.0 + 9.0) * 0.28 + fine * 0.2 + finest * 0.12;
+	vec2 share = smoothstep(start - 0.22, start + 0.28, vec2(low * 0.6 + lumps)) * min(much * 6.0, 1.0);
+	float grain = (fine + finest) * 0.5;
+	vec3 mud = mix(vec3(0.27, 0.195, 0.13), vec3(0.45, 0.36, 0.25), pc[5].z) * (0.7 + 0.6 * grain), white = vec3(0.68, 0.72, 0.77) * (0.85 + 0.3 * grain);
+	return vec4(mix(mud, white, share.y), 1.0 - (1.0 - share.x * 0.9) * (1.0 - share.y * 0.88));
+}
+#endif
+
 #ifdef THING
 // Loose things, drivers and parts of the cars. Texture 1 says in its alpha how much of the sun a normal gets
 void main()
@@ -824,6 +869,8 @@ void main()
 		normal = GetBumps(s0, at, normal, here, true).m_rough;
 	}
 	float facing = texture(s1, StayOnSide(s1, (MAPS & 1) != 0 ? normal : c1t.xyz)).w;
+	vec4 dirt = GetDirt(normal, here);
+	seen.xyz = mix(seen.xyz, dirt.xyz, dirt.w);
 #ifdef HOLES
 	// The test compares the 8 bits that the picture gets
 	float a = floor(clamp(seen.w, 0.0, 1.0) * 255.0 + 0.5);
@@ -836,7 +883,7 @@ void main()
 	vec4 lit = vec4(DOUBLED != 0 ? Limit((all * 0.5 * seen.xyz) * 2.0) : Limit(all) * seen.xyz, seen.w);
 	lit.xyz = AddLamps(lit.xyz, seen.xyz, normal, here);
 	if (SHINES != 0)
-		lit.xyz = AddShine(lit.xyz, normal, normal, normalize(camera[3].xyz - here.m_place), sunlit, GetRoughness(c0t.xy), here);
+		lit.xyz = mix(AddShine(lit.xyz, normal, normal, normalize(camera[3].xyz - here.m_place), sunlit, GetRoughness(c0t.xy), here), lit.xyz, dirt.w);
 	color = Finish(lit);
 }
 #endif
@@ -975,7 +1022,8 @@ void main()
 		normal = normalize(normal + change);
 		mirror = reflect(-view, normal);
 	}
-	vec4 seen = hurt * (damaged - fresh) + fresh;
+	vec4 seen = hurt * (damaged - fresh) + fresh, dirt = GetDirt(normal, here);
+	seen = mix(seen, vec4(dirt.xyz, 0.0), dirt.w);
 	Drops drops = Drops(vec3(0.0), 0.0, 0.0, 0.0);
 	if (RAIN > 0.0 && IsRaining())
 	{
@@ -990,6 +1038,7 @@ void main()
 		coat = clamp((0.5 - GetRoughness(c0t.xy)) / 0.35, 0.0, 1.0);		// as GetPaint makes it rough
 		polished = mix(coat, polished, hurt);
 	}
+	coat *= 1.0 - dirt.w;
 	vec4 mirrored = SHINES != 0 ? GetPaint(polished, mirror) : texture(s1, StayOnSide(s1, mirror));
 	float facing = texture(s3, StayOnSide(s3, SHINES != 0 ? normal : c3t.xyz)).w;
 	float sunlit = GetSunOnThing(here), mirrors = clamp(seen.w * d0.w, 0.0, 1.0);

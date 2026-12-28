@@ -198,6 +198,9 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
         for the whole race. The card has the 128 m around each camera (`GetRut` in `port/src/surfaces.glsl`). About 0.1 ms. Only loose ground: not grass, tarmac or ice. Not there: ruts more than 52 m away, and a bridge shares
         those of the road below it. Checked: both renderers, splitscreen, half size, in the rain, without each of the other effects, all tracks, 15 of 15 recordings with it on and off, "Deep" looks as before, ASan and UBSan
         clean. Not checked: Windows, the replay of a race.
+  - [x] Dirt on the cars ("Dirty cars", on by default but on small ARM boards), new as well. `port/game/Dirt.cpp` counts how far the wheels of each car roll over which ground, and `GetDirt` in `port/src/surfaces.glsl` makes
+        patches of mud, sand and snow from that. Less than 0.1 ms. Not dirty: windows, parts that have come off, and drivers. The dirt is the same on both sides, whichever wheels were in the mud. Checked: both renderers,
+        splitscreen, half size, in the rain, without each of the other effects, all tracks, 15 of 15 recordings with it on and off, off looks as before, ASan and UBSan clean. Not checked: Windows, the replay of a race.
   - [x] Rain ("Weather: Snow and rain", an extra, never on by default) on all tracks but the winter ones, new as well. Drops come from the same grid as the snow and are streaks that lean with the speed of the car
         (`port/game/Weather.cpp`). Clouds take half of the sun, the colours get greyer in the last step of the picture (`port/src/glow.glsl`). The ground is darker under a film of water, with puddles where it is flat and
         rings around the drops (`RAIN` in `port/src/surfaces.glsl`); both mirror what is around them. Grip stays the same. 0.8 to 1.5 ms at 1920x1080 on an RX 9060 XT. Drops lie on paint and windows and some run down where it is

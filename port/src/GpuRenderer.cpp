@@ -722,6 +722,7 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 		s_relief = GetPortOption(OPTION_RELIEF) > 0.0f;
 		g_deepGround = GetPortOption(OPTION_RELIEF) > 1.0f;
 		g_hasRuts = GetPortOption(OPTION_RELIEF) > 2.0f;
+		g_dirtyCars = GetPortOption(OPTION_DIRT) > 0.0f;
 		g_wetGround = GetPortOption(OPTION_WEATHER) > 1.0f;
 		s_materials = GetPortOption(OPTION_MATERIALS) > 0.0f;
 		m_wide = (GetPortOption(OPTION_LIGHT) > 0.0f || GetPortOption(OPTION_GLOW) > 0.0f || GetPortOption(OPTION_CALM) > 0.0f || GetPortOption(OPTION_SCALE) < 1.0f) && SDL_GPUTextureSupportsFormat(s_gpu, GetColorFormat(true), SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER);

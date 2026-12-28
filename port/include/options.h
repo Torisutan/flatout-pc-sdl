@@ -24,6 +24,7 @@ enum
 	OPTION_CALM,		// 1: pictures are mixed over time, so that edges and fine patterns do not flicker (temporal.h), read when the window opens
 	OPTION_AIR,			// 1: sunbeams (air.h), 2: also clouds with depth. Needs OPTION_DYNAMIC
 	OPTION_WEATHER,		// 1: snow falls on the winter tracks (weather.h), 2: also rain on all others, for the wet ground read when the window opens, which needs OPTION_DYNAMIC
+	OPTION_DIRT,		// 1: mud and snow stick to the cars (dirt.h), read when the window opens, needs OPTION_DYNAMIC
 	NUM_PORT_OPTIONS
 };
 float GetPortOption(int option);

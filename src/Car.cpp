@@ -29,6 +29,7 @@
 #include "VectorTools.h"
 #include "pieces.h"	// port
 #include "ruts.h"	// port
+#include "dirt.h"	// port
 
 // FUNCTION: FLATOUT 0x00413260
 // name: inferred - speed of the place of the driver from the turning of the car, 0x4133b0 compares it with the one after the movement.
@@ -1996,6 +1997,7 @@ void Car::Unk42f190()
 			m_skidMarks[i].End();
 		}
 	}
+	PortDirtyCar(this);	// port
 }
 
 // FUNCTION: FLATOUT 0x0041aad0

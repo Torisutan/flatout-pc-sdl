@@ -44,7 +44,7 @@ static const std::string s_water =
 static const struct { const char *m_name; bool m_isWhole; } s_settings[] =
 {
 	{ "GLARE", true }, { "HAS_BUMPS", true }, { "SHINES", true }, { "BUMPS", false }, { "SHIFT", false }, { "ROUGHNESS", false }, { "REFLECTANCE", false }, { "EDGE", false }, { "MIRROR", false },
-	{ "DOUBLED", true }, { "LINEAR", true }, { "MAPS", true }, { "GRAIN", false }, { "DEEP", false }, { "RAIN", false }, { "RUTS", false }, { "WET_RUTS", true }, { "alphaFunction", true }, { "alphaReference", false }
+	{ "DOUBLED", true }, { "LINEAR", true }, { "MAPS", true }, { "GRAIN", false }, { "DEEP", false }, { "RAIN", false }, { "RUTS", false }, { "WET_RUTS", true }, { "DIRT", true }, { "alphaFunction", true }, { "alphaReference", false }
 };
 static const float RELIEF_BUMPS = 0.02f, RELIEF_SHIFT = 0.03f, PAINT_BUMPS = 0.012f;		// meters
 static const float s_deep[1 + NUM_MATERIALS] = { 0.0f, 0.0f, 0.02f, 0.0f, 0.0f, 0.04f, 0.0f, 0.0f, 0.08f, 0.08f };		// meters, by material. The first is without OPTION_MATERIALS
@@ -55,7 +55,7 @@ static_assert(sizeof(SurfaceSettings) == NUM_SETTINGS * 4, "a setting without a 
 static const int NUM_FIXED_SETTINGS = NUM_SETTINGS - 2;		// without the alpha test
 static const char *const s_kinds[NUM_SURFACES] = { "GROUND", "PAINTED", "THING", "PAINT", "WATER", "CLOUDS", "GLASS" };
 
-bool g_linearLight, g_deepGround, g_hasRuts, g_wetGround;
+bool g_linearLight, g_deepGround, g_hasRuts, g_wetGround, g_dirtyCars;
 
 bool FindSurface(const ShaderCode &code, unsigned int cubes, bool alphaTest, int receiver, bool relief, int material, bool mirror, Surface &surface)
 {
@@ -104,6 +104,7 @@ bool FindSurface(const ShaderCode &code, unsigned int cubes, bool alphaTest, int
 	}
 	SurfaceSettings &settings = surface.m_settings;
 	settings.m_linear = g_linearLight;
+	settings.m_dirt = g_dirtyCars && receiver == SHADOWS_LIT;
 	settings.m_maps = alphaTest ? 0 : material / MATERIAL_HAS_NORMALS;
 	material %= MATERIAL_HAS_NORMALS;
 	const bool hasNormals = settings.m_maps & 1, hasRoughness = settings.m_maps & 2;
