@@ -1,6 +1,6 @@
 # FlatOut SDL, the newest release: makepkg -si
 pkgname=flatout-sdl
-pkgver=0.4.0
+pkgver=0.4.1
 pkgrel=1
 pkgdesc="FlatOut (2004) as a native program, the newest release. Needs the files of the game"
 arch=('x86_64' 'aarch64')
@@ -11,7 +11,7 @@ makedepends=('cmake' 'ninja')
 optdepends=('vulkan-icd-loader: Vulkan and path tracing')
 options=('!lto')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('c6b1fa1e82aa0e7c595e12854c933a406ce62ad02f992be88a8915f89c3ccdbf')
+sha256sums=('7ea45206bc60313294441fbf8fcf38396d5c16e263c0398e42a353f75a2ece23')
 
 build() {
 	# The simulation has to be equal to the bit everywhere, so the compiler gets the flags of the project and not those of makepkg.conf
