@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string>
 #include <vector>
+#include "floats.h"
 #include "Port.h"
 
 static SDL_AudioStream *s_stream;
@@ -11,6 +12,7 @@ static MixFunction s_mix;
 static void SDLCALL Fill(void *, SDL_AudioStream *stream, int needed, int)
 {
 	static std::vector<MixSample> &buffer = *new std::vector<MixSample>;	// this thread also runs while the program ends
+	AllowAllFloats();
 	int count = needed / (2 * (int)sizeof(MixSample));
 	if (count <= 0)
 		return;

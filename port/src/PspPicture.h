@@ -9,7 +9,13 @@
 #include "psppicture.h"
 
 enum { LARGEST_TEXTURE = 64, LARGEST_MAP = 512, LARGEST_PICTURE = 256, SMALLEST_HALVED = 32 << 10 };
-enum { PICTURE_4444 = 2, PICTURE_DXT1 = 8, PICTURE_DXT3, PICTURE_DXT5 };		// numbers of the chip
+enum { PICTURE_4444 = 2, PICTURE_CLUT4 = 4, PICTURE_CLUT8, PICTURE_DXT1 = 8, PICTURE_DXT3, PICTURE_DXT5 };		// numbers of the chip
+
+// Pictures with a palette have smaller levels as well, one after the other, and then the palette with 32 bits a color. m_format holds the number of levels
+// from bit 8 on. The chip reads blocks of 16 bytes and 8 rows, which it keeps as they are. DXT gets four to eight times as large there: on a PSP-1000
+// 64 x 64 pixels of it take 3 times as long as with a palette, and 28 times when they are far away and have no smaller levels
+inline unsigned int GetLevelRow(int format, unsigned int width) { return max(format == PICTURE_CLUT4 ? 32u : 16u, width); }		// in pixels
+inline unsigned int GetLevelSize(int format, unsigned int width, unsigned int height) { return GetLevelRow(format, width) * max(8u, height) / (format == PICTURE_CLUT4 ? 2 : 1); }
 
 struct PackedPicture
 {

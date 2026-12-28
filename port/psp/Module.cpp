@@ -5,6 +5,7 @@
 #include <malloc.h>
 #include <mutex>
 #include <unistd.h>
+#include "floats.h"
 #include "smallblocks.h"
 #include <pspkernel.h>
 #include <psppower.h>
@@ -38,6 +39,7 @@ PSP_HEAP_SIZE_KB(-512);		// all but what other threads and the system need. The 
 // There is no environment, so its variables are lines such as NAME=value in flatout.env next to the program
 __attribute__((constructor(101))) static void ReadEnvironment()
 {
+	AllowAllFloats();
 	scePowerSetClockFrequency(333, 333, 166);
 	SceUID file = sceIoOpen("flatout.env", PSP_O_RDONLY, 0);
 	if (file < 0)

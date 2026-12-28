@@ -64,6 +64,7 @@ void ListDone(int)
 enum { TARGETS = SCREEN_SIZE * NUM_PICTURES + ROW * HEIGHT * 2, NUM_LARGE_TARGETS = 2, NUM_TARGETS = 12, LARGE_TARGET = 128, SMALL_TARGET = 64 };
 int s_numTargets;
 unsigned int s_targetPicture = 1;
+const void *s_sent;		// the texture that the chip has. NULL after everything that can change what is there
 
 // The game goes on while the chip draws the rest of a picture. Whatever touches memory that the chip may read, or draws again, comes here first
 void FinishPicture();
@@ -77,6 +78,7 @@ void Flush()
 		return;
 	}
 	s_spareUsed = 0;
+	s_sent = NULL;
 	unsigned long long start = GetMachineClock();
 	sceGuFinish();
 	sceGuSync(GU_SYNC_FINISH, GU_SYNC_WHAT_DONE);
@@ -668,6 +670,8 @@ struct Texture : MemoryTexture
 		{
 			if (m_targetPicture != s_targetPicture)
 				return false;
+			s_sent = NULL;
+			sceGuTexFilter(GU_LINEAR, GU_LINEAR);
 			sceGuTexMode(GU_PSM_5650, 0, 0, 0);
 			sceGuTexImage(0, m_width, m_width, m_width, (char *)sceGeEdramGetAddr() + m_targetPlace);
 			return true;
@@ -701,9 +705,27 @@ struct Texture : MemoryTexture
 			if (!piece.m_memory)
 				return false;
 		}
-		sceGuTexMode(isPlain ? GU_PSM_DXT1 : m_format, 0, 0, 0);
-		const int width = m_width >> isSmall;
-		sceGuTexImage(0, width, m_height >> isSmall, width, piece.m_size ? piece.m_memory : m_data.data());
+		const char *memory = piece.m_size ? piece.m_memory : m_data.data();
+		if (s_sent == memory)
+			return true;		// a new one empties the cache of the chip
+		s_sent = memory;
+		const bool hasPalette = m_format == GU_PSM_T4 || m_format == GU_PSM_T8;
+		sceGuTexFilter(m_numLevels > 1 ? GU_LINEAR_MIPMAP_NEAREST : GU_LINEAR, GU_LINEAR);
+		sceGuTexMode(isPlain ? GU_PSM_DXT1 : m_format, m_numLevels - 1, 0, hasPalette);
+		if (!hasPalette)
+		{
+			const int width = m_width >> isSmall;
+			sceGuTexImage(0, width, m_height >> isSmall, width, memory);
+			return true;
+		}
+		for (int level = 0; level < m_numLevels; level++)
+		{
+			const int width = m_width >> level, height = m_height >> level;
+			sceGuTexImage(level, width, height, GetLevelRow(m_format, width), memory);
+			memory += GetLevelSize(m_format, width, height);
+		}
+		sceGuClutMode(GU_PSM_8888, 0, 255, 0);
+		sceGuClutLoad(m_format == GU_PSM_T4 ? 2 : 32, memory);
 		return true;
 	}
 	// Somewhere to draw to. False: it was not begun with a Clear in this picture, or there were too many
@@ -749,7 +771,8 @@ struct Texture : MemoryTexture
 			s_filling = NULL;
 		m_width = ready.m_width;
 		m_height = ready.m_height;
-		m_format = ready.m_format;
+		m_format = ready.m_format & 255;
+		m_numLevels = max(ready.m_format >> 8, 1u);
 		m_data.resize(ready.m_size);
 		read(file, m_data.data(), ready.m_size);
 		std::vector<char> small(ready.m_smallSize);
@@ -770,6 +793,7 @@ struct Texture : MemoryTexture
 			s_filling = NULL;
 		m_width = surface->m_desc.Width;
 		m_height = surface->m_desc.Height;
+		m_numLevels = 1;
 		std::vector<char> small;
 		if (IsKept(*surface))
 		{
@@ -797,7 +821,7 @@ struct Texture : MemoryTexture
 		std::vector<char> plain;
 		if (isInFile && (m_format == GU_PSM_DXT3 || m_format == GU_PSM_DXT5))
 			plain = LeaveOutAlpha(m_data);
-		if (m_format != GU_PSM_4444)
+		if (m_format >= GU_PSM_DXT1)
 		{
 			OrderBlocks(m_data, m_format);
 			OrderBlocks(small, m_format);
@@ -859,7 +883,7 @@ struct Texture : MemoryTexture
 	}
 
 	UINT m_level = 0;
-	int m_width = 0, m_height = 0, m_format = 0;
+	int m_width = 0, m_height = 0, m_format = 0, m_numLevels = 1;
 	bool m_isTarget = false, m_isReady = false;
 	unsigned int m_targetPicture = 0, m_targetPlace = 0;		// see FindTarget
 	std::vector<char> m_data;
@@ -1469,6 +1493,7 @@ struct GeDevice : NullDevice
 		{
 			m_isOnTarget = false;
 			sceGuTexSync();
+			s_sent = NULL;
 			sceGuTexFlush();		// the chip may still have what was in the same place in the last picture
 			sceGuDrawBufferList(GU_PSM_8888, (void *)(s_picture * SCREEN_SIZE), ROW);
 			m_viewportChanged = true;
@@ -2363,6 +2388,8 @@ struct GeDevice : NullDevice
 		if (s_mirror.m_picture != s_targetPicture)
 			s_mirror.Draw(sky, world[0], world[1], world[2], m_pixelConstants[2], m_constants[17]);
 		s_mirror.m_picture = s_targetPicture;
+		s_sent = NULL;
+		sceGuTexFilter(GU_LINEAR, GU_LINEAR);
 		sceGuTexMode(GU_PSM_8888, 0, 0, 0);
 		sceGuTexImage(0, Mirror::SIZE, Mirror::SIZE, Mirror::SIZE, s_mirror.m_pixels);
 		sceGuTexFlush();

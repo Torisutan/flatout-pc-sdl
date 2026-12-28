@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <pspiofilemgr.h>
 #include <pspthreadman.h>
+#include "floats.h"
 #include "sleep.h"
 #include "songfile.h"
 #include "../src/Port.h"
@@ -45,6 +46,7 @@ SongFile::~SongFile()
 
 int SongFile::Run(unsigned int, void *argument)
 {
+	AllowAllFloats();
 	SongFile &song = **(SongFile **)argument;
 	while (!song.m_isDone)
 	{

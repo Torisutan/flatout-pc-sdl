@@ -5,6 +5,7 @@
 #include <memory>
 #include <mutex>
 #include <thread>
+#include "floats.h"
 #include "RecursiveLock.h"
 #include "Handles.h"
 
@@ -92,6 +93,7 @@ HANDLE CreateThread(SECURITY_ATTRIBUTES *, SIZE_T, LPTHREAD_START_ROUTINE functi
 	if (id)
 		*id = number;
 	std::thread([=] {
+		AllowAllFloats();
 		s_thread = number;
 		function(parameter);
 		finished->Set();

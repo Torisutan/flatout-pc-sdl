@@ -1,6 +1,7 @@
 // HOME and sleep mode, see sleep.h.
 #include <pspkernel.h>
 #include <psppower.h>
+#include "floats.h"
 #include "sleep.h"
 #include "../src/Port.h"
 
@@ -80,6 +81,7 @@ static int OnExit(int, int, void *) { sceKernelExitGame(); return 0; }
 
 static int WaitForSystem(SceSize, void *)
 {
+	AllowAllFloats();
 	sceKernelRegisterExitCallback(sceKernelCreateCallback("exit", OnExit, NULL));
 	scePowerRegisterCallback(-1, sceKernelCreateCallback("power", OnPower, NULL));
 	for (int seconds = 0; ; seconds = s_isAsleep ? seconds + 1 : 0)
