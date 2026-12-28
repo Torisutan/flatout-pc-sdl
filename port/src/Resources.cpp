@@ -168,7 +168,7 @@ HRESULT Adapter::CreateDevice(UINT, D3DDEVTYPE, HWND window, DWORD, D3DPRESENT_P
 	return *device ? D3D_OK : D3DERR_NOTAVAILABLE;
 }
 
-int GetScreenScale() { return GetPortOption(OPTION_SCALE) >= 2.0f ? 2 : 1; }
+int GetScreenScale() { return GetDrawnSize() >= 2.0f ? 2 : 1; }
 
 int LimitSamples(int samples, UINT width, UINT height)
 {

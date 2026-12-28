@@ -1388,9 +1388,9 @@ void main()
 	imageStore(glowLight, pixel, vec4(min(on.glow * glow.a + glow.rgb, vec3(30000.0)), glow.a));
 	// The part of each side of the view, as GetRay adds them up
 	vec3 parts = inverse(mat3(last.right, last.down, last.corner)) * way;
-	vec2 atBefore = parts.xy / max(parts.z, 1.0e-6) * vec2(view.AREA.zw);
+	vec2 atBefore = parts.xy / max(parts.z, 1.0e-6) * vec2(last.AREA.zw);		// the last picture may have had another size
 	float far = isSky ? 0.0 : hit.distance, farBefore = isSky ? 0.0 : length(way), kind = isSky ? 3.0 : on.isLeaves ? 2.0 : hit.thing != 0u ? 1.0 : 0.0;
-	bool isInside = values.hasBefore != 0u && parts.z > 0.0 && all(greaterThan(atBefore, vec2(-0.5))) && all(lessThan(atBefore, vec2(view.AREA.zw) - 0.5));
+	bool isInside = values.hasBefore != 0u && parts.z > 0.0 && all(greaterThan(atBefore, vec2(-0.5))) && all(lessThan(atBefore, vec2(last.AREA.zw) - 0.5));
 	bool isBehindPane = nearestPane.distance < (isSky ? FAR : hit.distance);
 	vec4 matteAll = vec4(0.0), mirroredAll = vec4(0.0);
 	float now = 0.0;
@@ -1399,7 +1399,7 @@ void main()
 	{
 		// On what lies flat a pixel reaches far, up to that much is no difference
 		float most = kind == 2.0 ? 0.05 : max(0.01, spread / max(abs(dot(on.normal, direction)), 0.001));
-		GetLightBefore(view, atBefore - values.jitterBefore, farBefore, most, on.normal, kind, matteAll, mirroredAll);
+		GetLightBefore(last, atBefore - values.jitterBefore, farBefore, most, on.normal, kind, matteAll, mirroredAll);
 	}
 	vec3 color = on.color, share = vec3(0.0), direct = vec3(0.0);
 	float rough = on.rough, shadow = 0.0;
@@ -1476,7 +1476,7 @@ void main()
 	imageStore(matteLight, pixel, matteAll);
 	imageStore(mirroredLight, pixel, mirroredAll);
 	imageStore(nowLight, pixel, vec4(now));
-	imageStore(seenMotion, pixel, isInside ? vec4(atBefore - at, farBefore, 1.0) : vec4(0.0));
+	imageStore(seenMotion, pixel, isInside ? vec4(atBefore * (vec2(view.AREA.zw) / vec2(last.AREA.zw)) - at, farBefore, 1.0) : vec4(0.0));
 	imageStore(seenColor, pixel, vec4(ToNumbers(color), 0.0));
 	imageStore(seenMirrored, pixel, vec4(ToNumbers(clamp(share, vec3(0.0), vec3(1.0))), 1.0));
 }

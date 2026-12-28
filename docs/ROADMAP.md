@@ -306,7 +306,8 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
     looked at in a test build that lights every engine
   - [x] 60 pictures a second in whole races on an RX 9060 XT at 1920x1080 drawn at 2/3, with all effects: behind a computer opponent 99 of 100 pictures take at most 16 ms of the card in the forest, 10 on the race track and in winter,
     and 15 in the gravel pit and the derby (these two before the last improvement). Where only little light comes back, few paths ask for the sun and count for the others
-  - [ ] 60 pictures a second in the forest in the rain: the middle is 15.6 ms, 99 of 100 take at most 19.3
+  - [x] "Drawn size: Automatic", the standard: the path tracer measures the card and draws the race larger or smaller (`DrawnSize` in `port/src/PathRenderer.cpp`), without a jump, as the light of the pictures before is kept. So the forest in the
+    rain, too slow at 2/3 (99 of 100 pictures in 19.3 ms), stays at 0.56 to 0.66 (15.5 ms), and the race track is sharper than before at 0.84 to 0.94. Not checked: other graphics cards
   - [x] Lakes and puddles: waves, the sun and the shore in them, and the ground shows through where they are not deep. At most 0.2 ms at 1920x1080 drawn at 2/3. Some grain in the waves while driving
   - [x] Frozen lakes, which is nearly all ice of the game: one sees into it, with cracks and clouds of bubbles at several depths, frost where its texture is bright, and it mirrors what is around where it is clear
     (`AddIce` in `port/src/path.glsl`). There is nothing under the ice in the tracks, so the depth is made up. With the snow 0.2 to 0.3 ms at 1920x1080 drawn at 2/3

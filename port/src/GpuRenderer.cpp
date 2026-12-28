@@ -725,7 +725,7 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 		g_dirtyCars = GetPortOption(OPTION_DIRT) > 0.0f;
 		g_wetGround = GetPortOption(OPTION_WEATHER) > 1.0f;
 		s_materials = GetPortOption(OPTION_MATERIALS) > 0.0f;
-		m_wide = (GetPortOption(OPTION_LIGHT) > 0.0f || GetPortOption(OPTION_GLOW) > 0.0f || GetPortOption(OPTION_CALM) > 0.0f || GetPortOption(OPTION_SCALE) < 1.0f) && SDL_GPUTextureSupportsFormat(s_gpu, GetColorFormat(true), SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER);
+		m_wide = (GetPortOption(OPTION_LIGHT) > 0.0f || GetPortOption(OPTION_GLOW) > 0.0f || GetPortOption(OPTION_CALM) > 0.0f || GetDrawnSize() < 1.0f) && SDL_GPUTextureSupportsFormat(s_gpu, GetColorFormat(true), SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER);
 		g_linearLight = m_wide && GetPortOption(OPTION_LIGHT) > 0.0f;
 		SDL_GPUSampleCount samples = GetSamples((D3DMULTISAMPLE_TYPE)LimitSamples(m_parameters.MultiSampleType, width * m_scale, height * m_scale));
 		m_screen = new GpuSurface(width, height, m_parameters.BackBufferFormat, D3DUSAGE_RENDERTARGET, samples, m_scale, m_wide);
@@ -2010,7 +2010,7 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 		info.mipmap_mode = states[D3DSAMP_MIPFILTER] >= D3DTEXF_LINEAR ? SDL_GPU_SAMPLERMIPMAPMODE_LINEAR : SDL_GPU_SAMPLERMIPMAPMODE_NEAREST;
 		info.max_lod = states[D3DSAMP_MIPFILTER] == D3DTEXF_NONE ? 0.25f : 1000.0f;	// the largest level alone, but still with both filters
 		info.enable_anisotropy = states[D3DSAMP_MINFILTER] == D3DTEXF_ANISOTROPIC && states[D3DSAMP_MAXANISOTROPY] > 1;
-		info.mip_lod_bias = m_wide && (GetPortOption(OPTION_CALM) > 0.0f || GetPortOption(OPTION_SCALE) < 1.0f) ? GetCalmLevels(GetPortOption(OPTION_SCALE)) : 0.0f;
+		info.mip_lod_bias = m_wide && (GetPortOption(OPTION_CALM) > 0.0f || GetDrawnSize() < 1.0f) ? GetCalmLevels(GetDrawnSize()) : 0.0f;
 		info.max_anisotropy = (float)min(states[D3DSAMP_MAXANISOTROPY], (DWORD)16);
 		sampler = SDL_CreateGPUSampler(s_gpu, &info);
 		if (!sampler)

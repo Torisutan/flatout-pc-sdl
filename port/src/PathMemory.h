@@ -99,7 +99,7 @@ VkDescriptorSet GetTextureSet();		// binding 0: the samplers (+ 1: u is not repe
 std::vector<uint32_t> GetTextureSlots();
 void ShowMemory();		// for FLATOUT_STATS
 
-// With FLATOUT_STATS: the milliseconds of the card for each pass, the middle one of 100 pictures, written as GlRenderer does
+// The milliseconds of the card for each pass. With FLATOUT_STATS the middle one of 100 pictures is written as GlRenderer does
 struct PassTimer
 {
 	enum { MAX_MARKS = 64 };
@@ -112,6 +112,8 @@ struct PassTimer
 	std::vector<const char *> m_names[NUM_FRAMES];
 	std::vector<std::pair<const char *, std::vector<float>>> m_times;		// in the order in which they came
 	std::vector<float> m_sums;
+	float m_last = 0.0f;		// of the picture before with the same frame, all passes. 0: not known
+	bool m_isWritten = false;
 	int m_frame = 0;
 	VkCommandBuffer m_commands = VK_NULL_HANDLE;
 };

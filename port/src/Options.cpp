@@ -19,7 +19,7 @@ const PortOption g_portOptions[NUM_PORT_OPTIONS] =
 		{ 165, "165" }, { 240, "240" }, { -1, "No limit" } } },
 	{ "vsync", "Vertical sync", 1, 1, 1, { { 1, "On" }, { 0, "Off" } } },
 	{ "renderer", "Renderer", 0, 0, 0, { { 0, "Automatic" }, { 3.3f, "OpenGL 3.3" }, { 1, "Vulkan" }, { 2, "Path tracing" } } },
-	{ "scale", "Drawn size", 1, 1, 1, { { 0.5f, "1/2" }, { 0.67f, "2/3" }, { 1, "As the screen" }, { 2, "2x2" } } },
+	{ "scale", "Drawn size", 1, 0, 0, { { 0, "Automatic" }, { 0.5f, "1/2" }, { 0.67f, "2/3" }, { 1, "As the screen" }, { 2, "2x2" } } },
 	{ "pieces", "Flying pieces", 0, 600, 2400, { { 0, "Off" }, { 600, "Some" }, { 2400, "Many" } } },
 	{ "dynamic", "Dynamic shadows", 0, 1, 1, { { 0, "Off" }, { 1, "On" } } },
 	{ "reflections", "Reflections", 0, 0, 2, { { 0, "Original" }, { 1, "Surroundings" }, { 2, "Also on the ground" } } },

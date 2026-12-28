@@ -183,7 +183,7 @@ void DrawMoving(DrawList &from, int layer, const TemporalValues &camera, const S
 
 }
 
-float PortGetSceneSize() { return min(max(GetPortOption(OPTION_SCALE), 0.25f), 1.0f); }
+float PortGetSceneSize() { return min(max(GetDrawnSize(), 0.25f), 1.0f); }
 
 void PortBeginScene()
 {
@@ -210,7 +210,7 @@ void PortShiftPicture(CameraView **views, int numViews)
 		view.m_place = views[i]->m_worldMatrix;
 		view.m_toScreen = GetToScreen(view.m_place, volume);
 		PortGetWeather(view.m_snow);
-		const float scale = GetPortOption(OPTION_SCALE) > 1.0f ? 2.0f : PortGetSceneSize();
+		const float scale = GetDrawnSize() > 1.0f ? 2.0f : PortGetSceneSize();
 		const unsigned int number = s_picture % (unsigned int)(NUM_SHIFTS / min(scale * scale, 1.0f)) + 1;
 		const RaceViewport &place = g_race->m_viewports[i];
 		view.m_shift[0] = (GetPart(number, 2) - 0.5f) * shift / (place.m_width * wider * scale);

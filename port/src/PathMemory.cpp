@@ -562,7 +562,8 @@ void PassTimer::Open()
 	vk.GetPhysicalDeviceQueueFamilyProperties(g_card.m_physical, &count, NULL);
 	std::vector<VkQueueFamilyProperties> families(count);
 	vk.GetPhysicalDeviceQueueFamilyProperties(g_card.m_physical, &count, families.data());
-	if (!getenv("FLATOUT_STATS") || !families[g_card.m_family].timestampValidBits)
+	m_isWritten = getenv("FLATOUT_STATS") != NULL;
+	if (!families[g_card.m_family].timestampValidBits)
 		return;
 	for (VkQueryPool &pool : m_pools)
 	{
@@ -592,6 +593,7 @@ void PassTimer::BeginFrame(int frame, VkCommandBuffer commands)
 {
 	m_frame = frame;
 	m_commands = commands;
+	m_last = 0.0f;
 	if (!m_pools[frame])
 		return;
 	std::vector<const char *> &names = m_names[frame];
@@ -607,10 +609,13 @@ void PassTimer::BeginFrame(int frame, VkCommandBuffer commands)
 			if (pass == m_times.end())
 				pass = m_times.insert(pass, { names[i], {} });
 			const float time = (marks[i + 1] - marks[i]) * g_card.m_properties.limits.timestampPeriod * 1e-6f;
-			pass->second.push_back(time);
+			if (m_isWritten)
+				pass->second.push_back(time);
 			sum += time;
 		}
-		m_sums.push_back(sum);
+		m_last = sum;
+		if (m_isWritten)
+			m_sums.push_back(sum);
 	}
 	names.clear();
 	vk.CmdResetQueryPool(commands, m_pools[frame], 0, MAX_MARKS);
