@@ -49,9 +49,40 @@ EXTENDED_OPERATOR(*)
 inline Extended PortSin(double x) { return Extended(sin(x)); }
 inline Extended PortCos(double x) { return Extended(cos(x)); }
 #ifdef __PSP__
-inline Extended PortSin(float x) { return Extended(FastSin(x)); }
-inline Extended PortCos(float x) { return Extended(FastCos(x)); }
-inline Extended PortAtan(float x) { return Extended(FastAtan(x)); }
+// Mostly the result becomes a float at once or is multiplied by one, and that has a shorter way with the same result, see fastmath.h
+template <double (*FUNCTION)(float), float (*TIMES)(float, float)> struct Later
+{
+	explicit Later(float x) : m_x(x) {}
+	operator float() const { return TIMES(m_x, 1.0f); }
+	Extended Get() const { return Extended(FUNCTION(m_x)); }
+	operator Extended() const { return Get(); }
+	Extended operator-() const { return -Get(); }
+	friend float operator*(const Later &a, float b) { return TIMES(a.m_x, b); }
+	friend float operator*(float a, const Later &b) { return TIMES(b.m_x, a); }
+#define LATER_OPERATOR(op, type) \
+	friend float operator op(const Later &a, type b) { return a.Get() op b; } \
+	friend float operator op(type a, const Later &b) { return a op b.Get(); }
+#define LATER_OPERATORS(type) LATER_OPERATOR(+, type) LATER_OPERATOR(-, type) LATER_OPERATOR(/, type)
+	LATER_OPERATORS(float) LATER_OPERATORS(double) LATER_OPERATORS(int) LATER_OPERATORS(const Extended &)
+	LATER_OPERATOR(*, double) LATER_OPERATOR(*, int) LATER_OPERATOR(*, const Extended &)
+#undef LATER_OPERATORS
+#undef LATER_OPERATOR
+	float m_x;
+};
+#define LATER_OPERATOR(op) \
+	template <double (*F)(float), float (*T)(float, float), double (*G)(float), float (*U)(float, float)> \
+	inline float operator op(const Later<F, T> &a, const Later<G, U> &b) { return a.Get() op b.Get(); }
+LATER_OPERATOR(+)
+LATER_OPERATOR(-)
+LATER_OPERATOR(*)
+LATER_OPERATOR(/)
+#undef LATER_OPERATOR
+typedef Later<FastSin, SinTimes> LaterSin;
+typedef Later<FastCos, CosTimes> LaterCos;
+typedef Later<FastAtan, AtanTimes> LaterAtan;
+inline LaterSin PortSin(float x) { return LaterSin(x); }
+inline LaterCos PortCos(float x) { return LaterCos(x); }
+inline LaterAtan PortAtan(float x) { return LaterAtan(x); }
 inline Extended PortAtan2(float y, float x) { return Extended(FastAtan2(y, x)); }
 #endif
 inline Extended PortTan(double x) { return Extended(tan(x)); }

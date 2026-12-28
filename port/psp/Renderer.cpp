@@ -73,6 +73,10 @@ const void *s_sent;		// the texture that the chip has. NULL after everything tha
 // The game goes on while the chip draws the rest of a picture. Whatever touches memory that the chip may read, or draws again, comes here first
 void FinishPicture();
 
+// The processor keeps 16 KB of the program at hand, and Draw alone had almost as much. What it does not need for each draw is not put into it
+#define APART __attribute__((noinline))
+#define RARE __attribute__((noinline, cold))
+
 // Hands over what is in the list, and waits until it is drawn
 void Flush()
 {
@@ -265,7 +269,7 @@ public:
 	bool m_isFull = false;
 
 	// Before the first picture, and after the PSP has slept: the extra memory is empty then, or it is not there any more
-	void FindRoom()
+	RARE void FindRoom()
 	{
 		for (size_t i = m_inRoom.size(); i-- > 0; )
 			Drop(*m_inRoom[i]);
@@ -433,7 +437,7 @@ template <class T> struct Buffer : MemoryBuffer<T>
 		return MemoryBuffer<T>::Lock(offset, size, data, flags);
 	}
 	// Into the file, when it is large and does not change any more
-	void PutAway()
+	RARE void PutAway()
 	{
 		m_place = s_pages.Write(this->m_memory);
 		if (m_place == PageFile::NOWHERE)
@@ -1984,7 +1988,7 @@ struct GeDevice : NullDevice
 		vertices = memory - box.m_first * size;
 		return memory != NULL;
 	}
-	bool FindMemory(const Box &box, D3DPRIMITIVETYPE type, const Layout &layout, int size, UINT count, const char *&vertices, unsigned short *&indices, bool isIndexed, int firstVertex, UINT firstIndex)
+	APART bool FindMemory(const Box &box, D3DPRIMITIVETYPE type, const Layout &layout, int size, UINT count, const char *&vertices, unsigned short *&indices, bool isIndexed, int firstVertex, UINT firstIndex)
 	{
 		bool isNew = false;
 		if ((isIndexed && !FindIndices(firstIndex, firstVertex, count, indices, isNew)) || !FindVertices(box, layout, size, firstVertex, vertices))
@@ -2005,12 +2009,16 @@ struct GeDevice : NullDevice
 		char *plain = s_pages.Get(name, count * size, user, &isNew, true);
 		if (!plain || !isNew)
 			return plain;
+		CopyPlain(plain, size, count, vertices, indices);
+		return plain;
+	}
+	RARE void CopyPlain(char *plain, int size, UINT count, const char *vertices, const unsigned short *indices)
+	{
 		m_vertices->m_hasPlain = true;
 		char *to = plain;
 		for (UINT i = 0; i < count; i++, to += size)
 			memcpy(to, vertices + indices[i] * size, size);
 		sceKernelDcacheWritebackRange(plain, count * size);
-		return plain;
 	}
 	// The box of the vertices is only looked for once. NULL: they cannot be read
 	Box *FindBox(D3DPRIMITIVETYPE type, const Layout &layout, const char *vertices, int size, unsigned short *indices, bool isIndexed, UINT count, int firstVertex, UINT firstIndex)
@@ -2020,6 +2028,11 @@ struct GeDevice : NullDevice
 		size_t number = std::lower_bound(boxes.begin(), boxes.end(), key) - boxes.begin();
 		if (number < boxes.size() && boxes[number].m_key == key)
 			return &boxes[number];
+		return MakeBox(number, key, type, layout, vertices, size, indices, isIndexed, count, firstVertex, firstIndex);
+	}
+	RARE Box *MakeBox(size_t number, unsigned long long key, D3DPRIMITIVETYPE type, const Layout &layout, const char *vertices, int size, unsigned short *indices, bool isIndexed, UINT count, int firstVertex, UINT firstIndex)
+	{
+		std::vector<Box> &boxes = m_vertices->m_boxes;
 		Box box;
 		box.m_key = key;
 		box.m_firstGroup = ~0u;
@@ -2517,7 +2530,7 @@ struct GeDevice : NullDevice
 		m_vertices->m_skins.push_back(Skin(key, (const KeptVertex *)vertices, own.data(), count, isStrip));
 		return &m_vertices->m_skins.back();
 	}
-	HRESULT DrawSkin(D3DPRIMITIVETYPE type, int firstVertex, UINT firstIndex, UINT count)
+	APART HRESULT DrawSkin(D3DPRIMITIVETYPE type, int firstVertex, UINT firstIndex, UINT count)
 	{
 		enum { SCREEN = 33, BONES = 37 };		// the first constants of the matrices
 		const Layout &layout = m_declaration->m_layout;
@@ -2580,7 +2593,7 @@ struct GeDevice : NullDevice
 	}
 
 	// The next draw shows the sky in the windows of a car
-	void UseMirror(MemoryCubeTexture &sky)
+	APART void UseMirror(MemoryCubeTexture &sky)
 	{
 		float axes[3][3], world[3][3];		// to the right, up and to the camera, as the car sees them and in the world
 		for (int i = 0; i < 3; i++)

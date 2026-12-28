@@ -304,6 +304,179 @@ float FastMultiply(double a, float b)
 	return product;
 }
 
+// Most results become a float, alone or times another float, and 32 bits are enough to round them to its 24. The functions below calculate with 32 bits
+// and look how far the product is from the middle between two floats. If it is too close, one time in 16, those above decide, so the result is the same
+
+// mantissa * 2 ^ (exponent - 31) * factor. The highest bit of the mantissa is set, and it is wrong by MOST_WRONG at most
+enum { MOST_WRONG = 4 };
+static inline bool RoundProduct(float &product, u32 sign, u32 mantissa, int exponent, float factor)
+{
+	const u32 bits = GetBits(factor), size = bits >> 23 & 0xFF;
+	exponent += (int)size;
+	if (size - 1 >= 254 || (u32)(exponent - 2) >= 250)
+		return false;
+	u64 p = (u64)mantissa * ((bits & 0x7FFFFF) | 0x800000);
+	if (p >> 55)
+		exponent++;
+	else
+		p <<= 1;
+	const u32 rest = (u32)p, wrong = (u32)MOST_WRONG << 25;
+	if (rest - (0x80000000u - wrong) <= 2 * wrong)
+		return false;
+	const u32 result = (((u32)exponent << 23) + ((u32)(p >> 32) & 0x7FFFFF) + (rest >> 31)) | (sign ^ (bits & 0x80000000));
+	memcpy(&product, &result, 4);
+	return true;
+}
+
+// Quarters as in Calculate
+static inline bool CalculateQuickly(float &product, float x, u32 quarters, float factor)
+{
+	const u32 bits = GetBits(x), size = bits & 0x7FFFFFFF;
+	if (size - 0x32000000 >= 0x41800000 - 0x32000000)		// 2 ^ -27 to 16
+		return false;
+	u32 mantissa = (size & 0x7FFFFF) | 0x800000, quarter = quarters - 1;
+	bool isBehind = true;
+	int scale;
+	if (size < 0x3F490FDB)						// below pi / 4
+	{
+		mantissa <<= 8;
+		scale = 158 - (int)(size >> 23);
+	}
+	else
+	{
+		// The size of the angle is whole * pi / 2 - rest, with 58 bits behind the point
+		float absolute;
+		memcpy(&absolute, &size, 4);
+		const u32 whole = (u32)(int)(absolute * 0.636619772f + 0.5f);
+		s64 rest = (s64)(whole * 0x06487ED5110B4611ull - ((u64)mantissa << ((size >> 23) - 92)));
+		isBehind = rest < 0;
+		if (isBehind)
+			rest = -rest;
+		const int zeros = CountZeros((u64)rest | 1);
+		mantissa = (u32)((u64)rest << zeros >> 32);
+		scale = 26 + zeros;
+		quarter += whole;
+	}
+	u32 sign = quarters ? 0 : bits & 0x80000000;
+	sign ^= (quarter >> 1 & 1) << 31;
+	const int shift = 2 * scale - 64;
+	const u32 z = shift < 32 ? MultiplyHigh(mantissa, mantissa) >> shift : 0;
+	if (quarter & 1)
+	{
+		sign ^= (u32)isBehind << 31;
+		u32 a = 0x00002E3Cu - MultiplyHigh(z, 0x6B);
+		a = 0x000D00D0u - MultiplyHigh(z, a);
+		a = 0x02222222u - MultiplyHigh(z, a);
+		a = 0x2AAAAAABu - MultiplyHigh(z, a);
+		mantissa -= MultiplyHigh(mantissa, MultiplyHigh(z, a));
+		if (!(mantissa >> 31))
+		{
+			mantissa <<= 1;
+			scale++;
+		}
+		return RoundProduct(product, sign, mantissa, 31 - scale, factor);
+	}
+	u32 a = 0x000004A0u - MultiplyHigh(z, 9);
+	a = 0x0001A01Au - MultiplyHigh(z, a);
+	a = 0x005B05B0u - MultiplyHigh(z, a);
+	a = 0x0AAAAAABu - MultiplyHigh(z, a);
+	a = 0x80000000u - MultiplyHigh(z, a);
+	a = MultiplyHigh(z, a);
+	return RoundProduct(product, sign, a ? 0 - a : 0xFFFFFFFFu, -1, factor);
+}
+
+float SinTimes(float x, float factor)
+{
+	float product;
+	return CalculateQuickly(product, x, 0, factor) ? product : FastMultiply(FastSin(x), factor);
+}
+
+float CosTimes(float x, float factor)
+{
+	float product;
+	return CalculateQuickly(product, x, 1, factor) ? product : FastMultiply(FastCos(x), factor);
+}
+
+// The first numbers of s_atan with 32 bits. The very first is 2 smaller, so that no sum with it goes beyond 32 bits
+static const struct { u32 m_first; int32_t m_others[4]; } s_shortAtan[32] =
+{
+	{ 4294617820u, { -698846, -349218, 205, 51 } },
+	{ 4291825709u, { -2091635, -346771, 610, 50 } },
+	{ 4286261024u, { -3469820, -341928, 1002, 48 } },
+	{ 4277962445u, { -4823998, -334789, 1374, 45 } },
+	{ 4266986994u, { -6145257, -325496, 1718, 41 } },
+	{ 4253408887u, { -7425340, -314234, 2030, 37 } },
+	{ 4237318079u, { -8656787, -301216, 2303, 32 } },
+	{ 4218818553u, { -9833047, -286681, 2535, 26 } },
+	{ 4198026418u, { -10948552, -270882, 2724, 21 } },
+	{ 4175067895u, { -11998767, -254080, 2870, 15 } },
+	{ 4150077230u, { -12980198, -236533, 2972, 10 } },
+	{ 4123194624u, { -13890379, -218496, 3034, 5 } },
+	{ 4094564223u, { -14727826, -200205, 3057, 1 } },
+	{ 4064332206u, { -15491973, -181881, 3045, -4 } },
+	{ 4032645029u, { -16183096, -163723, 3002, -7 } },
+	{ 3999647836u, { -16802216, -145907, 2932, -10 } },
+	{ 3965483063u, { -17351005, -128580, 2840, -13 } },
+	{ 3930289236u, { -17831680, -111869, 2728, -15 } },
+	{ 3894199979u, { -18246912, -95873, 2602, -17 } },
+	{ 3857343209u, { -18599721, -80669, 2465, -18 } },
+	{ 3819840522u, { -18893394, -66312, 2320, -18 } },
+	{ 3781806747u, { -19131399, -52839, 2171, -19 } },
+	{ 3743349656u, { -19317313, -40269, 2019, -19 } },
+	{ 3704569807u, { -19454761, -28606, 1869, -19 } },
+	{ 3665560510u, { -19547360, -17842, 1720, -18 } },
+	{ 3626407890u, { -19598672, -7959, 1575, -18 } },
+	{ 3587191029u, { -19612171, 1070, 1435, -17 } },
+	{ 3547982178u, { -19591209, 9277, 1301, -16 } },
+	{ 3508847021u, { -19539000, 16700, 1174, -15 } },
+	{ 3469844971u, { -19458596, 23381, 1054, -15 } },
+	{ 3431029503u, { -19352885, 29362, 941, -14 } },
+	{ 3392448493u, { -19224576, 34687, 835, -13 } },
+};
+
+static inline bool CalculateAtanQuickly(float &product, float x, float factor)
+{
+	const u32 bits = GetBits(x), size = bits & 0x7FFFFFFF, sign = bits & 0x80000000;
+	if (size - 0x32000000 >= 0x4B000000 - 0x32000000)		// 2 ^ -27 to 2 ^ 23
+		return false;
+	const int exponent = (int)(size >> 23) - 127;
+	u32 mantissa = (size & 0x7FFFFF) | 0x800000, place;		// place: the smaller one of x and 1 / x
+	if (exponent < 0)
+	{
+		mantissa <<= 8;
+		place = exponent >= -32 ? mantissa >> (-1 - exponent) : 0;
+	}
+	else
+	{
+		if (mantissa == 0x800000)
+			return false;
+		float part;
+		const u32 partBits = (size & 0x7FFFFF) | 0x3F800000;
+		memcpy(&part, &partBits, 4);
+		const u32 inverse = (GetBits(1.0f / part) & 0x7FFFFF) | 0x800000;
+		const int32_t error = (int32_t)(0u - mantissa * inverse);		// 2 ^ 47 - the product, the rest is below 32 bits
+		mantissa = (inverse << 8) + (int32_t)((s64)(int32_t)inverse * error >> 39);
+		place = mantissa >> exponent;
+	}
+	const u32 index = place >> 27;
+	const int32_t s = (int32_t)((place << 5) ^ 0x80000000);
+	const int32_t *c = s_shortAtan[index].m_others;
+	int32_t a = c[2] + (int32_t)((s64)s * c[3] >> 31);
+	a = c[1] + (int32_t)((s64)s * a >> 31);
+	a = c[0] + (int32_t)((s64)s * a >> 31);
+	const u64 angle = (u64)mantissa * (s_shortAtan[index].m_first + (u32)(int32_t)((s64)s * a >> 31));
+	if (exponent < 0)
+		return angle >> 63 ? RoundProduct(product, sign, (u32)(angle >> 32), exponent, factor) : RoundProduct(product, sign, (u32)(angle >> 31), exponent - 1, factor);
+	const u64 rest = 0xC90FDAA22168C235ull - (angle >> (exponent + 1));
+	return rest >> 63 ? RoundProduct(product, sign, (u32)(rest >> 32), 0, factor) : RoundProduct(product, sign, (u32)(rest >> 31), -1, factor);
+}
+
+float AtanTimes(float x, float factor)
+{
+	float product;
+	return CalculateAtanQuickly(product, x, factor) ? product : FastMultiply(FastAtan(x), factor);
+}
+
 // See fastmath.h
 float ToFloat(double value)
 {
