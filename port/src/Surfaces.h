@@ -20,6 +20,7 @@ struct SurfaceSettings
 	float m_ruts;				// the depth in meters of the ruts of the wheels, 0 without
 	int m_wetRuts;				// water stays in them, also when it does not rain
 	int m_dirt;					// what belongs to a car gets dirty
+	int m_ice;					// a frozen lake, one sees into it
 	int m_alphaFunction;		// these two only for Vulkan, OpenGL has them as uniforms
 	float m_alphaReference;
 };

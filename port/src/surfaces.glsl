@@ -20,8 +20,9 @@ layout(constant_id = 14) const float RAIN = 0.0;			// how much of a film of wate
 layout(constant_id = 15) const float RUTS = 0.0;			// how deep the wheels press into it, in meters
 layout(constant_id = 16) const int WET_RUTS = 0;		// and that water stays there
 layout(constant_id = 17) const int DIRT = 0;			// mud and snow stick to it when it belongs to a car
-layout(constant_id = 18) const int alphaFunction = 8;	// D3DCMPFUNC
-layout(constant_id = 19) const float alphaReference = 0.0;
+layout(constant_id = 18) const int ICE = 0;				// a frozen lake, one sees into it
+layout(constant_id = 19) const int alphaFunction = 8;	// D3DCMPFUNC
+layout(constant_id = 20) const float alphaReference = 0.0;
 #define FROM(number) layout(location = number) in
 #define TEXTURE(number) layout(set = 2, binding = number) uniform
 #define BLOCK(number) layout(std140, set = 3, binding = number) uniform
@@ -589,6 +590,68 @@ Rut GetRut(vec3 view, Pixel here)
 #endif
 	return rut;
 }
+// ---- Ice: that of the game is nearly all frozen lakes, but there is nothing under it in the tracks. As AddIce in path.glsl, with less layers ----
+const int ICE_LAYERS = 4;
+const float ICE_DEEP = 0.45, ICE_CLEAR = 0.3, ICE_BENDS = 1.0 / 1.31, ICE_END = 0.35;		// meters: the lowest layer, after how much ice a third of the light is left. The last one: how much of the ice a pixel sees where all of that is only a shade
+vec2 GetIceCorner(vec2 cell)
+{
+	uvec2 n = uvec2(ivec2(cell)) * uvec2(1597334677u, 3812015801u);
+	uint hash = (n.x ^ n.y) * 1597334677u;
+	return vec2(hash >> 16u, hash & 0xFFFFu) / 65535.0;
+}
+// Cracks run where two of the points around are as far away as each other. wide: what a pixel sees there, in meters: finer than that they are only a shade
+float GetCrack(vec2 place, float size, float thick, float wide)
+{
+	place /= size;
+	vec2 cell = floor(place);
+	float nearest = 9.0, second = 9.0;
+	for (int i = 0; i < 9; i++)
+	{
+		vec2 other = cell + vec2(i % 3, i / 3) - 1.0, way = other + GetIceCorner(other) - place;
+		float far = dot(way, way);
+		second = far < nearest ? nearest : min(second, far);
+		nearest = min(nearest, far);
+	}
+	float edge = (sqrt(second) - sqrt(nearest)) * size * 0.5, seen = max(thick, wide);
+	return clamp(1.0 - edge / seen, 0.0, 1.0) * thick / seen;
+}
+// How much frost is there: the painters made it white all over, the brightest of it is frost and scratches and the rest is clear
+float AddIce(inout vec3 seen, inout Bumps bumps, vec3 place)
+{
+	const vec3 DEEP_ICE = vec3(0.134, 0.256, 0.282), MILK = vec3(0.73, 0.861, 0.893);		// as numbers of a picture
+	vec2 alongX = dFdx(place.xz), alongY = dFdy(place.xz);
+	float wide = sqrt(max(dot(alongX, alongX), dot(alongY, alongY))), frost = smoothstep(0.85, 0.963, dot(seen / max(bumps.m_grain, 0.1), vec3(0.299, 0.587, 0.114))), milk = 0.12;		// the finer grain would only be speckles
+	if (bumps.m_view.y <= 0.001)
+		return 1.0;
+	if (wide < ICE_END)
+	{
+		vec3 inside = refract(-bumps.m_view, vec3(0.0, 1.0, 0.0), ICE_BENDS);
+		vec2 way = inside.xz / -inside.y;
+		float through = 1.0, longer = 1.0 / -inside.y, last = 0.0, found = 0.0;
+		for (int i = 0; i < ICE_LAYERS; i++)
+		{
+			float deep = ICE_DEEP * float(i * i + 1) / float((ICE_LAYERS - 1) * (ICE_LAYERS - 1) + 1);
+			vec2 there = place.xz + way * deep;
+			through *= exp((last - deep) * longer / ICE_CLEAR);
+			last = deep;
+			// Clouds of small bubbles are the same picture once more, larger. They bend the cracks as well
+			float cloud = dot(textureGrad(s1, there * 0.06 + float(i) * 0.37, alongX * 0.06, alongY * 0.06).xyz, vec3(0.299, 0.587, 0.114));
+			there += (cloud - 0.87) * 1.0;
+			float crack = GetCrack(there, 2.7, 0.012, wide);
+			if (i < 2)
+				crack = max(crack, GetCrack(there + 31.0, 0.9, 0.004, wide) * 0.7);
+			found += through * (1.0 - found) * clamp(crack * 0.8 + smoothstep(0.87, 0.977, cloud) * 0.3, 0.0, 1.0);
+		}
+		milk = mix(found, milk, smoothstep(0.5 * ICE_END, ICE_END, wide));
+	}
+	seen = mix(mix(DEEP_ICE, MILK, sqrt(milk)), seen, 0.12 + 0.88 * frost);
+	// It froze in slight waves, which break the sun in it into streaks
+	vec2 at = place.xz, bent = sin(at * vec2(1.3, 1.9) + 2.1 * sin(at.yx * vec2(0.83, 0.61))) + 0.7 * sin(at.yx * vec2(4.7, 3.9) + 1.7 * sin(at * 2.3));
+	bumps.m_rough = normalize(mix(bumps.m_flat, bumps.m_rough, 0.15 + 0.6 * frost) + vec3(bent.x, 0.0, bent.y) * (0.035 / (1.0 + wide * 4.0)));
+	bumps.m_sun = mix(1.0, bumps.m_sun, frost);
+	return frost;
+}
+
 // Texture 0 is the light map, its alpha says how much of the sun the painters let through: that goes and the new one comes
 void main()
 {
@@ -598,7 +661,9 @@ void main()
 	if (HAS_BUMPS != 0)
 		bumps = GetBumps(s1, at, c3t.xyz, here, true);
 	vec4 painted = texture(s0, c0t.xy), seen = (DEEP > 0.0 ? textureGrad(s1, at, dFdx(c1t.xy), dFdy(c1t.xy)) : texture(s1, at)) * vec4(vec3(bumps.m_grain), 1.0);
-	float wet = 0.0, puddle = 0.0;
+	float wet = 0.0, puddle = 0.0, frost = 0.0;
+	if (ICE != 0)
+		frost = AddIce(seen.xyz, bumps, here.m_place);
 	if (RAIN > 0.0 && IsRaining())
 	{
 		wet = smoothstep(0.3, 0.8, bumps.m_flat.y);
@@ -640,6 +705,8 @@ void main()
 	lit.xyz = AddLamps(lit.xyz, seen.xyz * sky, bumps.m_rough, here);
 	if (wet > 0.0)
 		lit.xyz = AddWater(lit.xyz, bumps.m_rough, bumps.m_flat, bumps.m_view, mix(0.4, 0.04, puddle), wet * mix(RAIN, 1.0, puddle), here);
+	else if (ICE != 0)
+		lit.xyz = mix(AddShine(lit.xyz, bumps.m_rough, bumps.m_flat, bumps.m_view, sunlit, mix(0.08, 0.7, frost), here), lit.xyz, 0.75 * frost);		// frost is dull as snow
 	else if (SHINES != 0)
 		lit.xyz = AddShine(lit.xyz, bumps.m_rough, bumps.m_flat, bumps.m_view, sunlit, GetRoughness(at), here);
 	color = Finish(lit);

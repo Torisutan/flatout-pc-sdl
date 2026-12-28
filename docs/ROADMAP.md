@@ -180,6 +180,8 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
         (OpenGL). While driving at 1280x720 the picture has 0.54 and 0.52 of the fine detail of 2x2 supersampling, 0.71 at full size, and one of half the size that is stretched 0.40; its error is no smaller than that of the
         stretched one. A Raspberry Pi 4 gets slower with it (17 pictures a second instead of about 30 at 1280x720), as the passes for it cost more than they save.
         Checked: all kinds of track and splitscreen in both renderers; the original look does not change; 15 of 15 recordings equal with it on and off; ASan and UBSan clean. Not checked: Windows.
+  - [x] Frozen lakes ("Materials"): nearly all ice of the game is one. It was white all over, now it is dark and clear with cracks and clouds of bubbles at several depths, frost where its texture is bright, and slight waves that
+        break the sun in it (`AddIce` in `port/src/surfaces.glsl`). No cost that could be measured on an RX 9060 XT at 1920x1080. Not checked: Windows, weak computers with "Materials" on
   - [x] Ice, wet road and metal floors mirror what is on the screen ("Reflections: Also on the ground", on by default but on small ARM boards). The ray is followed over the map of the movement, which has the distance of
         each pixel, to its place in the last picture (`FindOnScreen` in `port/src/surfaces.glsl`). What is not on the screen comes from the cube of the surroundings as before. So the underside of what is seen from above, and
         what is beyond the edges, are not there. It changes 12 of 48 tracks at the start, 6 with ice and 6 stunt arenas. 0.4 to 0.7 ms at 1920x1080 on an RX 9060 XT.

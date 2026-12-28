@@ -44,7 +44,7 @@ static const std::string s_water =
 static const struct { const char *m_name; bool m_isWhole; } s_settings[] =
 {
 	{ "GLARE", true }, { "HAS_BUMPS", true }, { "SHINES", true }, { "BUMPS", false }, { "SHIFT", false }, { "ROUGHNESS", false }, { "REFLECTANCE", false }, { "EDGE", false }, { "MIRROR", false },
-	{ "DOUBLED", true }, { "LINEAR", true }, { "MAPS", true }, { "GRAIN", false }, { "DEEP", false }, { "RAIN", false }, { "RUTS", false }, { "WET_RUTS", true }, { "DIRT", true }, { "alphaFunction", true }, { "alphaReference", false }
+	{ "DOUBLED", true }, { "LINEAR", true }, { "MAPS", true }, { "GRAIN", false }, { "DEEP", false }, { "RAIN", false }, { "RUTS", false }, { "WET_RUTS", true }, { "DIRT", true }, { "ICE", true }, { "alphaFunction", true }, { "alphaReference", false }
 };
 static const float RELIEF_BUMPS = 0.02f, RELIEF_SHIFT = 0.03f, PAINT_BUMPS = 0.012f;		// meters
 static const float s_deep[1 + NUM_MATERIALS] = { 0.0f, 0.0f, 0.02f, 0.0f, 0.0f, 0.04f, 0.0f, 0.0f, 0.08f, 0.08f };		// meters, by material. The first is without OPTION_MATERIALS
@@ -134,6 +134,7 @@ bool FindSurface(const ShaderCode &code, unsigned int cubes, bool alphaTest, int
 		settings.m_reflectance = values.m_reflectance;
 		settings.m_edge = GetEdgeReflectance(values);
 		settings.m_mirror = values.m_mirror;
+		settings.m_ice = surface.m_kind == SURFACE_GROUND && material == 1 + MATERIAL_ICE;
 		surface.m_mirrors = mirror && values.m_mirror > 0.0f;
 	}
 	if (surface.m_kind == SURFACE_THING && !alphaTest)		// the light of the sky
