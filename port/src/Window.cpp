@@ -54,7 +54,13 @@ bool OpenGlWindow(HWND window)
 }
 IDirect3DDevice9 *CreatePictureDevice(HWND window, const D3DPRESENT_PARAMETERS &parameters)
 {
-	if (!window || !window->m_vulkan)
+	if (window && window->m_followsRays)
+	{
+		s_window = window;
+		s_waitsForScreen = !IsReplay() && GetPortOption(OPTION_VSYNC) != 0.0f;
+		g_pictureDevice = CreatePathDevice(parameters, s_waitsForScreen);
+	}
+	else if (!window || !window->m_vulkan)
 		g_pictureDevice = CreateGlDevice(window, parameters);
 	else
 	{
@@ -354,7 +360,16 @@ HWND CreateWindowExA(DWORD, LPCSTR, LPCSTR title, DWORD, int, int, int width, in
 			if (window->m_window && !window->m_vulkan)
 				SDL_DestroyWindow(window->m_window);
 		}
-		if (!window->m_vulkan)
+		if (GetPortOption(OPTION_RENDERER) == 2.0f)
+		{
+			window->m_window = SDL_CreateWindow(title, width, height, flags | SDL_WINDOW_VULKAN);
+			if (!window->m_window)		// without a desktop
+				window->m_window = SDL_CreateWindow(title, width, height, flags);
+			window->m_followsRays = window->m_window && OpenPathWindow(window->m_window);
+			if (window->m_window && !window->m_followsRays)
+				SDL_DestroyWindow(window->m_window);
+		}
+		if (!window->m_vulkan && !window->m_followsRays)
 			window->m_window = SDL_CreateWindow(title, width, height, flags | SDL_WINDOW_OPENGL);
 		if (!window->m_window)
 		{
@@ -374,6 +389,8 @@ BOOL DestroyWindow(HWND window)
 		SDL_GL_DestroyContext(window->m_context);
 	if (window->m_vulkan)
 		CloseGpuWindow();
+	if (window->m_followsRays)
+		ClosePathWindow();
 	if (window->m_window)
 		SDL_DestroyWindow(window->m_window);
 	if (s_window == window)

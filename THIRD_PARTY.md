@@ -106,3 +106,5 @@ The music is decoded by `stb_vorbis.c` by Sean Barrett and others (`third_party/
 
 The films are decoded by libtheora (`third_party/theora`), Copyright (C) 2002-2009 Xiph.Org Foundation and contributors, under a BSD licence: `third_party/theora/COPYING`. `LICENSE`
 beside it is the patent grant of On2 for VP3.
+
+The headers of Vulkan (`third_party/vulkan`), Copyright 2015-2026 The Khronos Group Inc., are used under the MIT licence: `third_party/vulkan/LICENSE`.

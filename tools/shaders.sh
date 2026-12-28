@@ -1,5 +1,5 @@
 #!/bin/bash
-# Makes port/src/OcclusionShaders.h, GlowShaders.h, AirShaders.h, TemporalShaders.h and SurfaceShaders.h from the .glsl files beside them. Needs glslangValidator and spirv-val, and only after a change of the shaders
+# Makes port/src/OcclusionShaders.h, GlowShaders.h, AirShaders.h, TemporalShaders.h, SurfaceShaders.h and PathShaders.h from the .glsl files beside them. Needs glslangValidator and spirv-val, and only after a change of the shaders
 set -e
 cd "$(dirname "$0")/../port/src"
 work=$(mktemp -d)
@@ -35,6 +35,20 @@ make air.glsl s_airText s_airFindCode:FIND s_airUseCode:USE > "$work/air.h"
 make temporal.glsl s_temporalText s_temporalCameraCode:CAMERA $'s_temporalObjectCode:OBJECT\n#define BLOCK_PLACE , set = 3, binding = 1\n#define FIRST_PLACE set = 2, binding = 4' $'s_temporalHolesCode:HOLES\n#define BLOCK_PLACE , set = 3, binding = 1\n#define FIRST_PLACE set = 2, binding = 4\n#define PICTURE_PLACE set = 2, binding = 0\n#define COORDINATES_PLACE location = 2' s_temporalMixCode:MIX s_temporalCopyCode:COPY > "$work/temporal.h"
 make surfaces.glsl s_surfacesText s_groundCode:GROUND $'s_groundMirrorCode:GROUND\n#define MIRRORS' s_paintedCode:PAINTED $'s_paintedMirrorCode:PAINTED\n#define MIRRORS' \
 	s_thingCode:THING $'s_thingMirrorCode:THING\n#define MIRRORS' $'s_thingHolesCode:THING\n#define HOLES' s_paintCode:PAINT $'s_paintMirrorCode:PAINT\n#define MIRRORS' $'s_waterCode:WATER\n#define MIRRORS' s_cloudsCode:CLOUDS s_glassCode:GLASS > "$work/surfaces.h"
+# The path tracer only has Vulkan 1.3, and compute shaders: compute FILE NAME
+compute()
+{
+	echo "// Made by tools/shaders.sh from $1, do not edit"
+	printf '#version 460\n' | cat - "$1" > "$work/$2.comp"
+	glslangValidator -V --target-env vulkan1.3 "$work/$2.comp" -o "$work/out.spv" >&2
+	spirv-val --target-env vulkan1.3 --scalar-block-layout "$work/out.spv"
+	echo "static const unsigned int $2[] ="
+	echo "{"
+	words "$work/out.spv"
+	echo "};"
+}
+compute path.glsl s_pathCode > "$work/path.h"
+mv "$work/path.h" PathShaders.h
 mv "$work/occlusion.h" OcclusionShaders.h
 mv "$work/glow.h" GlowShaders.h
 mv "$work/air.h" AirShaders.h

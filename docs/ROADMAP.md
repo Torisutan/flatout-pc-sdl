@@ -266,6 +266,11 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
   - [x] No more hitches of 60 to 140 ms when a race starts on the Pi: SDL takes memory in blocks of 16 or 64 MB, which cost 20 to 90 ms there. Discarded buffers are used again, and textures go to the
         card while the race is loaded. In three races no picture took more than 21 ms of work after the first second, and 60 pictures a second were shown at 640x480. The first picture
         of a race takes 140 ms, 20 to 40 ms more than before. The first race after an installation also compiles the shaders, with pictures of up to 38 ms
+- **Path tracing**, a renderer of its own for cards that can follow rays, beside those that draw what the game draws. It takes the scene of the game itself, only menus and gauges come from the calls of the game
+  - [x] The start: device, window and a first compute shader, straight on Vulkan 1.3 (`PathRenderer.cpp`), only with `FLATOUT_RENDERER=2` and not in the settings, as it shows a sky of its own and not the game.
+        Checked on a Radeon RX 9060 XT with the validation layers: no message with and without a window, while the window changes its size, fills the screen and is minimized; OpenGL takes over where nothing
+        can be shown; ASan and UBSan clean; the other renderers and the 15 recordings as before; the Windows build opens it under Wine, its picture was not seen. Not checked: other cards, a real Windows PC
+  - [ ] Memory and textures, menus and gauges, then the scene
 - **Button symbols that follow the input**: Xbox or PlayStation symbols as soon as a gamepad is used, Enter and Esc again with the keyboard.
   - [x] In the menus, out of the picture `menucommon`, which every copy of the game has. Y or triangle deletes a profile. The race says START without ENTER
   - [x] The first screen says START instead of PRESS ENTER TO START for a gamepad, and the options name its buttons, triggers and sticks (A or CROSS, RT or R2) instead of BUTTON 1 and RZ-AXIS
