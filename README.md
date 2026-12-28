@@ -1,4 +1,4 @@
-# FlatOut SDL
+# <img src="port/linux/flatout-sdl.png" width="40" alt=""> FlatOut SDL
 
 An SDL3 port of *FlatOut*, the PC game from 2004, based on my decompilation,
 [flatout-pc-decomp](https://github.com/Torisutan/flatout-pc-decomp).

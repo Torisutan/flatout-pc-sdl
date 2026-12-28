@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds the package for macOS, on a Mac with the command line tools, cmake, ninja and librsvg: package-macos.sh OUTPUT
+# Builds the package for macOS, on a Mac with the command line tools, cmake and ninja: package-macos.sh OUTPUT
 # One program for the chips of Apple and those of Intel. SDL3 is inside of it. The signature is one without a name, that needs no account at Apple.
 set -e
 SOURCE=$(cd "$(dirname "$0")/.." && pwd); mkdir -p "$1"; OUTPUT=$(cd "$1" && pwd); WORK=${WORK:-$(mktemp -d)}
@@ -28,8 +28,8 @@ sed "s/@VERSION@/$VERSION/; s/@SYSTEM@/$SYSTEM/" "$SOURCE/port/macos/Info.plist"
 plutil -lint "$APP/Contents/Info.plist"
 rm -rf flatout-sdl.iconset; mkdir flatout-sdl.iconset
 for size in 16 32 128 256 512; do
-	rsvg-convert -w $size -h $size "$SOURCE/port/linux/flatout-sdl.svg" -o flatout-sdl.iconset/icon_${size}x$size.png
-	rsvg-convert -w $((size * 2)) -h $((size * 2)) "$SOURCE/port/linux/flatout-sdl.svg" -o flatout-sdl.iconset/icon_${size}x$size@2x.png
+	sips -z $size $size "$SOURCE/port/linux/flatout-sdl.png" --out flatout-sdl.iconset/icon_${size}x$size.png > /dev/null
+	sips -z $((size * 2)) $((size * 2)) "$SOURCE/port/linux/flatout-sdl.png" --out flatout-sdl.iconset/icon_${size}x$size@2x.png > /dev/null
 done
 iconutil -c icns -o "$APP/Contents/Resources/flatout-sdl.icns" flatout-sdl.iconset
 cp "$SOURCE/LICENSE" "$SOURCE/THIRD_PARTY.md" "$NAME/"

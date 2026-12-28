@@ -1,7 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
-<rect width="256" height="256" rx="40" fill="#c8501e"/>
-<g transform="rotate(-12 128 128)">
-<rect x="32" y="64" width="192" height="128" fill="#f4f0e8"/>
-<g fill="#1c1a18"><rect x="32" y="64" width="32" height="32"/><rect x="96" y="64" width="32" height="32"/><rect x="160" y="64" width="32" height="32"/><rect x="64" y="96" width="32" height="32"/><rect x="128" y="96" width="32" height="32"/><rect x="192" y="96" width="32" height="32"/><rect x="32" y="128" width="32" height="32"/><rect x="96" y="128" width="32" height="32"/><rect x="160" y="128" width="32" height="32"/><rect x="64" y="160" width="32" height="32"/><rect x="128" y="160" width="32" height="32"/><rect x="192" y="160" width="32" height="32"/></g>
-</g>
-</svg>

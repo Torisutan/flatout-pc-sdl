@@ -1,4 +1,5 @@
 // Where the game is, whether it is complete, and where saved games go.
+#include <algorithm>
 #include <atomic>
 #include <errno.h>
 #include <limits.h>
@@ -159,13 +160,22 @@ static bool HasLooseFiles()
 	return true;
 }
 
+// Since 2024 Steam has a version by ZOOM Platform. The files of the patch are in its large archive, so it has no list of them
+static bool IsNewRelease()
+{
+	const std::vector<std::string> archives = GetQuoted(ReadText(FindPath("filesystem.ini")));
+	return std::find(archives.begin(), archives.end(), "zoom_platform.bfs") != archives.end();
+}
+
 // What the current folder lacks, a line for each. Empty when the game is complete
 static std::string FindMissing()
 {
 	std::string missing;
-	const bool isLoose = HasLooseFiles();
+	const bool isLoose = HasLooseFiles(), isNew = IsNewRelease();
 	for (const char *list : { "filesystem.ini", "patch.ini" })
 	{
+		if (isNew && !strcmp(list, "patch.ini"))
+			break;
 		if (isLoose)
 			break;
 		bool isPatch = !strcmp(list, "patch.ini");
@@ -219,6 +229,9 @@ static std::vector<std::string> ListFolders()
 	{
 		for (const char *steam : { "/.local/share/Steam", "/.steam/steam", "/.var/app/com.valvesoftware.Steam/.local/share/Steam", "/Library/Application Support/Steam" })
 			steams.push_back(std::string(home) + steam);
+		// The installer of GOG for Linux keeps the game inside of its Wine, the last one is Heroic
+		for (const char *gog : { "/GOG Games/FlatOut/prefix/drive_c/GOG Games/FlatOut", "/GOG Games/FlatOut", "/Games/Heroic/FlatOut" })
+			folders.push_back(std::string(home) + gog);
 	}
 #endif
 	for (const std::string &base : steams)
@@ -295,7 +308,7 @@ static bool ChooseGameFolder(const char *given)
 	}
 	for (;;)
 	{
-		const char *help = "\n\nThe port needs the files of the game with the patch 1.1. The game on Steam is version 1.0, copy patch1.bfs, patch.ini and flatout.exe of the patch into its folder. The game from GOG needs no patch, its folder has flatout.exe and the folder data.";
+		const char *help = "\n\nThe port needs the files of the game with the patch 1.1. Those of Steam and GOG have it already. Only for a disc, or an old version from Steam's betas, copy patch1.bfs, patch.ini and flatout.exe of the patch into the folder.";
 		std::string text = wrong.empty() ? given ? "Cannot open the folder " + std::string(given) + "." : std::string("The game was not found.") : "The game in " + wrong + " is not complete:\n\n" + missing;
 		while (text.back() == '\n')
 			text.pop_back();
@@ -373,6 +386,7 @@ bool ChooseFolders(const char *gameFolder, const char *userFolder)
 			fprintf(stderr, "no folder for the user, saved games go to that of the game: %s\n", SDL_GetError());
 	}
 	s_userFolder = user;
+	SDL_SetAppMetadata("FlatOut SDL", PORT_VERSION, "flatout-sdl");	// a desktop finds the icon by this name of its .desktop file
 	if (!ChooseGameFolder(gameFolder))
 		return false;
 	if (!user.empty())

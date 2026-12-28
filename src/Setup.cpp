@@ -170,11 +170,18 @@ int CheckDeviceConfig()
 	return 0;
 }
 
+// port: the letters of the window are the small ones of SDL, without Russian, Japanese (7) and Chinese (10, 11) ones, so it speaks English there
+static int GetDialogLanguage()
+{
+	int language = g_deviceConfig.m_language;
+	return language == 5 || language == 7 || language >= 10 ? 0 : language;
+}
+
 // FUNCTION: FLATOUT 0x00437160
 // name: inferred - loads the texts of the chosen language and writes them into the dialog
 static void UpdateDialogTexts(HWND dialog)
 {
-	LoadPhrases(g_deviceConfig.m_language);
+	LoadPhrases(GetDialogLanguage());
 	SendDlgItemText(dialog, 1037, WM_SETTEXT, 0, GetPhrase(909));
 	SendDlgItemText(dialog, IDOK, WM_SETTEXT, 0, GetPhrase(937));
 	SendDlgItemText(dialog, IDCANCEL, WM_SETTEXT, 0, GetPhrase(938));
@@ -191,8 +198,8 @@ static void UpdateDialogTexts(HWND dialog)
 	SendDlgItemText(dialog, 1121, WM_SETTEXT, 0, GetPhrase(925));
 	// port: the check box for triple buffering, which OpenGL decides itself, is one for the full screen
 	static const wchar_t *const fullScreen[] = { L"Full screen", L"Plein \x00E9" L"cran", L"Vollbild", L"Schermo intero", L"Pantalla completa",
-		L"\x041F\x043E\x043B\x043D\x044B\x0439 \x044D\x043A\x0440\x0430\x043D", L"Cel\x00E1 obrazovka", L"Full screen", L"Pe\x0142ny ekran", L"Teljes k\x00E9perny\x0151" };
-	SendDlgItemText(dialog, 1003, WM_SETTEXT, 0, fullScreen[(unsigned int)g_deviceConfig.m_language < 10 ? g_deviceConfig.m_language : 0]);
+		L"Full screen", L"Cel\x00E1 obrazovka", L"Full screen", L"Pe\x0142ny ekran", L"Teljes k\x00E9perny\x0151" };
+	SendDlgItemText(dialog, 1003, WM_SETTEXT, 0, fullScreen[GetDialogLanguage()]);
 	SendDlgItemText(dialog, 1102, WM_SETTEXT, 0, GetPhrase(936));
 	SendDlgItemMessageA(dialog, 1014, CB_RESETCONTENT, 0, 0);
 	for (unsigned int i = 0; i < 6; i++)
@@ -680,7 +687,7 @@ int GameApplication::Start(HINSTANCE instance, int showDialog, int dialogOnly)
 		SetDefaultConfig(devices->m_next->m_item);
 		showDialog = 1;
 	}
-	LoadPhrases(g_deviceConfig.m_language);
+	LoadPhrases(GetDialogLanguage());
 	if (showDialog)
 	{
 		g_dialogPicture = LoadImageA(instance, MAKEINTRESOURCEA(130), IMAGE_BITMAP, 0, 0, 0);

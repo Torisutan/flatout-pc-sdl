@@ -95,7 +95,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build the package
         run: |
-          brew install --quiet ninja librsvg
+          brew install --quiet ninja
           bash tools/package-macos.sh output
       - name: The package starts on both kinds of chips, and says that the game is missing
         run: |

@@ -56,8 +56,8 @@ cp "$NAME/flatout-sdl" AppDir/usr/bin/
 cp -r "$NAME"/LICENSE "$NAME"/THIRD_PARTY.md "$NAME"/README.md "$NAME"/licenses AppDir/usr/share/doc/flatout-sdl/
 echo "The start of the AppImage is https://github.com/AppImage/type2-runtime, release 20251108, under the MIT License. It contains libfuse (LGPL 2.1), squashfuse (BSD), zlib and zstd (BSD), musl (MIT)." \
 	> AppDir/usr/share/doc/flatout-sdl/licenses/AppImage.txt
-cp "$NAME"/recomplauncher.json "$SOURCE"/port/linux/flatout-sdl.desktop "$SOURCE"/port/linux/flatout-sdl.svg AppDir/
-ln -s flatout-sdl.svg AppDir/.DirIcon
+cp "$NAME"/recomplauncher.json "$SOURCE"/port/linux/flatout-sdl.desktop "$SOURCE"/port/linux/flatout-sdl.png AppDir/
+ln -s flatout-sdl.png AppDir/.DirIcon
 ln -s usr/bin/flatout-sdl AppDir/AppRun
 mksquashfs AppDir appdir.squashfs -root-owned -noappend -comp zstd -quiet > /dev/null
 cat "$RUNTIME" appdir.squashfs > "$OUTPUT/$NAME.AppImage"

@@ -9,14 +9,17 @@ Source, news and bug reports: https://github.com/Torisutan/flatout-pc-sdl
 
 - Linux with 64 bits (x86-64 or ARM), glibc 2.34 or newer: Ubuntu 22.04, Debian 12, Fedora 36, SteamOS 3 and everything after them. Or Windows 10 or 11 with 64 bits. Or macOS 11 or newer, where no race was tried yet
 - Graphics with OpenGL 3.3, or 3.1 with `GL_ARB_sampler_objects`, like the Raspberry Pi 4
-- The files of the game with the patch 1.1, which the version of GOG already has
+- The files of the game with the patch 1.1, which those of GOG and Steam already have
 
 ## Starting
 
 1. Install the game. The ones on GOG and Steam work. Steam on Linux only downloads it when Proton is turned on for it (Properties, Compatibility).
-2. The game from GOG needs nothing more: its files are not in archives (`.bfs`), but in the folder `data`. The game on Steam is version 1.0. Put the files of the patch 1.1 into its folder: `patch1.bfs`, `patch.ini` and its `flatout.exe`. Copies from a disc need the patch as well.
-3. Start it: the `.AppImage` after making it executable, `./flatout-sdl` of the archive, `flatout-sdl.exe` on Windows after unpacking everything, or `FlatOut SDL.app` on macOS. That has no signature of Apple: when macOS refuses to open it, allow it once in the system settings under Privacy & Security. It looks for the game in the current folder, next to itself and in the folders of Steam. If it finds nothing, it asks for the folder. `--data FOLDER` names it directly.
+2. The game from GOG needs nothing more: its files are not in archives (`.bfs`), but in the folder `data`. The game from Steam needs nothing either, as long as no beta is chosen for it there: since 2024 it is a version by ZOOM Platform with the patch, more languages and repaired cars, sounds and menus, which all come along, music included. Its achievements and its pictures of gamepad buttons belong to its own program and are not here. Only copies from a disc and the old version 1.0 among the betas of Steam need the patch 1.1: put its `patch1.bfs`, `patch.ini` and `flatout.exe` into the folder.
+3. Start it: the `.AppImage` after making it executable, `./flatout-sdl` of the archive, `flatout-sdl.exe` on Windows after unpacking everything, or `FlatOut SDL.app` on macOS. That has no signature of Apple: when macOS refuses to open it, allow it once in the system settings under Privacy & Security. It looks for the game in the current folder, next to itself and in the folders of Steam and GOG. If it finds nothing, it asks for the folder. `--data FOLDER` names it directly.
 4. The first start asks for language, resolution and sound. `./flatout-sdl -setup` shows this window again.
+
+On Arch Linux, `makepkg -si` in a folder with one of these files installs the program: [`flatout-sdl`](https://github.com/Torisutan/flatout-pc-sdl/blob/main/port/linux/arch/flatout-sdl/PKGBUILD) is the newest release,
+[`flatout-sdl-git`](https://github.com/Torisutan/flatout-pc-sdl/blob/main/port/linux/arch/flatout-sdl-git/PKGBUILD) the newest state of the development, which may have faults.
 
 Saved games, options and pictures are in `~/.local/share/flatout-sdl`, on Windows in `%APPDATA%\flatout-sdl`, on macOS in `~/Library/Application Support/flatout-sdl`. Saved games that are in the folder of the game are copied there at the first start, the
 folder of the game itself is never changed. Both programs read each other's saved games.

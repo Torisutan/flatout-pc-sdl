@@ -1,0 +1,38 @@
+# FlatOut SDL, the newest release: makepkg -si
+pkgname=flatout-sdl
+pkgver=0.3.0
+pkgrel=1
+pkgdesc="FlatOut (2004) as a native program, the newest release. Needs the files of the game"
+arch=('x86_64' 'aarch64')
+url="https://github.com/Torisutan/flatout-pc-sdl"
+license=('MIT' 'LicenseRef-custom')
+depends=('sdl3' 'gcc-libs' 'glibc' 'hicolor-icon-theme')
+makedepends=('cmake' 'ninja')
+optdepends=('vulkan-icd-loader: Vulkan and path tracing')
+options=('!lto')
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('11f536eddfe101b9e39430ddbb5d37b2ebdd4834c51c0a6eccddaf0db39e7e85')
+
+build() {
+	# The simulation has to be equal to the bit everywhere, so the compiler gets the flags of the project and not those of makepkg.conf
+	unset CFLAGS CXXFLAGS LDFLAGS
+	cmake -S "flatout-pc-sdl-$pkgver" -B build -G Ninja
+	cmake --build build
+}
+
+package() {
+	cd "$srcdir/flatout-pc-sdl-$pkgver"
+	install -Dm755 "$srcdir/build/flatout" "$pkgdir/usr/bin/flatout-sdl"
+	install -Dm644 port/linux/flatout-sdl.desktop -t "$pkgdir/usr/share/applications"
+	install -Dm644 port/linux/flatout-sdl.svg -t "$pkgdir/usr/share/icons/hicolor/scalable/apps"
+	install -Dm644 docs/PLAYERS.md "$pkgdir/usr/share/doc/flatout-sdl/README.md"
+	local licenses="$pkgdir/usr/share/licenses/$pkgname"
+	install -Dm644 LICENSE THIRD_PARTY.md -t "$licenses"
+	install -Dm644 third_party/lua-5.0.2/COPYRIGHT "$licenses/Lua.txt"
+	install -Dm644 third_party/zlib-1.1.4/README "$licenses/zlib.txt"
+	install -Dm644 third_party/vulkan/LICENSE "$licenses/Vulkan-Headers.txt"
+	install -Dm644 third_party/theora/COPYING "$licenses/theora.txt"
+	install -Dm644 third_party/theora/LICENSE "$licenses/theora-patents.txt"
+	# Since the version after 0.3.0
+	[ ! -f third_party/fsr3/LICENSE.txt ] || install -Dm644 third_party/fsr3/LICENSE.txt "$licenses/FSR3.txt"
+}
