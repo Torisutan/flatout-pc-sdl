@@ -688,7 +688,7 @@ vec4 GetGlow(vec3 from, vec3 direction, float nearest, float far, float spread)
 				if (dot(side, side) < 1.0e-8)
 					continue;
 				// Not less than a pixel, but as much light as it has. Close to the eye no beam, it stays a line
-				float away = length(offset), wide = min(max(up.x, min(away * spread * 0.7, up.x + 0.04)), max(away * 0.003, away * spread * 0.7));
+				float away = length(offset), wide = min(max(up.x, min(away * spread * 0.7, up.x + 0.04)), max(away * 0.006, away * spread * 0.7));
 				part = min(up.x / wide, 1.0);
 				up = normalize(side) * wide;
 			}

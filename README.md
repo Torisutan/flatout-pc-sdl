@@ -27,6 +27,19 @@ New on the right: wide screens, up to four times the draw distance, shadows of e
 paint of the cars, mirrors of ice, wet road and water, deep ground with ruts, dirt on the cars, falling snow, brake lamps that light the road, more flying pieces, soft smoke. Rain and another time of day can be
 turned on as well. Each one can be switched off, and none of them changes the physics.
 
+### Upcoming: path tracing
+
+A new renderer that's still in the works and not in a release yet. It follows the light through the whole scene: real shadows, light that bounces from one thing to the next, reflections in paint, glass and water, and
+smoke, dust and spray that are lit by the sun. It is an extra choice next to the others and needs a graphics card with ray tracing and Vulkan. The pictures are from races as they are driven, in 1920x1080.
+
+| | |
+|---|---|
+| <img src="docs/pictures/path-forest.jpg" alt="A race in the forest, path tracing"> | <img src="docs/pictures/path-lake.jpg" alt="Through the lake, path tracing"> |
+| <img src="docs/pictures/path-derby.jpg" alt="A derby, path tracing"> | <img src="docs/pictures/path-pit.jpg" alt="The start in the gravel pit, path tracing"> |
+| <img src="docs/pictures/path-ice.jpg" alt="A race on ice, path tracing"> | <img src="docs/pictures/path-racing.jpg" alt="The start on the race track, path tracing"> |
+
+Still missing: weather, wet ground, and less noise in dark places. The goal is 60 pictures a second on a Radeon RX 9060 XT.
+
 ## Goals
 
 - Runs natively on other systems than Windows. Linux came first, on PCs and ARM, then Windows; macOS after that. Consoles like the Wii and PSP are planned for later.
