@@ -28,7 +28,7 @@ const PortOption g_portOptions[NUM_PORT_OPTIONS] =
 	{ "glow", "Bright light", 0, 1, { { 0, "Original" }, { 1, "Glowing" } } },
 	{ "relief", "Rough surfaces", 0, 3, { { 0, "Original" }, { 1, "With depth" }, { 2, "Deep" }, { 3, "Deep, with ruts" } } },
 	{ "materials", "Materials", 0, 1, { { 0, "Original" }, { 1, "Realistic" } } },
-	{ "light", "Light", 0, 1, { { 0, "Original" }, { 1, "Realistic" } } },
+	{ "light", "Light", 0, 2, { { 0, "Original" }, { 1, "Realistic" }, { 2, "Realistic, by place" } } },
 	{ "lamps", "Brake lights and fire", 0, 1, { { 0, "Original" }, { 1, "Light the surroundings" } } },
 	{ "calm", "Flicker", 0, 1, { { 0, "Original" }, { 1, "Smoothed over time" } } },
 	{ "air", "Air", 0, 2, { { 0, "Original" }, { 1, "Sunbeams" }, { 2, "Sunbeams, clouds" } } },
@@ -86,6 +86,7 @@ static const char *const s_texts[][8] =
 	{ "Weather", "Météo", "Wetter", "Meteo", "Clima", "Pocasí", "Pogoda", "Idojárás" },
 	{ "Snow in winter", "Neige en hiver", "Schnee im Winter", "Neve d'inverno", "Nieve en invierno", "Sníh v zime", "Snieg zima", "Hó télen" },
 	{ "Snow and rain", "Neige et pluie", "Schnee und Regen", "Neve e pioggia", "Nieve y lluvia", "Sníh a dést", "Snieg i deszcz", "Hó és eso" },
+	{ "Realistic, by place", "Selon le lieu", "Je nach Ort", "Secondo il luogo", "Según el lugar", "Podle místa", "Zalezne od miejsca", "Hely szerint" },
 	{ "Dirty cars", "Voitures sales", "Schmutzige Autos", "Auto sporche", "Coches sucios", "Spinavá auta", "Brudne auta", "Koszos autók" },
 	{ "No limit", "Sans limite", "Unbegrenzt", "Senza limite", "Sin límite", "Bez omezení", "Bez limitu", "Korlátlan" },
 };

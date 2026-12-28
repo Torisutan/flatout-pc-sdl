@@ -5,7 +5,7 @@
 #include <string>
 #include "ShaderCode.h"
 
-enum { NUM_VERTEX_CONSTANTS = 168, NUM_PIXEL_CONSTANTS = 8, NUM_SAMPLERS = 4 };
+enum { NUM_VERTEX_CONSTANTS = 168, NUM_PIXEL_CONSTANTS = 11, NUM_SAMPLERS = 4 };
 
 // The highest constant that the shader reads and one more
 bool PassesNormals(const ShaderCode &code);		// a vertex shader without normals gives those of normals.h to coordinate 3

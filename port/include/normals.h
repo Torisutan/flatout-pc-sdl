@@ -5,6 +5,14 @@
 // edges. They come behind the other values of a vertex (IDirect3DVertexBuffer9::SetNormals), so what the game reads and draws stays as it is.
 class TrackObjects;
 struct ModelBuffer;
+struct DrawCall;
+
+// Gets each triangle of the ground and the buildings
+struct TrackVisitor
+{
+	virtual void Visit(const DrawCall &call, const char *vertices, int size, int first, const int *indices) = 0;
+};
+void PortVisitTrack(TrackObjects *objects, const ModelBuffer *buffers, int numBuffers, TrackVisitor &visitor);
 
 void PortAddNormals(TrackObjects *objects, ModelBuffer *buffers, int numBuffers);
 

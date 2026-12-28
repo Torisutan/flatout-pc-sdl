@@ -24,6 +24,7 @@
 #include "shadows.h"
 #include "ruts.h"
 #include "dirt.h"
+#include "probes.h"
 #include "temporal.h"
 #include "weather.h"
 
@@ -307,6 +308,7 @@ void PortSetShadows(ShadowReceiver receiver, int view)
 			g_direct3DDevice->UseRuts(view);
 	}
 	PortUseDirt(s_drawn && receiver == SHADOWS_LIT);
+	PortUseProbes(s_drawn && receiver == SHADOWS_LIT);
 	g_direct3DDevice->SetRenderState(D3DRS_PORT_SHADOWS, s_drawn ? receiver : SHADOWS_NONE);
 }
 

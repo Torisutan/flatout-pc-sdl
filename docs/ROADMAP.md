@@ -198,6 +198,11 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
         for the whole race. The card has the 128 m around each camera (`GetRut` in `port/src/surfaces.glsl`). About 0.1 ms. Only loose ground: not grass, tarmac or ice. Not there: ruts more than 52 m away, and a bridge shares
         those of the road below it. Checked: both renderers, splitscreen, half size, in the rain, without each of the other effects, all tracks, 15 of 15 recordings with it on and off, "Deep" looks as before, ASan and UBSan
         clean. Not checked: Windows, the replay of a race.
+  - [x] Light by place ("Light: Realistic, by place", on by default but on small ARM boards), new as well. What moves had the same light from the sky on the whole track, so hay in a barn shone. While a track is loaded,
+        `port/src/LightProbes.cpp` follows 64 rays from each of two heights above every 4 x 4 m of ground through the triangles of the track, on all cores: 20000 to 51000 places in 0.5 to 1.6 s on 16 threads, so nothing is
+        kept in a file. A thing gets the values of its middle in three constants, as a part of what an open field gives. No time of the card. Trees are three crossed planes, colours go by the kind of surface, and drivers
+        keep the old light. A large thing has one light for all of it: the doors of the barn are a little darker than its wall. The track itself keeps its painted light. Checked: both renderers, splitscreen, half size,
+        in the rain, without each of the other effects, all tracks, 15 of 15 recordings with it on and off, ASan, UBSan and (the rays alone) TSan clean. Not checked: Windows, computers with few cores.
   - [x] Dirt on the cars ("Dirty cars", on by default but on small ARM boards), new as well. `port/game/Dirt.cpp` counts how far the wheels of each car roll over which ground, and `GetDirt` in `port/src/surfaces.glsl` makes
         patches of mud, sand and snow from that. Less than 0.1 ms. Not dirty: windows, parts that have come off, and drivers. The dirt is the same on both sides, whichever wheels were in the mud. Checked: both renderers,
         splitscreen, half size, in the rain, without each of the other effects, all tracks, 15 of 15 recordings with it on and off, off looks as before, ASan and UBSan clean. Not checked: Windows, the replay of a race.

@@ -12,6 +12,7 @@
 #include "VectorTools.h"
 #include "shadows.h"	// port
 #include "dirt.h"	// port
+#include "probes.h"	// port
 
 enum
 {
@@ -1176,6 +1177,7 @@ void DrawLists::DrawEntries(Material *material)
 				else
 					device->ResetWorldMatrix();
 			}
+			PortSetProbe((const Matrix *)entry->m_place);	// port
 			device->Draw(entry->m_call, entry->m_unkC & 0xFFFF0001);
 		}
 	}
@@ -1195,6 +1197,7 @@ void DrawLists::DrawSkinEntries(Material *material)
 		{
 			DrawEntry *entry = *next;
 			entry->m_call->m_bones = (const BoneMatrices *)entry->m_place;
+			PortSetProbe(NULL);	// port
 			device->Draw(entry->m_call, entry->m_unkC & 0xFFFF0001);
 		}
 	}

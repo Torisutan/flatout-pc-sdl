@@ -29,14 +29,14 @@ layout(location = 0) out vec4 color;
 BLOCK(0) Constants
 {
 	vec4 port;
-	vec4 pc[8];		// of the shader of the game: 2 is the light of the sun where this thing is
+	vec4 pc[11];		// of the shader of the game: 2 is the light of the sun where this thing is
 };
 #else
 #define FROM(number) in
 #define TEXTURE(number) uniform
 #define BLOCK(number) layout(std140) uniform
 out vec4 color;
-uniform vec4 pc[8];
+uniform vec4 pc[11];
 uniform int alphaFunction;
 uniform float alphaReference;
 #endif
@@ -796,12 +796,20 @@ float GetSunOnThing(Pixel here)
 	return mix(min(GetSun(here.m_place, 0, 3, painted), GetMovingSun(here.m_place)), painted, here.m_far) * GetThroughClouds();
 }
 // The light on it, from that of the sky and the whole sun. In the shade 0.2 of the sun are left
-vec3 GetThingLight(vec3 sky, vec3 sun, float sunlit)
+// How much of the light of an open field there is at this place, from the side that the surface looks to (probes.h). 1 without
+vec3 GetProbe(vec3 normal)
+{
+	if (LINEAR == 0 || pc[8].x <= 0.0)
+		return vec3(1.0);
+	vec4 to = vec4(1.0, normal) * 4.0;
+	return mix(vec3(1.0), clamp(vec3(dot(pc[8], to), dot(pc[9], to), dot(pc[10], to)), 0.05, 2.5), 0.8);		// not all of it: a door has the light of only one side of its wall
+}
+vec3 GetThingLight(vec3 sky, vec3 sun, float sunlit, vec3 probe)
 {
 	if (LINEAR == 0)
 		return sun * (0.2 + 0.8 * sunlit) + sky;
 	vec3 shade = ToLight(sky + sun * 0.2);
-	return ToNumbers(shade + (ToLight(sky + sun) - shade) * (sunlit * SUN_BOOST));
+	return ToNumbers(shade * probe + (ToLight(sky + sun) - shade) * (sunlit * SUN_BOOST));
 }
 // Vulkan always mixes the pixels at the edges of a cube with those of the next side, OpenGL here too (GL_TEXTURE_CUBE_MAP_SEAMLESS), Direct3D 9 never. So nothing is read closer to an edge than half a pixel
 vec3 StayOnSide(samplerCube picture, vec3 at)
@@ -879,7 +887,7 @@ void main()
 		discard;
 #endif
 	float sunlit = GetSunOnThing(here);
-	vec3 all = GetThingLight(d0.xyz * GetSkyColor(normal), facing * light.xyz, sunlit);
+	vec3 all = GetThingLight(d0.xyz * GetSkyColor(normal), facing * light.xyz, sunlit, GetProbe(normal));
 	vec4 lit = vec4(DOUBLED != 0 ? Limit((all * 0.5 * seen.xyz) * 2.0) : Limit(all) * seen.xyz, seen.w);
 	lit.xyz = AddLamps(lit.xyz, seen.xyz, normal, here);
 	if (SHINES != 0)
@@ -1042,7 +1050,7 @@ void main()
 	vec4 mirrored = SHINES != 0 ? GetPaint(polished, mirror) : texture(s1, StayOnSide(s1, mirror));
 	float facing = texture(s3, StayOnSide(s3, SHINES != 0 ? normal : c3t.xyz)).w;
 	float sunlit = GetSunOnThing(here), mirrors = clamp(seen.w * d0.w, 0.0, 1.0);
-	vec3 sun = light.xyz * (0.2 + 0.8 * sunlit), all = GetThingLight(d0.xyz * GetSkyColor(normal), facing * light.xyz, sunlit), lit;
+	vec3 sun = light.xyz * (0.2 + 0.8 * sunlit), all = GetThingLight(d0.xyz * GetSkyColor(normal), facing * light.xyz, sunlit, GetProbe(normal)), lit;
 	if (LINEAR != 0)
 	{
 		lit = ToLight(Limit(seen.xyz * all)) + min(ToLight(sun * (seen.w * mirrored.w)), vec3(MOST_SHINE));		// wide, so it would make dark paint milky as light

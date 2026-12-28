@@ -19,6 +19,7 @@
 #include "Water.h"
 
 #include "reflections.h"	// port
+#include "probes.h"	// port
 Scene *g_scene;
 
 // FUNCTION: FLATOUT 0x004b8a10
@@ -87,6 +88,7 @@ Scene::~Scene()
 	delete m_shadowMap;
 	delete m_collision;
 	delete m_water;
+	PortClearProbes();	// port
 	delete m_objects;
 	delete m_flares;
 	delete[] m_plants.m_plants;

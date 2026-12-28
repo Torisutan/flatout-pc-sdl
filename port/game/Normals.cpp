@@ -118,30 +118,10 @@ void SmoothPlace(const std::vector<Corner> &corners, size_t from, size_t to, std
 	}
 }
 
-}
-
-void PortAddNormals(TrackObjects *objects, ModelBuffer *buffers, int numBuffers)
+void Visit(TrackObjects *objects, const ModelBuffer *buffers, int numBuffers, const std::vector<char *> &memory, const std::vector<int> &first, TrackVisitor &visitor)
 {
-	if (GetPortOption(OPTION_RELIEF) <= 0.0f && GetPortOption(OPTION_MATERIALS) <= 0.0f)
-		return;
-	int i, numVertices = 0;
-	std::vector<int> first(numBuffers);
-	std::vector<char *> memory(numBuffers);
-	for (i = 0; i < numBuffers; i++)
-	{
-		first[i] = numVertices;
-		if (buffers[i].m_type == BUFFER_VERTICES && !(buffers[i].m_format & D3DFVF_NORMAL))		// loose things have their own
-		{
-			numVertices += buffers[i].m_count;
-			memory[i] = (char *)buffers[i].m_vertices->Lock(0, 0, D3DLOCK_READONLY);
-		}
-		else if (buffers[i].m_type == BUFFER_INDICES)
-			memory[i] = (char *)buffers[i].m_indices->Lock(0, 0, D3DLOCK_READONLY);
-	}
-
 	// Only what stands where its vertices say: the shaders do not know the matrix of an object
-	std::vector<Corner> corners;
-	for (i = 0; i < objects->m_numTrackParts; i++)
+	for (int i = 0; i < objects->m_numTrackParts; i++)
 	{
 		const DrawCall &call = *objects->m_trackParts[i].m_call;
 		int vertices = 0, indices = 0;
@@ -167,9 +147,62 @@ void PortAddNormals(TrackObjects *objects, ModelBuffer *buffers, int numBuffers)
 				isInside &= triangle[k] < buffers[vertices].m_count;
 			}
 			if (isInside)
-				AddTriangle(corners, memory[vertices], buffers[vertices].m_elementSize, first[vertices], triangle);
+				visitor.Visit(call, memory[vertices], buffers[vertices].m_elementSize, first[vertices], triangle);
 		}
 	}
+}
+
+}
+
+void PortVisitTrack(TrackObjects *objects, const ModelBuffer *buffers, int numBuffers, TrackVisitor &visitor)
+{
+	int i;
+	std::vector<int> first(numBuffers);
+	std::vector<char *> memory(numBuffers);
+	for (i = 0; i < numBuffers; i++)
+	{
+		if (buffers[i].m_type == BUFFER_VERTICES)
+			memory[i] = (char *)buffers[i].m_vertices->Lock(0, 0, D3DLOCK_READONLY);
+		else if (buffers[i].m_type == BUFFER_INDICES)
+			memory[i] = (char *)buffers[i].m_indices->Lock(0, 0, D3DLOCK_READONLY);
+	}
+	Visit(objects, buffers, numBuffers, memory, first, visitor);
+	for (i = 0; i < numBuffers; i++)
+	{
+		if (memory[i] && buffers[i].m_type == BUFFER_VERTICES)
+			buffers[i].m_vertices->Unlock();
+		else if (memory[i])
+			buffers[i].m_indices->Unlock();
+	}
+}
+
+void PortAddNormals(TrackObjects *objects, ModelBuffer *buffers, int numBuffers)
+{
+	if (GetPortOption(OPTION_RELIEF) <= 0.0f && GetPortOption(OPTION_MATERIALS) <= 0.0f)
+		return;
+	int i, numVertices = 0;
+	std::vector<int> first(numBuffers);
+	std::vector<char *> memory(numBuffers);
+	for (i = 0; i < numBuffers; i++)
+	{
+		first[i] = numVertices;
+		if (buffers[i].m_type == BUFFER_VERTICES && !(buffers[i].m_format & D3DFVF_NORMAL))		// loose things have their own
+		{
+			numVertices += buffers[i].m_count;
+			memory[i] = (char *)buffers[i].m_vertices->Lock(0, 0, D3DLOCK_READONLY);
+		}
+		else if (buffers[i].m_type == BUFFER_INDICES)
+			memory[i] = (char *)buffers[i].m_indices->Lock(0, 0, D3DLOCK_READONLY);
+	}
+
+	std::vector<Corner> corners;
+	struct : TrackVisitor
+	{
+		std::vector<Corner> *m_corners;
+		void Visit(const DrawCall &, const char *vertices, int size, int first, const int *indices) { AddTriangle(*m_corners, vertices, size, first, indices); }
+	} visitor;
+	visitor.m_corners = &corners;
+	Visit(objects, buffers, numBuffers, memory, first, visitor);
 	std::sort(corners.begin(), corners.end());
 	std::vector<Vector3> normals(numVertices, Make(0.0f, 0.0f, 0.0f));
 	size_t from, to;
