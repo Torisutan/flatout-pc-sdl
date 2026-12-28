@@ -26,7 +26,7 @@ layout(set = 1, binding = 10, rgba16f) uniform writeonly image2D smoothLight;
 layout(set = 1, binding = 11, rgba16f) uniform readonly image2D smoothLightBefore;
 layout(set = 1, binding = 12, r16f) uniform image2D nowLight;		// how bright the matte light of this picture alone is
 layout(set = 1, binding = 13, rgba16f) uniform image2D seenMotion;		// by how many pixels it was elsewhere in the last picture, how far away it was then, and whether that was in the view
-layout(set = 1, binding = 14, rgba8) uniform image2D seenColor;		// as numbers for the screen
+layout(set = 1, binding = 14, rgba8) uniform image2D seenColor;		// as numbers for the screen. a: how much of the sun gets to the air in front of it, of every second one: AIR
 layout(set = 1, binding = 15, rgba8) uniform image2D seenMirrored;		// how much is mirrored in this direction, the same. a: how wide the soft edge of the shadow is, 1 are 16 pixels
 // Between the passes of FILTER, in turns, the first one then holds the whole light for SMOOTH. a: how much the matte light still jumps (variance), and how much of the sun is there, -1 for what faces away from it
 layout(set = 1, binding = 16, rgba16f) uniform image2D matteOne;
@@ -82,6 +82,7 @@ struct Sky													// SkyValues in PathWorld.h, PathSky in pathscene.h
 	float cloudAltitude, cloudVolume, cloudSlope, cloudSize, cloudTiling, cloudAmbient, cloudWind;
 	float horizonRadius, horizonBottom, horizonHeight;
 	float rain;				// 0: none, else seconds that go on
+	float haze;				// 1: beams of the sun in the air
 	vec4 waves[2];
 	vec3 waterColor;
 	uint clouds[2], horizon;
@@ -103,7 +104,7 @@ layout(buffer_reference, scalar) readonly buffer Values		// PathValues in PathRe
 layout(buffer_reference, scalar) buffer Eyes { float bright[4]; };		// for each view, the logarithm to 2 of how bright a picture they are used to
 layout(push_constant) uniform Constants { Values values; Eyes eyes; uint pass; float share; uint show, chance; };		// PassConstants in PathRenderer.cpp. pass: how many went into collected already, or which one of FILTER. share: how much of the new picture the eyes get used to. chance: another number for each picture
 
-#if defined(LIVE) || defined(FILTER) || defined(SHOW)
+#if defined(LIVE) || defined(AIR) || defined(FILTER) || defined(SHOW)
 #define AREA drawn
 #define SIZE drawnSize
 #else
@@ -688,6 +689,22 @@ void AddIce(inout Surface on, Hit hit, vec3 direction, float spread)
 	on.normal = normalize(mix(on.flatNormal, on.normal, 0.3 + 0.7 * frost) + vec3(bent.x, 0.0, bent.y) * (0.035 / (1.0 + wide * 4.0)));
 }
 
+// ---- The air: a little haze where the sun gets to it, seen towards the sun (as air.glsl), and what is far away fades in the rain ----
+const float AIR_REACH = 100.0, AIR_HIGH = 30.0, AIR_MUCH = 0.35, AIR_FORWARD = 0.65, AIR_SIDEWAYS = 0.03, RAIN_FAR = 450.0;		// meters. The haze gets thinner above the camera
+// Air that is in the sun all the way is as clear as before, or everything would be behind a veil. So shade counts more than it should. With two single answers the mean of many pictures is the same
+float GetDeeper(float one, float other) { return one * mix(other, 1.0, 0.3); }
+// inAir: how much of the way is in the sun, after GetDeeper
+vec3 AddAir(vec3 light, vec3 direction, float far, float inAir)
+{
+	if (values.sky.rain > 0.0 && far > 0.0)
+		light = mix(ToLight(vec3(0.5, 0.52, 0.54)), light, exp(-far / RAIN_FAR));
+	if (values.sky.haze == 0.0)
+		return light;
+	float towards = dot(direction, values.sky.toSun), phase = pow((1.0 - AIR_FORWARD) * (1.0 - AIR_FORWARD) / (1.0 + AIR_FORWARD * AIR_FORWARD - 2.0 * AIR_FORWARD * towards), 1.5) + AIR_SIDEWAYS;
+	float haze = 1.0 - exp(-inAir * (far > 0.0 ? min(far / AIR_REACH, 1.0) : 1.0) * phase * AIR_MUCH);
+	return mix(light, values.sky.sunLight, haze);
+}
+
 // ---- Rain: a film of water on all that lies flat, puddles in the ground, and rings around the drops in both. As in surfaces.glsl ----
 const float WET_DARK = 0.5, PUDDLE_DARK = 0.32, FILM_ROUGH = 0.38, RING_CELL = 0.4, RING_END = 16.0, RING_TIME = 0.7;		// how dark: as light
 float GetPart(ivec2 cell, uint number) { return float(((uint(cell.x) * 1597334677u ^ uint(cell.y) * 3812015801u ^ number * 2912667907u) * 1597334677u) >> 16u) / 65535.0; }
@@ -1008,6 +1025,14 @@ void Collect(Surface on, vec3 camera, vec3 direction, float spread, out vec3 mat
 		// Leaves lie in all directions and let light through, half of it is the mean
 		vec3 toSun = GetInCone(values.sky.toSun, sunCosine);
 		float facing = on.isLeaves ? 0.5 : dot(on.normal, toSun);
+		if (i == 0 && on.isLeaves)
+		{
+			// Towards the sun one sees what comes through them: brighter, and of a stronger colour
+			float behind = max(dot(direction, toSun), 0.0);
+			behind *= behind;
+			facing *= 0.8 + 1.1 * behind;
+			color = mix(color, color * color / max(max(max(color.r, color.g), color.b), 0.001), 0.7 * behind);
+		}
 		if (facing > 0.0 && Follow(on.place, toSun, 0.0, 0.001, OTHERS, i == 0 ? gl_RayFlagsNoneEXT : gl_RayFlagsTerminateOnFirstHitEXT, on.picture, hit))		// the nearest one makes the sharpest edge
 		{
 			if (i == 0)
@@ -1105,6 +1130,14 @@ void Collect(Surface on, vec3 camera, vec3 direction, float spread, out vec3 mat
 	}
 }
 
+// Whether the sun gets to a place on the way of a ray. part: which place, 0 to 1. far: 0 is the sky
+float GetSunInAir(vec3 from, vec3 direction, float far, float part)
+{
+	vec3 way = direction * ((far > 0.0 ? min(far, AIR_REACH) : AIR_REACH) * part);
+	Hit hit;
+	return Follow(from + way, values.sky.toSun, 0.0, 0.01, OTHERS, gl_RayFlagsTerminateOnFirstHitEXT, NO_PICTURE, hit) ? 0.0 : exp(-max(way.y, 0.0) / AIR_HIGH);
+}
+
 vec3 GetLight(uint viewNumber, View view, vec2 at)
 {
 	float size, spread;
@@ -1125,8 +1158,11 @@ vec3 GetLight(uint viewNumber, View view, vec2 at)
 		hit = nearestWater;
 	}
 	vec4 glow = GetGlow(view.place, direction, view.near * size, isFound ? hit.distance : FAR, spread);
+	float far = isFound ? hit.distance : 0.0, inAir = values.sky.haze > 0.0 ? GetSunInAir(view.place, direction, far, GetRandom()) : 0.0;
+	if (inAir > 0.0)
+		inAir = GetDeeper(inAir, GetSunInAir(view.place, direction, far, GetRandom()));
 	if (!isFound)
-		return GetSkyOrSun(view.place, direction, spread) * glow.a + glow.rgb;
+		return AddAir(GetSkyOrSun(view.place, direction, spread) * glow.a + glow.rgb, direction, far, inAir);
 	Surface on = GetSurface(hit, view.place, direction, hit.distance * spread);
 	AddIce(on, hit, direction, spread);
 	if (nearestMark.distance < hit.distance)
@@ -1163,7 +1199,7 @@ vec3 GetLight(uint viewNumber, View view, vec2 at)
 		}
 	}
 	Collect(on, view.place, direction, spread, matte, mirrored, share, direct, shadow);
-	return (matte * on.color + mirrored * share + (shadow > 0.0 ? vec3(0.0) : direct) + on.glow) * glow.a + glow.rgb;
+	return AddAir((matte * on.color + mirrored * share + (shadow > 0.0 ? vec3(0.0) : direct) + on.glow) * glow.a + glow.rgb, direction, far, inAir);
 }
 #endif
 
@@ -1434,8 +1470,24 @@ void main()
 	imageStore(mirroredLight, pixel, mirroredAll);
 	imageStore(nowLight, pixel, vec4(now));
 	imageStore(seenMotion, pixel, isInside ? vec4(atBefore - at, farBefore, 1.0) : vec4(0.0));
-	imageStore(seenColor, pixel, vec4(ToNumbers(color), 1.0));
+	imageStore(seenColor, pixel, vec4(ToNumbers(color), 0.0));
 	imageStore(seenMirrored, pixel, vec4(ToNumbers(clamp(share, vec3(0.0), vec3(1.0))), 1.0));
+}
+#elif defined(AIR)
+// Whether the sun gets to the air in front of every second pixel of every second row, only with haze. In LIVE this costs 1 ms even without it
+void main()
+{
+	uvec2 cell = gl_GlobalInvocationID.xy & 3u;
+	ivec2 pixel = ivec2(gl_GlobalInvocationID.xy) * 2;
+	uint viewNumber = FindView(uvec2(pixel));
+	if (values.world.tree == 0ul || viewNumber == values.numViews)
+		return;
+	View view = values.views[viewNumber];
+	float size, spread;
+	vec3 direction = GetRay(view, (vec2(uvec2(pixel) - view.AREA.xy) + values.jitter) / vec2(view.AREA.zw), size, spread);
+	// Each of 4x4 of them asks at another place of its way, and FILTER takes their mean
+	float order = fract((float((((cell.x ^ cell.y) * 4u + cell.y) * 7u) & 15u) + 0.5) / 16.0 + float(chance & 1023u) * 0.61803399);
+	imageStore(seenColor, pixel, vec4(imageLoad(seenColor, pixel).rgb, GetSunInAir(view.place, direction, imageLoad(seenFar, pixel).r, order)));
 }
 #elif defined(FILTER)
 // Neighbours that see the same thing share their light, each pass twice as far away as the one before (a trous, as in Schied and others, "Spatiotemporal Variance-Guided Filtering").
@@ -1602,6 +1654,20 @@ void main()
 		{
 			vec4 glow = imageLoad(glowLight, pixel);
 			vec3 light = (matte.rgb * ToLight(imageLoad(seenColor, pixel).rgb) + mirrored.rgb * ToLight(share.rgb) + imageLoad(collected, pixel).rgb * max(mirrored.a, 0.0)) * glow.a + glow.rgb;
+			float size, spread, far = imageLoad(seenFar, pixel).r, inAir = 0.0;
+			if (values.sky.haze > 0.0)
+			{
+				float here = far > 0.0 ? min(far, AIR_REACH) : AIR_REACH, sum = 0.0;
+				for (int i = 0; i < 16; i++)
+				{
+					ivec2 other = clamp((pixel - 3 + (pixel & 1)) / 2 * 2 + ivec2(i & 3, i >> 2) * 2, ivec2(view.AREA.xy), ivec2(view.AREA.xy + view.AREA.zw) - 1) / 2 * 2;		// those of AIR
+					float there = imageLoad(seenFar, other).r, weight = max(1.0 - abs((there > 0.0 ? min(there, AIR_REACH) : AIR_REACH) - here) / here * 5.0, 0.0) + 0.001;
+					inAir += imageLoad(seenColor, other).a * weight;
+					sum += weight;
+				}
+				inAir = GetDeeper(inAir / sum, inAir / sum);
+			}
+			light = AddAir(light, GetRay(view, (vec2(uvec2(pixel) - view.AREA.xy) + values.jitter) / vec2(view.AREA.zw), size, spread), far, inAir);
 			imageStore(matteOne, pixel, vec4(min(light, vec3(30000.0)), 1.0));
 			return;
 		}

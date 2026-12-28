@@ -76,6 +76,7 @@ struct PathWorld
 	void SetTextures(IDirect3DBaseTexture9 *const *textures, int count);
 	void SetGround(const PathGround &ground);
 	void SetSky(const PathSky &sky);
+	bool HasHaze() const { return m_sky.m_haze > 0.0f; }
 	SkyValues GetSky() const;
 	int AddModel(PathMesh *mesh);
 	void ChangeModel(int number, PathMesh *mesh);

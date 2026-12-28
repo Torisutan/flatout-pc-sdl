@@ -314,6 +314,9 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
   - [x] Rain ("Weather: Snow and rain"): one grey ceiling of clouds, a weak sun with wide soft edges of the shadows, drops with their own light, a film of water on what lies flat, and puddles with rings that mirror what is around
     (`AddRain` in `port/src/path.glsl`). 1.5 to 3 ms at 1920x1080 drawn at 2/3, about 1 ms of it for the wet ground and 0.4 for the drops. In the forest that is 18 ms, too much for 60 pictures a second. Nothing without rain
   - [x] Mud and snow ("Dirty cars") and drops in the rain on the cars, as in the other renderers, also on the windows (`AddCar` in `port/src/path.glsl`). No cost that could be measured. Not in what is mirrored
+  - [x] Sunbeams ("Air") between trees and houses: one ray to the sun from the air in front of every fourth pixel, and the mean of 16 (`AIR` in `port/src/path.glsl`). 0.2 to 0.4 ms at 1920x1080 drawn at 2/3. In the rain what is far away
+    fades into grey
+  - [x] Leaves towards the sun are brighter and of a stronger colour, as the light comes through them
 - **Button symbols that follow the input**: Xbox or PlayStation symbols as soon as a gamepad is used, Enter and Esc again with the keyboard.
   - [x] In the menus, out of the picture `menucommon`, which every copy of the game has. Y or triangle deletes a profile. The race says START without ENTER
   - [x] The first screen says START instead of PRESS ENTER TO START for a gamepad, and the options name its buttons, triggers and sticks (A or CROSS, RT or R2) instead of BUTTON 1 and RZ-AXIS

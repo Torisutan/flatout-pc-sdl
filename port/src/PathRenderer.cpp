@@ -667,6 +667,12 @@ struct PathDevice : NullDevice
 			m_hasSeen = true;
 			vk.CmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, m_passes[LIVE]);
 			vk.CmdDispatch(commands, drawnWidth, drawnHeight, 1);
+			if (m_world.HasHaze())
+			{
+				WaitForPass(commands);
+				vk.CmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, m_passes[AIR]);
+				vk.CmdDispatch(commands, (drawnWidth + 1) / 2, (drawnHeight + 1) / 2, 1);
+			}
 			m_numPasses = 1;
 			m_timer.Begin("filter");
 			vk.CmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, m_passes[FILTER]);
@@ -779,7 +785,7 @@ struct PathDevice : NullDevice
 		layout.pushConstantRangeCount = 1;
 		layout.pPushConstantRanges = &values;
 		CheckVulkan(vk.CreatePipelineLayout(g_card.m_device, &layout, NULL, &m_layout), "vkCreatePipelineLayout");
-		static const struct { const unsigned int *m_words; size_t m_size; } codes[NUM_PASSES] = { { s_pathCode, sizeof(s_pathCode) }, { s_smokeCode, sizeof(s_smokeCode) }, { s_liveCode, sizeof(s_liveCode) }, { s_filterCode, sizeof(s_filterCode) }, { s_smoothCode, sizeof(s_smoothCode) },
+		static const struct { const unsigned int *m_words; size_t m_size; } codes[NUM_PASSES] = { { s_pathCode, sizeof(s_pathCode) }, { s_smokeCode, sizeof(s_smokeCode) }, { s_liveCode, sizeof(s_liveCode) }, { s_airCode, sizeof(s_airCode) }, { s_filterCode, sizeof(s_filterCode) }, { s_smoothCode, sizeof(s_smoothCode) },
 			{ s_measureCode, sizeof(s_measureCode) }, { s_developCode, sizeof(s_developCode) }, { s_showCode, sizeof(s_showCode) } };
 		for (int i = 0; i < NUM_PASSES; i++)
 		{
@@ -823,7 +829,7 @@ struct PathDevice : NullDevice
 	VkDescriptorPool m_sets = VK_NULL_HANDLE;
 	VkDescriptorSet m_set[2] = {};		// in turns
 	VkPipelineLayout m_layout = VK_NULL_HANDLE;
-	enum { TRACE, SMOKE, LIVE, FILTER, SMOOTH, MEASURE, DEVELOP, SHOW, NUM_PASSES };
+	enum { TRACE, SMOKE, LIVE, AIR, FILTER, SMOOTH, MEASURE, DEVELOP, SHOW, NUM_PASSES };
 	VkPipeline m_passes[NUM_PASSES] = {};
 	Buffer m_eyes;					// a number for each view, that of the last picture
 	uint32_t m_numEyes = 0;

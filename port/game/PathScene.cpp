@@ -21,6 +21,7 @@
 #include "daylight.h"
 #include "dirt.h"
 #include "normals.h"
+#include "options.h"
 #include "pieces.h"
 #include "shadows.h"
 #include "weather.h"
@@ -721,6 +722,7 @@ static void TakeSky(int time)
 		}
 		sky.m_textures[2] = dome.m_unk1B10.m_texture ? ((const DeviceTexture *)dome.m_unk1B10.m_texture)->m_texture : NULL;
 	}
+	sky.m_haze = GetPortOption(OPTION_AIR) > 0.0f ? 1.0f : 0.0f;
 	float weather[4];
 	PortGetWeather(weather);
 	if (weather[3] == WEATHER_RAIN)
