@@ -297,8 +297,11 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
   - [x] "Drawn size" 2/3 and 1/2 for the path tracer too: fewer rays, and the step that smooths edges makes the whole size. The forest at 1920x1080 takes 17 ms at 2/3 and 10 ms at 1/2 instead of 36, on an RX 9060 XT.
         2/3 looks nearly the same, at 1/2 edges that come into view have steps
   - [x] Paths end early where little light comes back (Russian roulette): the forest at 1920x1080 drawn at 2/3 takes 12 ms instead of 17
+  - [x] Light of the lamps with real shadows: brake lights, burning engines, sparks, and at dusk each glass of the stadium and street lamps. One of them is picked for each path by how much light it gives there. The time of day can be
+        chosen here too. By day at most 0.15 ms, in the evening 1.6 ms at 1920x1080 drawn at 2/3
+  - [ ] The lamps, flames and sparks themselves do not glow yet
   - [ ] Without grain and with 60 pictures a second. Now 30 to 50 ms of the card at 1280x720 on an RX 9060 XT, and 4 paths a pixel leave a grainy picture
-  - [ ] Smoke, dust, water, wet ground, lamps, dirt
+  - [ ] Smoke, dust, water, wet ground, dirt
 - **Button symbols that follow the input**: Xbox or PlayStation symbols as soon as a gamepad is used, Enter and Esc again with the keyboard.
   - [x] In the menus, out of the picture `menucommon`, which every copy of the game has. Y or triangle deletes a profile. The race says START without ENTER
   - [x] The first screen says START instead of PRESS ENTER TO START for a gamepad, and the options name its buttons, triggers and sticks (A or CROSS, RT or R2) instead of BUTTON 1 and RZ-AXIS

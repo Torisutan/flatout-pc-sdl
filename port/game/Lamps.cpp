@@ -12,6 +12,7 @@
 #include "DebrisParticles.h"
 #include "VectorTools.h"
 #include "options.h"
+#include "pathscene.h"
 #include "pieces.h"
 #include "shadows.h"
 #include "tracklamps.h"
@@ -27,19 +28,21 @@ const int MAX_FOUND = 64;
 
 struct FoundLamp : LampValues
 {
+	float m_size;			// half of its width in meters
 	float m_distance;		// squared, from the camera
 	bool operator<(const FoundLamp &other) const { return m_distance < other.m_distance; }
 };
 FoundLamp s_found[MAX_FOUND];
 int s_numFound;
 
-FoundLamp *AddLamp(const Vector3 &place, float reach, const float *color, float strength)
+FoundLamp *AddLamp(const Vector3 &place, float reach, const float *color, float strength, float size)
 {
 	if (s_numFound == MAX_FOUND)
 		return NULL;
 	FoundLamp &lamp = s_found[s_numFound++];
 	memcpy(lamp.m_place, &place, sizeof(place));
 	lamp.m_place[3] = 1.0f / (reach * reach);
+	lamp.m_size = size;
 	for (int i = 0; i < 3; i++)
 	{
 		lamp.m_color[i] = color[i] * strength;
@@ -59,7 +62,7 @@ void FindBrakeLamps()
 		Matrix matrix;
 		matrix.SetProduct(source->m_matrix, source->m_parent->m_worldMatrix);
 		const Vector3 &direction = *(const Vector3 *)matrix.m[2];
-		if (FoundLamp *lamp = AddLamp(*(const Vector3 *)matrix.m[3] + direction * 0.1f, BRAKE_REACH, BRAKE_COLOR, source->m_brightness))
+		if (FoundLamp *lamp = AddLamp(*(const Vector3 *)matrix.m[3] + direction * 0.1f, BRAKE_REACH, BRAKE_COLOR, source->m_brightness, 0.08f))
 		{
 			memcpy(lamp->m_direction, &direction, sizeof(direction));
 			lamp->m_direction[3] = 1.0f;
@@ -94,7 +97,7 @@ void FindFires()
 		sum *= 1.0f / strength;
 		Vector3 place;
 		TransformPoint(place, sum, car->m_body.m_matrix);
-		AddLamp(place + Vector3(0.0f, 0.3f, 0.0f), FIRE_REACH, FIRE_COLOR, std::min(strength * FIRE_STRENGTH, MOST_FIRE));
+		AddLamp(place + Vector3(0.0f, 0.3f, 0.0f), FIRE_REACH, FIRE_COLOR, std::min(strength * FIRE_STRENGTH, MOST_FIRE), 0.3f);
 	}
 }
 
@@ -118,7 +121,7 @@ void FindSparks()
 			if ((*(const Vector3 *)s_found[j].m_place - place).LengthSquared() < SPARK_GROUP * SPARK_GROUP)
 				break;
 		}
-		if (j == s_numFound && !AddLamp(place, SPARK_REACH, SPARK_COLOR, 0.0f))
+		if (j == s_numFound && !AddLamp(place, SPARK_REACH, SPARK_COLOR, 0.0f, 0.2f))
 			return;
 		s_found[j].m_color[3] = std::min(s_found[j].m_color[3] + strength, MOST_SPARKS);
 	}
@@ -139,6 +142,24 @@ void PortFindLamps()
 	FindBrakeLamps();
 	FindFires();
 	FindSparks();
+}
+
+void PortTakeAllLamps(std::vector<PathLamp> &lamps)
+{
+	PortTakeAllTrackLamps(lamps);
+	for (int i = 0; i < s_numFound; i++)
+	{
+		const FoundLamp &from = s_found[i];
+		PathLamp lamp;
+		memcpy(lamp.m_place, from.m_place, sizeof(lamp.m_place));
+		memcpy(lamp.m_direction, from.m_direction, sizeof(lamp.m_direction));
+		memcpy(lamp.m_color, from.m_color, sizeof(lamp.m_color));
+		lamp.m_reach = 1.0f / sqrtf(from.m_place[3]);
+		lamp.m_cone = from.m_direction[3];
+		lamp.m_size = from.m_size;
+		lamp.m_housing = 0.02f;
+		lamps.push_back(lamp);
+	}
 }
 
 int PortTakeLamps(const CameraView *view, LampValues *lamps)

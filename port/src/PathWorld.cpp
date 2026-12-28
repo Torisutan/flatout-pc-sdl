@@ -591,19 +591,31 @@ WorldValues PathWorld::Update(VkCommandBuffer commands, bool &hasChanged)
 		add(m_mesh.m_materials[i], i < m_textures.size() ? m_textures[i] : NULL, m_mesh.m_materials[i].m_flags & PathMaterial::GROUND && m_ground.m_address ? m_lightMap : NULL);
 	for (size_t i = 0; i < m_thingMaterials.size(); i++)
 		add(m_thingMaterials[i], m_thingTextures[i * 2], m_thingTextures[i * 2 + 1]);
-	const Room room = TakeRoom(m_materials.size() * sizeof(WorldMaterial));
-	if (!things || !room.m_data || !m_scene.m_tree)
+	const Room room = TakeRoom(m_materials.size() * sizeof(WorldMaterial)), lamps = TakeRoom(std::max<size_t>(m_lamps.size(), 1) * sizeof(PathLamp));
+	if (!things || !room.m_data || !lamps.m_data || !m_scene.m_tree)
 		return values;
 	memcpy(room.m_data, m_materials.data(), m_materials.size() * sizeof(WorldMaterial));
-	hasChanged = isNew || numNew || hasNewGround || m_things.size() != m_lastThings.size() || !IsSame(m_materials, m_lastMaterials);
+	// The light of the sun is as large as it likes, and the exposure makes numbers of it. Those of the lamps are such numbers
+	const float light = 1.0f / GetSky().m_exposure;
+	for (size_t i = 0; i < m_lamps.size(); i++)
+	{
+		PathLamp lamp = m_lamps[i];
+		for (float &color : lamp.m_color)
+			color *= light;
+		memcpy((char *)lamps.m_data + i * sizeof(lamp), &lamp, sizeof(lamp));
+	}
+	hasChanged = isNew || m_lamps.size() != m_lastLamps.size() || (!m_lamps.empty() && !IsStill(m_lamps[0].m_place, m_lastLamps[0].m_place, m_lamps.size() * sizeof(PathLamp) / sizeof(float))) || numNew || hasNewGround || m_things.size() != m_lastThings.size() || !IsSame(m_materials, m_lastMaterials);
 	for (size_t i = 0; i < m_things.size() && !hasChanged; i++)
 	{
 		const Thing &now = m_things[i], &before = m_lastThings[i];
 		hasChanged = now.m_model != before.m_model || now.m_hiddenFrom != before.m_hiddenFrom || !IsStill(now.m_place[0], before.m_place[0], 12);
 	}
 	if (hasChanged)		// else the first one stays, so that nothing creeps away
+	{
 		m_lastThings = m_things;
+		m_lastLamps = m_lamps;
+	}
 	std::swap(m_lastMaterials, m_materials);
-	values = { m_scene.m_address, things, room.m_address, m_pictures.m_address, m_ground.m_address };
+	values = { m_scene.m_address, things, room.m_address, m_pictures.m_address, m_ground.m_address, lamps.m_address, (uint32_t)m_lamps.size(), 0 };
 	return values;
 }

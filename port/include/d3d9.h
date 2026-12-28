@@ -8,6 +8,7 @@
 struct ShaderCode;	// port/src/ShaderCode.h
 struct PathMesh;
 struct PathThing;
+struct PathLamp;
 struct PathView;
 struct PathSky;
 struct PathGround;
@@ -423,6 +424,7 @@ struct IDirect3DDevice9 : IUnknown
 	virtual void ChangeModel(int, PathMesh *) {}								// its vertices are somewhere else now
 	virtual void RemoveModel(int) {}
 	virtual void AddThing(const PathThing &) {}									// until the picture is shown
+	virtual void SetLamps(const PathLamp *, int) {}								// all of them, once for each picture
 	virtual void SetGround(const PathGround &) {}								// once for each track
 	virtual void SetSky(const PathSky &) {}										// with each view
 	virtual void AddView(const PathView &) {}									// for the viewport that is set, until the picture is shown

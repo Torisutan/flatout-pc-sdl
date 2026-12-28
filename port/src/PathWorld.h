@@ -29,7 +29,8 @@ struct WorldMaterial
 struct WorldValues
 {
 	VkDeviceAddress m_tree;				// 0: there is nothing
-	VkDeviceAddress m_things, m_materials, m_pictures, m_ground;
+	VkDeviceAddress m_things, m_materials, m_pictures, m_ground, m_lamps;
+	uint32_t m_numLamps, m_unused;
 };
 
 // In path.glsl it is Ground
@@ -74,6 +75,7 @@ struct PathWorld
 	void RemoveModel(int number);
 	void AddThing(const PathThing &thing);
 	void ClearThings();
+	void SetLamps(const PathLamp *lamps, int count) { m_lamps.assign(lamps, lamps + count); }
 	// Between pictures. Copies and builds what is new. hasChanged: it is not the same world as the last time
 	WorldValues Update(VkCommandBuffer commands, bool &hasChanged);
 	void Close();
@@ -99,6 +101,7 @@ private:
 	PathMesh m_mesh;			// until it is on the card, then only the materials
 	std::vector<IDirect3DBaseTexture9 *> m_textures;
 	PathSky m_sky = {};
+	std::vector<PathLamp> m_lamps, m_lastLamps;
 	IDirect3DBaseTexture9 *m_lightMap = NULL;
 	std::vector<GroundValues> m_newGround;		// one, or none when the card has it
 	Buffer m_ground;

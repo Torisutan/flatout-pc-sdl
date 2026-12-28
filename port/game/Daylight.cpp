@@ -13,6 +13,7 @@
 #include "LuaTable.h"
 #include "Material.h"
 #include "Model.h"
+#include "RenderDevice.h"
 #include "TrackNodes.h"
 #include "TrackObject.h"
 #include "Tree.h"
@@ -335,7 +336,7 @@ int PortChooseDaylight(LuaValue &lightings, const char *stage, int weather)
 {
 	s_isChanged = false;
 	s_seen.clear();
-	if (GetPortOption(OPTION_DAYLIGHT) <= 0.0f || !PortHasDynamicShadows() || strstr(stage, "Menu"))
+	if (GetPortOption(OPTION_DAYLIGHT) <= 0.0f || (!PortHasDynamicShadows() && !g_direct3DDevice->HasOwnWorld()) || strstr(stage, "Menu"))
 		return weather;
 	int choice = (int)GetPortOption(OPTION_DAYLIGHT);
 	if (choice == 3)
@@ -375,18 +376,24 @@ void PortChangeLightMap(Texture *texture)
 		ChangeGround((IDirect3DTexture9 *)((DeviceTexture *)texture)->m_texture, s_seen);
 }
 
+void PortGetPaintedSky(float *color)
+{
+	for (int i = 0; i < 3; i++)
+		color[i] = ToNumber(s_old.m_sky[i]);
+}
+
 bool PortIsDusk() { return s_isChanged && s_isDusk; }
 int PortGetDaylight() { return s_isChanged ? s_number + 1 : 0; }
 
 void PortChangePlant(DWORD &color)
 {
-	if (s_isChanged)
+	if (s_isChanged && !g_direct3DDevice->HasOwnWorld())
 		color = ChangeColor(color, SOME_SUN, SOME_SUN);
 }
 
 void PortChangeDaylight(Scene *scene, TrackObjects *objects, const ModelBuffer *buffers, int numBuffers, int numLeafColors, int numTreePictures)
 {
-	if (!s_isChanged)
+	if (!s_isChanged || g_direct3DDevice->HasOwnWorld())		// that one makes the light itself
 		return;
 	int i, j;
 	std::vector<ProbeTriangle> triangles;

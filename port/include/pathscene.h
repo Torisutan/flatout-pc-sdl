@@ -77,6 +77,18 @@ struct PathSky
 	IDirect3DBaseTexture9 *m_textures[3];		// of the layers and of the horizon
 };
 
+// What shines beside the sun and the sky (OPTION_LAMPS)
+struct PathLamp
+{
+	float m_place[3];
+	float m_reach;			// meters, no light gets further
+	float m_direction[3];	// where it shines to
+	float m_cone;			// 1, or 0 to all sides
+	float m_color[3];		// one meter away, in the numbers of a picture that is as bright as it should be
+	float m_size;			// half of its width. A large one has soft shadows
+	float m_housing;		// what is closer to it than that throws no shadow
+};
+
 // Things that stand still tremble by a hundredth of a millimeter, as the simulation goes on. Nobody sees half of one
 inline bool IsStill(const float *now, const float *before, size_t count)
 {

@@ -54,6 +54,8 @@ struct Thing												// ThingValues in PathWorld.cpp, the first one is the tr
 	Vertices verticesBefore;	// or 0
 };
 layout(buffer_reference, scalar) readonly buffer Things { Thing t[]; };
+struct Lamp { vec3 place; float reach; vec3 direction; float cone; vec3 color; float size, housing; };		// PathLamp in pathscene.h
+layout(buffer_reference, scalar) readonly buffer Lamps { Lamp l[]; };
 struct World												// WorldValues in PathWorld.h
 {
 	uint64_t tree;
@@ -61,6 +63,8 @@ struct World												// WorldValues in PathWorld.h
 	Materials materials;
 	Pictures pictures;
 	Ground ground;
+	Lamps lamps;
+	uint numLamps, unused;
 };
 struct Sky													// SkyValues in PathWorld.h, PathSky in pathscene.h
 {
@@ -219,13 +223,14 @@ struct Hit { bool isPicture; uint thing, number; vec2 at; float distance; };		//
 bool keepsPanes = false;		// for the camera of LIVE: rays go through clean panes, and nearestPane is the first one
 Hit nearestPane;
 const uint OTHERS = 0x80u;
+float farthest = FAR;			// Follow looks no further
 const uint NO_PICTURE = ~0u;
 // flags: gl_RayFlagsNoOpaqueEXT asks for each triangle, also for those that stop every ray. leftOut: the picture that the ray comes from
 bool Follow(vec3 from, vec3 direction, float nearest, float spread, uint seenBy, uint flags, uint leftOut, out Hit hit)
 {
 	bool isCamera = seenBy != OTHERS;
 	rayQueryEXT query;
-	rayQueryInitializeEXT(query, accelerationStructureEXT(values.world.tree), flags, seenBy, from, nearest, direction, FAR);
+	rayQueryInitializeEXT(query, accelerationStructureEXT(values.world.tree), flags, seenBy, from, nearest, direction, farthest);
 	uint pictureNumber = 0u;
 	vec2 pictureAt = vec2(0.0);
 	while (rayQueryProceedEXT(query))
@@ -543,6 +548,54 @@ vec3 GetSkyOrSun(vec3 from, vec3 direction, float spread)
 	return GetSky(from, direction, spread) + (dot(direction, values.sky.toSun) > cos(SUN_SIZE) ? values.sky.sunLight * 20.0 : vec3(0.0));
 }
 
+// The light of one lamp, picked by how much it would give here, and worth as much as all of them. direction: to a place on it. 0: nothing, or something is in the way
+vec3 GetLamp(Surface on, out vec3 direction)
+{
+	float sum = 0.0, chance = GetRandom(), likely = 1.0;
+	uint picked = ~0u;
+	vec3 light = vec3(0.0);
+	for (uint i = 0u; i < values.world.numLamps; i++)
+	{
+		Lamp lamp = values.world.lamps.l[i];
+		vec3 way = lamp.place - on.place;
+		float square = dot(way, way), far = square / (lamp.reach * lamp.reach);
+		if (far >= 1.0)
+			continue;
+		way /= sqrt(square);
+		vec3 bright = lamp.color * (mix(1.0, max(-dot(way, lamp.direction), 0.0), lamp.cone) * (1.0 - far) * (1.0 - far) / (square + 0.2));
+		float worth = dot(bright, BRIGHTNESS) * (on.isLeaves ? 0.5 : max(dot(way, on.normal), 0.0));
+		if (worth <= 0.0)
+			continue;
+		sum += worth;
+		float share = worth / sum;
+		// One random number is enough for all of them
+		if (chance < share)
+		{
+			picked = i;
+			light = bright;
+			likely = worth;
+			chance /= share;
+		}
+		else
+			chance = (chance - share) / (1.0 - share);
+	}
+	direction = on.normal;
+	if (picked == ~0u)
+		return vec3(0.0);
+	Lamp lamp = values.world.lamps.l[picked];
+	float z = GetRandom() * 2.0 - 1.0, angle = GetRandom() * 2.0 * PI;
+	vec3 way = lamp.place + vec3(vec2(cos(angle), sin(angle)) * sqrt(1.0 - z * z), z) * lamp.size - on.place;
+	float distance = length(way);
+	direction = way / distance;
+	if (!on.isLeaves && dot(direction, on.normal) <= 0.0)
+		return vec3(0.0);
+	Hit hit;
+	farthest = max(distance - lamp.housing, 0.0);
+	bool isHidden = Follow(on.place, direction, 0.0, 0.001, OTHERS, gl_RayFlagsTerminateOnFirstHitEXT, on.picture, hit);
+	farthest = FAR;
+	return isHidden ? vec3(0.0) : light * (sum / likely);
+}
+
 // The light that comes from a thing to where direction starts, by one path. matte: without the colour of the thing. mirrored: to be multiplied by share
 // The sun on the thing itself: direct when nothing is before it, and in shadow how far away that is, 0: nothing
 void Collect(Surface on, vec3 camera, vec3 direction, float spread, out vec3 matte, out vec3 mirrored, out vec3 share, out vec3 direct, out float shadow)
@@ -587,6 +640,22 @@ void Collect(Surface on, vec3 camera, vec3 direction, float spread, out vec3 mat
 		}
 		if (i == BOUNCES)
 			return;
+		vec3 toLamp, lamp = GetLamp(on, toLamp);
+		if (lamp != vec3(0.0))
+		{
+			float lampFacing = on.isLeaves ? 0.5 : dot(on.normal, toLamp);
+			vec3 shine = shines ? min(GetShine(toView, vec3(dot(toLamp, sideX), dot(toLamp, sideY), dot(toLamp, on.normal)), rough, on.mirrored) * PI, vec3(MOST_SHINE)) : vec3(0.0);
+			if (i == 0)
+			{
+				// Not with the light of the sun: there are too many lamps for a shadow of each one, so this needs the noise filter
+				matte += lamp * lampFacing * (1.0 - lost);
+				mirrored += lamp * shine / max(share, vec3(0.001));
+			}
+			else if (isInMirror)
+				mirrored += part * lamp * (color * lampFacing + shine);
+			else
+				matte += part * lamp * (color * lampFacing + shine);
+		}
 		float likely = shines ? clamp(dot(lost, BRIGHT) / max(dot(lost + color, BRIGHT), 1.0e-6), 0.1, 0.9) : 0.0, wide = 1.0;
 		bool isMirrored = shines && GetRandom() < likely;
 		if (isMirrored)

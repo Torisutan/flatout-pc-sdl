@@ -23,6 +23,7 @@
 #include "daylight.h"
 #include "normals.h"
 #include "options.h"
+#include "pathscene.h"
 #include "shadows.h"
 
 namespace
@@ -154,7 +155,7 @@ struct Finder : TrackVisitor
 	}
 };
 
-const float COLOR[3] = { 1.0f, 0.86f, 0.62f }, STRENGTH = 95.0f, REACH = 45.0f;	// as light one meter away, meters
+const float COLOR[3] = { 1.0f, 0.86f, 0.62f }, STRENGTH = 95.0f, REACH = 45.0f, PATH_STRENGTH = 2.5f;	// as light one meter away, meters
 const int NEAREST = 10;			// heads that light the surroundings at once
 const float MOVED = 0.3f;		// meters: a head that was hit is dark
 
@@ -212,6 +213,36 @@ void PortFindTrackLamps(TrackObjects *objects, const ModelBuffer *buffers, int n
 }
 
 void PortClearTrackLamps() { s_lamps.clear(); }
+
+void PortTakeAllTrackLamps(std::vector<PathLamp> &lamps)
+{
+	for (size_t i = 0; i < s_lamps.size();)
+	{
+		const TrackObject &object = *s_lamps[i].m_object;
+		size_t end = i;
+		while (end < s_lamps.size() && s_lamps[end].m_object == &object)
+			end++;
+		const float strength = STRENGTH * PATH_STRENGTH / (end - i);		// the path tracer shows the ground darker than the other renderers do
+		for (; i < end; i++)
+		{
+			if (!Shines(object))
+				continue;
+			PathLamp lamp;
+			Vector3 place, direction;
+			TransformPoint(place, s_lamps[i].m_place, object.m_body.m_matrix);
+			Rotate(direction, s_lamps[i].m_direction, object.m_body.m_matrix);
+			lamp.m_size = s_lamps[i].m_size * 0.5f;
+			lamp.m_housing = lamp.m_size + 0.6f;		// the glass sits deep in it
+			memcpy(lamp.m_place, &place, sizeof(lamp.m_place));
+			memcpy(lamp.m_direction, &direction, sizeof(lamp.m_direction));
+			lamp.m_reach = REACH;
+			lamp.m_cone = 1.0f;
+			for (int j = 0; j < 3; j++)
+				lamp.m_color[j] = COLOR[j] * strength;
+			lamps.push_back(lamp);
+		}
+	}
+}
 
 int PortTakeTrackLamps(const Vector3 &eye, LampValues *lamps)
 {

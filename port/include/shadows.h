@@ -28,6 +28,8 @@ enum ShadowReceiver
 inline bool HasSoftEdges(int receiver) { return receiver == SHADOWS_EDGES || receiver == SHADOWS_SHINES_EDGES; }
 const float SHINING = 1.3f;		// in the numbers of the picture
 
+#include <vector>
+struct PathLamp;		// pathscene.h
 // A light that is not the sun (OPTION_LAMPS): only near, throws no shadows
 struct LampValues
 {
@@ -61,6 +63,7 @@ extern float g_shadowMapDepth;		// how far the near plane of a map is behind the
 extern bool g_drawsShadowMap;		// trees are then either near or far: half transparent, as between both, they would throw no shadow at all
 void PortDrawShadowMaps(SceneRenderer *renderer, CameraView **views, int numViews);	// between SaveRenderTarget and RestoreRenderTarget
 void PortFindLamps();											// Lamps.cpp, once for a picture
+void PortTakeAllLamps(std::vector<PathLamp> &lamps);				// with the size of each one, for the path tracer
 int PortTakeLamps(const CameraView *view, LampValues *lamps);	// the nearest ones, how many
 const ShadowValues *PortGetShadowValues(int view);			// of this picture, NULL without
 void PortSetShadows(ShadowReceiver receiver, int view = 0);					// for what is drawn next

@@ -515,6 +515,10 @@ void PortTakeThings(const ActiveNodes *nodes, Car *const *insideCars, int numVie
 	if (!g_direct3DDevice->HasOwnWorld())
 		return;
 	int i;
+	PortFindLamps();
+	std::vector<PathLamp> lamps;
+	PortTakeAllLamps(lamps);
+	g_direct3DDevice->SetLamps(lamps.empty() ? NULL : &lamps[0], (int)lamps.size());
 	// Other rays than those of its camera find a car whose driver looks out of it
 	for (i = 0; i < numViews; i++)
 	{
@@ -544,6 +548,8 @@ static void TakeGround()
 	PortMeasureSun((IDirect3DTexture9 *)ground.m_lightMap, sun, middle);
 	for (int i = 0; i < 3; i++)
 		ground.m_sky[i] = ((&g_scene->m_ambientColor.x)[i] + (&g_scene->m_ambientBlack.x)[i]) * 0.5f;
+	if (PortGetDaylight())		// the painted light stays that of the day, only the sky and the sun are others
+		PortGetPaintedSky(ground.m_sky);
 	g_direct3DDevice->SetGround(ground);
 	s_lightMap = NULL;
 }
