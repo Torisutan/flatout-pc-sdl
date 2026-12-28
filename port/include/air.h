@@ -21,4 +21,10 @@ class CameraView;
 class SceneRenderer;
 void PortDrawAir(SceneRenderer *renderer, CameraView **views, int numViews);		// before smoke and dust
 
+// Clouds.cpp
+class SkyDome;
+void PortSetCloudView(int view);			// for the sky that is drawn next, -1 as in the original
+bool PortBeginClouds(const SkyDome &sky);	// true: the upper layer becomes all of the clouds
+void PortEndClouds();
+
 #endif

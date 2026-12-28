@@ -34,7 +34,7 @@ make glow.glsl s_glowText s_glowFirstCode:FIRST s_glowDownCode:DOWN s_glowUpCode
 make air.glsl s_airText s_airFindCode:FIND s_airUseCode:USE > "$work/air.h"
 make temporal.glsl s_temporalText s_temporalCameraCode:CAMERA $'s_temporalObjectCode:OBJECT\n#define BLOCK_PLACE , set = 3, binding = 1\n#define FIRST_PLACE set = 2, binding = 4' $'s_temporalHolesCode:HOLES\n#define BLOCK_PLACE , set = 3, binding = 1\n#define FIRST_PLACE set = 2, binding = 4\n#define PICTURE_PLACE set = 2, binding = 0\n#define COORDINATES_PLACE location = 2' s_temporalMixCode:MIX s_temporalCopyCode:COPY > "$work/temporal.h"
 make surfaces.glsl s_surfacesText s_groundCode:GROUND $'s_groundMirrorCode:GROUND\n#define MIRRORS' s_paintedCode:PAINTED $'s_paintedMirrorCode:PAINTED\n#define MIRRORS' \
-	s_thingCode:THING $'s_thingMirrorCode:THING\n#define MIRRORS' $'s_thingHolesCode:THING\n#define HOLES' s_paintCode:PAINT $'s_paintMirrorCode:PAINT\n#define MIRRORS' $'s_waterCode:WATER\n#define MIRRORS' > "$work/surfaces.h"
+	s_thingCode:THING $'s_thingMirrorCode:THING\n#define MIRRORS' $'s_thingHolesCode:THING\n#define HOLES' s_paintCode:PAINT $'s_paintMirrorCode:PAINT\n#define MIRRORS' $'s_waterCode:WATER\n#define MIRRORS' s_cloudsCode:CLOUDS > "$work/surfaces.h"
 mv "$work/occlusion.h" OcclusionShaders.h
 mv "$work/glow.h" GlowShaders.h
 mv "$work/air.h" AirShaders.h

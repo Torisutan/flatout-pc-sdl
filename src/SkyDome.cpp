@@ -7,6 +7,7 @@
 #include "SkyDome.h"
 #include "SoundMath.h"
 #include "Texture.h"
+#include "air.h"	// port
 
 Vector4 g_cloudScroll;	// 0x006c44c0
 
@@ -489,7 +490,10 @@ void SkyDome::Draw(const CameraView *view, int time, int parts)
 		device->BeginMaterial(&m_unk1990[0]);
 		device->BeginPass(0);
 		g_renderDevice->m_device->SetVertexShaderConstantF(32, &g_cloudScroll.x, 1);
+		if (PortBeginClouds(*this))	// port
+			parts &= ~SKY_HIGH_CLOUDS;
 		device->Draw(&m_unk1920[0], 0);
+		PortEndClouds();	// port
 		device->EndMaterial();
 	}
 	if (parts & SKY_HIGH_CLOUDS)

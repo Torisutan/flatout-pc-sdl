@@ -1072,7 +1072,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 			return D3DERR_INVALIDCALL;
 		// The versions 1.x only have numbers from -1 to 1
 		for (UINT i = 0; i < count * 4; i++)
-			m_pixelConstants[start][i] = max(-1.0f, min(1.0f, data[i]));
+			m_pixelConstants[start + i / 4][i % 4] = max(-1.0f, min(1.0f, data[i]));
 		m_pixelVersion++;
 		return D3D_OK;
 	}

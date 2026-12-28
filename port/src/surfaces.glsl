@@ -1,6 +1,6 @@
 // What the options of the picture make of the surfaces of a race, one source for all renderers. Surfaces.cpp chooses the kind for a shader of the game and gives the settings.
 // OpenGL gets this text, with the settings as constants before it. For Vulkan tools/shaders.sh compiles it, and Surfaces.cpp writes the settings into the finished words.
-// Kinds: GROUND, PAINTED, THING, PAINT, WATER. MIRRORS is defined when the surroundings are there and can be seen in the surface, HOLES when it has the alpha test.
+// Kinds: GROUND, PAINTED, THING, PAINT, WATER, CLOUDS. MIRRORS is defined when the surroundings are there and can be seen in the surface, HOLES when it has the alpha test.
 #ifdef VULKAN
 layout(constant_id = 0) const int GLARE = 0;			// the colour of the vertices is a shine on the texture
 layout(constant_id = 1) const int HAS_BUMPS = 0;		// the normal is wanted, for bumps or for the shine
@@ -464,6 +464,83 @@ void main()
 	if (SHINES != 0)
 		lit.xyz = AddShine(lit.xyz, bumps.m_rough, bumps.m_flat, bumps.m_view, sunlit, GetRoughness(at), here);
 	color = Finish(lit);
+}
+#endif
+
+#ifdef CLOUDS
+// The picture of the game is a map of the clouds: the more of one there is, the higher it goes. The ray is followed through that. pc[4]: the coordinate for a meter, how much the layer
+// bends down for a meter, what moves the noise when pictures are mixed, else less than 0
+const int CLOUD_STEPS = 18, SUN_STEPS = 3;
+const float CLOUD_HEIGHT = 170.0, DENSITY = 0.05, FARTHEST = 1100.0;		// meters, part of the light that a meter takes, meters
+float GetHash(vec3 p)
+{
+	p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+	p += dot(p, p.yxz + 33.33);
+	return fract((p.x + p.y) * p.z);
+}
+float GetSoftNoise(vec3 p)
+{
+	vec3 cell = floor(p), part = fract(p);
+	part *= part * (3.0 - 2.0 * part);
+	vec2 o = vec2(0.0, 1.0);
+	vec4 low = vec4(GetHash(cell), GetHash(cell + o.yxx), GetHash(cell + o.xyx), GetHash(cell + o.yyx)), high = vec4(GetHash(cell + o.xxy), GetHash(cell + o.yxy), GetHash(cell + o.xyy), GetHash(cell + o.yyy));
+	low = mix(low, high, part.z);
+	return mix(mix(low.x, low.y, part.x), mix(low.z, low.w, part.x), part.y);
+}
+// How much cloud is at a place, y from 0 at the bottom to 1. rough: with frayed edges. fine: how much of the two smaller kinds of heaps, what is smaller than a step would be streaks
+float GetCloud(vec3 p, float level, float rough, vec2 fine)
+{
+	float there = textureLod(s0, p.xz * pc[4].x, level).w, base = min(there * 2.0, 1.0);
+	if (base < 0.02)
+		return 0.0;
+	float frayed = 0.0, full = base * 1.3 - abs(p.y - 0.25) * 0.9;
+	if (full <= 0.0)
+		return 0.0;
+	if (rough > 0.0 && full < 0.34 + rough * 1.2)		// else nothing of it is seen
+	{
+		vec3 q = p * vec3(0.016, 0.016 * CLOUD_HEIGHT, 0.016);
+		frayed = abs(GetSoftNoise(q) * 2.0 - 1.0) * 0.6 + 0.225;
+		if (fine.x > 0.0)
+			frayed += (abs(GetSoftNoise(q * 2.7) * 2.0 - 1.0) * 0.35 - 0.1) * fine.x;
+		if (fine.y > 0.0)
+			frayed += (GetSoftNoise(q * 7.1) * 0.25 - 0.125) * fine.y;
+		frayed *= rough;		// round heaps
+	}
+	return clamp((full - frayed) * 3.0, 0.0, 1.0) * (0.12 + 0.88 * there * there);		// a veil stays one
+}
+void main()
+{
+	vec3 along = normalize(GetPixel().m_ray), toSun = GetSunDirection();
+	float flatWay = length(along.xz), climb = max(along.y + flatWay * pc[4].y, 0.02), way = min(CLOUD_HEIGHT / climb, FARTHEST), dt = way / float(CLOUD_STEPS);
+	vec2 at = c0t.xy / pc[4].x, du = dFdx(c0t.xy), dv = dFdy(c0t.xy);
+	float level = 0.25 * log2(max(dot(du, du) * dot(dv, dv), 1e-24)) + log2(float(textureSize(s0, 0).x)), rough = clamp(3.5 - level, 0.0, 1.0);
+	level = max(level + 1.0, 2.0);		// soft, the noise makes the edges
+	float noise = pc[4].z < 0.0 ? 0.5 : fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715)) + pc[4].z));
+	vec2 fine = clamp(vec2(24.0, 9.0) / dt - 0.4, 0.0, 1.0);
+	float towards = max(dot(along, toSun), 0.0), glow = 0.75 + 0.5 * pow(towards, 3.0) + 1.5 * pow(towards, 24.0), left = 1.0;
+	vec3 sun = light.xyz / max(max(light.x, light.y), max(light.z, 0.001)), sum = vec3(0.0);
+	for (int i = 0; i < CLOUD_STEPS && left > 0.02; i++)
+	{
+		float far = (float(i) + noise) * dt;
+		vec3 p = vec3(at.x + along.x * far, far * climb / CLOUD_HEIGHT, at.y + along.z * far);
+		float cloud = GetCloud(p, level, rough, fine);
+		if (cloud <= 0.0)
+			continue;
+		float before = 0.0, step = 20.0, there = 10.0;
+		for (int j = 0; j < SUN_STEPS; j++)
+		{
+			before += GetCloud(p + vec3(toSun.x, (toSun.y + 0.12) / CLOUD_HEIGHT, toSun.z) * there, level, 0.0, vec2(0.0)) * step;
+			there += step * 1.5;
+			step *= 2.0;
+		}
+		before *= DENSITY;
+		float lit = max(exp(-before), 0.45 * exp(-before * 0.25)), stopped = 1.0 - exp(-cloud * DENSITY * dt);
+		sum += (vec3(0.70, 0.72, 0.76) + 0.14 * clamp(p.y, 0.0, 1.0) + sun * (0.45 * lit * glow)) * (left * stopped);
+		left *= 1.0 - stopped;
+	}
+	float there = 1.0 - left;
+	vec3 seen = min(textureLod(s0, c0t.xy, level + 1.0).xyz * d0.xyz * 2.0, 1.0);
+	color = Finish(vec4(seen * sum / max(there, 0.001), there * min(d0.w * 2.0, 1.0)));
 }
 #endif
 

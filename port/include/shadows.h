@@ -18,6 +18,7 @@ enum ShadowReceiver
 	SHADOWS_LIT,				// lit when it is drawn, with the light of the sun in the pixel constant 2: 0.2 of it are always there, as in the original
 	SHADOWS_PAINTED,			// the light is in the colours: only what moves takes something of it away, and only where the sun gets to
 	SHADOWS_WATER,				// lakes and brooks. Everything else in their layer stays as it is
+	SHADOWS_CLOUDS,				// not a receiver: the light of the sun in the clouds (Clouds.cpp)
 	SHADOWS_EDGES,				// nothing of shadows: smoke and dust that get thinner close to what is behind them (occlusion.h)
 	SHADOWS_SOFT,				// not a receiver: in a map, what is half transparent takes half of the points, spread out
 	SHADOWS_SHINES,				// not a receiver: flames, sparks and lamps are brighter than white, so they glow (glow.h)

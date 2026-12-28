@@ -72,7 +72,7 @@ picture of the original. If it is too slow, start with `-setup`: a smaller size 
 | Light | Realistic: the sun is stronger against the shade, cars take on the colours of sky and ground (with "Reflections: Surroundings"), bright places such as clouds, snow and chrome keep their shape instead of ending in white, and contrast is that of film. Shows most with the dynamic shadows, changes with the next start |
 | Brake lights and fire | Light the surroundings: brake lamps, burning engines and sparks shine on the ground and the cars near them, and glow themselves with "Bright light" or "Light". Needs the dynamic shadows |
 | Flicker | Smoothed over time: each picture is mixed with those before it, so edges, leaves, fences and gravel flicker less. While driving the picture is a little softer. Changes with the next start |
-| Air | Sunbeams: a little haze where the sun gets through between trees and houses. Seen towards the sun. Needs the dynamic shadows |
+| Air | Sunbeams: a little haze where the sun gets through between trees and houses. Seen towards the sun. "Sunbeams, clouds": the clouds also have a body, with light from the sun and a shaded side. Needs the dynamic shadows |
 
 On a slow machine, half the distance and no shadows help most: a Raspberry Pi 4 shows about 34 instead of 25 pictures per second at 1280 x 720.
 

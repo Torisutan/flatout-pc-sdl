@@ -189,6 +189,10 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
         trees throw shadows on it (`WATER` in `port/src/surfaces.glsl`). 10 of the 20 track models have water; none uses the textures of wet road that are in the archives. 0.2 to 0.6 ms at 1920x1080 on an RX 9060 XT with
         half of the picture full of water. Checked: both renderers, half and double drawn size, without the smoothing and without "Light", all tracks, 15 of 15 recordings with it on and off, the original look does
         not change, ASan and UBSan clean. Not checked: splitscreen beside water, Windows.
+  - [x] Clouds with a body ("Air: Sunbeams, clouds", on by default but on small ARM boards). The original draws two flat pictures above each other. The picture of a sky is now a map of its clouds: the more of one there is, the
+        thicker it is, and each pixel follows its ray through that in 18 steps, with 3 more towards the sun for light and shade (`CLOUDS` in `port/src/surfaces.glsl`, `port/game/Clouds.cpp`). Places, colours and wind are
+        those of the original. Cars and water still mirror the flat ones. About 0.2 to 0.7 ms at 1920x1080 on an RX 9060 XT, up to 0.9 when most of the picture is sky. Checked: both renderers, splitscreen, half size,
+        without the smoothing over time and without "Light", all tracks, 15 of 15 recordings with it on and off, the original look does not change, ASan and UBSan clean, flicker as before. Not checked: Windows.
   - [x] Sunbeams ("Air", on by default but on small ARM boards). The way from the camera to each pixel is followed through the shadow maps of the track in 24 steps, at half the width and height (`port/src/air.glsl`); what is in
         the sun becomes a thin haze that shows most towards the sun. Air that is in the sun all the way stays nearly clear, so open tracks hardly change. Shadows of cars are not in it. 0.5 to 0.6 ms at 1920x1080 on an
         RX 9060 XT. Checked: both renderers, splitscreen, the race drawn at half size, without the smoothing over time, all tracks, 15 of 15 recordings with it on and off, the original look does not change, ASan and

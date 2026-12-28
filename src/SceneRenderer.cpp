@@ -217,7 +217,9 @@ void SceneRenderer::DrawRace(CameraView **views, int drawArrows, const float *fo
 	for (i = 0; i < numViewports; i++)
 	{
 		SetViewport(i, views[i]);
+		PortSetCloudView(i);	// port
 		g_scene->DrawSky(views[i], g_race->GetTime());
+		PortSetCloudView(-1);	// port
 	}
 
 	Scene *scene = g_scene;
