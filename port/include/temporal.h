@@ -21,6 +21,7 @@ float PortGetSceneSize();																// of the picture that is drawn, 1 or l
 void PortBeginScene();																// before the first thing is drawn on the screen
 void PortShiftPicture(CameraView **views, int numViews);								// when the volumes of the views are set
 void PortDrawMotion(SceneRenderer *renderer, CameraView **views, int numViews);		// after the depth
+bool PortGetLastPicture(int view, float *values);									// for ShadowValues::m_screen, false when the view has none
 void PortMixPictures(SceneRenderer *renderer, CameraView **views, int numViews);	// when all is drawn but what is written on the picture
 
 #endif

@@ -1188,6 +1188,12 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		values.m_volume[3] = 1.0f / (m_viewport.Height * scale);
 		values.m_viewport[0] = (float)(m_viewport.X * scale);
 		values.m_viewport[1] = (float)(m_viewport.Y * scale);
+		SetArea(values.m_motionArea, m_viewport, 1);
+		SetArea(values.m_beforeArea, m_wantedViewport, 1);
+		if (!m_temporalWidth || !m_hasHistory || m_target != m_screen)
+			values.m_screen[0] = 0.0f;
+		for (int i = 0; i < 4 && m_temporalWidth; i++)
+			values.m_beforeArea[i] /= i & 1 ? m_temporalHeight : m_temporalWidth;
 		gl.BindBufferBase(GL_UNIFORM_BUFFER, SHADOW_BLOCK, m_shadowBuffer);
 		gl.BufferData(GL_UNIFORM_BUFFER, sizeof(values), &values, GL_STREAM_DRAW);
 	}
@@ -1814,6 +1820,8 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		{
 			gl.Uniform1i(gl.GetUniformLocation(made, "surroundings"), SURROUNDINGS_UNIT);
 			gl.Uniform1i(gl.GetUniformLocation(made, "maps"), MAPS_UNIT);
+			gl.Uniform1i(gl.GetUniformLocation(made, "motion"), MOTION_UNIT);
+			gl.Uniform1i(gl.GetUniformLocation(made, "pictureBefore"), HISTORY_UNIT);		// where MixPictures leaves the last one
 			gl.Uniform1i(gl.GetUniformLocation(made, "shadowMaps"), SHADOW_UNIT);
 			gl.Uniform1i(gl.GetUniformLocation(made, "sunMap"), SUN_UNIT);
 			GLuint block = gl.GetUniformBlockIndex(made, "Shadows");

@@ -180,6 +180,10 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
         (OpenGL). While driving at 1280x720 the picture has 0.54 and 0.52 of the fine detail of 2x2 supersampling, 0.71 at full size, and one of half the size that is stretched 0.40; its error is no smaller than that of the
         stretched one. A Raspberry Pi 4 gets slower with it (17 pictures a second instead of about 30 at 1280x720), as the passes for it cost more than they save.
         Checked: all kinds of track and splitscreen in both renderers; the original look does not change; 15 of 15 recordings equal with it on and off; ASan and UBSan clean. Not checked: Windows.
+  - [x] Ice, wet road and metal floors mirror what is on the screen ("Reflections: Also on the ground", on by default but on small ARM boards). The ray is followed over the map of the movement, which has the distance of
+        each pixel, to its place in the last picture (`FindOnScreen` in `port/src/surfaces.glsl`). What is not on the screen comes from the cube of the surroundings as before. So the underside of what is seen from above, and
+        what is beyond the edges, are not there. It changes 12 of 48 tracks at the start, 6 with ice and 6 stunt arenas. 0.4 to 0.7 ms at 1920x1080 on an RX 9060 XT.
+        Checked: both renderers, splitscreen, the race drawn at half size, all tracks, 15 of 15 recordings with it on and off, the original look does not change, ASan and UBSan clean. Not seen yet: a wet road; not checked: Windows.
   - [x] Bright light that glows, with more range than 8 bits a colour ("Bright light", on by default but on small ARM boards). The picture has 16 bits a colour and keeps what is brighter than white;
         before the instruments are drawn that goes through five smaller pictures and back over it, each view of a splitscreen for itself (`port/src/glow.glsl`). How bright something is counts as the eye
         sees it, otherwise a blue sky glows as well. Checked: forest, racing, winter, derby, stunt and splitscreen; OpenGL and Vulkan the same but for single pixels, with and without

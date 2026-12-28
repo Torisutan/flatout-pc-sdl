@@ -68,6 +68,11 @@ uniform sampler2DArrayShadow shadowMaps;
 TEXTURE(6) sampler2D maps;
 #ifdef MIRRORS
 TEXTURE(7) samplerCube surroundings;
+#ifdef GROUND
+#define SCREEN				// what is mirrored can come from the screen
+TEXTURE(8) sampler2D motion;			// the way of each pixel since the last picture as a part of the view, then its distance (temporal.glsl)
+TEXTURE(9) sampler2D pictureBefore;
+#endif
 #endif
 // ShadowValues in shadows.h, for Vulkan GpuShadowValues
 struct Lamp
@@ -85,6 +90,9 @@ BLOCK(1) Shadows
 	vec4 sunlight;
 	vec4 light;
 	vec4 under;
+	vec4 screen;
+	vec4 motionArea;
+	vec4 beforeArea;
 	Lamp lamps[24];
 #ifdef VULKAN
 	vec4 tiles[6];
@@ -310,8 +318,70 @@ Bumps GetBumps(sampler2D image, inout vec2 at, vec3 smoothed, Pixel here, bool m
 	return bumps;
 }
 
+// ---- What is mirrored from the screen: the ray is followed over the map of the movement, which has the distance of each pixel, to a place in the last picture ----
+#ifdef SCREEN
+const int STEPS = 32, CLOSER_STEPS = 5;
+const float LEAST_UP = 0.02, THICK = 0.4, THICK_FAR = 0.15, TILT = 0.15, SCREEN_BORDER = 0.08, MOST_SEEN = 3.0;
+float GetNoise(float number) { return fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy) + 5.588238 * (screen.y + number), vec2(0.06711056, 0.00583715)))); }
+vec4 ReadMotion(vec2 at) { return texelFetch(motion, ivec2(motionArea.xy + clamp(at * motionArea.zw, vec2(0.0), motionArea.zw - 1.0)), 0); }
+vec3 GetOnScreen(vec3 inView) { return vec3(vec2(inView.x, -inView.y) / (inView.z * volume.xy) * 0.5 + 0.5, 1.0 / inView.z); }		// 1 / distance goes evenly along a line on the screen
+// w: how much it counts
+vec4 FindOnScreen(Pixel here, vec3 direction)
+{
+	vec3 from = here.m_ray * mat3(camera), along = direction * mat3(camera);
+	float farthest = along.z < 0.0 ? min((from.z - 0.3) * 0.95 / max(-along.z, 1e-4), 3000.0) : 3000.0;
+	if (screen.x == 0.0 || farthest <= 0.0)
+		return vec4(0.0);
+	vec3 start = GetOnScreen(from), way = GetOnScreen(from + along * farthest) - start;
+	vec2 edges = (step(0.0, way.xy) - start.xy) / mix(way.xy, vec2(1e-6), equal(way.xy, vec2(0.0)));
+	float inside = min(min(edges.x, edges.y), 1.0), noise = GetNoise(0.0), before = 0.0, found = -1.0;
+	for (int i = 0; i < STEPS && found < 0.0; i++)
+	{
+		float now = (float(i) + noise) / float(STEPS);
+		now *= now * inside;
+		vec3 p = start + way * now;
+		float there = ReadMotion(p.xy).z, distance = 1.0 / p.z;
+		if (there < screen.z && distance > there * 1.003 + 0.03)
+		{
+			// Between the last step and this one it went behind something
+			float close = before, far = now;
+			for (int j = 0; j < CLOSER_STEPS; j++)
+			{
+				float middle = (close + far) * 0.5;
+				p = start + way * middle;
+				if (1.0 / p.z > ReadMotion(p.xy).z * 1.003 + 0.03)
+					far = middle;
+				else
+					close = middle;
+			}
+			p = start + way * far;
+			there = ReadMotion(p.xy).z;
+			if (1.0 / p.z - there < THICK + THICK_FAR * there)
+				found = far;		// else it went by behind a thing that is closer
+		}
+		before = now;
+	}
+	if (found < 0.0 && inside >= 1.0 && ReadMotion((start + way).xy).z > screen.z)
+		found = 1.0;		// the sky
+	if (found < 0.0)
+		return vec4(0.0);
+	vec2 at = (start + way * found).xy, then = at + ReadMotion(at).xy, border = min(min(at, 1.0 - at), min(then, 1.0 - then)) / SCREEN_BORDER;
+	vec2 halfPixel = 0.5 / vec2(textureSize(pictureBefore, 0));
+	vec3 seen = textureLod(pictureBefore, clamp(beforeArea.xy + then * beforeArea.zw, beforeArea.xy + halfPixel, beforeArea.xy + beforeArea.zw - halfPixel), 0.0).xyz;
+	return vec4(min(seen, MOST_SEEN), clamp(min(border.x, border.y), 0.0, 1.0));
+}
+// Another small tilt for each pixel and picture, as wide as the surface is rough. Mixing the pictures over time makes it even
+vec3 GetTilted(vec3 normal, float rough)
+{
+	float around = 6.2831853 * GetNoise(17.0), share = GetNoise(31.0) * 0.8;
+	vec3 side = normalize(cross(normal, abs(normal.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+	return normalize(normal + (side * cos(around) + cross(normal, side) * sin(around)) * (TILT * rough * rough * sqrt(share / (1.0 - share))));
+}
+#endif
+
 // ---- Shine: that of the sun (GGX, with the shorter term for shadows between the bumps by Karis), then what is mirrored. sunlit: how much of the sun gets there ----
-vec3 AddShine(vec3 lit, vec3 normal, vec3 view, float sunlit, float rough)
+// flatNormal: the normal without bumps
+vec3 AddShine(vec3 lit, vec3 normal, vec3 flatNormal, vec3 view, float sunlit, float rough, Pixel here)
 {
 	float alongEdge = (MAPS & 2) != 0 ? max(1.0 - rough - REFLECTANCE, 0.0) : EDGE;		// GetEdgeReflectance in materials.h
 	vec3 toSun = GetSunDirection(), between = normalize(toSun + view);
@@ -325,6 +395,16 @@ vec3 AddShine(vec3 lit, vec3 normal, vec3 view, float sunlit, float rough)
 	{
 		float edge = pow(1.0 - clamp(dot(normal, view), 0.0, 1.0), 5.0);
 		vec3 seen = textureLod(surroundings, reflect(-view, normal), rough * MIRROR_BLUR).xyz;
+#ifdef SCREEN
+		if (screen.x > 0.0)
+		{
+			// Bumps would send some rays into the ground, which then mirrors itself. They leave it upwards, as the ones from the next bump would
+			vec3 mirrored = reflect(-view, GetTilted(normal, rough));
+			float up = dot(mirrored, flatNormal);
+			vec4 onScreen = FindOnScreen(here, normalize(mirrored + flatNormal * (max(abs(up), LEAST_UP) - up)));
+			seen = mix(seen, onScreen.xyz, onScreen.w);
+		}
+#endif
 		lit = mix(lit, LINEAR != 0 ? ToLight(seen) : seen, (REFLECTANCE + alongEdge * edge) * MIRROR);
 	}
 #endif
@@ -355,7 +435,7 @@ void main()
 	lit.xyz = ChangeSun(lit.xyz, strength, painted.w, sunlit, bumps.m_sun, sky * bumps.m_sky);
 	lit.xyz = AddLamps(lit.xyz, seen.xyz * sky, bumps.m_rough, here);
 	if (SHINES != 0)
-		lit.xyz = AddShine(lit.xyz, bumps.m_rough, bumps.m_view, sunlit, GetRoughness(at));
+		lit.xyz = AddShine(lit.xyz, bumps.m_rough, bumps.m_flat, bumps.m_view, sunlit, GetRoughness(at), here);
 	color = Finish(lit);
 }
 #endif
@@ -375,7 +455,7 @@ void main()
 	lit.xyz = ChangeSun(lit.xyz, sunlight.xyz, still, min(still, moving), bumps.m_sun, GetSky(here.m_place) * bumps.m_sky);
 	lit.xyz = AddLamps(lit.xyz, seen.xyz, bumps.m_rough, here);
 	if (SHINES != 0)
-		lit.xyz = AddShine(lit.xyz, bumps.m_rough, bumps.m_view, sunlit, GetRoughness(at));
+		lit.xyz = AddShine(lit.xyz, bumps.m_rough, bumps.m_flat, bumps.m_view, sunlit, GetRoughness(at), here);
 	color = Finish(lit);
 }
 #endif
@@ -429,7 +509,7 @@ void main()
 	vec4 lit = vec4(DOUBLED != 0 ? Limit((all * 0.5 * seen.xyz) * 2.0) : Limit(all) * seen.xyz, seen.w);
 	lit.xyz = AddLamps(lit.xyz, seen.xyz, normal, here);
 	if (SHINES != 0)
-		lit.xyz = AddShine(lit.xyz, normal, normalize(camera[3].xyz - here.m_place), sunlit, GetRoughness(c0t.xy));
+		lit.xyz = AddShine(lit.xyz, normal, normal, normalize(camera[3].xyz - here.m_place), sunlit, GetRoughness(c0t.xy), here);
 	color = Finish(lit);
 }
 #endif

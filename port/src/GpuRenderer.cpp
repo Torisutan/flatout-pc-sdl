@@ -1271,6 +1271,12 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 		all.m_values.m_volume[3] = 1.0f / (m_viewport.Height * scale);
 		all.m_values.m_viewport[0] = (float)(m_viewport.X * scale);
 		all.m_values.m_viewport[1] = (float)(m_viewport.Y * scale);
+		SetArea(all.m_values.m_motionArea, m_viewport, 1);
+		SetArea(all.m_values.m_beforeArea, m_wantedViewport, 1);
+		if (!m_temporalWidth || m_noTemporal || !m_hasHistory || m_target != m_screen)
+			all.m_values.m_screen[0] = 0.0f;
+		for (int i = 0; i < 4 && m_temporalWidth; i++)
+			all.m_values.m_beforeArea[i] /= i & 1 ? m_temporalHeight : m_temporalWidth;
 		float columns = (float)min(m_numMaps, (UINT)TILES_IN_ROW), rows = (float)((m_numMaps + TILES_IN_ROW - 1) / TILES_IN_ROW);
 		for (int i = 0; i < NUM_SHADOW_MAPS; i++)
 		{
@@ -2064,6 +2070,13 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 			m_list.Add(Command::TEXTURE, m_surroundings->m_texture, SURROUNDINGS_SAMPLER, 0, 0, m_cubeSampler);
 			m_boundTextures[SURROUNDINGS_SAMPLER] = m_surroundings->m_version;
 		}
+		if (m_numSamplers > SCREEN_SAMPLER && !m_boundTextures[SCREEN_SAMPLER])
+		{
+			const bool isThere = m_temporalWidth && !m_noTemporal;
+			m_list.Add(Command::TEXTURE, isThere ? m_temporalMaps[MAP_MOTION] : m_noTexture->m_texture, SCREEN_SAMPLER, 0, 0, isThere ? m_glowSampler : m_sunSampler);
+			m_list.Add(Command::TEXTURE, isThere ? m_temporalMaps[MAP_HISTORY + m_history] : m_noTexture->m_texture, SCREEN_SAMPLER + 1, 0, 0, isThere ? m_glowSampler : m_sunSampler);
+			m_boundTextures[SCREEN_SAMPLER] = 1;
+		}
 		for (int i = 0; i < min(m_numSamplers, (int)NUM_SAMPLERS); i++)
 		{
 			SDL_GPUSampler *&sampler = m_usedSamplers[i];
@@ -2150,7 +2163,7 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 	bool m_onScreen = false;
 	int m_numPushed = 0, m_numSamplers = 0;
 	bool m_hasNormals = false;		// the declaration tells of them
-	unsigned int m_cubes = 0, m_boundVertices = 0, m_boundIndices = 0, m_boundTextures[SURROUNDINGS_SAMPLER + 1] = {};
+	unsigned int m_cubes = 0, m_boundVertices = 0, m_boundIndices = 0, m_boundTextures[SCREEN_SAMPLER + 1] = {};
 	int m_material = 0;
 	GpuTexture *m_surroundings = NULL;
 	SDL_GPUSampler *m_mapsSampler = NULL;

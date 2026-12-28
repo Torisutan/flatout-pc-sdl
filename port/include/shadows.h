@@ -44,6 +44,9 @@ struct ShadowValues
 	float m_sun[4];								// the last one is the first map of this view. The others: how much brighter it is in the sun than in the shade, where there is no map of that: 0 the same, 1 twice as bright
 	float m_light[4];							// the pixel constant 2 for something wholly in the sun
 	float m_under[4];							// UNDER_MAP: from one point that is read to the next, how high things have an effect (both in units of the map), how much light they take. Then the number of lamps
+	float m_screen[4];							// for what is mirrored from the screen (temporal.h): 1 when it can be, else 0, a number that changes with each picture, the distance of the sky. The last one is free
+	float m_motionArea[4];						// set by the renderer: left, top, width and height of the view in pixels of the map of the movement
+	float m_beforeArea[4];						// the same in the last picture, as parts of it
 	LampValues m_lamps[MAX_LAMPS];
 };
 

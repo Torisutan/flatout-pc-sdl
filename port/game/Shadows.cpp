@@ -21,6 +21,7 @@
 #include "options.h"
 #include "reflections.h"
 #include "shadows.h"
+#include "temporal.h"
 
 namespace
 {
@@ -289,6 +290,7 @@ void PortSetShadows(ShadowReceiver receiver, int view)
 		return;
 	if (receiver && s_drawn)
 	{
+		PortGetLastPicture(view, s_values[view].m_screen);
 		g_direct3DDevice->SetShadowValues(s_values[view]);
 		g_direct3DDevice->SetSurroundings(PortGetSurroundings(view));
 	}
