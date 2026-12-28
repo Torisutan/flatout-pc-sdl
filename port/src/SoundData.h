@@ -14,6 +14,9 @@ public:
 	// Not needed: only the number counts
 	virtual unsigned int GetRun(unsigned int, const short *&, const short *&, int &, bool isNeeded = true) { return 0; }
 
+	// What the sound hardware of the PSP can play, see voices.h. NULL: only the mixer can
+	virtual const void *GetVoice(unsigned int &) { return NULL; }
+
 	unsigned int m_length = 0;		// samples
 	unsigned int m_loopStart = 0, m_loopEnd = 0;	// the sample behind the last one
 	int m_frequency = 44100, m_channels = 1;

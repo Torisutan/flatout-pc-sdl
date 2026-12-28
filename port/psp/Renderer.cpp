@@ -17,6 +17,7 @@
 #include <vector>
 #include "pspvertices.h"
 #include "sleep.h"
+#include "voices.h"
 #include "tempfile.h"
 #include "../src/NullDevice.h"
 #include "../src/Pictures.h"
@@ -276,7 +277,7 @@ public:
 		if (!extra && !m_own)
 			m_own = (char *)memalign(64, LEAST_ROOM);
 		m_start = extra ? extra : m_own;
-		m_room = extra ? (UINT)EXTRA_MEMORY : m_own ? (UINT)LEAST_ROOM : 0;
+		m_room = extra ? (UINT)(EXTRA_MEMORY - VOICE_ROOM) : m_own ? (UINT)LEAST_ROOM : 0;
 		m_budget = m_room + (m_chip ? (UINT)CHIP_ROOM_SIZE : 0);
 		m_numSleeps = GetNumSleeps();
 	}

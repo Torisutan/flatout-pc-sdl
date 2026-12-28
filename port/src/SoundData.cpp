@@ -4,6 +4,7 @@
 #include <string.h>
 #include "Port.h"
 #include "SoundData.h"
+#include "VoiceData.h"
 #include "psppicture.h"
 #define STB_VORBIS_HEADER_ONLY
 #include "stb_vorbis.c"
@@ -11,10 +12,12 @@
 #include <mutex>
 #include "tempfile.h"
 #include <pspintrman.h>
+#include <psputils.h>
 #include <pspiofilemgr.h>
 #include <unistd.h>
 #include "../psp/sleep.h"
 #include "../psp/songfile.h"
+#include "../psp/voices.h"
 #endif
 
 static unsigned int Read32(const unsigned char *data) { return data[0] | data[1] << 8 | data[2] << 16 | (unsigned int)data[3] << 24; }
@@ -271,6 +274,55 @@ static SoundPages s_soundPages;
 bool FreeOldSound() { return s_soundPages.FreeOldest(); }
 #endif
 
+// The bytes of a packed sound. On the PSP they go into a file, and only the parts that are heard are in memory
+class PackedData
+{
+public:
+	void Assign(const unsigned char *data, unsigned int size) { m_bytes.assign(data, data + size); }
+	void Keep()
+	{
+#ifdef __PSP__
+		m_size = m_bytes.size();
+		if (m_size > SoundPages::SIZE)
+			m_place = GetDataFile().Write(m_bytes.data(), m_size);
+		if (m_place != TempFile::NOWHERE)
+		{
+			std::vector<unsigned char>().swap(m_bytes);
+			m_pages.assign((m_size + SoundPages::SIZE - 1) / SoundPages::SIZE, -1);
+		}
+#endif
+	}
+	// A block does not lie across two pages. NULL: it cannot be read
+	const unsigned char *Get(unsigned int start)
+	{
+#ifdef __PSP__
+		if (m_place != TempFile::NOWHERE)
+		{
+			unsigned int page = start / SoundPages::SIZE;
+			const unsigned char *data = s_soundPages.Get(m_pages[page], m_place + page * SoundPages::SIZE, std::min<unsigned int>(SoundPages::SIZE, m_size - page * SoundPages::SIZE));
+			return data ? data + start % SoundPages::SIZE : NULL;
+		}
+#endif
+		return m_bytes.data() + start;
+	}
+#ifdef __PSP__
+	~PackedData()
+	{
+		if (m_place == TempFile::NOWHERE)
+			return;
+		for (short &page : m_pages)
+			s_soundPages.Forget(page);
+		GetDataFile().Remove(m_place, m_size);
+	}
+
+private:
+	unsigned int m_place = TempFile::NOWHERE, m_size = 0;
+	std::vector<short> m_pages;
+public:
+#endif
+	std::vector<unsigned char> m_bytes;
+};
+
 // A WAV file packed in the same way, to a quarter of its size
 class PackedSource : public AdpcmSource
 {
@@ -282,8 +334,8 @@ public:
 		m_frequency = ready.m_frequency;
 		m_length = m_loopEnd = ready.m_length;
 		m_shift = ready.m_shift;
-		m_packed.assign(data, data + ready.m_size);
-		Keep();
+		m_packed.Assign(data, ready.m_size);
+		m_packed.Keep();
 	}
 	explicit PackedSource(const WaveSource &wave)
 	{
@@ -293,56 +345,22 @@ public:
 		m_loopEnd = wave.m_loopEnd;
 		m_shift = wave.m_shift;
 		unsigned int numBlocks = (m_length + BLOCK_SAMPLES - 1) / BLOCK_SAMPLES;
-		m_packed.resize(numBlocks * BLOCK_SIZE * m_channels);
+		m_packed.m_bytes.resize(numBlocks * BLOCK_SIZE * m_channels);
 		int indices[2] = { 0, 0 };
 		for (unsigned int block = 0; block < numBlocks; block++)
 		{
 			for (int side = 0; side < m_channels; side++)
 				Encode(wave, block, side, indices[side]);
 		}
-		Keep();
+		m_packed.Keep();
 	}
-	const std::vector<unsigned char> &GetPacked() const { return m_packed; }
-	void Keep()
-	{
-		m_data = m_packed.data();
-#ifdef __PSP__
-		m_size = m_packed.size();
-		if (m_size > SoundPages::SIZE)
-			m_place = GetDataFile().Write(m_data, m_size);
-		if (m_place != TempFile::NOWHERE)
-		{
-			std::vector<unsigned char>().swap(m_packed);
-			m_pages.assign((m_size + SoundPages::SIZE - 1) / SoundPages::SIZE, -1);
-		}
-#endif
-	}
-#ifdef __PSP__
-	~PackedSource()
-	{
-		if (m_place == TempFile::NOWHERE)
-			return;
-		for (short &page : m_pages)
-			s_soundPages.Forget(page);
-		GetDataFile().Remove(m_place, m_size);
-	}
-	const unsigned char *GetBlock(unsigned int number) override
-	{
-		if (m_place == TempFile::NOWHERE)
-			return AdpcmSource::GetBlock(number);
-		unsigned int start = number * BLOCK_SIZE * m_channels, page = start / SoundPages::SIZE;
-		const unsigned char *data = s_soundPages.Get(m_pages[page], m_place + page * SoundPages::SIZE, std::min<unsigned int>(SoundPages::SIZE, m_size - page * SoundPages::SIZE));
-		return data ? data + start % SoundPages::SIZE : NULL;
-	}
-
-	unsigned int m_place = TempFile::NOWHERE, m_size = 0;
-	std::vector<short> m_pages;
-#endif
+	const std::vector<unsigned char> &GetPacked() const { return m_packed.m_bytes; }
+	const unsigned char *GetBlock(unsigned int number) override { return m_packed.Get(number * BLOCK_SIZE * m_channels); }
 
 private:
 	void Encode(const WaveSource &wave, unsigned int block, int side, int &index)
 	{
-		unsigned char *data = &m_packed[block * BLOCK_SIZE * m_channels], *head = data + side * 4;
+		unsigned char *data = &m_packed.m_bytes[block * BLOCK_SIZE * m_channels], *head = data + side * 4;
 		unsigned int start = block * BLOCK_SAMPLES;
 		int sample = wave.GetSample(start * m_channels + side);
 		head[0] = sample & 0xFF;
@@ -361,10 +379,120 @@ private:
 			data[(1 + nibble / 8) * 4 * m_channels + side * 4 + nibble % 8 / 2] |= code << (nibble & 1) * 4;
 		}
 	}
-	std::vector<unsigned char> m_packed;
+	PackedData m_packed;
+};
+
+// See VoiceData.h. A block needs the two samples before it, those of the first one are never needed
+class VoiceSource;
+static std::vector<VoiceSource *> s_voiceSources;
+class VoiceSource : public SoundSource
+{
+public:
+	VoiceSource(const ReadySound &ready, const unsigned char *data)
+	{
+		m_canJump = true;
+		m_frequency = ready.m_frequency;
+		m_length = m_loopEnd = ready.m_length;
+		m_shift = ready.m_shift;
+		m_packed.Assign(data, ready.m_size);
+		m_packed.Keep();
+#ifdef __PSP__
+		m_size = ready.m_size;
+		m_memory = m_length % VOICE_SAMPLES ? NULL : TakeVoiceMemory(m_size);
+		if (m_memory)
+		{
+			memcpy(m_memory, data, m_size);
+			sceKernelDcacheWritebackRange(m_memory, m_size);
+		}
+		std::lock_guard<std::mutex> lock(s_sourcesMutex);
+		s_voiceSources.push_back(this);
+#endif
+	}
+#ifdef __PSP__
+	~VoiceSource()
+	{
+		std::lock_guard<std::mutex> lock(s_sourcesMutex);
+		s_voiceSources.erase(std::find(s_voiceSources.begin(), s_voiceSources.end(), this));
+		if (m_memory)
+			FreeVoiceMemory(m_memory);
+	}
+	const void *GetVoice(unsigned int &size) override
+	{
+		size = m_size;
+		return m_isWhole ? m_memory : NULL;
+	}
+	void Refill()
+	{
+		m_isWhole = true;
+		for (unsigned int i = 0; m_memory && i < m_size; i += VOICE_BLOCK)
+		{
+			const unsigned char *data = m_packed.Get(i);
+			m_isWhole = m_isWhole && data;
+			if (data)
+				memcpy(m_memory + i, data, VOICE_BLOCK);
+		}
+		if (m_memory)
+			sceKernelDcacheWritebackRange(m_memory, m_size);
+	}
+	static std::mutex s_sourcesMutex;
+	char *m_memory = NULL;
+	unsigned int m_size = 0;
+	volatile bool m_isWhole = true;
+#endif
+	void Get(unsigned int position, int &left, int &right) override { left = right = Find(position)[position % VOICE_SAMPLES]; }
+	unsigned int GetRun(unsigned int position, const short *&left, const short *&right, int &step, bool isNeeded) override
+	{
+		if (isNeeded)
+			left = right = Find(position) + position % VOICE_SAMPLES;
+		step = 1;
+		return VOICE_SAMPLES - position % VOICE_SAMPLES;
+	}
+
+private:
+	struct Block { unsigned int m_number = 0xFFFFFFFF; int m_last[2]; short m_samples[VOICE_SAMPLES]; };
+	const short *Find(unsigned int position)
+	{
+		const unsigned int number = position / VOICE_SAMPLES;
+		Block &block = m_blocks[number & 1];
+		if (block.m_number != number)
+		{
+			// After a jump the samples before it are not known. A few blocks earlier it does not matter any more
+			const Block &before = m_blocks[~number & 1];
+			const bool isKnown = number && before.m_number == number - 1;
+			int last[2] = { isKnown ? before.m_last[0] : 0, isKnown ? before.m_last[1] : 0 };
+			for (unsigned int i = isKnown ? number : number > 4 ? number - 4 : 0; i <= number; i++)
+			{
+				const unsigned char *data = m_packed.Get(i * VOICE_BLOCK);
+				if (data)
+					DecodeVoiceBlock(data, block.m_samples, last);
+				else
+					memset(block.m_samples, 0, sizeof(block.m_samples));
+			}
+			block.m_last[0] = last[0];
+			block.m_last[1] = last[1];
+			block.m_number = number;
+		}
+		return block.m_samples;
+	}
+	PackedData m_packed;
+	Block m_blocks[2];
 };
 
 #ifdef __PSP__
+std::mutex VoiceSource::s_sourcesMutex;
+void RefillVoices()
+{
+	std::lock_guard<std::mutex> lock(VoiceSource::s_sourcesMutex);
+	for (VoiceSource *source : s_voiceSources)
+		source->Refill();
+}
+void ForgetVoices()
+{
+	std::lock_guard<std::mutex> lock(VoiceSource::s_sourcesMutex);
+	for (VoiceSource *source : s_voiceSources)
+		source->m_isWhole = false;
+}
+
 // A song in the same format needs up to 7 MB: it stays in the file
 class SongSource : public AdpcmSource
 {
@@ -473,10 +601,13 @@ SoundSource *ReadWave(const void *memory, unsigned int size)
 	if (size >= sizeof(ready))
 	{
 		memcpy(&ready, memory, sizeof(ready));
-		if (ready.m_magic == READY_SOUND && ready.m_size <= size - sizeof(ready))
+		if ((ready.m_magic == READY_SOUND || ready.m_magic == READY_VOICE) && ready.m_size <= size - sizeof(ready))
 		{
+			const unsigned char *data = (const unsigned char *)memory + sizeof(ready);
+			if (HasPicture() && ready.m_magic == READY_VOICE)
+				return new VoiceSource(ready, data);
 			if (HasPicture())
-				return new PackedSource(ready, (const unsigned char *)memory + sizeof(ready));
+				return new PackedSource(ready, data);
 			WaveSource *silent = new WaveSource;		// as below
 			silent->m_channels = ready.m_channels;
 			silent->m_frequency = ready.m_frequency;
@@ -542,6 +673,71 @@ static WaveSource *OpenSong(const char *file, unsigned int size, std::vector<uns
 	free(samples);
 	return wave;
 }
+// The hardware repeats whole blocks. So the sound becomes up to 14 samples longer or shorter, as a whole, which nobody hears: a loop still fits together
+static std::vector<short> FitVoice(const WaveSource &wave)
+{
+	const int length = wave.m_length, fitted = std::max(1, (length + VOICE_SAMPLES / 2) / VOICE_SAMPLES) * VOICE_SAMPLES;
+	std::vector<short> samples(fitted);
+	enum { REACH = 16 };
+	for (int i = 0; i < fitted; i++)
+	{
+		const double place = (double)i * length / fitted;
+		const int at = (int)place;
+		const double part = place - at;
+		double value = 0.0, sum = 0.0;
+		for (int k = 1 - REACH; k <= REACH; k++)
+		{
+			const double way = k - part, angle = way * 3.14159265358979;
+			const double weight = (fabs(way) < 1e-9 ? 1.0 : sin(angle) / angle) * (0.5 + 0.5 * cos(angle / REACH));
+			value += weight * wave.GetSample(((at + k) % length + length) % length);
+			sum += weight;
+		}
+		samples[i] = LimitSample((int)lrint(value / sum));
+	}
+	return samples;
+}
+// Tries each filter and shift. The first block does without a filter, as after the end of a loop other samples lie before it than at the start
+static std::vector<unsigned char> PackVoice(const std::vector<short> &samples)
+{
+	std::vector<unsigned char> packed(samples.size() / VOICE_SAMPLES * VOICE_BLOCK);
+	int before[2] = { 0, 0 };
+	for (size_t block = 0; block < samples.size() / VOICE_SAMPLES; block++)
+	{
+		const short *from = &samples[block * VOICE_SAMPLES];
+		unsigned char *to = &packed[block * VOICE_BLOCK];
+		long long least = -1;
+		int next[2] = { 0, 0 };
+		for (int filter = 0; filter < (block ? VOICE_FILTERS : 1); filter++)
+			for (int shift = 0; shift <= 12; shift++)
+			{
+				unsigned char data[VOICE_BLOCK] = { (unsigned char)(filter << 4 | shift), 2 };
+				int last = before[0], older = before[1];
+				long long wrong = 0;
+				for (int i = 0; i < VOICE_SAMPLES && (least < 0 || wrong < least); i++)
+				{
+					const int guess = (last * s_voiceFilters[filter][0] + older * s_voiceFilters[filter][1] + 32) >> 6, step = 4096 >> shift;
+					const int code = std::max(-8, std::min(7, (int)floor((double)(from[i] - guess) / step + 0.5)));
+					const int sample = LimitSample(code * step + guess);
+					data[2 + i / 2] |= (code & 15) << (i & 1) * 4;
+					wrong += (long long)(sample - from[i]) * (sample - from[i]);
+					older = last;
+					last = sample;
+				}
+				if (least < 0 || wrong < least)
+				{
+					least = wrong;
+					memcpy(to, data, sizeof(data));
+					next[0] = last;
+					next[1] = older;
+				}
+			}
+		before[0] = next[0];
+		before[1] = next[1];
+	}
+	if (!packed.empty())
+		packed[packed.size() - VOICE_BLOCK + 1] = 3;
+	return packed;
+}
 unsigned int PortPackSound(const char *file, unsigned int size, char *to, unsigned int room)
 {
 	std::vector<unsigned char> memory;
@@ -551,9 +747,21 @@ unsigned int PortPackSound(const char *file, unsigned int size, char *to, unsign
 		delete wave;
 		return 0;
 	}
+	const unsigned int fileLength = wave->m_shift ? wave->m_last + 1 : wave->m_length;
+	if (wave->m_channels == 1 && memcmp(file, "OggS", 4))
+	{
+		const std::vector<unsigned char> voice = PackVoice(FitVoice(*wave));
+		ReadySound ready = { READY_VOICE, (unsigned int)voice.size(), fileLength, (unsigned int)voice.size() / VOICE_BLOCK * VOICE_SAMPLES, wave->m_frequency, 1, wave->m_shift };
+		delete wave;
+		if (sizeof(ready) + voice.size() > room)
+			return 0;
+		memcpy(to, &ready, sizeof(ready));
+		memcpy(to + sizeof(ready), voice.data(), voice.size());
+		return sizeof(ready) + voice.size();
+	}
 	PackedSource packed(*wave);
 	const std::vector<unsigned char> &data = packed.GetPacked();
-	ReadySound ready = { READY_SOUND, (unsigned int)data.size(), (unsigned int)(wave->m_shift ? wave->m_last + 1 : wave->m_length), wave->m_length, wave->m_frequency, wave->m_channels, wave->m_shift };
+	ReadySound ready = { READY_SOUND, (unsigned int)data.size(), fileLength, wave->m_length, wave->m_frequency, wave->m_channels, wave->m_shift };
 	delete wave;
 	if (sizeof(ready) + data.size() > room)
 		return 0;

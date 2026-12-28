@@ -14,6 +14,11 @@
 #include "RecursiveLock.h"
 #include "Port.h"
 #include "SoundData.h"
+#ifdef __PSP__
+#include "VoiceData.h"
+#include "../psp/sleep.h"
+#include "../psp/voices.h"
+#endif
 
 struct Vector { float x, y, z; };
 static Vector operator-(const Vector &a, const Vector &b) { return { a.x - b.x, a.y - b.y, a.z - b.z }; }
@@ -76,6 +81,9 @@ struct Channel
 	float m_level[2], m_change[2];		// the level reaches the gain in 128 samples of 44100 Hz, however far it is
 	int m_reached[2];					// the gain it goes to
 	int m_rampLeft;
+	int m_voice = 0;					// of the sound hardware, from 1 on
+	int m_wait = 0;						// periods until it starts
+	unsigned long long m_step = 0;		// its time goes on by this for each sample of the hardware
 };
 enum { NUM_CHANNELS = 64, INDEX_MASK = 0xFFF, USES_SHIFT = 12, MAX_USES = 0x7FFFF, MAX_LISTENERS = 4 };
 
@@ -90,6 +98,7 @@ static int s_listener, s_numListeners = 1;
 static bool s_hasDevice;
 static unsigned int s_lastClock;
 static FILE *s_file;
+static unsigned int s_changes;		// something of a channel or a listener is another one now
 
 static Channel *FindChannel(int handle)
 {
@@ -103,6 +112,7 @@ static Channel *FindChannel(int handle)
 template <class Function> static signed char ForChannel(int handle, Function function)
 {
 	LOCK();
+	s_changes++;
 	if (handle == FSOUND_ALL)
 	{
 		for (Channel &channel : s_channels)
@@ -331,6 +341,119 @@ static void MixChannel(Channel &channel, int *buffer, int count, float speed)
 		count -= size;
 	}
 }
+#ifdef __PSP__
+static bool IsForVoices(const Channel &channel)
+{
+	unsigned int size;
+	return HasVoices() && channel.m_source->GetVoice(size);
+}
+// The channel that has the voice, NULL: it is free
+static struct { Channel *m_channel; int m_uses; bool m_isPaused; } s_voices[NUM_VOICES];
+static void FreeVoice(int voice)
+{
+	Channel *channel = s_voices[voice].m_channel;
+	if (channel && channel->m_uses == s_voices[voice].m_uses)
+		channel->m_voice = 0;
+	s_voices[voice].m_channel = NULL;
+	StopVoice(voice);
+}
+// Before each period of the hardware: it plays the channels, and here only their time goes on
+static void PrepareVoices()
+{
+	static unsigned int s_lastSleeps, s_lastChanges;
+	LOCK();
+	const bool isChanged = s_lastChanges != s_changes;		// for most periods nothing is, as pictures take longer
+	s_lastChanges = s_changes;
+	if (s_lastSleeps != GetNumSleeps())
+	{
+		s_lastSleeps = GetNumSleeps();		// it knows of nothing any more
+		for (int voice = 0; voice < NUM_VOICES; voice++)
+			if (s_voices[voice].m_channel)
+				FreeVoice(voice);
+	}
+	for (int voice = 0; voice < NUM_VOICES; voice++)
+	{
+		const Channel *channel = s_voices[voice].m_channel;
+		if (channel && (!channel->m_sample || channel->m_uses != s_voices[voice].m_uses || channel->m_voice != voice + 1 || !IsForVoices(*channel)))
+			FreeVoice(voice);
+	}
+	for (Channel &channel : s_channels)
+	{
+		unsigned int size;
+		const unsigned char *data = channel.m_sample ? (const unsigned char *)channel.m_source->GetVoice(size) : NULL;
+		if (!data)
+			continue;
+		const int number = channel.m_voice - 1;
+		if (channel.m_paused)
+		{
+			if (number >= 0 && !s_voices[number].m_isPaused)
+				PauseVoice(number, s_voices[number].m_isPaused = true);
+			continue;
+		}
+		if (number >= 0 && s_voices[number].m_isPaused)
+			PauseVoice(number, s_voices[number].m_isPaused = false);
+		SoundSource &source = *channel.m_source;
+		const bool loops = channel.m_sample->m_mode & FSOUND_LOOP_NORMAL;
+		if (isChanged || !channel.m_step)
+		{
+			const float speed = UpdateChannel(channel);
+			channel.m_step = GetStep(channel.m_frequency, VOICE_RATE << source.m_shift, speed);
+		}
+		const unsigned long long step = channel.m_step;
+		int voice = number;
+		if (voice < 0 && channel.m_time >> 32 < source.m_length)
+		{
+			// A free one, or that of a quieter channel
+			int least = std::max(channel.m_gain[0], channel.m_gain[1]);
+			bool isFree = false;
+			for (int i = 0; i < NUM_VOICES && !isFree; i++)
+			{
+				const Channel *other = s_voices[i].m_channel;
+				const int volume = other ? std::max(other->m_gain[0], other->m_gain[1]) : -1;
+				if (volume < least)
+				{
+					least = volume;
+					voice = i;
+				}
+				isFree = !other;
+			}
+			if (voice >= 0 && s_voices[voice].m_channel)
+				FreeVoice(voice);		// it is quiet from the next period on, and this channel gets it then
+			// A loop comes back to where it was started, so that has to be its start. The game lets some of them begin elsewhere, so that they do not sound as one
+			if (loops && channel.m_time)
+			{
+				channel.m_wait = (1023 - ((unsigned int)(channel.m_time >> 32) & 1023)) >> 8;
+				channel.m_time = 0;
+			}
+			if (voice >= 0 && channel.m_wait > 0)
+			{
+				channel.m_wait--;
+				continue;
+			}
+			const unsigned int start = loops ? 0 : (unsigned int)(channel.m_time >> 32) / VOICE_SAMPLES * VOICE_BLOCK;
+			if (voice >= 0 && start < size && StartVoice(voice, data + start, size - start, loops))
+			{
+				s_voices[voice] = { &channel, channel.m_uses, false };
+				channel.m_voice = voice + 1;
+			}
+			else
+				voice = -1;
+		}
+		if (voice >= 0)
+			ChangeVoice(voice, (int)((step + (1 << 19)) >> 20), channel.m_gain[0] * 16, channel.m_gain[1] * 16);
+		channel.m_time += step * VOICE_PERIOD;
+		if (channel.m_time >> 32 >= source.m_length)
+		{
+			if (loops)
+				channel.m_time = (unsigned long long)((unsigned int)(channel.m_time >> 32) % source.m_length) << 32 | (unsigned int)channel.m_time;
+			else
+				channel.m_sample = NULL;		// the voice has ended, or does within the last block
+		}
+	}
+}
+#else
+static bool IsForVoices(const Channel &) { return false; }
+#endif
 // Up to 44 sounds play at a time, and a third of them is covered by the louder ones. The quietest that together have a thirtieth of the volume of all become silent
 static void MixChannels(int *buffer, int count)
 {
@@ -339,7 +462,7 @@ static void MixChannels(int *buffer, int count)
 	int volumes[NUM_CHANNELS], number = 0, all = 0;
 	for (Channel &channel : s_channels)
 	{
-		if (!channel.m_sample || channel.m_paused)
+		if (!channel.m_sample || channel.m_paused || IsForVoices(channel))
 			continue;
 		const float speed = UpdateChannel(channel);
 		const int volume = std::max(channel.m_gain[0], channel.m_gain[1]);
@@ -372,6 +495,9 @@ static bool s_ended;
 // The program can end at any time, as when the connection to the X server breaks. The thread of the device goes on until the last moment and must not mix what is being cleared away
 static void EndMixing()
 {
+#ifdef __PSP__
+	CloseVoices();
+#endif
 	LOCK();
 	s_ended = true;
 }
@@ -455,6 +581,7 @@ static int Play(int number, const FSOUND_SAMPLE *sample, bool paused)
 	if (index < 0 || index >= NUM_CHANNELS)
 		return -1;
 	s_nextChannel = (index + 1) % NUM_CHANNELS;
+	s_changes++;
 	Channel &channel = s_channels[index];
 	int uses = channel.m_uses % MAX_USES + 1;
 	bool reserved = channel.m_reserved;
@@ -564,6 +691,11 @@ void FSOUND_Sample_Free(FSOUND_SAMPLE *sample)
 		if (channel.m_sample == sample)
 			channel.m_sample = NULL;
 	}
+#ifdef __PSP__
+	unsigned int size;
+	if (sample->m_source->GetVoice(size))
+		WaitForVoices();		// the place of its data can go to another one
+#endif
 	delete sample->m_source;
 	delete sample;
 }
@@ -585,8 +717,8 @@ signed char FSOUND_Sample_SetDefaults(FSOUND_SAMPLE *sample, int frequency, int 
 	if (priority != -1) sample->m_priority = priority;
 	return 1;
 }
-signed char FSOUND_Sample_SetMode(FSOUND_SAMPLE *sample, unsigned int mode) { LOCK(); sample->m_mode = mode; return 1; }
-signed char FSOUND_Sample_SetMinMaxDistance(FSOUND_SAMPLE *sample, float distance, float) { LOCK(); sample->m_minDistance = distance; return 1; }
+signed char FSOUND_Sample_SetMode(FSOUND_SAMPLE *sample, unsigned int mode) { LOCK(); s_changes++; sample->m_mode = mode; return 1; }
+signed char FSOUND_Sample_SetMinMaxDistance(FSOUND_SAMPLE *sample, float distance, float) { LOCK(); s_changes++; sample->m_minDistance = distance; return 1; }
 
 // Banks with all samples: the game has the code but no such file
 FMUSIC_MODULE *FMUSIC_LoadSongEx(const char *, int, int, unsigned int, const int *, int) { return NULL; }
@@ -617,6 +749,7 @@ signed char FSOUND_SetVolumeAbsolute(int channel, int volume)
 void FSOUND_3D_Listener_SetAttributes(const float *position, const float *velocity, float fx, float fy, float fz, float tx, float ty, float tz)
 {
 	LOCK();
+	s_changes++;
 	Listener &listener = s_listeners[s_listener];
 	listener.m_position = ToVector(position);
 	listener.m_velocity = ToVector(velocity);
@@ -671,6 +804,9 @@ signed char FSOUND_Init(int mixRate, int, unsigned int)
 	s_lastClock = GetClock();
 	static const int registered = atexit(EndMixing);	// so late that it comes before the destructors of everything that is mixed
 	(void)registered;
+#ifdef __PSP__
+	OnVoices(PrepareVoices);
+#endif
 	s_hasDevice = !IsReplay() && s_output && OpenSoundDevice(mixRate, Mix, s_driver);
 	const char *file = getenv("FO_SOUND");		// a replay writes what it plays as 32-bit floats for two sides
 	if (file && !s_hasDevice)
@@ -678,5 +814,5 @@ signed char FSOUND_Init(int mixRate, int, unsigned int)
 	return 1;
 }
 void FSOUND_Update() { Advance(); }
-void FSOUND_SetSFXMasterVolume(int volume) { LOCK(); s_masterVolume = LimitVolume(volume); }
+void FSOUND_SetSFXMasterVolume(int volume) { LOCK(); s_changes++; s_masterVolume = LimitVolume(volume); }
 }

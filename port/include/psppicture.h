@@ -34,7 +34,7 @@ struct ReadySound
 	unsigned int m_fileLength, m_length;	// samples, before and after the higher ones were taken away
 	int m_frequency, m_channels, m_shift;
 };
-enum { READY_SOUND = 0x31575350 };
+enum { READY_SOUND = 0x31575350, READY_VOICE = 0x31565350 };	// the second one: see VoiceData.h, for sounds with one side
 unsigned int PortPackSound(const char *file, unsigned int size, char *to, unsigned int room);	// 0: it stays as it is
 
 #endif

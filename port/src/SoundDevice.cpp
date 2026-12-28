@@ -1,4 +1,5 @@
-// The sound card, by SDL.
+// The sound card, by SDL. That of the PSP is in port/psp/Voices.cpp.
+#ifndef __PSP__
 #include <SDL3/SDL.h>
 #include <stdio.h>
 #include <string>
@@ -64,3 +65,4 @@ void CloseSoundDevice()
 	SDL_DestroyAudioStream(s_stream);
 	s_stream = NULL;
 }
+#endif
