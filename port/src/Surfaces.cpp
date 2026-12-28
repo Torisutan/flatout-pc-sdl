@@ -38,15 +38,16 @@ static const std::string s_water =
 static const struct { const char *m_name; bool m_isWhole; } s_settings[] =
 {
 	{ "GLARE", true }, { "HAS_BUMPS", true }, { "SHINES", true }, { "BUMPS", false }, { "SHIFT", false }, { "ROUGHNESS", false }, { "REFLECTANCE", false }, { "EDGE", false }, { "MIRROR", false },
-	{ "DOUBLED", true }, { "LINEAR", true }, { "MAPS", true }, { "GRAIN", false }, { "alphaFunction", true }, { "alphaReference", false }
+	{ "DOUBLED", true }, { "LINEAR", true }, { "MAPS", true }, { "GRAIN", false }, { "DEEP", false }, { "alphaFunction", true }, { "alphaReference", false }
 };
 static const float RELIEF_BUMPS = 0.02f, RELIEF_SHIFT = 0.03f, PAINT_BUMPS = 0.012f;		// meters
+static const float s_deep[1 + NUM_MATERIALS] = { 0.0f, 0.0f, 0.02f, 0.0f, 0.0f, 0.04f, 0.0f, 0.0f, 0.08f };		// meters, by material. The first is without OPTION_MATERIALS
 static const int NUM_SETTINGS = sizeof(s_settings) / sizeof(s_settings[0]);
 static_assert(sizeof(SurfaceSettings) == NUM_SETTINGS * 4, "a setting without a name");
 static const int NUM_FIXED_SETTINGS = NUM_SETTINGS - 2;		// without the alpha test
 static const char *const s_kinds[NUM_SURFACES] = { "GROUND", "PAINTED", "THING", "PAINT", "WATER", "CLOUDS" };
 
-bool g_linearLight;
+bool g_linearLight, g_deepGround;
 
 bool FindSurface(const ShaderCode &code, unsigned int cubes, bool alphaTest, int receiver, bool relief, int material, bool mirror, Surface &surface)
 {
@@ -106,6 +107,8 @@ bool FindSurface(const ShaderCode &code, unsigned int cubes, bool alphaTest, int
 		settings.m_bumps = RELIEF_BUMPS;
 		settings.m_shift = RELIEF_SHIFT;
 		settings.m_grain = surface.m_kind == SURFACE_GROUND;		// a pattern on a wall would come back in small
+		if (g_deepGround && surface.m_kind == SURFACE_GROUND)
+			settings.m_deep = s_deep[material];
 	}
 	if (material && !alphaTest && (hasRoughness || g_materials[material - 1].m_reflectance > 0.0f))
 	{

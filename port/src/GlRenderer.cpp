@@ -719,6 +719,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		g_linearLight = GetPortOption(OPTION_LIGHT) > 0.0f;
 		m_wide = g_linearLight || GetPortOption(OPTION_GLOW) > 0.0f || GetPortOption(OPTION_CALM) > 0.0f || GetPortOption(OPTION_SCALE) < 1.0f;
 		m_relief = GetPortOption(OPTION_RELIEF) > 0.0f;
+		g_deepGround = GetPortOption(OPTION_RELIEF) > 1.0f;
 		for (GLuint sampler : m_samplers)
 			gl.SamplerParameterf(sampler, GL_TEXTURE_LOD_BIAS, GetPortOption(OPTION_CALM) > 0.0f || GetPortOption(OPTION_SCALE) < 1.0f ? GetCalmLevels(GetPortOption(OPTION_SCALE)) : 0.0f);
 		m_materials = GetPortOption(OPTION_MATERIALS) > 0.0f;
@@ -1807,7 +1808,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 			gl.SamplerParameteri(sampler, GL_TEXTURE_MAX_ANISOTROPY_EXT, states[D3DSAMP_MINFILTER] == D3DTEXF_ANISOTROPIC ? min((int)states[D3DSAMP_MAXANISOTROPY], s_maxAnisotropy) : 1);
 	}
 
-	enum { ALPHA_TEST = 1 << NUM_SAMPLERS, RECEIVER = ALPHA_TEST << 1, MATERIAL = RECEIVER << 4, MIRROR = MATERIAL << 5, MOTION = MIRROR << 1, MOTION_HOLES = MOTION << 1, SURROUNDINGS_UNIT = GLOW_UNIT + 1, MAPS_UNIT };
+	enum { ALPHA_TEST = 1 << NUM_SAMPLERS, RECEIVER = ALPHA_TEST << 1, MATERIAL = RECEIVER << 4, MIRROR = MATERIAL << 6, MOTION = MIRROR << 1, MOTION_HOLES = MOTION << 1, SURROUNDINGS_UNIT = GLOW_UNIT + 1, MAPS_UNIT };
 	static int GetReceiver(unsigned int cubes) { return cubes / RECEIVER & 15; }
 	Program &FindProgram(bool onScreen, unsigned int cubes)
 	{
@@ -1815,7 +1816,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		Program &program = m_programs[key];
 		if (program.m_program)
 			return program;
-		std::string vertexText = onScreen ? WriteScreenVertexShader() : m_vertexShader->m_text, pixelText = WritePixelShader(m_pixelShader->m_code, cubes, (cubes & ALPHA_TEST) != 0, GetReceiver(cubes), m_relief, cubes / MATERIAL & 31, (cubes & MIRROR) != 0);
+		std::string vertexText = onScreen ? WriteScreenVertexShader() : m_vertexShader->m_text, pixelText = WritePixelShader(m_pixelShader->m_code, cubes, (cubes & ALPHA_TEST) != 0, GetReceiver(cubes), m_relief, cubes / MATERIAL & 63, (cubes & MIRROR) != 0);
 		if (cubes & MOTION)
 			pixelText = GetScreenText(s_temporalText, cubes & MOTION_HOLES ? "HOLES" : "OBJECT");
 		if (s_collector.m_on)

@@ -11,10 +11,11 @@ enum SurfaceMaterial
 	MATERIAL_SNOW,
 	MATERIAL_METAL,
 	MATERIAL_PLASTIC,		// painted signs, cones, tiles
+	MATERIAL_LOOSE,			// gravel, mud and sand: as rough, but with lumps (OPTION_RELIEF 2)
 	NUM_MATERIALS,
 	// Added to it when the player has maps for the texture (textures.h)
-	MATERIAL_HAS_NORMALS = 8,
-	MATERIAL_HAS_ROUGHNESS = 16
+	MATERIAL_HAS_NORMALS = 16,
+	MATERIAL_HAS_ROUGHNESS = 32
 };
 struct MaterialValues
 {

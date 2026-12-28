@@ -15,8 +15,9 @@ layout(constant_id = 9) const int DOUBLED = 0;			// the light may be twice as br
 layout(constant_id = 10) const int LINEAR = 0;			// light is added up as light and not as the numbers of a picture, and may be brighter than white
 layout(constant_id = 11) const int MAPS = 0;				// 1: the player has normals for the texture, 2: roughness (TextureMaps in textures.h)
 layout(constant_id = 12) const float GRAIN = 0.0;		// how strong the finer grain is where the texture is stretched
-layout(constant_id = 13) const int alphaFunction = 8;	// D3DCMPFUNC
-layout(constant_id = 14) const float alphaReference = 0.0;
+layout(constant_id = 13) const float DEEP = 0.0;			// meters between the lowest and the highest place of loose ground near the camera, 0 for the single step of SHIFT
+layout(constant_id = 14) const int alphaFunction = 8;	// D3DCMPFUNC
+layout(constant_id = 15) const float alphaReference = 0.0;
 #define FROM(number) layout(location = number) in
 #define TEXTURE(number) layout(set = 2, binding = number) uniform
 #define BLOCK(number) layout(std140, set = 3, binding = number) uniform
@@ -37,6 +38,8 @@ uniform float alphaReference;
 #endif
 const float BUMPS_END = 60.0, MOST_SHINE = 8.0, MIRROR_BLUR = 5.0, PAINT_BLUR = 4.0, PAINT_COAT = 0.05, SUN_BOOST = 1.3, SKY_SHARE = 0.8;
 const float COAT = 0.04, COAT_EDGE = 0.5, COAT_SHINE = 0.0003, COAT_MOST = 2.5;
+const float DEEP_END = 35.0;
+const int DEEP_STEPS = 12, DEEP_SHADOW_STEPS = 5;
 const float GRAIN_SCALE = 6.0, GRAIN_BUMPS = 0.003;
 
 FROM(0) vec4 d0;
@@ -265,6 +268,7 @@ float GetGrain(sampler2D image, vec2 at, float level)
 	float grain = GetHeight(image, small, level) - GetHeight(image, small, level + 3.0), strong = grain * grain * 20.0;
 	return grain / (1.0 + strong * strong);		// painted lines are not grain
 }
+float GetDeepHeight(sampler2D image, vec2 at, float level, float middle) { return clamp(0.5 + (GetHeight(image, at, level) - middle) * 3.0, 0.0, 1.0); }
 // at: the coordinate, is moved to what is seen there. smoothed: the normal between those of the vertices, or 0. mapped: image is the texture that the maps belong to
 Bumps GetBumps(sampler2D image, inout vec2 at, vec3 smoothed, Pixel here, bool mapped)
 {
@@ -283,7 +287,48 @@ Bumps GetBumps(sampler2D image, inout vec2 at, vec3 smoothed, Pixel here, bool m
 	bumps.m_view = -normalize(here.m_ray);
 	float slant = dot(bumps.m_view, normal), share = clamp(2.0 - 2.0 * here.m_depth / BUMPS_END, 0.0, 1.0);
 	vec3 along = (bumps.m_view - normal * slant) * (SHIFT * share / (slant + 0.4));
+	vec2 before = at;
 	at += vec2(dot(toU, along), dot(toV, along)) * (GetHeight(image, at, level) - 0.5);
+	float near = DEEP > 0.0 ? clamp(2.0 - 2.0 * here.m_depth / DEEP_END, 0.0, 1.0) : 0.0, shade = 0.0, high = 0.5;
+	vec2 lumps = vec2(0.0);
+	if (near > 0.0)
+	{
+		// The ray goes down from the highest place until it is in the ground. Heights are a little soft, or each stone would be a needle, and as high as they are brighter than what is around them
+		float soft = max(level, log2(points.x) - 6.5);
+		vec3 aside = (bumps.m_view - normal * slant) * (DEEP / max(slant, 0.2));
+		vec2 way = vec2(dot(toU, aside), dot(toV, aside));
+		float middle = GetHeight(image, before, soft + 5.0), last = 1.0, lastOver = 1.0, noise = 0.5;
+		high = 0.0;
+		for (int i = 0; i < DEEP_STEPS; i++)
+		{
+			float now = 1.0 - (float(i) + noise) / float(DEEP_STEPS), over = now - GetDeepHeight(image, before + way * (now - 0.5), soft, middle);
+			if (over <= 0.0)
+			{
+				high = mix(now, last, clamp(-over / max(lastOver - over, 1e-4), 0.0, 1.0));
+				break;
+			}
+			last = now;
+			lastOver = over;
+		}
+		vec2 deep = before + way * (high - 0.5);
+		vec3 toSun = GetSunDirection();
+		float up = dot(toSun, normal);
+		if (up > 0.0)
+		{
+			vec3 beside = (toSun - normal * up) * (DEEP / max(up, 0.2));
+			vec2 sunWay = vec2(dot(toU, beside), dot(toV, beside));
+			for (int i = 0; i < DEEP_SHADOW_STEPS; i++)
+			{
+				float higher = (1.0 - high) * (float(i) + 0.5 + 0.5 * noise) / float(DEEP_SHADOW_STEPS);
+				shade = max(shade, (GetDeepHeight(image, deep + sunWay * higher, soft, middle) - high - higher) * 3.0);
+			}
+			shade = min(shade, 1.0) * near;
+		}
+		vec2 wide = exp2(soft) / points;
+		lumps = vec2(GetDeepHeight(image, deep + vec2(wide.x, 0.0), soft, middle) - GetDeepHeight(image, deep - vec2(wide.x, 0.0), soft, middle),
+			GetDeepHeight(image, deep + vec2(0.0, wide.y), soft, middle) - GetDeepHeight(image, deep - vec2(0.0, wide.y), soft, middle)) / wide * (DEEP * 0.5 * near);
+		at = mix(at, deep, near);
+	}
 	float known = length(smoothed);
 	if (known > 0.1)
 		normal = smoothed * ((dot(smoothed, normal) < 0.0 ? -1.0 : 1.0) / known);
@@ -298,7 +343,7 @@ Bumps GetBumps(sampler2D image, inout vec2 at, vec3 smoothed, Pixel here, bool m
 	{
 		float slopeU = GetHeight(image, at + vec2(next.x, 0.0), level) - GetHeight(image, at - vec2(next.x, 0.0), level);
 		float slopeV = GetHeight(image, at + vec2(0.0, next.y), level) - GetHeight(image, at - vec2(0.0, next.y), level);
-		bumps.m_rough = normalize(normal - (toU * (slopeU / next.x) + toV * (slopeV / next.y)) * (BUMPS * 0.5 * share));
+		bumps.m_rough = normalize(normal - (toU * (slopeU / next.x) + toV * (slopeV / next.y)) * (BUMPS * 0.5 * share * (1.0 - 0.5 * near)) - (toU * lumps.x + toV * lumps.y) * 0.6);
 	}
 	bumps.m_grain = 1.0;
 	if (GRAIN > 0.0)
@@ -320,8 +365,8 @@ Bumps GetBumps(sampler2D image, inout vec2 at, vec3 smoothed, Pixel here, bool m
 	}
 	vec3 toSun = GetSunDirection();
 	float facing = dot(normal, toSun);
-	bumps.m_sun = clamp(1.0 + (dot(bumps.m_rough, toSun) - facing) / max(facing, 0.3), 0.0, 2.0);
-	bumps.m_sky = 0.5 + 0.5 * dot(bumps.m_rough, normal);
+	bumps.m_sun = clamp(1.0 + (dot(bumps.m_rough, toSun) - facing) / max(facing, 0.3), 0.0, 2.0) * (1.0 - shade);
+	bumps.m_sky = (0.5 + 0.5 * dot(bumps.m_rough, normal)) * (1.0 + (high - 0.5) * 0.4 * near);
 	return bumps;
 }
 
@@ -432,7 +477,7 @@ void main()
 	vec2 at = c1t.xy;
 	if (HAS_BUMPS != 0)
 		bumps = GetBumps(s1, at, c3t.xyz, here, true);
-	vec4 painted = texture(s0, c0t.xy), seen = texture(s1, at) * vec4(vec3(bumps.m_grain), 1.0), lit = painted * seen;
+	vec4 painted = texture(s0, c0t.xy), seen = (DEEP > 0.0 ? textureGrad(s1, at, dFdx(c1t.xy), dFdy(c1t.xy)) : texture(s1, at)) * vec4(vec3(bumps.m_grain), 1.0), lit = painted * seen;
 	if (GLARE != 0)
 		lit.xyz = Limit(d0.xyz * lit.w + lit.xyz);
 	float still = GetSun(here.m_place, 0, 3, painted.w), moving = GetMovingSun(here.m_place);

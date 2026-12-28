@@ -715,6 +715,7 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 		UINT width = m_parameters.BackBufferWidth, height = m_parameters.BackBufferHeight;
 		m_scale = max(width, height) * GetScreenScale() <= 16384 ? GetScreenScale() : 1;		// every card with Vulkan of today has that size
 		s_relief = GetPortOption(OPTION_RELIEF) > 0.0f;
+		g_deepGround = GetPortOption(OPTION_RELIEF) > 1.0f;
 		s_materials = GetPortOption(OPTION_MATERIALS) > 0.0f;
 		m_wide = (GetPortOption(OPTION_LIGHT) > 0.0f || GetPortOption(OPTION_GLOW) > 0.0f || GetPortOption(OPTION_CALM) > 0.0f || GetPortOption(OPTION_SCALE) < 1.0f) && SDL_GPUTextureSupportsFormat(s_gpu, GetColorFormat(true), SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER);
 		g_linearLight = m_wide && GetPortOption(OPTION_LIGHT) > 0.0f;
