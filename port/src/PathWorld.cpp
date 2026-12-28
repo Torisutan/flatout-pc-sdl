@@ -1,4 +1,5 @@
 #include "PathWorld.h"
+#include "materials.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -8,6 +9,7 @@
 
 namespace
 {
+const uint32_t MAP_NORMALS = 64;				// in the flags beside those of PathMaterial, then 128 for roughness
 const VkDeviceSize WORK_ALIGNMENT = 256;		// no card may ask for more
 
 // In path.glsl it is Thing
@@ -545,16 +547,28 @@ WorldValues PathWorld::Update(VkCommandBuffer commands, bool &hasChanged)
 	m_materials.clear();
 	const auto add = [&](const PathMaterial &material, IDirect3DBaseTexture9 *texture, IDirect3DBaseTexture9 *damagedTexture)
 	{
-		m_materials.push_back({ GetSlot(texture), GetSlot(damagedTexture), material.m_flags, material.m_cut });
+		WorldMaterial added = { GetSlot(texture), GetSlot(damagedTexture), material.m_flags, material.m_cut, 0, 1.0f, 0.0f, 0.0f };
+		const int kind = texture ? texture->m_material % MATERIAL_HAS_NORMALS : MATERIAL_ROUGH, maps = texture ? texture->m_material / MATERIAL_HAS_NORMALS : 0;
+		added.m_mapSlot = maps ? GetSlot(texture->m_maps) : 0;
+		if (added.m_mapSlot)
+			added.m_flags |= maps * MAP_NORMALS;
+		if (g_materials[kind].m_reflectance > 0.0f || (added.m_mapSlot && maps & 2))
+		{
+			// What the table mirrors of metal is that of paint and bare places together
+			added.m_metal = kind == MATERIAL_METAL ? 0.5f : 0.0f;
+			added.m_roughness = g_materials[kind].m_roughness;
+			added.m_reflectance = kind == MATERIAL_METAL || g_materials[kind].m_reflectance <= 0.0f ? 0.04f : g_materials[kind].m_reflectance;
+		}
+		m_materials.push_back(added);
 	};
 	for (size_t i = 0; i < m_mesh.m_materials.size(); i++)
 		add(m_mesh.m_materials[i], i < m_textures.size() ? m_textures[i] : NULL, m_mesh.m_materials[i].m_flags & PathMaterial::GROUND && m_ground.m_address ? m_lightMap : NULL);
 	for (size_t i = 0; i < m_thingMaterials.size(); i++)
 		add(m_thingMaterials[i], m_thingTextures[i * 2], m_thingTextures[i * 2 + 1]);
-	const Room room = TakeRoom(m_materials.size() * sizeof(MaterialValues));
+	const Room room = TakeRoom(m_materials.size() * sizeof(WorldMaterial));
 	if (!things || !room.m_data || !m_scene.m_tree)
 		return values;
-	memcpy(room.m_data, m_materials.data(), m_materials.size() * sizeof(MaterialValues));
+	memcpy(room.m_data, m_materials.data(), m_materials.size() * sizeof(WorldMaterial));
 	hasChanged = isNew || numNew || hasNewGround || m_things.size() != m_lastThings.size() || !IsSame(m_materials, m_lastMaterials);
 	for (size_t i = 0; i < m_things.size() && !hasChanged; i++)
 	{

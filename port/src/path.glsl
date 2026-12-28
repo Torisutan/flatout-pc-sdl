@@ -1,4 +1,4 @@
-// The picture of the path tracer: rays from the camera go on from thing to thing until they find the sky, and each thing asks for the sun. So far all is dull, without reflections
+// The picture of the path tracer: rays from the camera go on from thing to thing until they find the sky, and each thing asks for the sun. Things are dull, and some have a shine over that
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_nonuniform_qualifier : require
 #extension GL_EXT_ray_query : require
@@ -11,8 +11,8 @@ layout(set = 1, binding = 0, rgba8) uniform writeonly image2D picture;
 layout(set = 1, binding = 1, rgba32f) uniform image2D collected;		// light and the number of rays, as long as nothing moves
 
 struct Vertex { vec3 place; vec2 uv; uint normal, color; };
-struct Material { uint slot, damagedSlot, flags; float cut; };		// MaterialValues in PathWorld.cpp
-const uint TWO_SIDES = 1u, MIXED = 2u, LEAVES = 16u, GROUND = 32u;		// PathMaterial in pathscene.h, and 4 and 8 for clamped u and v
+struct Material { uint slot, damagedSlot, flags; float cut; uint mapSlot; float roughness, reflectance, metal; };		// WorldMaterial in PathWorld.h
+const uint TWO_SIDES = 1u, MIXED = 2u, LEAVES = 16u, GROUND = 32u, MAP_NORMALS = 64u, MAP_ROUGHNESS = 128u;		// PathMaterial in pathscene.h, and 4 and 8 for clamped u and v. The last two: PathWorld.cpp
 layout(buffer_reference, scalar) readonly buffer Vertices { Vertex v[]; };
 layout(buffer_reference, scalar) readonly buffer Numbers { uint n[]; };
 layout(buffer_reference, scalar) readonly buffer Materials { Material m[]; };
@@ -334,15 +334,43 @@ vec3 GetInCone(vec3 around, float cosine)
 	return Turn(around, vec3(vec2(cos(angle), sin(angle)) * sqrt(max(1.0 - z * z, 0.0)), z));
 }
 
+// ---- Shine: GGX. The normals of the small facets that can be seen are taken as often as they are seen (Dupuy and Benyoub, "Sampling Visible GGX Normals with Spherical Caps") ----
+float GetHidden(float up, float a) { return (sqrt(1.0 + a * a * (1.0 / (up * up) - 1.0)) - 1.0) * 0.5; }		// lambda of Smith
+vec3 GetMirrored(vec3 straight, float rough, float cosine) { return straight + (max(vec3(1.0 - rough), straight) - straight) * pow(clamp(1.0 - cosine, 0.0, 1.0), 5.0); }
+// How much of the light from there is seen, with the cosine. All directions from around the z axis
+vec3 GetShine(vec3 view, vec3 toLight, float rough, vec3 straight)
+{
+	if (toLight.z <= 0.0)
+		return vec3(0.0);
+	vec3 between = normalize(view + toLight);
+	float a = rough * rough, spread = between.z * between.z * (a * a - 1.0) + 1.0;
+	return GetMirrored(straight, rough, dot(view, between)) * (a * a / (PI * spread * spread * 4.0 * view.z * (1.0 + GetHidden(view.z, a) + GetHidden(toLight.z, a))));
+}
+// A direction in which the light goes on, and how much of it
+vec3 GetShineRay(vec3 view, float rough, vec3 straight, out vec3 part)
+{
+	float a = rough * rough, angle = GetRandom() * 2.0 * PI;
+	vec3 stretched = normalize(vec3(a * view.xy, view.z));
+	float z = (1.0 - GetRandom()) * (1.0 + stretched.z) - stretched.z;
+	vec3 facet = vec3(vec2(cos(angle), sin(angle)) * sqrt(clamp(1.0 - z * z, 0.0, 1.0)), z) + stretched;
+	facet = normalize(vec3(a * facet.xy, max(facet.z, 1.0e-6)));
+	vec3 direction = reflect(-view, facet);
+	direction.z = max(direction.z, 1.0e-4);		// a few would go into the thing
+	part = GetMirrored(straight, rough, dot(view, facet)) * ((1.0 + GetHidden(view.z, a)) / (1.0 + GetHidden(view.z, a) + GetHidden(direction.z, a)));
+	return normalize(direction);
+}
+
 struct Surface
 {
 	vec3 place, normal, flatNormal, color;		// normals: to the side of the ray, that of the triangle and that of the round thing that it belongs to. color: how much of the light goes on
 	uint picture;					// or NO_PICTURE
 	bool isLeaves;
+	float rough;
+	vec3 mirrored;					// how much of the light when it comes straight, 0 for what has no shine
 };
 Surface GetSurface(Hit hit, vec3 from, vec3 direction, float width)
 {
-	Surface found = Surface(from + direction * hit.distance, -direction, -direction, vec3(0.0), NO_PICTURE, true);
+	Surface found = Surface(from + direction * hit.distance, -direction, -direction, vec3(0.0), NO_PICTURE, true, 1.0, vec3(0.0));
 	if (hit.isPicture)
 	{
 		Picture picture = values.world.pictures.p[hit.number];
@@ -374,6 +402,29 @@ Surface GetSurface(Hit hit, vec3 from, vec3 direction, float width)
 			found.place -= normal * min(dot(way - corners[i], normal), 0.0) * parts[i];
 		}
 		found.normal = normalize(sum);
+		found.color = min(found.color, vec3(0.9));
+		if (on.material.reflectance > 0.0)
+		{
+			found.rough = on.material.roughness;
+			found.mirrored = mix(vec3(on.material.reflectance), found.color, on.material.metal);
+			found.color *= 1.0 - on.material.metal;
+		}
+		if (on.material.mapSlot != 0u)
+		{
+			vec3 map = ReadTexture(on, hit.at, direction, width, on.material.mapSlot).rgb;
+			if ((on.material.flags & MAP_ROUGHNESS) != 0u)
+				found.rough = max(map.z, 0.08);
+			if ((on.material.flags & MAP_NORMALS) != 0u)
+			{
+				// Where u and v rise, along the thing
+				vec3 right = on.b * on.uvC.y - on.c * on.uvB.y, down = on.c * on.uvB.x - on.b * on.uvC.x;
+				float side = on.uvB.x * on.uvC.y - on.uvC.x * on.uvB.y < 0.0 ? -1.0 : 1.0;
+				right -= found.normal * dot(right, found.normal);
+				down -= found.normal * dot(down, found.normal);
+				vec2 tilt = (map.xy * 255.0 - 128.0) / 127.0;
+				found.normal = normalize(found.normal * sqrt(max(1.0 - dot(tilt, tilt), 0.01)) + side * (right * (tilt.x / max(length(right), 1.0e-12)) - down * (tilt.y / max(length(down), 1.0e-12))));
+			}
+		}
 	}
 	found.color = min(found.color, vec3(0.9));
 	vec3 size = abs(found.place);
@@ -396,31 +447,53 @@ vec3 GetLight(uint viewNumber, View view, vec2 at)
 		return GetSky(view.place, direction, spread) + (dot(direction, values.sky.toSun) > sunCosine ? sun * 20.0 : vec3(0.0));
 	Surface on = GetSurface(hit, view.place, direction, hit.distance * spread);
 	vec3 light = vec3(0.0), part = vec3(1.0);
+	float dull = 0.0;		// the roughest thing so far: behind it a small bright spot would only be noise
 	for (int i = 0; ; i++)
 	{
-		part *= on.color;
+		vec3 sideX = Turn(on.normal, vec3(1.0, 0.0, 0.0)), sideY = Turn(on.normal, vec3(0.0, 1.0, 0.0));
+		vec3 toView = -vec3(dot(direction, sideX), dot(direction, sideY), dot(direction, on.normal));
+		toView = normalize(vec3(toView.xy, max(toView.z, 0.01)));
+		bool shines = on.mirrored.x > 0.0;
+		float rough = max(on.rough, dull);
+		vec3 lost = shines ? GetMirrored(on.mirrored, rough, toView.z) : vec3(0.0), color = on.color * (1.0 - lost);
 		// Leaves lie in all directions and let light through, half of it is the mean
 		vec3 toSun = GetInCone(values.sky.toSun, sunCosine);
 		float facing = on.isLeaves ? 0.5 : dot(on.normal, toSun);
 		if (facing > 0.0 && !Follow(on.place, toSun, 0.0, 0.001, OTHERS, gl_RayFlagsTerminateOnFirstHitEXT, on.picture, hit))
-			light += part * sun * facing;
+			light += part * sun * (color * facing + (shines ? GetShine(toView, vec3(dot(toSun, sideX), dot(toSun, sideY), dot(toSun, on.normal)), rough, on.mirrored) * PI : vec3(0.0)));
 		if (i == BOUNCES)
 			return light;
-		if (on.isLeaves)
+		const vec3 BRIGHT = vec3(0.2126, 0.7152, 0.0722);
+		float likely = shines ? clamp(dot(lost, BRIGHT) / max(dot(lost + color, BRIGHT), 1.0e-6), 0.1, 0.9) : 0.0, wide = 1.0;
+		bool isMirrored = shines && GetRandom() < likely;
+		if (isMirrored)
+		{
+			vec3 much;
+			vec3 local = GetShineRay(toView, rough, on.mirrored, much);
+			direction = sideX * local.x + sideY * local.y + on.normal * local.z;
+			part *= much / likely;
+			wide = rough;
+		}
+		else if (on.isLeaves)
 			direction = GetInCone(on.normal, -1.0);
 		else
 		{
 			float square = GetRandom(), angle = GetRandom() * 2.0 * PI;
 			direction = Turn(on.normal, vec3(vec2(cos(angle), sin(angle)) * sqrt(square), sqrt(1.0 - square)));
+		}
+		if (!isMirrored)
+			part *= color / (1.0 - likely);
+		if (!on.isLeaves)
 			direction -= on.flatNormal * min(dot(direction, on.flatNormal), 0.0) * 2.0;		// not into the triangle
-		}
-		const float WIDE = 0.1;		// the light of many directions comes together, so nothing fine is seen in it
-		if (!Follow(on.place, direction, 0.0, WIDE, OTHERS, gl_RayFlagsNoneEXT, on.picture, hit))
+		dull = max(dull, min(wide, 0.6));
+		float ends = max(0.1 * wide * wide, spread);		// the light of many directions comes together, so nothing fine is seen in it
+		if (!Follow(on.place, direction, 0.0, ends, OTHERS, gl_RayFlagsNoneEXT, on.picture, hit))
 		{
-			vec3 sky = GetSky(view.place, direction, WIDE);
-			return light + part * mix(vec3(dot(sky, vec3(0.2126, 0.7152, 0.0722))), sky, SKY_COLOR) * values.sky.skyLight;
+			vec3 sky = GetSky(view.place, direction, ends);
+			// A mirror shows the sky as it is painted
+			return light + part * mix(sky, mix(vec3(dot(sky, BRIGHT)), sky, SKY_COLOR) * values.sky.skyLight, wide);
 		}
-		on = GetSurface(hit, on.place, direction, hit.distance * WIDE);
+		on = GetSurface(hit, on.place, direction, hit.distance * ends);
 	}
 }
 

@@ -18,10 +18,12 @@ struct RayTree
 };
 
 // In path.glsl it is Material
-struct MaterialValues
+struct WorldMaterial
 {
 	uint32_t m_slot, m_damagedSlot, m_flags;		// the second one is 0 when nothing can happen to it, and the light map for the ground
 	float m_cut;
+	uint32_t m_mapSlot;			// normals and roughness from the player, or 0
+	float m_roughness, m_reflectance, m_metal;	// as in materials.h. metal: how much of it is bare
 };
 // In path.glsl it is World
 struct WorldValues
@@ -104,7 +106,7 @@ private:
 	std::map<int, Model> m_models;
 	int m_lastModel = 0;
 	std::vector<Thing> m_things, m_lastThings;
-	std::vector<MaterialValues> m_materials, m_lastMaterials;
+	std::vector<WorldMaterial> m_materials, m_lastMaterials;
 	std::vector<PathMaterial> m_thingMaterials;		// of all things, one after the other
 	std::vector<IDirect3DBaseTexture9 *> m_thingTextures;		// two for each, the second one is that of damaged paint
 };

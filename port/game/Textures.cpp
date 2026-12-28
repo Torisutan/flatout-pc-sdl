@@ -40,7 +40,7 @@ void PortLoadMaps(IDirect3DTexture9 *texture, const char *name)
 {
 	TextureMaps maps;
 	IDirect3DTexture9 *result;
-	if (strlen(name) <= 4 || GetPortOption(OPTION_MATERIALS) <= 0.0f || !ReadPlayersMaps(name, maps))
+	if (strlen(name) <= 4 || (GetPortOption(OPTION_MATERIALS) <= 0.0f && !g_direct3DDevice->HasOwnWorld()) || !ReadPlayersMaps(name, maps))
 		return;
 	if (FAILED(g_direct3DDevice->CreateTexture(maps.m_width, maps.m_height, maps.m_numLevels, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &result, NULL)))
 	{
