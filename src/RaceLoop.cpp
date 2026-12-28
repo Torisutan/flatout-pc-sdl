@@ -386,6 +386,13 @@ int RaceLoop::Drive(SceneRenderer *renderer, int isReplay)
 			continue;
 		}
 		g_frameTime = clock.GetNextFrameTime();
+#ifdef __PSP__
+		// port: when many bodies hit each other, a step takes longer than the time it stands for. Without a limit each picture would have to make up for the longer time of
+		// the one before, until nothing moves any more. With it the race is slower for that moment. More players have to keep the same time
+		const unsigned int longest = 100;
+		if (g_frameTime > longest && g_game->m_gameMode == GAMEMODE_SINGLEPLAYER)
+			g_frameTime = longest;
+#endif
 		if (g_networkScript)
 			g_networkScript->Update(g_frameTime);
 		blinkTime += g_frameTime;
