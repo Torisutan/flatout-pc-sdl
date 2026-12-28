@@ -294,6 +294,8 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
         2.0 ms at 1280x720, 4.6 ms at 1920x1080
   - [x] Smooth edges, leaves and grass: each picture looks through another place of the pixels, and eight of them come together along the motion. While the camera stands a picture differs from the next by 2 of 255 instead of 17.
         0.3 ms at 1920x1080. A fence with something behind it is still blurred while driving
+  - [x] "Drawn size" 2/3 and 1/2 for the path tracer too: fewer rays, and the step that smooths edges makes the whole size. The forest at 1920x1080 takes 17 ms at 2/3 and 10 ms at 1/2 instead of 36, on an RX 9060 XT.
+        2/3 looks nearly the same, at 1/2 edges that come into view have steps
   - [ ] Without grain and with 60 pictures a second. Now 30 to 50 ms of the card at 1280x720 on an RX 9060 XT, and 4 paths a pixel leave a grainy picture
   - [ ] Smoke, dust, water, wet ground, lamps, dirt
 - **Button symbols that follow the input**: Xbox or PlayStation symbols as soon as a gamepad is used, Enter and Esc again with the keyboard.

@@ -11,7 +11,7 @@ layout(set = 0, binding = 0) uniform sampler samplers[8];
 layout(set = 0, binding = 1) uniform texture2D textures[];
 layout(set = 1, binding = 0, rgba8) uniform writeonly image2D picture;
 layout(set = 1, binding = 1, rgba32f) uniform image2D collected;		// light and the number of rays, as long as nothing moves
-// What the camera sees in the middle of each pixel, from LIVE. Before: the same of the last picture
+// What the camera sees in each pixel of the drawn picture, from LIVE. Before: the same of the last picture
 layout(set = 1, binding = 2, r32f) uniform image2D seenFar;			// how far away, 0: the sky
 layout(set = 1, binding = 3, r32f) uniform readonly image2D seenFarBefore;
 layout(set = 1, binding = 4, rgba16f) uniform image2D seenNormal;		// on an octahedron, roughness, and what it is: 0 the track, 1 a thing, 2 leaves, 3 the sky
@@ -73,12 +73,12 @@ struct Sky													// SkyValues in PathWorld.h, PathSky in pathscene.h
 	vec3 sunLight;			// of something white that faces it
 	float skyLight, exposure;
 };
-struct View { vec3 place, corner, right, down; float near; uvec4 area; };		// ViewValues in PathRenderer.cpp
+struct View { vec3 place, corner, right, down; float near; uvec4 area, drawn; };		// ViewValues in PathRenderer.cpp
 layout(buffer_reference, scalar) readonly buffer Values		// PathValues in PathRenderer.cpp
 {
 	World world;
 	Sky sky;
-	uvec2 size;
+	uvec2 size, drawnSize;		// of the picture, and of what LIVE and FILTER draw, from which SMOOTH makes the picture
 	float time;		// seconds
 	uint numViews;
 	View views[4], viewsBefore[4];
@@ -87,6 +87,14 @@ layout(buffer_reference, scalar) readonly buffer Values		// PathValues in PathRe
 };
 layout(buffer_reference, scalar) buffer Eyes { float bright[4]; };		// for each view, the logarithm to 2 of how bright a picture they are used to
 layout(push_constant) uniform Constants { Values values; Eyes eyes; uint pass; float share; uint show, chance; };		// PassConstants in PathRenderer.cpp. pass: how many went into collected already, or which one of FILTER. share: how much of the new picture the eyes get used to. chance: another number for each picture
+
+#if defined(LIVE) || defined(FILTER) || defined(SHOW)
+#define AREA drawn
+#define SIZE drawnSize
+#else
+#define AREA area
+#define SIZE size
+#endif
 
 const int SAMPLES = 4;
 const int BOUNCES = 2;
@@ -526,7 +534,7 @@ vec3 GetRay(View view, vec2 at, out float size, out float spread)
 {
 	vec3 direction = view.corner + view.right * at.x + view.down * at.y;
 	size = length(direction);
-	spread = length(view.down) / float(view.area.w) / size;
+	spread = length(view.down) / float(view.AREA.w) / size;
 	return direction / size;
 }
 
@@ -641,7 +649,7 @@ vec3 GetLight(uint viewNumber, View view, vec2 at)
 uint FindView(uvec2 pixel)
 {
 	uint i = 0u;
-	while (i < values.numViews && (any(lessThan(pixel, values.views[i].area.xy)) || any(greaterThanEqual(pixel, values.views[i].area.xy + values.views[i].area.zw))))
+	while (i < values.numViews && (any(lessThan(pixel, values.views[i].AREA.xy)) || any(greaterThanEqual(pixel, values.views[i].AREA.xy + values.views[i].AREA.zw))))
 		i++;
 	return i;
 }
@@ -681,9 +689,9 @@ void GetLightBefore(View view, vec2 at, float far, float most, vec3 normal, floa
 	for (int i = 0; i < 4; i++)
 	{
 		ivec2 corner = ivec2(i & 1, i >> 1), pixel = ivec2(first) + corner;
-		if (any(lessThan(pixel, ivec2(0))) || any(greaterThanEqual(pixel, ivec2(view.area.zw))))
+		if (any(lessThan(pixel, ivec2(0))) || any(greaterThanEqual(pixel, ivec2(view.AREA.zw))))
 			continue;
-		pixel += ivec2(view.area.xy);
+		pixel += ivec2(view.AREA.xy);
 		vec4 other = imageLoad(seenNormalBefore, pixel);
 		if (abs(other.w - kind) > 0.25 || abs(imageLoad(seenFarBefore, pixel).r - far) > most * far || (kind < 1.5 && dot(UnpackNormal(other.xy), normal) < 0.8))
 			continue;
@@ -715,7 +723,7 @@ void main()
 {
 	const float MOST_PICTURES = 16.0, LEAST_PICTURES = 6.0;		// for matte light, and for what is mirrored as in a mirror: that moves in another way than the thing
 	ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
-	if (any(greaterThanEqual(pixel, ivec2(values.size))))
+	if (any(greaterThanEqual(pixel, ivec2(values.SIZE))))
 		return;
 	uint viewNumber = FindView(uvec2(pixel));
 	if (viewNumber == values.numViews || values.world.tree == 0ul)
@@ -734,24 +742,25 @@ void main()
 	View view = values.views[viewNumber], last = values.viewsBefore[viewNumber];
 	StartRandom(uvec2(pixel));
 	float size, spread;
-	vec2 at = vec2(uvec2(pixel) - view.area.xy) + values.jitter;
-	vec3 direction = GetRay(view, at / vec2(view.area.zw), size, spread), way = direction;
+	vec2 at = vec2(uvec2(pixel) - view.AREA.xy) + values.jitter;
+	vec3 direction = GetRay(view, at / vec2(view.AREA.zw), size, spread), way = direction;
+	const float fine = spread * float(view.drawn.w) / float(view.area.w);		// textures as sharp as the picture shows them
 	Hit hit;
 	keepsPanes = true;
 	nearestPane.distance = FAR;
-	bool isSky = !Trace(view.place, direction, view.near * size, spread, 1u << viewNumber, hit);
+	bool isSky = !Trace(view.place, direction, view.near * size, fine, 1u << viewNumber, hit);
 	Surface on = Surface(vec3(0.0), -direction, -direction, vec3(1.0), NO_PICTURE, false, 1.0, vec3(0.0));
 	if (!isSky)
 	{
-		on = GetSurface(hit, view.place, direction, hit.distance * spread);
+		on = GetSurface(hit, view.place, direction, hit.distance * fine);
 		way = GetBefore(hit, view.place + direction * hit.distance) - last.place;
 	}
 	keepsPanes = false;
 	// The part of each side of the view, as GetRay adds them up
 	vec3 parts = inverse(mat3(last.right, last.down, last.corner)) * way;
-	vec2 atBefore = parts.xy / max(parts.z, 1.0e-6) * vec2(view.area.zw);
+	vec2 atBefore = parts.xy / max(parts.z, 1.0e-6) * vec2(view.AREA.zw);
 	float far = isSky ? 0.0 : hit.distance, farBefore = isSky ? 0.0 : length(way), kind = isSky ? 3.0 : on.isLeaves ? 2.0 : hit.thing != 0u ? 1.0 : 0.0;
-	bool isInside = values.hasBefore != 0u && parts.z > 0.0 && all(greaterThan(atBefore, vec2(-0.5))) && all(lessThan(atBefore, vec2(view.area.zw) - 0.5));
+	bool isInside = values.hasBefore != 0u && parts.z > 0.0 && all(greaterThan(atBefore, vec2(-0.5))) && all(lessThan(atBefore, vec2(view.AREA.zw) - 0.5));
 	bool isBehindPane = nearestPane.distance < (isSky ? FAR : hit.distance);
 	vec4 matteAll = vec4(0.0), mirroredAll = vec4(0.0);
 	float now = 0.0;
@@ -764,20 +773,20 @@ void main()
 	vec3 color = on.color, share = vec3(0.0), direct = vec3(0.0);
 	float rough = on.rough, shadow = 0.0;
 	if (isSky && !isBehindPane)
-		matteAll = vec4(GetSkyOrSun(view.place, direction, spread), 1.0);
+		matteAll = vec4(GetSkyOrSun(view.place, direction, fine), 1.0);
 	else
 	{
 		vec3 matte = vec3(0.0), mirrored = vec3(0.0);
 		if (!isBehindPane)
-			Collect(on, view.place, direction, spread, matte, mirrored, share, direct, shadow);
+			Collect(on, view.place, direction, fine, matte, mirrored, share, direct, shadow);
 		else
 		{
 			// There are three things to see, and the path goes to one of them: the dirt on the pane, what it mirrors, and what is behind
 			Triangle triangle = GetTriangle(nearestPane.thing, nearestPane.number);
 			keepsPanes = true;
-			Surface pane = GetSurface(nearestPane, view.place, direction, nearestPane.distance * spread), seen = on;
+			Surface pane = GetSurface(nearestPane, view.place, direction, nearestPane.distance * fine), seen = on;
 			keepsPanes = false;
-			float dirt = ReadTexture(triangle, nearestPane.at, direction, nearestPane.distance * spread, triangle.material.slot).a;
+			float dirt = ReadTexture(triangle, nearestPane.at, direction, nearestPane.distance * fine, triangle.material.slot).a;
 			float mirror = (1.0 - dirt) * GetPane(triangle, nearestPane.thing, nearestPane.number, nearestPane.at, direction), through = 1.0 - dirt - mirror;
 			float mirrorLikely = clamp(mirror, 0.15, 0.5), dirtLikely = dirt * (1.0 - mirrorLikely), chance = GetRandom();
 			bool isMirror = chance < mirrorLikely, isDirt = !isMirror && chance < mirrorLikely + dirtLikely;
@@ -792,11 +801,11 @@ void main()
 			}
 			vec3 light;
 			if (isSky && !isMirror && !isDirt)
-				light = GetSkyOrSun(view.place, direction, spread);
+				light = GetSkyOrSun(view.place, direction, fine);
 			else
 			{
 				vec3 seenShare, seenDirect;
-				Collect(seen, view.place, direction, spread, matte, mirrored, seenShare, seenDirect, shadow);
+				Collect(seen, view.place, direction, fine, matte, mirrored, seenShare, seenDirect, shadow);
 				light = matte * seen.color + mirrored * seenShare + (shadow > 0.0 ? vec3(0.0) : seenDirect);
 			}
 			mirrored = isMirror ? light / mirrorLikely : vec3(0.0);
@@ -832,7 +841,7 @@ Seen GetSeen(View view, ivec2 pixel)
 	Seen seen;
 	float size;
 	seen.far = imageLoad(seenFar, pixel).r;
-	seen.place = GetRay(view, (vec2(uvec2(pixel) - view.area.xy) + values.jitter) / vec2(view.area.zw), size, seen.spread) * seen.far;
+	seen.place = GetRay(view, (vec2(uvec2(pixel) - view.AREA.xy) + values.jitter) / vec2(view.AREA.zw), size, seen.spread) * seen.far;
 	seen.normal = UnpackNormal(normal.xy);
 	seen.rough = normal.z;
 	seen.kind = normal.w;
@@ -850,7 +859,7 @@ float GetSame(Seen here, Seen other, float step)
 	float away = abs(dot(other.place - here.place, here.normal));
 	return exp(-away / (here.far * here.spread * step + 0.005)) * pow(max(dot(here.normal, other.normal), 0.0), 16.0);
 }
-bool IsInView(View view, ivec2 pixel) { return all(greaterThanEqual(pixel, ivec2(view.area.xy))) && all(lessThan(pixel, ivec2(view.area.xy + view.area.zw))); }
+bool IsInView(View view, ivec2 pixel) { return all(greaterThanEqual(pixel, ivec2(view.AREA.xy))) && all(lessThan(pixel, ivec2(view.AREA.xy + view.AREA.zw))); }
 
 // What the neighbours know, a bit further away than the filter begins. edge: how wide the edges of the shadows are here, in pixels to each side of the middle.
 // bright: how much light this picture alone has around here, and by how much that may be wrong
@@ -888,7 +897,7 @@ float LoadLit(ivec2 pixel)
 void main()
 {
 	ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
-	if (any(greaterThanEqual(pixel, ivec2(values.size))))
+	if (any(greaterThanEqual(pixel, ivec2(values.SIZE))))
 		return;
 	uint viewNumber = FindView(uvec2(pixel));
 	vec4 matte = LoadMatte(pixel), mirrored = LoadMirrored(pixel);
@@ -1039,17 +1048,19 @@ void main()
 	}
 	View view = values.views[viewNumber];
 	exposure = values.sky.exposure * 0.3;
+	const vec2 at = vec2(uvec2(pixel) - view.area.xy), ratio = vec2(view.drawn.zw) / vec2(view.area.zw), drawnAt = at * ratio;
+	const ivec2 first = ivec2(view.drawn.xy), last = first + ivec2(view.drawn.zw) - 1, near = min(first + ivec2(round(drawnAt)), last);
 	vec3 now = vec3(0.0), sum = vec3(0.0), squares = vec3(0.0);
-	float weights = 0.0, count = 0.0, nearest = imageLoad(seenFar, pixel).r * 0.95;
-	vec4 motion = imageLoad(seenMotion, pixel);
+	float weights = 0.0, count = 0.0, nearest = imageLoad(seenFar, near).r * 0.95;
+	vec4 motion = imageLoad(seenMotion, near);
 	nearest = nearest > 0.0 ? nearest : FAR;
 	for (int i = 0; i < 9; i++)
 	{
-		ivec2 way = ivec2(i % 3, i / 3) - 1, other = pixel + way;
-		if (any(lessThan(other, ivec2(view.area.xy))) || any(greaterThanEqual(other, ivec2(view.area.xy + view.area.zw))))
+		ivec2 other = near + ivec2(i % 3, i / 3) - 1;
+		if (any(lessThan(other, first)) || any(greaterThan(other, last)))
 			continue;
 		vec3 light = Press(imageLoad(matteOne, other).rgb);
-		vec2 away = vec2(way) + values.jitter;
+		vec2 away = (vec2(other - first) + values.jitter - drawnAt) / ratio;
 		float weight = exp(-dot(away, away) * 2.3), far = imageLoad(seenFar, other).r;
 		now += light * weight;
 		weights += weight;
@@ -1063,16 +1074,17 @@ void main()
 			motion = imageLoad(seenMotion, other);
 		}
 	}
-	now /= weights;
 	vec4 before = vec4(0.0);
 	if (motion.w > 0.0)
-		before = LoadBefore(view, vec2(uvec2(pixel) - view.area.xy) + motion.xy);
-	float pictures = clamp(before.a, 0.0, MOST_PICTURES - 1.0) + 1.0;
+		before = LoadBefore(view, at + motion.xy / ratio);
+	// Where the drawn picture is smaller, not each one has something for this pixel
+	float share = clamp(weights, 0.01, 1.0), pictures = clamp(before.a, 0.0, MOST_PICTURES - share) + share;
+	now /= max(weights, 1.0e-12);
 	// What was before has to be like something around here, else something else was there
 	vec3 middle = sum / count, wide = sqrt(max(squares / count - middle * middle, vec3(0.0))) * WIDE;
 	vec3 way = before.xyz - middle, parts = abs(way) / max(wide, vec3(1.0e-5));
 	before.xyz = middle + way / max(max(max(parts.x, parts.y), parts.z), 1.0);
-	vec3 light = min(Release(mix(before.xyz, now, 1.0 / pictures)), vec3(30000.0));
+	vec3 light = min(Release(mix(before.xyz, now, share / pictures)), vec3(30000.0));
 	if (any(isnan(light)))
 		light = vec3(0.0);
 	imageStore(smoothLight, pixel, vec4(light, pictures));
@@ -1086,6 +1098,8 @@ void main()
 	ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
 	if (any(greaterThanEqual(pixel, ivec2(values.size))))
 		return;
+	const ivec2 shown = pixel;
+	pixel = min(ivec2((vec2(pixel) + 0.5) * vec2(values.SIZE) / vec2(values.size)), ivec2(values.SIZE) - 1);
 	vec4 normal = imageLoad(seenNormal, pixel), motion = imageLoad(seenMotion, pixel);
 	vec3 color = vec3(0.0);
 	if (show == 1u)
@@ -1104,18 +1118,18 @@ void main()
 		uint viewNumber = FindView(uvec2(pixel));
 		View view = values.views[viewNumber];
 		float size, spread;
-		vec3 direction = GetRay(view, vec2(uvec2(pixel) - view.area.xy) / vec2(view.area.zw), size, spread);
+		vec3 direction = GetRay(view, vec2(uvec2(pixel) - view.AREA.xy) / vec2(view.AREA.zw), size, spread);
 		float most = max(0.01, spread / max(abs(dot(UnpackNormal(normal.xy), direction)), 0.001));
 		ivec2 first = ivec2(floor(vec2(pixel) + motion.xy));
 		float least = 1.0;
 		for (int i = 0; i < 4; i++)
 		{
-			float far = imageLoad(seenFarBefore, clamp(first + ivec2(i & 1, i >> 1), ivec2(0), ivec2(values.size) - 1)).r;
+			float far = imageLoad(seenFarBefore, clamp(first + ivec2(i & 1, i >> 1), ivec2(0), ivec2(values.SIZE) - 1)).r;
 			least = min(least, abs(far - motion.z) / max(motion.z, 0.01));
 		}
 		color = least < most ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
 	}
-	imageStore(picture, pixel, vec4(color, 1.0));
+	imageStore(picture, shown, vec4(color, 1.0));
 }
 #elif defined(MEASURE)
 // A group for each view. Places all over it are enough

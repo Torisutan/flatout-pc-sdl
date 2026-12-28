@@ -233,6 +233,7 @@ struct ViewValues
 {
 	PathView m_view;
 	uint32_t m_area[4];			// left, top, width and height in the picture
+	uint32_t m_drawn[4];		// in the smaller one that is drawn first
 };
 const uint32_t MAX_VIEWS = 4;
 const uint32_t NUM_FILTERS = 5;			// FILTERS in path.glsl
@@ -242,7 +243,7 @@ struct PathValues
 {
 	WorldValues m_world;
 	SkyValues m_sky;
-	uint32_t m_size[2];
+	uint32_t m_size[2], m_drawnSize[2];
 	float m_time;
 	uint32_t m_numViews;
 	ViewValues m_views[MAX_VIEWS];
@@ -592,18 +593,30 @@ struct PathDevice : NullDevice
 		m_timer.Begin("trees");
 		const bool isRepeated = m_isShown && m_hasSeen;		// the same once more, as for a screenshot: what was before it stays
 		bool hasChanged;
-		PathValues values = { m_world.Update(commands, hasChanged), m_world.GetSky(), { m_picture.m_width, m_picture.m_height }, (GetClock() % 1000000) * 0.001f, (uint32_t)m_views.size(), {}, {}, 0, {}, {} };
+		PathValues values = { m_world.Update(commands, hasChanged), m_world.GetSky(), { m_picture.m_width, m_picture.m_height }, {}, (GetClock() % 1000000) * 0.001f, (uint32_t)m_views.size(), {}, {}, 0, {}, {} };
 		for (int i = 0; i < 2; i++)
 		{
 			values.m_jitter[i] = GetJitter(m_numPictures + 1, i + 2);		// if it gets live
 			values.m_jitterBefore[i] = GetJitter(m_numPictures, i + 2);
+		}
+		// OPTION_SCALE: fewer rays, and SMOOTH makes the whole size of several pictures
+		const float drawn = std::clamp(GetPortOption(OPTION_SCALE), 0.25f, 1.0f);
+		for (int i = 0; i < 2; i++)
+			values.m_drawnSize[i] = max(1, (int)(values.m_size[i] * drawn + 0.5f));
+		for (ViewValues &view : m_views)
+		{
+			for (int i = 0; i < 2; i++)
+			{
+				view.m_drawn[i] = (uint32_t)(view.m_area[i] * drawn + 0.5f);
+				view.m_drawn[i + 2] = max(1, (int)((view.m_area[i] + view.m_area[i + 2]) * drawn + 0.5f) - (int)view.m_drawn[i]);
+			}
 		}
 		std::copy(m_views.begin(), m_views.end(), values.m_views);
 		values.m_hasBefore = m_hasSeen && m_viewsBefore.size() == m_views.size();
 		for (size_t i = 0; i < m_views.size() && values.m_hasBefore; i++)
 		{
 			values.m_viewsBefore[i] = m_viewsBefore[i];
-			values.m_hasBefore = !memcmp(m_viewsBefore[i].m_area, m_views[i].m_area, sizeof(m_views[i].m_area));
+			values.m_hasBefore = !memcmp(m_viewsBefore[i].m_area, m_views[i].m_area, sizeof(m_views[i].m_area) + sizeof(m_views[i].m_drawn));
 		}
 		memcpy(room.m_data, &values, sizeof(values));
 		// As long as nothing moves, as in a pause, the rays of all pictures are put together. Only the clock goes on
@@ -636,14 +649,14 @@ struct PathDevice : NullDevice
 		m_timer.Begin("world");
 		vk.CmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_COMPUTE, m_layout, 0, 2, sets, 0, NULL);
 		vk.CmdPushConstants(commands, m_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(constants), &constants);
-		const uint32_t width = (m_picture.m_width + 7) / 8, height = (m_picture.m_height + 7) / 8;
+		const uint32_t width = (m_picture.m_width + 7) / 8, height = (m_picture.m_height + 7) / 8, drawnWidth = (values.m_drawnSize[0] + 7) / 8, drawnHeight = (values.m_drawnSize[1] + 7) / 8;
 		if (isLive)
 		{
 			for (const Image &image : m_seen)
 				ChangeUse(commands, image.m_image, m_hasSeen ? KEPT : LOST, KEPT);
 			m_hasSeen = true;
 			vk.CmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, m_passes[LIVE]);
-			vk.CmdDispatch(commands, width, height, 1);
+			vk.CmdDispatch(commands, drawnWidth, drawnHeight, 1);
 			m_numPasses = 1;
 			m_timer.Begin("filter");
 			vk.CmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, m_passes[FILTER]);
@@ -651,7 +664,7 @@ struct PathDevice : NullDevice
 			{
 				WaitForPass(commands);
 				vk.CmdPushConstants(commands, m_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(constants), &constants);
-				vk.CmdDispatch(commands, width, height, 1);
+				vk.CmdDispatch(commands, drawnWidth, drawnHeight, 1);
 			}
 			WaitForPass(commands);
 			vk.CmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, m_passes[SMOOTH]);
