@@ -99,8 +99,8 @@
       "id": "renderer",
       "label": "Renderer",
       "group": "Display",
-      "help": "OpenGL 3.3 helps when the driver shows wrong pictures. Vulkan is new and little tested. Path tracing follows all light through the scene. It needs a fast graphics card with ray tracing, such as a Radeon RX 9060 XT for 60 pictures a second at 1920x1080; without one the game uses OpenGL.",
-      "choices": [{"label": "Automatic", "set": {"renderer": "0"}}, {"label": "OpenGL 3.3", "set": {"renderer": "3.3"}}, {"label": "Vulkan", "set": {"renderer": "1"}}, {"label": "Path tracing", "set": {"renderer": "2"}}],
+      "help": "OpenGL 3.3 helps when the driver shows wrong pictures. Vulkan is new and little tested. Path tracing follows all light through the scene, but is still very noisy: the picture grains and flickers while driving. It needs a fast graphics card with ray tracing, such as a Radeon RX 9060 XT for 60 pictures a second at 1920x1080; without one the game uses OpenGL.",
+      "choices": [{"label": "Automatic", "set": {"renderer": "0"}}, {"label": "OpenGL 3.3", "set": {"renderer": "3.3"}}, {"label": "Vulkan", "set": {"renderer": "1"}}, {"label": "Path tracing (noisy)", "set": {"renderer": "2"}}],
       "defaults": {"renderer": "0"}
     },
     {

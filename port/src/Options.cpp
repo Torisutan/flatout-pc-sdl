@@ -18,7 +18,7 @@ const PortOption g_portOptions[NUM_PORT_OPTIONS] =
 	{ "limit", "Pictures per second", 0, 0, 0, { { 0, "As the screen" }, { 30, "30" }, { 40, "40" }, { 50, "50" }, { 60, "60" }, { 75, "75" }, { 90, "90" }, { 120, "120" }, { 144, "144" },
 		{ 165, "165" }, { 240, "240" }, { -1, "No limit" } } },
 	{ "vsync", "Vertical sync", 1, 1, 1, { { 1, "On" }, { 0, "Off" } } },
-	{ "renderer", "Renderer", 0, 0, 0, { { 0, "Automatic" }, { 3.3f, "OpenGL 3.3" }, { 1, "Vulkan" }, { 2, "Path tracing" } } },
+	{ "renderer", "Renderer", 0, 0, 0, { { 0, "Automatic" }, { 3.3f, "OpenGL 3.3" }, { 1, "Vulkan" }, { 2, "Path tracing (noisy)" } } },
 	{ "scale", "Drawn size", 1, 0, 0, { { 0, "Automatic" }, { 0.5f, "1/2" }, { 0.67f, "2/3" }, { 1, "As the screen" }, { 2, "2x2" } } },
 	{ "upscaler", "Upscaling", 3, 3, 3, { { 3, "FSR 3.1" }, { 4, "FSR 4 (RX 7000 or newer)" } } },
 	{ "pieces", "Flying pieces", 0, 600, 2400, { { 0, "Off" }, { 600, "Some" }, { 2400, "Many" } } },
@@ -40,7 +40,7 @@ const PortOption g_portOptions[NUM_PORT_OPTIONS] =
 // English, French, German, Italian, Spanish, Czech, Polish and Hungarian. The font of the dialog has the letters of western Europe, others are without their accents
 static const char *const s_texts[][8] =
 {
-	// "Path tracing" has that name in all of them
+	{ "Path tracing (noisy)", "Path tracing (bruité)", "Path Tracing (verrauscht)", "Path tracing (rumoroso)", "Path tracing (con ruido)", "Path tracing (zasumený)", "Path tracing (zaszumiony)", "Path tracing (zajos)" },
 	{ "Picture", "Image", "Bild", "Immagine", "Imagen", "Obraz", "Obraz", "Kép" },
 	{ "Effects", "Effets", "Effekte", "Effetti", "Efectos", "Efekty", "Efekty", "Effektek" },
 	{ "Back", "Retour", "Zurück", "Indietro", "Volver", "Zpet", "Wstecz", "Vissza" },

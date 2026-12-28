@@ -26,6 +26,8 @@ The same moment of the same race, all drawn by the port: with the settings of th
 **Enhanced** has wide screens, up to four times the draw distance, shadows of everything on everything, light that is added up as light, sunbeams and clouds with a body, real surroundings in the paint of the cars,
 mirrors of ice, wet road and water, frozen lakes that one sees into, deep ground with ruts, dirt on the cars, falling snow, brake lamps that light the road, more flying pieces and soft smoke.
 
+> **Path tracing is still very noisy.** The picture grains and flickers while driving, much more than these small still pictures show. It is there to try out, for playing "Enhanced" is the better choice. Less noise is what comes next.
+
 **Path tracing** is a renderer of its own that follows the light through the whole scene: real shadows, light that bounces from one thing to the next, reflections in paint, glass and water, and smoke, dust and spray
 that are lit by the sun and throw shadows. It is a choice in the settings (`-setup`) and needs Vulkan and a graphics card with ray tracing, such as GeForce RTX, Radeon RX 6000, Intel Arc or newer.
 A Radeon RX 9060 XT holds 60 pictures a second at 1920x1080 in whole races, in the rain too: the size that is drawn follows the speed of the card, and FSR 3.1 makes the picture sharp again.
@@ -66,7 +68,8 @@ Each option can be switched off, and none of them changes the physics. More pict
 - [x] Packages for Linux, Windows and macOS, and files for Arch Linux (`port/linux/arch`)
 - [x] Vulkan
 - [x] Better graphics, each one an option
-- [x] Path tracing
+- [x] Path tracing, a first version
+- [ ] Path tracing without the noise
 - [ ] Path tracing and the other new effects on a real Windows PC, and on cards of NVIDIA and Intel
 
 What is done and what comes next in detail is in [docs/ROADMAP.md](docs/ROADMAP.md).

@@ -269,6 +269,7 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
         card while the race is loaded. In three races no picture took more than 21 ms of work after the first second, and 60 pictures a second were shown at 640x480. The first picture
         of a race takes 140 ms, 20 to 40 ms more than before. The first race after an installation also compiles the shaders, with pictures of up to 38 ms
 - **Path tracing**, a renderer of its own for cards that can follow rays, beside those that draw what the game draws. It takes the scene of the game itself, only menus and gauges come from the calls of the game
+  - [ ] The noise: the picture grains and flickers while driving, the owner finds it far too much. The next thing to do
   - [x] The start: device, window and a first compute shader, straight on Vulkan 1.3 (`PathRenderer.cpp`), at first only with `FLATOUT_RENDERER=2`.
         Checked on a Radeon RX 9060 XT with the validation layers: no message with and without a window, while the window changes its size, fills the screen and is minimized; OpenGL takes over where nothing
         can be shown; ASan and UBSan clean; the other renderers and the 15 recordings as before; the Windows build opens it under Wine, its picture was not seen. Not checked: other cards, a real Windows PC
