@@ -272,7 +272,10 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
         can be shown; ASan and UBSan clean; the other renderers and the 15 recordings as before; the Windows build opens it under Wine, its picture was not seen. Not checked: other cards, a real Windows PC
   - [x] Memory in blocks, copies to the card, all textures of the game in one table for the shaders, and with `FLATOUT_STATS` the time of the card for each pass (`PathMemory.cpp`). The picture is a wall of
         these textures. Checked: races on all tracks with the validation layers, no message; the same picture to the bit with tiny blocks and a card that is waited for all the time, ASan and UBSan clean
-  - [ ] Menus and gauges, then the scene
+  - [x] Menus and gauges (`PathPanels.cpp`): the draw calls without perspective, with the textures from the table. Sun and lens flares are left out, as the renderer will make its own. Checked: equal to the bit
+        with what the other Vulkan renderer draws of them in races on four kinds of track; the menus up to the choice of a race look the same side by side; all tracks with the validation layers, no message;
+        ASan and UBSan clean. 0.02 ms at 1280x720 on an RX 9060 XT. Not seen: the menu in a race
+  - [ ] The world, then the choice in the settings
 - **Button symbols that follow the input**: Xbox or PlayStation symbols as soon as a gamepad is used, Enter and Esc again with the keyboard.
   - [x] In the menus, out of the picture `menucommon`, which every copy of the game has. Y or triangle deletes a profile. The race says START without ENTER
   - [x] The first screen says START instead of PRESS ENTER TO START for a gamepad, and the options name its buttons, triggers and sticks (A or CROSS, RT or R2) instead of BUTTON 1 and RZ-AXIS

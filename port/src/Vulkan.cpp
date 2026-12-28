@@ -36,7 +36,7 @@ struct Features
 	{
 		return { &m_all.features.shaderInt64, &m_all.features.samplerAnisotropy, &m_all.features.textureCompressionBC, &m_12.bufferDeviceAddress, &m_12.scalarBlockLayout, &m_12.descriptorIndexing,
 			&m_12.runtimeDescriptorArray, &m_12.descriptorBindingPartiallyBound, &m_12.descriptorBindingSampledImageUpdateAfterBind, &m_12.descriptorBindingUpdateUnusedWhilePending, &m_12.shaderSampledImageArrayNonUniformIndexing,
-			&m_13.synchronization2, &m_13.dynamicRendering, &m_13.maintenance4, &m_trees.accelerationStructure, &m_rays.rayQuery };
+			&m_13.synchronization2, &m_13.dynamicRendering, &m_13.maintenance4, &m_13.shaderDemoteToHelperInvocation, &m_trees.accelerationStructure, &m_rays.rayQuery };
 	}
 
 	VkPhysicalDeviceFeatures2 m_all = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2 };

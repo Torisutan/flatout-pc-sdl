@@ -18,11 +18,11 @@ struct MemoryBlock
 namespace
 {
 const VkDeviceSize BLOCK_SIZE = 64 << 20, LARGE = 16 << 20, ROOM_SIZE = 8 << 20, MOST_ROOM = 64 << 20;
-const int NUM_SAMPLERS = 4;
+const int NUM_SAMPLERS = 8;
 
 const Use NOTHING = { VK_IMAGE_LAYOUT_UNDEFINED, VK_PIPELINE_STAGE_2_NONE, 0 };
 const Use COPIED_TO = { VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT };
-const Use READ_BY_PASSES = { VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT };
+const Use READ_BY_PASSES = { VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT };
 
 struct Trash
 {
@@ -230,11 +230,11 @@ bool MakeTable()
 	for (int i = 0; i < NUM_SAMPLERS; i++)
 	{
 		VkSamplerCreateInfo info = { VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO };
-		const bool isSmooth = !(i & 1);
-		info.magFilter = info.minFilter = isSmooth ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
-		info.mipmapMode = isSmooth ? VK_SAMPLER_MIPMAP_MODE_LINEAR : VK_SAMPLER_MIPMAP_MODE_NEAREST;
-		info.addressModeU = info.addressModeV = info.addressModeW = i & 2 ? VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE : VK_SAMPLER_ADDRESS_MODE_REPEAT;
-		info.anisotropyEnable = isSmooth;
+		info.magFilter = info.minFilter = VK_FILTER_LINEAR;
+		info.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
+		info.addressModeU = i & 1 ? VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE : VK_SAMPLER_ADDRESS_MODE_REPEAT;
+		info.addressModeV = info.addressModeW = i & 2 ? VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE : VK_SAMPLER_ADDRESS_MODE_REPEAT;
+		info.anisotropyEnable = (i & 4) != 0;
 		info.maxAnisotropy = std::min(16.0f, g_card.m_properties.limits.maxSamplerAnisotropy);
 		info.maxLod = VK_LOD_CLAMP_NONE;
 		CheckVulkan(vk.CreateSampler(g_card.m_device, &info, NULL, &s_samplers[i]), "vkCreateSampler");
@@ -246,7 +246,7 @@ bool MakeTable()
 	bindings[1].binding = 1;
 	bindings[1].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
 	bindings[1].descriptorCount = MAX_SLOTS;
-	bindings[0].stageFlags = bindings[1].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
+	bindings[0].stageFlags = bindings[1].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
 	const VkDescriptorBindingFlags flags[2] = { 0, VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_UNUSED_WHILE_PENDING_BIT };
 	VkDescriptorSetLayoutBindingFlagsCreateInfo more = { VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO };
 	more.bindingCount = 2;

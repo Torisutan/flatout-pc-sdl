@@ -1,5 +1,5 @@
 // The path tracer, a renderer of its own beside those that draw what the game draws. It will take the scene of the game itself and follow the light through it; of the calls of the game only
-// those for menus and gauges are to be drawn. So far it shows the textures that the game has loaded (path.glsl). FLATOUT_RENDERER=2 starts it, the settings do not offer it yet.
+// those for menus and gauges are drawn (PathPanels.cpp). The world is still empty. FLATOUT_RENDERER=2 starts it, the settings do not offer it yet.
 #include "Vulkan.h"
 #include <algorithm>
 #include <cstdio>
@@ -8,6 +8,7 @@
 #include <SDL3/SDL.h>
 #include "NullRenderer.h"
 #include "PathMemory.h"
+#include "PathPanels.h"
 #include "PathShaders.h"
 #include "Port.h"
 #include "Window.h"
@@ -24,6 +25,7 @@ const VkImageSubresourceLayers FIRST_LEVEL = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 
 const Use NOTHING = { VK_IMAGE_LAYOUT_UNDEFINED, VK_PIPELINE_STAGE_2_NONE, 0 };		// what was in it is lost
 const Use AFTER_PICTURE = { VK_IMAGE_LAYOUT_UNDEFINED, VK_PIPELINE_STAGE_2_BLIT_BIT, 0 };		// the last picture may still be read
 const Use WRITTEN = { VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT };
+const Use DRAWN = { VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT };
 const Use READ = { VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_READ_BIT };
 const Use ACQUIRED = { VK_IMAGE_LAYOUT_UNDEFINED, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, 0 };	// the stage that waits for the window
 const Use FILLED = { VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT };
@@ -225,8 +227,6 @@ struct PathValues
 {
 	uint32_t m_size[2];
 	float m_time;
-	uint32_t m_numSlots;
-	VkDeviceAddress m_slots;
 };
 
 struct PathDevice : NullDevice
@@ -252,11 +252,19 @@ struct PathDevice : NullDevice
 		m_timer.Open();
 		MakePass();
 		MakePicture();
+		m_panels.Open();
+		m_screen = m_target;
 	}
 	~PathDevice()
 	{
 		vk.DeviceWaitIdle(g_card.m_device);
 		m_swapchain.Destroy();
+		m_panels.Close();
+		for (IDirect3DBaseTexture9 *&texture : m_states.m_textures)
+			SetReference(texture, (IDirect3DBaseTexture9 *)NULL);
+		SetReference(m_states.m_vertices, (IDirect3DVertexBuffer9 *)NULL);
+		SetReference(m_states.m_indices, (IDirect3DIndexBuffer9 *)NULL);
+		SetReference(m_states.m_declaration, (IDirect3DVertexDeclaration9 *)NULL);
 		vk.DestroyPipeline(g_card.m_device, m_pass, NULL);
 		vk.DestroyPipelineLayout(g_card.m_device, m_layout, NULL);
 		vk.DestroyDescriptorPool(g_card.m_device, m_sets, NULL);
@@ -277,6 +285,12 @@ struct PathDevice : NullDevice
 	{
 		vk.DeviceWaitIdle(g_card.m_device);
 		m_parameters = *parameters;
+		m_panels.Clear();
+		m_target->Release();
+		if (m_depth)
+			m_depth->Release();
+		m_screen = m_target = new MemorySurface(parameters->BackBufferWidth, parameters->BackBufferHeight, parameters->BackBufferFormat, D3DUSAGE_RENDERTARGET);
+		m_depth = new MemorySurface(parameters->BackBufferWidth, parameters->BackBufferHeight, parameters->AutoDepthStencilFormat, D3DUSAGE_DEPTHSTENCIL);
 		m_picture.Destroy();
 		MakePicture();
 		return D3D_OK;
@@ -286,7 +300,7 @@ struct PathDevice : NullDevice
 	{
 		Frame &frame = BeginFrame();
 		DrawPicture(frame.m_commands[Frame::PICTURE]);
-		ChangeUse(frame.m_commands[Frame::PICTURE], m_picture.m_image, WRITTEN, READ);
+		ChangeUse(frame.m_commands[Frame::PICTURE], m_picture.m_image, DRAWN, READ);
 		Submit(frame.m_commands[Frame::COPIES], VK_NULL_HANDLE, VK_NULL_HANDLE, VK_NULL_HANDLE);
 		Submit(frame.m_commands[Frame::PICTURE], VK_NULL_HANDLE, VK_NULL_HANDLE, VK_NULL_HANDLE);
 		// Before the window is touched: its next picture may only be free when the screen has shown the last one
@@ -303,6 +317,7 @@ struct PathDevice : NullDevice
 		if (image >= 0)
 			m_swapchain.Show(image);
 		m_frame = (m_frame + 1) % NUM_FRAMES;
+		m_isShown = true;
 		return D3D_OK;
 	}
 
@@ -326,7 +341,7 @@ struct PathDevice : NullDevice
 		Frame &frame = BeginFrame();
 		VkCommandBuffer commands = frame.m_commands[Frame::PICTURE];
 		DrawPicture(commands);
-		ChangeUse(commands, m_picture.m_image, WRITTEN, READ);
+		ChangeUse(commands, m_picture.m_image, DRAWN, READ);
 		ChangeUse(commands, small.m_image, NOTHING, FILLED);
 		Blit(commands, m_picture, small.m_image, { 0, 0, (int)desc.Width, (int)desc.Height });
 		ChangeUse(commands, small.m_image, FILLED, COPIED);
@@ -372,6 +387,92 @@ struct PathDevice : NullDevice
 		return D3D_OK;
 	}
 
+	bool HasOwnWorld() const { return true; }
+	// The panels stay until the next picture begins, as the last one may be wanted again
+	HRESULT BeginScene()
+	{
+		if (m_isShown)
+			m_panels.Clear();
+		m_isShown = false;
+		return D3D_OK;
+	}
+	HRESULT SetViewport(const D3DVIEWPORT9 *viewport)
+	{
+		m_states.m_viewport = *viewport;
+		return NullDevice::SetViewport(viewport);
+	}
+	HRESULT SetRenderState(D3DRENDERSTATETYPE state, DWORD value)
+	{
+		if (state >= PanelStates::NUM_STATES)
+			return D3DERR_INVALIDCALL;
+		m_states.m_states[state] = value;
+		return D3D_OK;
+	}
+	HRESULT GetRenderState(D3DRENDERSTATETYPE state, DWORD *value)
+	{
+		if (state >= PanelStates::NUM_STATES)
+			return D3DERR_INVALIDCALL;
+		*value = m_states.m_states[state];
+		return D3D_OK;
+	}
+	HRESULT SetSamplerState(DWORD sampler, D3DSAMPLERSTATETYPE type, DWORD value)
+	{
+		if (sampler >= PanelStates::NUM_SAMPLERS || type >= PanelStates::NUM_SAMPLER_STATES)
+			return D3DERR_INVALIDCALL;
+		m_states.m_samplers[sampler][type] = value;
+		return D3D_OK;
+	}
+	HRESULT GetSamplerState(DWORD sampler, D3DSAMPLERSTATETYPE type, DWORD *value)
+	{
+		if (sampler >= PanelStates::NUM_SAMPLERS || type >= PanelStates::NUM_SAMPLER_STATES)
+			return D3DERR_INVALIDCALL;
+		*value = m_states.m_samplers[sampler][type];
+		return D3D_OK;
+	}
+	HRESULT SetTexture(DWORD stage, IDirect3DBaseTexture9 *texture)
+	{
+		if (stage >= PanelStates::NUM_SAMPLERS)
+			return D3DERR_INVALIDCALL;
+		SetReference(m_states.m_textures[stage], texture);
+		return D3D_OK;
+	}
+	HRESULT SetVertexDeclaration(IDirect3DVertexDeclaration9 *declaration) { SetReference(m_states.m_declaration, declaration); return D3D_OK; }
+	HRESULT CreateVertexShader(const ShaderCode &code, IDirect3DVertexShader9 **shader) { *shader = new PathVertexShader(code); return D3D_OK; }
+	HRESULT CreatePixelShader(const ShaderCode &code, IDirect3DPixelShader9 **shader) { *shader = new PathPixelShader(code); return D3D_OK; }
+	// An effect that goes takes its shaders with it. The game frees effects only together with the device
+	HRESULT SetVertexShader(IDirect3DVertexShader9 *shader) { m_states.m_vertexShader = shader; return D3D_OK; }
+	HRESULT SetPixelShader(IDirect3DPixelShader9 *shader) { m_states.m_pixelShader = shader; return D3D_OK; }
+	HRESULT SetVertexShaderConstantF(UINT start, const float *data, UINT count)
+	{
+		if (start + count > PanelStates::NUM_CONSTANTS)
+			return D3DERR_INVALIDCALL;
+		memcpy(m_states.m_constants[start], data, count * sizeof(m_states.m_constants[0]));
+		return D3D_OK;
+	}
+	HRESULT SetStreamSource(UINT, IDirect3DVertexBuffer9 *buffer, UINT offset, UINT stride)
+	{
+		SetReference(m_states.m_vertices, buffer);
+		m_states.m_offset = offset;
+		m_states.m_stride = stride;
+		return D3D_OK;
+	}
+	HRESULT SetIndices(IDirect3DIndexBuffer9 *buffer) { SetReference(m_states.m_indices, buffer); return D3D_OK; }
+	HRESULT DrawPrimitive(D3DPRIMITIVETYPE type, UINT start, UINT count)
+	{
+		if (m_target == m_screen && m_states.IsFlat())
+			m_panels.Add(m_states, type, start, NULL, count);
+		return D3D_OK;
+	}
+	HRESULT DrawIndexedPrimitive(D3DPRIMITIVETYPE type, INT base, UINT, UINT, UINT start, UINT count)
+	{
+		if (m_target != m_screen || !m_states.IsFlat() || !m_states.m_indices)
+			return D3D_OK;
+		const std::vector<char> &indices = static_cast<MemoryBuffer<IDirect3DIndexBuffer9> *>(m_states.m_indices)->m_memory;
+		if (((size_t)start + (type == D3DPT_TRIANGLELIST ? count * 3 : count + 2)) * 2 <= indices.size())
+			m_panels.Add(m_states, type, base, (const unsigned short *)indices.data() + start, count);
+		return D3D_OK;
+	}
+
 	Frame &BeginFrame()
 	{
 		Frame &frame = m_frames[m_frame];
@@ -387,18 +488,19 @@ struct PathDevice : NullDevice
 	void DrawPicture(VkCommandBuffer commands)
 	{
 		ChangeUse(commands, m_picture.m_image, AFTER_PICTURE, WRITTEN);
-		const std::vector<uint32_t> slots = GetTextureSlots();
-		const Room list = TakeRoom(slots.size() * sizeof(uint32_t) + 4), room = TakeRoom(sizeof(PathValues));
-		if (!list.m_data || !room.m_data)
+		const Room room = TakeRoom(sizeof(PathValues));
+		if (!room.m_data)
 			return;
-		std::copy(slots.begin(), slots.end(), (uint32_t *)list.m_data);
-		*(PathValues *)room.m_data = { { m_picture.m_width, m_picture.m_height }, (GetClock() % 1000000) * 0.001f, (uint32_t)slots.size(), list.m_address };
+		*(PathValues *)room.m_data = { { m_picture.m_width, m_picture.m_height }, (GetClock() % 1000000) * 0.001f };
 		const VkDescriptorSet sets[] = { GetTextureSet(), m_set };
-		m_timer.Begin("textures");
+		m_timer.Begin("world");
 		vk.CmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, m_pass);
 		vk.CmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_COMPUTE, m_layout, 0, 2, sets, 0, NULL);
 		vk.CmdPushConstants(commands, m_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(room.m_address), &room.m_address);
 		vk.CmdDispatch(commands, (m_picture.m_width + 7) / 8, (m_picture.m_height + 7) / 8, 1);
+		ChangeUse(commands, m_picture.m_image, WRITTEN, DRAWN);
+		m_timer.Begin("panels");
+		m_panels.Draw(commands, m_picture);
 		m_timer.Begin(NULL);
 	}
 
@@ -419,7 +521,7 @@ struct PathDevice : NullDevice
 
 	void MakePicture()
 	{
-		m_picture.Create(m_parameters.BackBufferWidth, m_parameters.BackBufferHeight, VK_FORMAT_R16G16B16A16_SFLOAT, VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
+		m_picture.Create(m_parameters.BackBufferWidth, m_parameters.BackBufferHeight, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
 		const VkDescriptorImageInfo picture = { VK_NULL_HANDLE, m_picture.m_view, VK_IMAGE_LAYOUT_GENERAL };
 		VkWriteDescriptorSet write = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET };
 		write.dstSet = m_set;
@@ -479,6 +581,10 @@ struct PathDevice : NullDevice
 	Swapchain m_swapchain;
 	Image m_picture;
 	PassTimer m_timer;
+	PanelStates m_states;
+	Panels m_panels;
+	IDirect3DSurface9 *m_screen = NULL;		// what the game draws into, when it is not a texture
+	bool m_isShown = false;
 	VkDescriptorSetLayout m_setLayout = VK_NULL_HANDLE;
 	VkDescriptorPool m_sets = VK_NULL_HANDLE;
 	VkDescriptorSet m_set = VK_NULL_HANDLE;

@@ -81,7 +81,7 @@ struct PathTexture : MemoryTexture
 // Copies all that has changed. Before anything else takes room, as it may wait for the card in between
 void CopyTextures();
 VkDescriptorSetLayout GetTextureLayout();
-VkDescriptorSet GetTextureSet();		// binding 0: the samplers, 1: the slots
+VkDescriptorSet GetTextureSet();		// binding 0: the samplers (+ 1: u is not repeated, + 2: v, + 4: sharp for flat views), 1: the slots
 std::vector<uint32_t> GetTextureSlots();
 void ShowMemory();		// for FLATOUT_STATS
 
