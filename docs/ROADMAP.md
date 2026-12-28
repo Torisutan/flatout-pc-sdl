@@ -194,6 +194,11 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
         all else, told by the names of the textures, so it needs "Materials" (`s_deep` in `port/src/Surfaces.cpp`).
         Only seen: wheels and grip stay the same. About 0.1 ms at 1920x1080 on an RX 9060 XT. While driving the pictures change by 15 percent more from one to the next in the pit, as before in the forest. Checked: both renderers,
         splitscreen, half size, without "Light" and the smoothing over time, normal and roughness maps of a player, all tracks, 15 of 15 recordings with it on and off, the other choices look as before, ASan and UBSan clean. Not checked: Windows.
+  - [x] Falling snow ("Weather: Snow in winter", on by default but on small ARM boards), new: the original has none. The air around the camera is a grid with one flake in each cubic meter, whose place comes from the numbers of
+        its cell and the time of the race (`port/game/Snow.cpp`), so nothing is kept, replays have the same flakes and the game's random numbers are not touched. The ground finds the flakes above it by the same numbers for
+        their shadows (`GetSnowShade` in `port/src/surfaces.glsl`). Less than 0.1 ms at 1920x1080 on an RX 9060 XT, and about 0.15 ms of the processor for each player. It also snows under roofs. Drawn at less than the size of the
+        screen the flakes are weaker and leave faint trails. Checked: both renderers, splitscreen, half and double drawn size, without the smoothing over time, "Light" and the dynamic shadows, all tracks, 15 of 15
+        recordings with it on and off, the original look does not change, ASan and UBSan clean. Not checked: Windows.
   - [x] Clouds with a body ("Air: Sunbeams, clouds", on by default but on small ARM boards). The original draws two flat pictures above each other. The picture of a sky is now a map of its clouds: the more of one there is, the
         thicker it is, and each pixel follows its ray through that in 18 steps, with 3 more towards the sun for light and shade (`CLOUDS` in `port/src/surfaces.glsl`, `port/game/Clouds.cpp`). Places, colours and wind are
         those of the original. Cars and water still mirror the flat ones. About 0.2 to 0.7 ms at 1920x1080 on an RX 9060 XT, up to 0.9 when most of the picture is sky. Checked: both renderers, splitscreen, half size,

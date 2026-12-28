@@ -1,5 +1,5 @@
 // Mixes the pictures of a view over time (temporal.h). tools/shaders.sh makes TemporalShaders.h from this file.
-// CAMERA: the way of each pixel since the last picture, when only the camera moves. OBJECT: the same for a thing that is drawn again, with a matrix of its own. HOLES: leaves and fences, which are not in the depth. MIX: the picture. COPY: puts it on the screen
+// CAMERA: the way of each pixel since the last picture, when only the camera moves. OBJECT: the same for a thing that is drawn again, with a matrix of its own. HOLES: leaves and fences, which are not in the depth, and flakes of snow, which have no texture (look.x is 1). MIX: the picture. COPY: puts it on the screen
 layout(std140 BLOCK_PLACE) uniform Temporal
 {
 	mat4 before;
@@ -41,7 +41,7 @@ layout(COORDINATES_PLACE) in vec4 c0t;
 void main()
 {
 	float distance = GetDistance(gl_FragCoord.z);
-	if (texture(s0, c0t.xy).w < 0.5 || distance > GetDistance(texelFetch(first, ivec2(gl_FragCoord.xy), 0).x) * 1.001 + 0.005)
+	if ((look.x < 1.0 && texture(s0, c0t.xy).w < 0.5) || distance > GetDistance(texelFetch(first, ivec2(gl_FragCoord.xy), 0).x) * 1.001 + 0.005)
 		discard;
 	color = GetWay(gl_FragCoord.z);
 }

@@ -10,6 +10,7 @@
 #include "occlusion.h"
 #include "options.h"
 #include "temporal.h"
+#include "weather.h"
 
 namespace
 {
@@ -27,6 +28,7 @@ struct View
 	Square m_toScreen;
 	bool m_isKnown;
 	float m_shift[2];
+	float m_snow[4];
 };
 View s_views[MAX_VIEWS], s_viewsBefore[MAX_VIEWS];
 int s_numViewsBefore;
@@ -207,6 +209,7 @@ void PortShiftPicture(CameraView **views, int numViews)
 		view.m_volume = volume;
 		view.m_place = views[i]->m_worldMatrix;
 		view.m_toScreen = GetToScreen(view.m_place, volume);
+		PortGetSnow(view.m_snow);
 		const float scale = GetPortOption(OPTION_SCALE) > 1.0f ? 2.0f : PortGetSceneSize();
 		const unsigned int number = s_picture % (unsigned int)(NUM_SHIFTS / min(scale * scale, 1.0f)) + 1;
 		const RaceViewport &place = g_race->m_viewports[i];
@@ -218,6 +221,12 @@ void PortShiftPicture(CameraView **views, int numViews)
 		volume.m_top -= down;
 		volume.m_bottom -= down;
 	}
+}
+
+void PortTakeShiftBack(CameraView *view, int number)
+{
+	if (s_isDrawn && number < MAX_VIEWS)
+		view->m_volume = s_views[number].m_volume;
 }
 
 void PortDrawMotion(SceneRenderer *renderer, CameraView **views, int numViews)
@@ -258,6 +267,22 @@ void PortDrawMotion(SceneRenderer *renderer, CameraView **views, int numViews)
 		g_direct3DDevice->DrawCameraMotion(values);
 		for (int j = 0; j < 5; j++)
 			DrawMoving(renderer->m_drawLists[i].m_lists[layers[j]], layers[j], values, fromScreen, last.m_toScreen);
+		if (!PortIsSnowLate() && view.m_snow[3] > 0.0f && last.m_snow[3] > 0.0f)
+		{
+			float way[3];
+			PortGetSnowWay(last.m_snow, view.m_snow, way);
+			Matrix back;
+			back.SetIdentity();
+			for (int j = 0; j < 3; j++)
+				back.m[3][j] = -way[j];
+			TemporalValues snow = values;
+			all = Multiply(Multiply(fromScreen, Widen(back)), last.m_toScreen);
+			for (int j = 0; j < 16; j++)
+				snow.m_before[j] = (float)all.m[j / 4][j % 4];
+			snow.m_look[0] = 1.0f;
+			g_direct3DDevice->SetMotion(snow, true);
+			PortDrawSnow(views[i], true);
+		}
 		g_direct3DDevice->SetMotion(values, true);
 		static const int holes[] = { 4, 5, 19, 6 };
 		for (int j = 0; j < 4; j++)

@@ -103,6 +103,7 @@ BLOCK(1) Shadows
 	vec4 screen;
 	vec4 motionArea;
 	vec4 beforeArea;
+	vec4 snow;
 	Lamp lamps[24];
 #ifdef VULKAN
 	vec4 tiles[6];
@@ -469,6 +470,30 @@ Bumps GetNoBumps() { return Bumps(vec3(0.0), vec3(0.0), vec3(0.0), 1.0, 1.0, 1.0
 vec4 Finish(vec4 lit) { return vec4(clamp(lit.xyz, 0.0, 16.0), clamp(lit.w, 0.0, 1.0)); }
 
 #ifdef GROUND
+// The soft shadows of the flakes that are nearly down, close to the camera. Where they are: weather.h and Snow.cpp
+const float SNOW_CELL = 1.0, SNOW_HIGH = 0.7, SNOW_END = 16.0, SNOW_SHADE = 0.6;
+int MixSnow(int x) { return (34 * x + 10) * x % 289; }
+int WrapSnow(int x) { return (x + 289000) % 289; }		// what % does with less than 0 is not said
+float GetSnowShade(Pixel here)
+{
+	if (snow.w == 0.0 || here.m_depth > SNOW_END)
+		return 0.0;
+	vec3 toSun = GetSunDirection();
+	ivec3 first = ivec3(floor((here.m_place + toSun * (SNOW_HIGH * 0.5) - snow.xyz) / SNOW_CELL - 0.5));
+	float shade = 0.0;
+	for (int i = 0; i < 8; i++)
+	{
+		ivec3 cell = first + ivec3(i & 1, i >> 1 & 1, i >> 2);
+		int a = MixSnow(MixSnow(MixSnow(WrapSnow(cell.x)) + WrapSnow(cell.y)) + WrapSnow(cell.z)), b = MixSnow(a + 17), c = MixSnow(b + 31);
+		vec3 flake = (vec3(cell) + (vec3(a, b, c) + 0.5) / 289.0) * SNOW_CELL + snow.xyz;
+		flake.xz += 0.15 * sin(flake.y * vec2(1.0, 0.8) + vec2(a, b));
+		vec3 way = flake - here.m_place;
+		float high = dot(way, toSun), wide = 0.025 + 0.06 * high;
+		if (high > 0.0 && high < SNOW_HIGH)
+			shade = max(shade, (1.0 - high / SNOW_HIGH) * (1.0 - smoothstep(0.3 * wide, wide, length(way - toSun * high))));
+	}
+	return shade * SNOW_SHADE * clamp(4.0 - 4.0 * here.m_depth / SNOW_END, 0.0, 1.0);
+}
 // Texture 0 is the light map, its alpha says how much of the sun the painters let through: that goes and the new one comes
 void main()
 {
@@ -481,7 +506,7 @@ void main()
 	if (GLARE != 0)
 		lit.xyz = Limit(d0.xyz * lit.w + lit.xyz);
 	float still = GetSun(here.m_place, 0, 3, painted.w), moving = GetMovingSun(here.m_place);
-	float sunlit = mix(min(still, moving), painted.w, here.m_far);
+	float sunlit = mix(min(still, moving), painted.w, here.m_far) * (1.0 - GetSnowShade(here));
 	vec3 strength = textureLod(sunMap, c0t.xy, 0.0).xyz;
 	float sky = GetSky(here.m_place);
 	lit.xyz = ChangeSun(lit.xyz, strength, painted.w, sunlit, bumps.m_sun, sky * bumps.m_sky);

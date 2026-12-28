@@ -20,6 +20,7 @@ class SceneRenderer;
 float PortGetSceneSize();																// of the picture that is drawn, 1 or less
 void PortBeginScene();																// before the first thing is drawn on the screen
 void PortShiftPicture(CameraView **views, int numViews);								// when the volumes of the views are set
+void PortTakeShiftBack(CameraView *view, int number);								// for what is drawn when the pictures are mixed
 void PortDrawMotion(SceneRenderer *renderer, CameraView **views, int numViews);		// after the depth
 bool PortHasMotion();																// whether the map is there for this picture
 unsigned int PortGetPictureNumber();

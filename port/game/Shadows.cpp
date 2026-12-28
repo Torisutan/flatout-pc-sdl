@@ -23,6 +23,7 @@
 #include "reflections.h"
 #include "shadows.h"
 #include "temporal.h"
+#include "weather.h"
 
 namespace
 {
@@ -297,6 +298,7 @@ void PortSetShadows(ShadowReceiver receiver, int view)
 		PortGetLastPicture(view, s_values[view].m_screen);
 		s_values[view].m_light[3] = s_depth[view][0];
 		s_values[view].m_screen[3] = PortHasDepth() ? s_depth[view][1] : 0.0f;
+		PortGetSnow(s_values[view].m_snow);
 		g_direct3DDevice->SetShadowValues(s_values[view]);
 		g_direct3DDevice->SetSurroundings(PortGetSurroundings(view));
 	}

@@ -27,6 +27,7 @@
 #include "air.h"
 #include "occlusion.h"	// port
 #include "temporal.h"	// port
+#include "weather.h"	// port
 #include "reflections.h"	// port
 #include "shadows.h"	// port
 
@@ -443,6 +444,8 @@ void SceneRenderer::DrawRace(CameraView **views, int drawArrows, const float *fo
 	{
 		SetViewport(i, views[i]);
 		m_drawLists[i].DrawLayer(9);
+		if (!PortIsSnowLate())	// port
+			PortDrawSnow(views[i]);
 	}
 	device->DrawLines();
 	device->SetState(2, 0);
@@ -458,6 +461,22 @@ void SceneRenderer::DrawRace(CameraView **views, int drawArrows, const float *fo
 	device->Flush(3);
 	device->ResetWorldMatrix();
 	PortMixPictures(this, views, numViewports);	// port
+	if (PortIsSnowLate())	// port
+	{
+		device->SetState(3, 4);
+		for (i = 0; i < numViewports; i++)
+		{
+			const ViewVolume moved = views[i]->m_volume;
+			PortTakeShiftBack(views[i], i);
+			m_viewport = -1;
+			SetViewport(i, views[i]);
+			PortDrawSnow(views[i]);
+			views[i]->m_volume = moved;
+		}
+		m_viewport = -1;
+		device->Flush(3);
+		device->SetState(3, 8);
+	}
 	for (i = 0; i < numViewports; i++)	// port
 	{
 		GlowValues glow = { { 0.0f, 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f, 0.0f }, { 0.9f, 0.6f, 0.9f, 0.0f } };
