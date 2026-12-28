@@ -844,7 +844,7 @@ struct PathDevice : NullDevice
 	bool m_isClean = false;			// a picture for a comparison: only from passes of its own
 	PathValues m_last = {};			// of the last picture
 	PassTimer m_timer;
-	DrawnSize m_drawnSize { 0.6875f, 0.4f };
+	DrawnSize m_drawnSize { 0.6875f, 0.4f, 0.92f };
 	float m_sizeOfFrame[NUM_FRAMES] = {};		// 0: it had no picture of its own
 	Upscaler m_upscaler;
 	float m_jitterBefore[2] = {};

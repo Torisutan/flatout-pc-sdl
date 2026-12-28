@@ -43,7 +43,7 @@ const Ground GROUNDS[] =
 	{ SAND, 0.8f }, { MUD, 0.4f }, { MUD, 0.7f }, { SAND, 0.9f }, { HARD, 0.0f }, { MUD, 1.0f }, { SNOW, 1.0f }		// beside them: bank of sand, grass, forest, sand, rock, mould, snow. The rest are things
 };
 // Meters. It grows towards how much the ground gives, slower the closer it is, and what is more than that falls off again
-const float MUD_WAY = 3000.0f, SNOW_WAY = 1800.0f, SAND_WAY = 500.0f, SNOW_FALLS = 2500.0f, MUD_FALLS = 9000.0f, MUD_WASHED = 2500.0f, WATER_WASHES = 60.0f, LONGEST = 3.0f;
+const float MUD_WAY = 2200.0f, SNOW_WAY = 1400.0f, SAND_WAY = 500.0f, SNOW_FALLS = 2500.0f, MUD_FALLS = 9000.0f, MUD_WASHED = 2500.0f, WATER_WASHES = 60.0f, LONGEST = 3.0f;
 const float WHEELS_WAY = 150.0f, WHEELS_FALLS = 600.0f, WHEELS_MOST = 0.55f, WHEELS_SNOW = 0.4f;
 
 std::map<const Car *, Dirt> s_dirt;

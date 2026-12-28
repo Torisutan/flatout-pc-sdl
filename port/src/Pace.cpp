@@ -129,7 +129,7 @@ void WaitForNextPicture(float delay)
 	else if (!waits && limit >= 10.0f)
 		period = (unsigned)(1000000.0f / limit);
 	Count(now, period, delay);
-	RecordPicture((unsigned)(now - s_shown), (unsigned)(s_drawn - s_started), (unsigned)s_waitedFor);
+	RecordPicture((unsigned)(now - s_shown), (unsigned)(s_drawn - s_started), (unsigned)s_waitedFor, (unsigned)(GetLastCardTime() * 1000.0f), (unsigned)(GetDrawnSize() * 1000.0f));
 	if (!waits && limit < 0.0f)
 	{
 		s_waitedFor = 0;

@@ -773,7 +773,7 @@ void AddDirt(inout Surface on, vec4 dirt[3], float size)
 	vec3 at = vec3(dot(right, on.place) - dirt[2].w * 4096.0, dot(up, on.place) - dirt[0].w * 4096.0, dot(forward, on.place) - dirt[1].w * 4096.0);
 	// Thrown up from the ground, and the air behind the car carries it to the back
 	float low = 1.0 - smoothstep(0.1, 1.0, at.y) + 0.35 * max(-dot(on.normal, forward), 0.0) - 0.25 * max(dot(on.normal, up), 0.0);
-	vec2 much = dirt[2].xy, start = 1.48 - sqrt(much) * 0.62;
+	vec2 much = dirt[2].xy, start = 1.45 - sqrt(much) * 0.66;
 	if (low * 0.6 + 1.0 < min(start.x, start.y) - 0.22)		// clean whatever the lumps are
 		return;
 	// Each layer is turned, else the cells show as a grid. What is finer than a pixel goes to its mean

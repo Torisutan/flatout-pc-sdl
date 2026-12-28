@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <condition_variable>
 #include <deque>
+#include <functional>
 #include <map>
 #include <mutex>
 #include <set>
@@ -450,8 +451,86 @@ SDL_GPUShader *MakeShader(const SpirvShader &code, bool pixel)
 		ShowError("shader");
 	return shader;
 }
+// Pipelines that are made beside the drawing
+struct PipelineMaker
+{
+	typedef std::function<SDL_GPUGraphicsPipeline *()> Make;
+	typedef std::function<void(SDL_GPUGraphicsPipeline *)> Use;
+	void Add(Make make, Use use)
+	{
+		if (!m_thread.joinable())
+		{
+			m_ends = false;
+			m_thread = std::thread([this] { Run(); });
+		}
+		std::lock_guard<std::mutex> lock(m_mutex);
+		m_wanted.push_back({ std::move(make), std::move(use), NULL });
+		m_numOpen++;
+		m_changed.notify_all();
+	}
+	// On the thread that draws
+	void Take()
+	{
+		std::deque<Job> made;
+		{
+			std::lock_guard<std::mutex> lock(m_mutex);
+			made.swap(m_made);
+		}
+		for (Job &job : made)
+			job.m_use(job.m_pipeline);
+	}
+	void Finish()		// before a shader goes that one may be made of
+	{
+		{
+			std::unique_lock<std::mutex> lock(m_mutex);
+			m_changed.wait(lock, [this] { return !m_numOpen; });
+		}
+		Take();
+	}
+	void Close()
+	{
+		if (!m_thread.joinable())
+			return;
+		Finish();
+		{
+			std::lock_guard<std::mutex> lock(m_mutex);
+			m_ends = true;
+			m_changed.notify_all();
+		}
+		m_thread.join();
+	}
+private:
+	struct Job { Make m_make; Use m_use; SDL_GPUGraphicsPipeline *m_pipeline; };
+	void Run()
+	{
+		std::unique_lock<std::mutex> lock(m_mutex);
+		for (;;)
+		{
+			m_changed.wait(lock, [this] { return m_ends || !m_wanted.empty(); });
+			if (m_wanted.empty())
+				return;
+			Job job = std::move(m_wanted.front());
+			m_wanted.pop_front();
+			lock.unlock();
+			job.m_pipeline = job.m_make();
+			lock.lock();
+			m_made.push_back(std::move(job));
+			m_numOpen--;
+			m_changed.notify_all();
+		}
+	}
+	std::mutex m_mutex;
+	std::condition_variable m_changed;
+	std::deque<Job> m_wanted, m_made;
+	std::thread m_thread;
+	unsigned int m_numOpen = 0;
+	bool m_ends = false;
+} s_maker;
+
 void FreeShader(SDL_GPUShader *shader)
 {
+	if (s_gpu && shader)
+		s_maker.Finish();
 	if (s_gpu && shader)
 		SDL_ReleaseGPUShader(s_gpu, shader);
 }
@@ -738,6 +817,7 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 		m_clearVertices->Release();
 		m_noInput->Release();
 		m_noTexture->Release();
+		s_maker.Close();
 		for (auto &entry : m_pipelines)
 			SDL_ReleaseGPUGraphicsPipeline(s_gpu, entry.second);
 		Free(m_shadowMaps);
@@ -879,7 +959,9 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 			if (m_hasRace)
 				TakeCardTime((SDL_GetTicksNS() - begun) * 1e-6f, m_shownSize);
 		}
+		m_numRacePictures = m_hasRace ? m_numRacePictures + 1 : 0;
 		m_hasRace = false;
+		s_maker.Take();
 		FreeOld();
 		s_bufferPool.EndPicture();
 	}
@@ -2005,11 +2087,22 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 
 	static DWORD PackInput(DWORD type, DWORD offset) { return 1u << 31 | type << 16 | offset; }
 	// inputs: a bit for each that the shader reads
-	SDL_GPUGraphicsPipeline *GetPipeline(const PipelineKey &key, unsigned int inputs)
+	// NULL: a thread makes it. That takes 3 to 50 ms the first time, and in the middle of a race a thing that is missing in a few pictures is better than a stop
+	SDL_GPUGraphicsPipeline *GetPipeline(const PipelineKey &key, unsigned int inputs, bool canWait = false)
 	{
 		auto found = m_pipelines.find(key);
 		if (found != m_pipelines.end())
 			return found->second;
+		if (canWait && m_numRacePictures > CALM_START && !IsReplay())
+		{
+			m_pipelines[key] = NULL;
+			s_maker.Add([this, key, inputs] { return MakePipeline(key, inputs); }, [this, key](SDL_GPUGraphicsPipeline *made) { m_pipelines[key] = made; });
+			return NULL;
+		}
+		return m_pipelines[key] = MakePipeline(key, inputs);
+	}
+	static SDL_GPUGraphicsPipeline *MakePipeline(const PipelineKey &key, unsigned int inputs)
+	{
 		static const SDL_GPUCompareOp functions[] = { SDL_GPU_COMPAREOP_ALWAYS, SDL_GPU_COMPAREOP_NEVER, SDL_GPU_COMPAREOP_LESS, SDL_GPU_COMPAREOP_EQUAL, SDL_GPU_COMPAREOP_LESS_OR_EQUAL,
 			SDL_GPU_COMPAREOP_GREATER, SDL_GPU_COMPAREOP_NOT_EQUAL, SDL_GPU_COMPAREOP_GREATER_OR_EQUAL, SDL_GPU_COMPAREOP_ALWAYS };
 		static const SDL_GPUBlendFactor blends[] = { SDL_GPU_BLENDFACTOR_ONE, SDL_GPU_BLENDFACTOR_ZERO, SDL_GPU_BLENDFACTOR_ONE, SDL_GPU_BLENDFACTOR_SRC_COLOR,
@@ -2019,8 +2112,7 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 			SDL_GPU_PRIMITIVETYPE_TRIANGLELIST, SDL_GPU_PRIMITIVETYPE_TRIANGLESTRIP };
 		static const SDL_GPUVertexElementFormat formats[] = { SDL_GPU_VERTEXELEMENTFORMAT_FLOAT, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3,
 			SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM };
-		SDL_GPUGraphicsPipeline *&pipeline = m_pipelines[key];
-		pipeline = NULL;
+		SDL_GPUGraphicsPipeline *pipeline = NULL;
 		if (!key.m_type || key.m_type >= SDL_arraysize(types))	// a fan, which the game does not have
 			return NULL;
 
@@ -2213,7 +2305,7 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 			PipelineKey key = m_key;
 			if (!m_inMotion)
 				key.m_mask &= m_states[D3DRS_COLORWRITEENABLE];
-			SDL_GPUGraphicsPipeline *pipeline = GetPipeline(key, vertexShader->m_inputs);
+			SDL_GPUGraphicsPipeline *pipeline = GetPipeline(key, vertexShader->m_inputs, !m_inShadowMap);
 			if (!pipeline)
 				return false;
 			if (m_pipeline != pipeline)
@@ -2340,7 +2432,9 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 	SDL_GPUShader *m_glowShaders[4] = {}, *m_airShaders[2] = {}, *m_temporalShaders[NUM_TEMPORAL_SHADERS] = {};
 	SDL_GPUTexture *m_temporalMaps[NUM_TEMPORAL_MAPS] = {}, *m_motionDepth = NULL;
 	UINT m_temporalWidth = 0, m_temporalHeight = 0;
+	enum { CALM_START = 30 };
 	bool m_hasRace = false;		// in this picture
+	int m_numRacePictures = 0;	// one after the other
 	float m_shownSize = 1.0f;
 	int m_history = 0;		// which of the two is new
 	bool m_hasHistory = false, m_inMotion = false, m_motionHoles = false, m_noTemporal = false;

@@ -169,16 +169,18 @@ HRESULT Adapter::CreateDevice(UINT, D3DDEVTYPE, HWND window, DWORD, D3DPRESENT_P
 	return *device ? D3D_OK : D3DERR_NOTAVAILABLE;
 }
 
-static DrawnSize s_automatic(1.0f, 0.5f);
-static float s_cardTime;
+static DrawnSize s_automatic(1.0f, 0.5f, 0.92f);
+static float s_cardTime, s_lastCardTime;
 bool HasAutomaticSize() { return GetPortOption(OPTION_SCALE) <= 0.0f && GetPortOption(OPTION_CALM) > 0.0f; }
 float PortGetAutomaticSize() { return s_automatic.m_size; }
 void TakeCardTime(float ms, float ofSize)
 {
+	s_lastCardTime = ms;
 	s_cardTime = s_cardTime > 0.0f ? s_cardTime + (ms - s_cardTime) * 0.1f : ms;
 	if (HasAutomaticSize())
 		s_automatic.Take(ms, ofSize);
 }
+float GetLastCardTime() { return s_lastCardTime; }
 float GetCardTime() { return s_cardTime; }
 
 int GetScreenScale() { return GetDrawnSize() >= 2.0f ? 2 : 1; }

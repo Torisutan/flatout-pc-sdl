@@ -15,7 +15,7 @@
 // FO_KEYS presses keys at certain times in such a game, see PressKeys.
 //
 // FO_RECORD=FILE is for a person: the race of FO_SCRIPT starts, all else is as usual, and the file gets a line for each round of the race loop,
-// "S milliseconds keys..", and for each picture, "P microseconds since the last one, of them work, waited, time of the race".
+// "S milliseconds keys..", and for each picture, "P microseconds since the last one, of them work, waited, time of the race, microseconds of the card, the drawn size of 1000".
 // FO_PLAY=FILE gives a replay the same milliseconds and keys instead of FO_INPUT and FO_FRAMETIME, so it is the same drive.
 // FO_SCRIPT, FO_INPUT, FO_TRACE, FO_WHEELS, FO_STEPS and FO_FRAMETIME have the same meaning as for tools/trace/trace.cpp.
 #include <unistd.h>
@@ -179,10 +179,10 @@ void PortRecordRound(unsigned int time)
 	fputc('\n', s_record);
 	fflush(s_record);
 }
-void RecordPicture(unsigned int interval, unsigned int work, unsigned int waited)
+void RecordPicture(unsigned int interval, unsigned int work, unsigned int waited, unsigned int card, unsigned int size)
 {
 	if (s_record)
-		fprintf(s_record, "P %u %u %u %d\n", interval, work, waited, g_race ? g_race->m_unk1E24C : 0);
+		fprintf(s_record, "P %u %u %u %d %u %u\n", interval, work, waited, g_race ? g_race->m_unk1E24C : 0, card, size);
 }
 
 static void Stop(int code);

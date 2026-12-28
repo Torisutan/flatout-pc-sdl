@@ -921,7 +921,7 @@ vec4 GetDirt(vec3 normal, Pixel here)
 	vec3 at = vec3(dot(right, here.m_place) - pc[5].w * 4096.0, dot(up, here.m_place) - pc[3].w * 4096.0, dot(forward, here.m_place) - pc[4].w * 4096.0);
 	// Thrown up from the ground, and the air behind the car carries it to the back
 	float low = 1.0 - smoothstep(0.1, 1.0, at.y) + 0.35 * max(-dot(normal, forward), 0.0) - 0.25 * max(dot(normal, up), 0.0);
-	vec2 much = pc[5].xy, start = 1.48 - sqrt(much) * 0.62;
+	vec2 much = pc[5].xy, start = 1.45 - sqrt(much) * 0.66;
 	float size = length(fwidth(at));
 	if (low * 0.6 + 1.0 < min(start.x, start.y) - 0.22)		// clean whatever the lumps are
 		return vec4(0.0);

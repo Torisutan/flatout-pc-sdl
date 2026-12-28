@@ -219,6 +219,8 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
         longer tries to finish each picture first when the card is too slow for that, which cost some late pictures each time. Half a minute in the forest at 3840x2160 on a Radeon RX 9060 XT, in real time without a
         screen: 60.0 pictures a second and 1 late one instead of 36.7 and 527 with Vulkan; 60.0 and none with OpenGL
   - [x] A race that a person drove can be drawn again, step by step the same (`FO_RECORD` and `FO_PLAY` in `port/game/Replay.cpp`)
+  - [x] No more hitches of 20 to 50 ms with Vulkan when an effect is seen for the first time after an update: during a race a thread makes the pipelines, and a new thing comes a few pictures later. 50 seconds in the
+        forest without saved shaders: no late picture instead of 5
   - [ ] The first race after an update has a hitch of 0.4 s with OpenGL, while the driver compiles the shaders
   - [x] Another time of day ("Time of day", off by default), new as well. Each track has three suns and skies in its files, but painted light only for the second. `port/game/Daylight.cpp` turns the painted light into that of the first:
         rays to both suns (`port/src/LightProbes.cpp`) tell what each vertex and each place of the light map had and gets, and the colours change by that. Leaves, plants and far trees get one factor for all. 0.2 to 1.2 seconds while loading
