@@ -87,7 +87,7 @@ static inline double Calculate(float x, u32 quarters)
 	if (size < 0x3F490FDB)						// below pi / 4
 	{
 		if (size < 0x32000000)					// below 2 ^ -27
-			return quarters ? 1.0 : (double)x;
+			return quarters ? 1.0 : ToDouble(x);
 		u64 mantissa = (u64)((size & 0x7FFFFF) | 0x800000) << 40;
 		int scale = 190 - (size >> 23);
 		return quarters ? CosSeries(false, mantissa, scale) : SinSeries(isNegative, mantissa, scale);
@@ -302,4 +302,43 @@ float FastMultiply(double a, float b)
 	float product;
 	memcpy(&product, &result, 4);
 	return product;
+}
+
+// See fastmath.h
+float ToFloat(double value)
+{
+	unsigned int bits[2];
+	__builtin_memcpy(bits, &value, 8);
+	const unsigned int low = bits[0], high = bits[1], sign = high & 0x80000000, size = high & 0x7FFFFFFF;
+	unsigned int result;
+	if (size - 0x38100000 < 0x0FE00000)			// a normal number as a float, too
+	{
+		result = ((size - 0x38000000) << 3) + (low >> 29);
+		const unsigned int rest = low & 0x1FFFFFFF;
+		if (rest > 0x10000000 || (rest == 0x10000000 && (result & 1)))
+			result++;
+	}
+	else if (!(size | low))
+		result = 0;
+	else
+		return (float)value;
+	result |= sign;
+	float rounded;
+	__builtin_memcpy(&rounded, &result, 4);
+	return rounded;
+}
+
+double ToDouble(float value)
+{
+	unsigned int from;
+	__builtin_memcpy(&from, &value, 4);
+	const unsigned int size = from & 0x7FFFFFFF;
+	unsigned int bits[2] = { from << 29, from & 0x80000000 };
+	if (size - 0x00800000 < 0x7F000000)
+		bits[1] |= (size >> 3) + 0x38000000;
+	else if (size)
+		return (double)value;
+	double result;
+	__builtin_memcpy(&result, bits, 8);
+	return result;
 }

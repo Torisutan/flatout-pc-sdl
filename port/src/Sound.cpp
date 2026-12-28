@@ -220,13 +220,13 @@ static unsigned long long GetStep(int frequency, unsigned int rate, float speed)
 		return step;
 	return (step >> 8) * (unsigned int)(int)(std::min(speed, 100.0f) * 16777216.0f) >> 16;
 }
-// The same with integers and for a run of samples at a time. Louder and quieter goes in stairs of 4 samples
-static void MixChannel(Channel &channel, int *buffer, int count)
+// The same with integers and for a run of samples at a time. Louder and quieter goes in stairs of 8 samples
+static void MixChannel(Channel &channel, int *buffer, int count, float speed)
 {
 	SoundSource &source = *channel.m_source;
 	bool loop = channel.m_sample->m_mode & FSOUND_LOOP_NORMAL;
 	// 32 bits behind the point from run to run, or loops that belong together drift apart. 16 are enough within one
-	unsigned long long exactStep = GetStep(channel.m_frequency, s_mixRate << source.m_shift, UpdateChannel(channel));
+	unsigned long long exactStep = GetStep(channel.m_frequency, s_mixRate << source.m_shift, speed);
 	unsigned int step = (unsigned int)(exactStep >> 16), end = loop ? source.m_loopEnd : source.m_length;
 	if (!step)
 		return;
@@ -238,6 +238,23 @@ static void MixChannel(Channel &channel, int *buffer, int count)
 			channel.m_reached[side] = channel.m_gain[side];
 			channel.m_change[side] = (channel.m_gain[side] / 256.0f - channel.m_level[side]) / channel.m_rampLeft;
 		}
+	}
+	if (!channel.m_reached[0] && !channel.m_reached[1] && channel.m_rampLeft <= 0 && source.m_canJump)
+	{
+		// Nothing of it is heard: only its time goes on
+		const unsigned long long limit = (unsigned long long)end << 32, last = channel.m_time + exactStep * (count - 1);
+		if (last >= limit && !loop)
+		{
+			channel.m_sample = NULL;
+			return;
+		}
+		channel.m_time += exactStep * count;
+		if (channel.m_time >= limit && loop)
+		{
+			const unsigned int position = source.m_loopStart + ((unsigned int)(channel.m_time >> 32) - end) % (end - source.m_loopStart);
+			channel.m_time = (unsigned long long)position << 32 | (unsigned int)channel.m_time;
+		}
+		return;
 	}
 	while (count > 0)
 	{
@@ -254,7 +271,7 @@ static void MixChannel(Channel &channel, int *buffer, int count)
 		}
 		int size = count;
 		if (channel.m_rampLeft > 0)
-			size = std::min(size, std::min(channel.m_rampLeft, 4));
+			size = std::min(size, std::min(channel.m_rampLeft, 8));
 		int level[2];
 		for (int side = 0; side < 2; side++)
 		{
@@ -314,6 +331,39 @@ static void MixChannel(Channel &channel, int *buffer, int count)
 		count -= size;
 	}
 }
+// Up to 44 sounds play at a time, and a third of them is covered by the louder ones. The quietest that together have a thirtieth of the volume of all become silent
+static void MixChannels(int *buffer, int count)
+{
+	Channel *channels[NUM_CHANNELS];
+	float speeds[NUM_CHANNELS];
+	int volumes[NUM_CHANNELS], number = 0, all = 0;
+	for (Channel &channel : s_channels)
+	{
+		if (!channel.m_sample || channel.m_paused)
+			continue;
+		const float speed = UpdateChannel(channel);
+		const int volume = std::max(channel.m_gain[0], channel.m_gain[1]);
+		int place = number++;
+		for (; place > 0 && volumes[place - 1] > volume; place--)
+		{
+			channels[place] = channels[place - 1];
+			speeds[place] = speeds[place - 1];
+			volumes[place] = volumes[place - 1];
+		}
+		channels[place] = &channel;
+		speeds[place] = speed;
+		volumes[place] = volume;
+		all += volume;
+	}
+	int left = all / 30;
+	for (int i = 0; i < number; i++)
+	{
+		left -= volumes[i];
+		if (left >= 0)
+			channels[i]->m_gain[0] = channels[i]->m_gain[1] = 0;
+		MixChannel(*channels[i], buffer, count, speeds[i]);
+	}
+}
 #endif
 
 // Fills the buffer with samples for two sides, from -1 to 1
@@ -339,15 +389,17 @@ static void Mix(MixSample *samples, int count)
 	float *buffer = samples;
 #endif
 	std::fill(buffer, buffer + count * 2, 0);
+#ifdef INTEGER_SOUND
+	if (!s_ended)
+		MixChannels(buffer, count);
+	for (int i = 0; i < count * 2; i++)
+		samples[i] = s_hasFocus ? std::max(-32768, std::min(32767, buffer[i] >> 4)) : 0;
+#else
 	for (Channel &channel : s_channels)
 	{
 		if (channel.m_sample && !channel.m_paused && !s_ended)
 			MixChannel(channel, buffer, count);
 	}
-#ifdef INTEGER_SOUND
-	for (int i = 0; i < count * 2; i++)
-		samples[i] = s_hasFocus ? std::max(-32768, std::min(32767, buffer[i] >> 4)) : 0;
-#else
 	for (int i = 0; i < count * 2; i++)
 		buffer[i] = s_hasFocus ? std::max(-1.0f, std::min(1.0f, buffer[i] / 32768.0f)) : 0.0f;
 #endif

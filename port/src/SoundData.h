@@ -17,6 +17,7 @@ public:
 	unsigned int m_length = 0;		// samples
 	unsigned int m_loopStart = 0, m_loopEnd = 0;	// the sample behind the last one
 	int m_frequency = 44100, m_channels = 1;
+	bool m_canJump = false;			// any place can be asked for next. A song is read from the file bit by bit
 	int m_shift = 0;				// 1: only every second sample is there, the lengths above count these. The frequency is that of the file
 };
 

@@ -23,6 +23,7 @@ static unsigned int Read16(const unsigned char *data) { return data[0] | data[1]
 class WaveSource : public SoundSource
 {
 public:
+	WaveSource() { m_canJump = true; }
 	void Get(unsigned int position, int &left, int &right) override
 	{
 #ifdef __PSP__
@@ -76,6 +77,7 @@ static const signed char s_changes[8] = { -1, -1, -1, -1, 2, 4, 6, 8 };
 class AdpcmSource : public SoundSource
 {
 public:
+	AdpcmSource() { m_canJump = true; }
 	enum { BLOCK_SAMPLES = 64, BLOCK_SIZE = 36 };
 
 	void Get(unsigned int position, int &left, int &right) override
@@ -369,6 +371,7 @@ class SongSource : public AdpcmSource
 public:
 	SongSource(const ReadySound &ready, const std::string &path, unsigned int offset, bool loops) : m_file(path, offset, ready.m_size, loops)
 	{
+		m_canJump = false;
 		m_data = NULL;
 		m_channels = ready.m_channels;
 		m_frequency = ready.m_frequency;

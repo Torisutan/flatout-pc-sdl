@@ -6,32 +6,35 @@
 #include <math.h>
 #ifdef __PSP__
 #include "fastmath.h"
+#else
+inline float ToFloat(double value) { return (float)value; }
+inline double ToDouble(float value) { return value; }
 #endif
 
 struct Extended
 {
 	Extended() {}
 	explicit Extended(double value) : m_value(value) {}
-	operator float() const { return (float)m_value; }
+	operator float() const { return ToFloat(m_value); }
 	Extended operator-() const { return Extended(-m_value); }
 	double m_value;
 };
 
 // One rounding for each operation. Products of 53 and 24 bits are rounded to 53 bits first, this changes about one result in 2^29
 #define EXTENDED_OPERATOR(op) \
-	inline float operator op(const Extended &a, const Extended &b) { return (float)(a.m_value op b.m_value); } \
-	inline float operator op(const Extended &a, double b) { return (float)(a.m_value op b); } \
-	inline float operator op(double a, const Extended &b) { return (float)(a op b.m_value); } \
-	inline float operator op(const Extended &a, int b) { return (float)(a.m_value op (double)b); } \
-	inline float operator op(int a, const Extended &b) { return (float)((double)a op b.m_value); }
+	inline float operator op(const Extended &a, const Extended &b) { return ToFloat(a.m_value op b.m_value); } \
+	inline float operator op(const Extended &a, double b) { return ToFloat(a.m_value op b); } \
+	inline float operator op(double a, const Extended &b) { return ToFloat(a op b.m_value); } \
+	inline float operator op(const Extended &a, int b) { return ToFloat(a.m_value op (double)b); } \
+	inline float operator op(int a, const Extended &b) { return ToFloat((double)a op b.m_value); }
 EXTENDED_OPERATOR(+)
 EXTENDED_OPERATOR(-)
 EXTENDED_OPERATOR(*)
 EXTENDED_OPERATOR(/)
 #undef EXTENDED_OPERATOR
 #define EXTENDED_OPERATOR(op) \
-	inline float operator op(const Extended &a, float b) { return (float)(a.m_value op (double)b); } \
-	inline float operator op(float a, const Extended &b) { return (float)((double)a op b.m_value); }
+	inline float operator op(const Extended &a, float b) { return ToFloat(a.m_value op ToDouble(b)); } \
+	inline float operator op(float a, const Extended &b) { return ToFloat(ToDouble(a) op b.m_value); }
 EXTENDED_OPERATOR(+)
 EXTENDED_OPERATOR(-)
 EXTENDED_OPERATOR(/)
