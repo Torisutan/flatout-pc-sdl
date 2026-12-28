@@ -34,6 +34,7 @@
 #include "Setup.h"
 #include "SkidMarks.h"
 #include "ruts.h"	// port
+#include "tracklamps.h"	// port
 #include "dirt.h"	// port
 #include "Sound.h"
 #include "Texture.h"
@@ -192,6 +193,7 @@ int RaceLoop::Run(Race *race)
 			p++;
 		}
 	}
+	PortClearTrackLamps();	// port
 	g_driverList->Free();
 	delete race->m_unk1E248;
 	race->m_unk1E248 = NULL;

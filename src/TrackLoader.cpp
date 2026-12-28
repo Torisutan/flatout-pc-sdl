@@ -16,6 +16,7 @@
 #include "normals.h"	// port
 #include "probes.h"	// port
 #include "daylight.h"	// port
+#include "tracklamps.h"	// port
 
 // functions the compiler made for the arrays of the loader, not optimized like the loader itself
 // INSTANCE: FLATOUT 0x004cd650 ??_ETrackPart@@UAEPAXI@Z
@@ -581,6 +582,7 @@ void TrackObjects::Load(ActiveNodes *nodes, const char *stage, const char *objec
 			Create(name.c_str(), &lua, &node, dummyName.c_str(), matrix, group, dummies, numDummies);
 		}
 	}
+	PortFindTrackLamps(this, m_buffers, numBuffers);	// port
 	if (screen)
 		screen->AddProgress(progress * 0.1f);
 	CreateWires(dummies, numDummies);

@@ -30,6 +30,7 @@
 #include "weather.h"	// port
 #include "reflections.h"	// port
 #include "shadows.h"	// port
+#include "tracklamps.h"	// port
 
 int SceneRenderer::s_count;
 float SceneRenderer::s_plantEnd = 60.0f;
@@ -409,6 +410,7 @@ void SceneRenderer::DrawRace(CameraView **views, int drawArrows, const float *fo
 		SetViewport(i, view);
 		PortSetShining(true);	// port
 		DrawLamps(view);
+		PortDrawTrackLamps(view);	// port
 		PortSetShining(false);	// port
 	}
 	for (i = 0; i < numViewports; i++)

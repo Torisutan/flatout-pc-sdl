@@ -15,6 +15,7 @@ int PortChooseDaylight(LuaValue &lightings, const char *stage, int weather);	// 
 void PortChangeDaylight(Scene *scene, TrackObjects *objects, const ModelBuffer *buffers, int numBuffers, int numLeafColors, int numTreePictures);
 void PortChangePlant(DWORD &color);
 void PortChangeLightMap(Texture *texture);	// each time its pixels were read
+bool PortIsDusk();		// another sky, and not a clear one
 int PortGetDaylight();	// 0: the painted light, else the number of the other sky and one more
 // Shadows.cpp: for SUN_MAP_SIZE x SUN_MAP_SIZE places of a light map how much brighter than in the shade it is in the sun, less one, and the mean
 void PortMeasureSun(IDirect3DTexture9 *texture, float (*result)[4], float *middle);

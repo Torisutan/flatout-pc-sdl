@@ -34,6 +34,7 @@ struct Daylight
 };
 Daylight s_old, s_new;
 bool s_isChanged = false;
+bool s_isDusk = false;
 int s_number = 0;		// PortGetDaylight
 std::vector<float> s_seen;	// EDGE x EDGE: how much of the new sun gets to the ground
 
@@ -251,6 +252,7 @@ void WriteBlock(unsigned char *block, const float (*pixels)[4])
 		block[12 + i / 4] |= (unsigned char)(numbers[(int)((sums[i] - sums[low]) / range * 3.0f + 0.5f)] << i % 4 * 2);
 }
 
+const float MOST_SUN = 1.2f;	// around the derbies the sun is five times as bright as the shade: with that all new shadows are black
 void ChangeGround(IDirect3DTexture9 *texture, const std::vector<float> &sun)
 {
 	D3DSURFACE_DESC desc;
@@ -278,7 +280,7 @@ void ChangeGround(IDirect3DTexture9 *texture, const std::vector<float> &sun)
 			float olds[3], news[3];
 			for (i = 0; i < 3; i++)
 			{
-				olds[i] = Mix(&strengths[0][i], SUN_MAP_SIZE, 4, (x + 2.0f) / size, (y + 2.0f) / size);
+				olds[i] = std::min(MOST_SUN, Mix(&strengths[0][i], SUN_MAP_SIZE, 4, (x + 2.0f) / size, (y + 2.0f) / size));
 				news[i] = ToNumber((ToLight(1.0f + olds[i]) - 1.0f) * factors[i] + 1.0f) - 1.0f;
 			}
 			for (int j = 0; j < 16; j++)
@@ -354,6 +356,7 @@ int PortChooseDaylight(LuaValue &lightings, const char *stage, int weather)
 	if (!choice || !HasSky(lightings, other, weather))
 		return weather;
 	s_number = other;
+	s_isDusk = _strnicmp(lightings[other + 1].GetString("Atmosphere"), "clear", 5) != 0;
 	s_old = Read(lightings[weather + 1]);
 	s_new = Read(lightings[other + 1]);
 	// Half of what a darker sky takes away is given back, as eyes do: else nothing can be seen in the shade of a forest
@@ -373,6 +376,7 @@ void PortChangeLightMap(Texture *texture)
 		ChangeGround((IDirect3DTexture9 *)((DeviceTexture *)texture)->m_texture, s_seen);
 }
 
+bool PortIsDusk() { return s_isChanged && s_isDusk; }
 int PortGetDaylight() { return s_isChanged ? s_number + 1 : 0; }
 
 void PortChangePlant(DWORD &color)

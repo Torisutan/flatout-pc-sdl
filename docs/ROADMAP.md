@@ -208,8 +208,10 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
         splitscreen, half size, in the rain, without each of the other effects, all tracks, 15 of 15 recordings with it on and off, off looks as before, ASan and UBSan clean. Not checked: Windows, the replay of a race.
   - [x] Another time of day ("Time of day", off by default), new as well. Each track has three suns and skies in its files, but painted light only for the second. `port/game/Daylight.cpp` turns the painted light into that of the first:
         rays to both suns (`port/src/LightProbes.cpp`) tell what each vertex and each place of the light map had and gets, and the colours change by that. Leaves, plants and far trees get one factor for all. 0.2 to 1.2 seconds while loading
-        on 16 threads. A dark sky gives back half of what it takes away, or a forest is black. Checked: all tracks are drawn, the recordings are equal with it, both renderers. The third sky and one that changes with each race are choices too, checked with four races in a row. Not yet: lamps of the
-        stadiums, Windows, a computer with few cores.
+        on 16 threads. A dark sky gives back half of what it takes away, or a forest is black. Checked: all tracks are drawn, the recordings are equal with it, both renderers. The third sky and one that changes with each race are choices too, checked with four races in a row. Not yet:
+        Windows, a computer with few cores.
+  - [x] Lamps of the stadiums and streets at dusk and dawn, new as well: the game has their posts, but no light. `port/game/TrackLamps.cpp` finds the glass by the part of the texture that is on it (16 of the 48 tracks have some, 14 to 61
+        heads; dark under a clear sky), the 10 nearest light the ground and the cars, all have a glare, and a head that was knocked away is dark. Less than 0.1 ms. They throw no shadows.
   - [x] Rain ("Weather: Snow and rain", an extra, never on by default) on all tracks but the winter ones, new as well. Drops come from the same grid as the snow and are streaks that lean with the speed of the car
         (`port/game/Weather.cpp`). Clouds take half of the sun, the colours get greyer in the last step of the picture (`port/src/glow.glsl`). The ground is darker under a film of water, with puddles where it is flat and
         rings around the drops (`RAIN` in `port/src/surfaces.glsl`); both mirror what is around them. Grip stays the same. 0.8 to 1.5 ms at 1920x1080 on an RX 9060 XT. Drops lie on paint and windows and some run down where it is

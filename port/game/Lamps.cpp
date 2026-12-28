@@ -14,6 +14,7 @@
 #include "options.h"
 #include "pieces.h"
 #include "shadows.h"
+#include "tracklamps.h"
 
 namespace
 {
@@ -146,8 +147,8 @@ int PortTakeLamps(const CameraView *view, LampValues *lamps)
 	for (int i = 0; i < s_numFound; i++)
 		s_found[i].m_distance = (*(const Vector3 *)s_found[i].m_place - eye).LengthSquared();
 	std::sort(s_found, s_found + s_numFound);
-	int count = std::min(s_numFound, (int)MAX_LAMPS);
+	const int numTrackLamps = PortTakeTrackLamps(eye, lamps), count = std::min(s_numFound, (int)MAX_LAMPS - numTrackLamps);
 	for (int i = 0; i < count; i++)
-		lamps[i] = s_found[i];
-	return count;
+		lamps[numTrackLamps + i] = s_found[i];
+	return numTrackLamps + count;
 }

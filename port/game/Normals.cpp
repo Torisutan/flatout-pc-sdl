@@ -118,43 +118,45 @@ void SmoothPlace(const std::vector<Corner> &corners, size_t from, size_t to, std
 	}
 }
 
+// All triangles of a part
+void Visit(const DrawCall &call, const ModelBuffer *buffers, int numBuffers, const std::vector<char *> &memory, const std::vector<int> &first, TrackVisitor &visitor)
+{
+	int vertices = 0, indices = 0;
+	while (vertices < numBuffers && (buffers[vertices].m_type != BUFFER_VERTICES || buffers[vertices].m_vertices != call.m_vertexBuffer))
+		vertices++;
+	while (indices < numBuffers && (buffers[indices].m_type != BUFFER_INDICES || buffers[indices].m_indices != call.m_indexBuffer))
+		indices++;
+	bool strip = call.m_primitiveType == D3DPT_TRIANGLESTRIP;
+	if (vertices == numBuffers || !memory[vertices] || (!strip && call.m_primitiveType != D3DPT_TRIANGLELIST))
+		return;
+	const unsigned short *numbers = indices < numBuffers && call.m_numIndices ? (const unsigned short *)memory[indices] + call.m_firstIndex : NULL;
+	int numNumbers = numbers ? buffers[indices].m_count - call.m_firstIndex : buffers[vertices].m_count;
+	for (int j = 0; j < call.m_numPrimitives; j++)
+	{
+		int start = strip ? j : 3 * j, triangle[3];
+		if (start + 3 > numNumbers)
+			break;
+		bool isInside = true;
+		for (int k = 0; k < 3; k++)
+		{
+			int index = start + (strip && (j & 1) && k ? 3 - k : k);
+			triangle[k] = call.m_firstVertex + (numbers ? numbers[index] : index);
+			isInside &= triangle[k] < buffers[vertices].m_count;
+		}
+		if (isInside)
+			visitor.Visit(call, memory[vertices], buffers[vertices].m_elementSize, first[vertices], triangle);
+	}
+}
 void Visit(TrackObjects *objects, const ModelBuffer *buffers, int numBuffers, const std::vector<char *> &memory, const std::vector<int> &first, TrackVisitor &visitor)
 {
 	// Only what stands where its vertices say: the shaders do not know the matrix of an object
 	for (int i = 0; i < objects->m_numTrackParts; i++)
-	{
-		const DrawCall &call = *objects->m_trackParts[i].m_call;
-		int vertices = 0, indices = 0;
-		while (vertices < numBuffers && (buffers[vertices].m_type != BUFFER_VERTICES || buffers[vertices].m_vertices != call.m_vertexBuffer))
-			vertices++;
-		while (indices < numBuffers && (buffers[indices].m_type != BUFFER_INDICES || buffers[indices].m_indices != call.m_indexBuffer))
-			indices++;
-		bool strip = call.m_primitiveType == D3DPT_TRIANGLESTRIP;
-		if (vertices == numBuffers || !memory[vertices] || (!strip && call.m_primitiveType != D3DPT_TRIANGLELIST))
-			continue;
-		const unsigned short *numbers = indices < numBuffers && call.m_numIndices ? (const unsigned short *)memory[indices] + call.m_firstIndex : NULL;
-		int numNumbers = numbers ? buffers[indices].m_count - call.m_firstIndex : buffers[vertices].m_count;
-		for (int j = 0; j < call.m_numPrimitives; j++)
-		{
-			int start = strip ? j : 3 * j, triangle[3];
-			if (start + 3 > numNumbers)
-				break;
-			bool isInside = true;
-			for (int k = 0; k < 3; k++)
-			{
-				int index = start + (strip && (j & 1) && k ? 3 - k : k);
-				triangle[k] = call.m_firstVertex + (numbers ? numbers[index] : index);
-				isInside &= triangle[k] < buffers[vertices].m_count;
-			}
-			if (isInside)
-				visitor.Visit(call, memory[vertices], buffers[vertices].m_elementSize, first[vertices], triangle);
-		}
-	}
+		Visit(*objects->m_trackParts[i].m_call, buffers, numBuffers, memory, first, visitor);
 }
 
 }
 
-void PortVisitTrack(TrackObjects *objects, const ModelBuffer *buffers, int numBuffers, TrackVisitor &visitor)
+static void LockAndVisit(TrackObjects *objects, const Model *model, const ModelBuffer *buffers, int numBuffers, TrackVisitor &visitor)
 {
 	int i, numVertices = 0;
 	std::vector<int> first(numBuffers);
@@ -170,7 +172,10 @@ void PortVisitTrack(TrackObjects *objects, const ModelBuffer *buffers, int numBu
 		else if (buffers[i].m_type == BUFFER_INDICES)
 			memory[i] = (char *)buffers[i].m_indices->Lock(0, 0, D3DLOCK_READONLY);
 	}
-	Visit(objects, buffers, numBuffers, memory, first, visitor);
+	if (objects)
+		Visit(objects, buffers, numBuffers, memory, first, visitor);
+	for (DrawCall *const *part = model ? model->m_parts.m_begin : NULL; model && part != model->m_parts.m_end; part++)
+		Visit(**part, buffers, numBuffers, memory, first, visitor);
 	for (i = 0; i < numBuffers; i++)
 	{
 		if (memory[i] && buffers[i].m_type == BUFFER_VERTICES)
@@ -179,6 +184,8 @@ void PortVisitTrack(TrackObjects *objects, const ModelBuffer *buffers, int numBu
 			buffers[i].m_indices->Unlock();
 	}
 }
+void PortVisitTrack(TrackObjects *objects, const ModelBuffer *buffers, int numBuffers, TrackVisitor &visitor) { LockAndVisit(objects, NULL, buffers, numBuffers, visitor); }
+void PortVisitModel(const Model &model, const ModelBuffer *buffers, int numBuffers, TrackVisitor &visitor) { LockAndVisit(NULL, &model, buffers, numBuffers, visitor); }
 
 void PortAddNormals(TrackObjects *objects, ModelBuffer *buffers, int numBuffers)
 {
