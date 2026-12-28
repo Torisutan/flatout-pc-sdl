@@ -6,7 +6,7 @@
 #include <vector>
 #include "ShaderCode.h"
 
-enum SurfaceKind { SURFACE_GROUND, SURFACE_PAINTED, SURFACE_THING, SURFACE_PAINT, SURFACE_WATER, SURFACE_CLOUDS, NUM_SURFACES };
+enum SurfaceKind { SURFACE_GROUND, SURFACE_PAINTED, SURFACE_THING, SURFACE_PAINT, SURFACE_WATER, SURFACE_CLOUDS, SURFACE_GLASS, NUM_SURFACES };
 // In the order of the numbers in surfaces.glsl
 struct SurfaceSettings
 {
@@ -16,7 +16,7 @@ struct SurfaceSettings
 	int m_maps;					// 1: the player has normals for the texture, 2: roughness
 	float m_grain;
 	float m_deep;
-	float m_rain;				// how much of a film of water stays on the ground in the rain, 0 without
+	float m_rain;				// how much of a film of water stays on the ground in the rain, 0 without. On paint: 1 with drops
 	int m_alphaFunction;		// these two only for Vulkan, OpenGL has them as uniforms
 	float m_alphaReference;
 };

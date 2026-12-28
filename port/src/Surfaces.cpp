@@ -23,6 +23,12 @@ static const std::string s_paint = s_thingStart + "	t2.xyzw = (texture(s2, t2.xy
 	"	r0.xyz = (clamp((r0 * r1 + t2) * 2.0, 0.0, 1.0)).xyz;\n	r0.xyz = (r1.wwww * (t1 - r0) + r0).xyz;\n";
 
 static const std::string s_clouds = "	t0.xyzw = (texture(s0, t0.xy)).xyzw;\n	pairA = clamp((t0 * v0) * 2.0, 0.0, 1.0);\n	pairB = clamp((t0 * v0) * 2.0, 0.0, 1.0);\n	r0.xyz = pairA.xyz;\n	r0.w = pairB.w;\n";
+static const std::string s_glass =
+	"	t0.xyzw = (texture(s0, t0.xy)).xyzw;\n	t1.xyzw = (texture(s1, t1.xyz)).xyzw;\n	t2.xyzw = (texture(s2, t2.xyz)).xyzw;\n"
+	PAIR("clamp(t2.wwww * pc[2] + v0, 0.0, 1.0)", "clamp(v0 + t0, 0.0, 1.0)") "	t2.xyz = pairA.xyz;\n	r0.w = pairB.w;\n"
+	PAIR("t0 * t2", "clamp(v0 - t0, 0.0, 1.0)") "	t0.xyz = pairA.xyz;\n	r1.w = pairB.w;\n"
+	PAIR("r1.wwww * (t1 - t0) + t0", "r1 * t1") "	r0.xyz = pairA.xyz;\n	r1.w = pairB.w;\n"
+	PAIR("clamp(pc[2] * r1.wwww + r0, 0.0, 1.0)", "clamp(t1 * pc[7] + r0, 0.0, 1.0)") "	r0.xyz = pairA.xyz;\n	r0.w = pairB.w;\n";
 static const std::string s_water =
 	"	t0.xyzw = (texture(s0, t0.xy)).xyzw;\n"
 	"	t1.xyzw = (texture(s1, t1.xy)).xyzw;\n"
@@ -46,7 +52,7 @@ static const float s_film[1 + NUM_MATERIALS] = { 0.4f, 0.4f, 0.8f, 1.0f, 0.0f, 0
 static const int NUM_SETTINGS = sizeof(s_settings) / sizeof(s_settings[0]);
 static_assert(sizeof(SurfaceSettings) == NUM_SETTINGS * 4, "a setting without a name");
 static const int NUM_FIXED_SETTINGS = NUM_SETTINGS - 2;		// without the alpha test
-static const char *const s_kinds[NUM_SURFACES] = { "GROUND", "PAINTED", "THING", "PAINT", "WATER", "CLOUDS" };
+static const char *const s_kinds[NUM_SURFACES] = { "GROUND", "PAINTED", "THING", "PAINT", "WATER", "CLOUDS", "GLASS" };
 
 bool g_linearLight, g_deepGround, g_wetGround;
 
@@ -68,6 +74,11 @@ bool FindSurface(const ShaderCode &code, unsigned int cubes, bool alphaTest, int
 		surface.m_mirrors = true;
 		surface.m_settings.m_linear = g_linearLight;
 		return mirror && body == s_water;
+	}
+	if (receiver == SHADOWS_GLASS)
+	{
+		surface.m_kind = SURFACE_GLASS;
+		return body == s_glass;		// not the broken ones. Never so clear that the alpha test would leave something out
 	}
 	bool isKnown;
 	if (receiver == SHADOWS_LIT)
@@ -100,6 +111,7 @@ bool FindSurface(const ShaderCode &code, unsigned int cubes, bool alphaTest, int
 		settings.m_shines = material != 0;
 		settings.m_hasBumps = material && relief;
 		settings.m_bumps = PAINT_BUMPS;
+		settings.m_rain = g_wetGround && material ? 1.0f : 0.0f;
 		surface.m_mirrors = mirror && g_linearLight;
 		return true;
 	}
@@ -158,7 +170,8 @@ std::vector<unsigned int> MakeSpirvSurface(const Surface &surface)
 		{ { s_thingCode, sizeof(s_thingCode) }, { s_thingMirrorCode, sizeof(s_thingMirrorCode) }, { s_thingHolesCode, sizeof(s_thingHolesCode) } },
 		{ { s_paintCode, sizeof(s_paintCode) }, { s_paintMirrorCode, sizeof(s_paintMirrorCode) } },
 		{ {}, { s_waterCode, sizeof(s_waterCode) } },
-		{ { s_cloudsCode, sizeof(s_cloudsCode) } }
+		{ { s_cloudsCode, sizeof(s_cloudsCode) } },
+		{ { s_glassCode, sizeof(s_glassCode) } }
 	};
 	const auto &code = codes[surface.m_kind][surface.m_hasHoles ? 2 : surface.m_mirrors];
 	std::vector<unsigned int> words(code.m_words, code.m_words + code.m_size / 4), numbers(words[3], ~0u);		// the setting for each result

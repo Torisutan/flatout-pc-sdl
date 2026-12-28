@@ -421,7 +421,10 @@ void SceneRenderer::DrawRace(CameraView **views, int drawArrows, const float *fo
 	for (i = 0; i < numViewports; i++)
 	{
 		SetViewport(i, views[i]);
+		if (PortGetSunInRain() < 1.0f)	// port: drops on the windows
+			PortSetShadows(SHADOWS_GLASS, i);
 		m_drawLists[i].DrawLayer(8);
+		PortSetShadows(SHADOWS_NONE);	// port
 	}
 	for (i = 0; i < numViewports; i++)
 	{

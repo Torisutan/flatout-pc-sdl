@@ -1,6 +1,6 @@
 // What the options of the picture make of the surfaces of a race, one source for all renderers. Surfaces.cpp chooses the kind for a shader of the game and gives the settings.
 // OpenGL gets this text, with the settings as constants before it. For Vulkan tools/shaders.sh compiles it, and Surfaces.cpp writes the settings into the finished words.
-// Kinds: GROUND, PAINTED, THING, PAINT, WATER, CLOUDS. MIRRORS is defined when the surroundings are there and can be seen in the surface, HOLES when it has the alpha test.
+// Kinds: GROUND, PAINTED, THING, PAINT, WATER, CLOUDS, GLASS. MIRRORS is defined when the surroundings are there and can be seen in the surface, HOLES when it has the alpha test.
 #ifdef VULKAN
 layout(constant_id = 0) const int GLARE = 0;			// the colour of the vertices is a shine on the texture
 layout(constant_id = 1) const int HAS_BUMPS = 0;		// the normal is wanted, for bumps or for the shine
@@ -58,11 +58,15 @@ TEXTURE(1) sampler2D s1;
 TEXTURE(2) samplerCube s2;
 TEXTURE(10) sampler2D depths;		// of all that is solid
 #endif
-#if defined(THING) || defined(PAINT)
+#if defined(THING) || defined(PAINT) || defined(GLASS)
 FROM(3) vec4 c1t;
 TEXTURE(1) samplerCube s1;
 #endif
-#if !defined(THING)
+#ifdef GLASS
+FROM(4) vec4 c2t;			// the normal
+TEXTURE(2) samplerCube s2;
+#endif
+#if !defined(THING) && !defined(GLASS)
 FROM(5) vec4 c3t;			// the normal. That of the track is 0 where it has none (normals.h)
 #endif
 #ifdef PAINT
@@ -122,6 +126,7 @@ float GetOrder()
 
 // In the rain clouds are in front of the sun
 bool IsRaining() { return snow.w > 1.5; }
+const float RAIN_FALL = 9.0;		// meters a second
 float GetThroughClouds() { return IsRaining() ? 0.45 : 1.0; }		// PortGetSunInRain in weather.h
 vec3 GetGreySky(vec3 sky) { return mix(sky, dot(sky, vec3(0.299, 0.587, 0.114)) * vec3(0.96, 1.0, 1.05), 0.85); }
 
@@ -475,11 +480,14 @@ Bumps GetNoBumps() { return Bumps(vec3(0.0), vec3(0.0), vec3(0.0), 1.0, 1.0, 1.0
 // A picture of 8 bits a colour does the same by itself, one of 16 does not (glow.h)
 vec4 Finish(vec4 lit) { return vec4(clamp(lit.xyz, 0.0, 16.0), clamp(lit.w, 0.0, 1.0)); }
 
-#ifdef GROUND
-// The soft shadows of the flakes that are nearly down, close to the camera. Where they are: weather.h and Snow.cpp
-const float SNOW_CELL = 1.0, SNOW_HIGH = 0.7, SNOW_END = 16.0, SNOW_SHADE = 0.6;
+// Numbers for the cells of flakes and drops, as in Weather.cpp
 int MixSnow(int x) { return (34 * x + 10) * x % 289; }
 int WrapSnow(int x) { return (x + 289000) % 289; }		// what % does with less than 0 is not said
+float GetPart(ivec2 cell, int number) { return (float(MixSnow(MixSnow(MixSnow(WrapSnow(cell.x)) + WrapSnow(cell.y)) + number)) + 0.5) / 289.0; }
+
+#ifdef GROUND
+// The soft shadows of the flakes that are nearly down, close to the camera. Where they are: weather.h and Weather.cpp
+const float SNOW_CELL = 1.0, SNOW_HIGH = 0.7, SNOW_END = 16.0, SNOW_SHADE = 0.6;
 float GetSnowShade(Pixel here)
 {
 	if (snow.w != 1.0 || here.m_depth > SNOW_END)
@@ -501,8 +509,7 @@ float GetSnowShade(Pixel here)
 	return shade * SNOW_SHADE * clamp(4.0 - 4.0 * here.m_depth / SNOW_END, 0.0, 1.0);
 }
 // ---- Rain: a film of water on everything, puddles where the ground is flat, and rings in both ----
-const float WET_DARK = 0.72, PUDDLE_DARK = 0.6, RING_CELL = 0.4, RING_END = 16.0, RING_TIME = 0.7, RAIN_FALL = 9.0, WATER_BLUR = 5.0;
-float GetPart(ivec2 cell, int number) { return (float(MixSnow(MixSnow(MixSnow(WrapSnow(cell.x)) + WrapSnow(cell.y)) + number)) + 0.5) / 289.0; }
+const float WET_DARK = 0.72, PUDDLE_DARK = 0.6, RING_CELL = 0.4, RING_END = 16.0, RING_TIME = 0.7, WATER_BLUR = 5.0;
 float GetSpots(vec2 at)
 {
 	ivec2 cell = ivec2(floor(at));
@@ -725,7 +732,7 @@ void main()
 }
 #endif
 
-#if defined(THING) || defined(PAINT)
+#if defined(THING) || defined(PAINT) || defined(GLASS)
 // Lit when they are drawn: the game says how much of the sun there is where the thing stands, and 0.2 of it are always there. Now each pixel has its own
 float GetSunOnThing(Pixel here)
 {
@@ -779,6 +786,92 @@ void main()
 }
 #endif
 
+#if defined(PAINT) || defined(GLASS)
+// ---- Drops on the cars in the rain. They lie in cells of the texture, so they stay where they are on the car, but are measured in meters. On what is steep some run down ----
+const float DROP_CELL = 0.06, DROP_TILT = 1.2, DROP_LENS = 0.8, DROP_FINE = 0.005, RUN_CELL = 0.2, RUN_WIDE = 0.008;
+struct Drops
+{
+	vec3 m_tilt;		// of the normal
+	float m_water;		// 1 where a drop is
+	float m_film;		// of water between them, where the rain gets to
+	float m_light;		// a drop is a lens: how much brighter it is on the side away from the sun, and darker on the other
+};
+Drops GetDrops(vec2 at, vec3 normal, Pixel here)
+{
+	Drops drops = Drops(vec3(0.0), 0.0, 0.0, 0.0);
+	vec3 right = dFdx(here.m_ray), down = dFdy(here.m_ray), flatNormal = cross(right, down);
+	vec2 du = dFdx(at), dv = dFdy(at);
+	float turned = du.x * dv.y - du.y * dv.x, wide = max(length(right), length(down));
+	// Closer together than the pixels they would only flicker
+	float open = smoothstep(-0.3, 0.1, normal.y), share = clamp(1.5 - 0.5 * wide / DROP_FINE, 0.0, 1.0) * open;
+	drops.m_film = 0.7 * open;
+	if (share <= 0.0 || abs(turned) < 1e-14)
+		return drops;
+	flatNormal *= (dot(flatNormal, here.m_ray) > 0.0 ? -1.0 : 1.0) / max(length(flatNormal), 1e-12);
+	// How far it is in the world from one end of the texture to the other
+	vec3 alongU = (right * dv.y - down * du.y) / turned, alongV = (down * du.x - right * dv.x) / turned;
+	vec2 size = vec2(length(alongU), length(alongV));
+	float time = -snow.y / RAIN_FALL + 60.0;
+	vec3 toSun = GetSunDirection();
+	for (int i = 0; i < 2; i++)
+	{
+		vec2 cells = exp2(floor(log2(max(size, 1e-6) / DROP_CELL) + 0.5)), place = at * cells + float(i) * vec2(0.43, 0.57);
+		ivec2 cell = ivec2(floor(place));
+		vec2 part = fract(place) - 0.3 - 0.4 * vec2(GetPart(cell, i * 5), GetPart(cell, i * 5 + 1));
+		float age = fract(time * 0.125 + GetPart(cell, i * 5 + 2)), large = GetPart(cell, i * 5 + 3);
+		float round = DROP_CELL * mix(0.08, 0.26, large * large) * (1.0 - age * age * age);
+		vec3 way = (alongU * (part.x / cells.x) + alongV * (part.y / cells.y)) / max(round, 1e-4);
+		float far = length(way), inside = 1.0 - smoothstep(0.8, 1.0, far);
+		drops.m_tilt += way * (far * inside * DROP_TILT);
+		drops.m_water = max(drops.m_water, inside);
+		drops.m_light -= dot(way, toSun) * inside * DROP_LENS;
+	}
+	float steep = smoothstep(0.9, 0.7, abs(flatNormal.y));
+	if (steep > 0.0)
+	{
+		vec2 cells = exp2(floor(log2(max(size, 1e-6) / RUN_CELL) + 0.5)), place = at * cells;
+		ivec2 cell = ivec2(floor(place));
+		vec2 part = fract(place) - 0.5;
+		float age = fract(time * mix(0.25, 0.6, GetPart(cell, 11)) + GetPart(cell, 12));
+		vec3 fall = normalize(flatNormal * flatNormal.y - vec3(0.0, 1.0, 0.0)), aside = cross(fall, flatNormal);
+		vec3 way = alongU * (part.x / cells.x) + alongV * (part.y / cells.y);
+		float behind = (age - 0.5) * RUN_CELL * 0.7 - dot(way, fall);		// above the drop is its trail
+		float off = dot(way, aside) - (GetPart(cell, 13) - 0.5) * RUN_CELL * 0.4 - 0.004 * sin(dot(way, fall) * 90.0 + 6.0 * GetPart(cell, 14));
+		float tail = clamp(1.0 - behind / (RUN_CELL * 0.45), 0.0, 1.0), narrow = RUN_WIDE * (behind < 0.0 ? 1.0 : 0.35 + 0.65 * tail);
+		float far = length(vec2(off, min(behind, 0.0))) / narrow, inside = (1.0 - smoothstep(0.7, 1.0, far)) * smoothstep(0.0, 0.3, tail) * steep * smoothstep(1.0, 0.85, age);
+		vec3 tilt = (aside * off - fall * min(behind, 0.0)) / narrow;
+		drops.m_tilt += tilt * (inside * DROP_TILT);
+		drops.m_water = max(drops.m_water, inside);
+		drops.m_light -= dot(tilt, toSun) * inside * DROP_LENS;
+	}
+	drops.m_tilt *= share;
+	drops.m_water *= share;
+	drops.m_light *= share;
+	return drops;
+}
+#endif
+
+#ifdef GLASS
+// The windows of the cars, only while it rains. The picture of the game, with drops: texture 0 is the dirt, 1 what is mirrored, 2 how much of the sun a normal gets
+void main()
+{
+	Pixel here = GetPixel();
+	vec3 view = -normalize(here.m_ray), normal = normalize(c2t.xyz);
+	Drops drops = GetDrops(c0t.xy, normal, here);
+	normal = normalize(normal + drops.m_tilt);
+	vec3 mirror = drops.m_water > 0.0 ? reflect(-view, normal) : c1t.xyz;
+	vec4 dirt = texture(s0, c0t.xy), seen = texture(s1, StayOnSide(s1, mirror));
+	float edge = drops.m_water > 0.0 ? max(d0.w, 0.375 + 0.625 * pow(1.0 - clamp(abs(dot(normal, view)), 0.0, 1.0), 5.0)) : d0.w;
+	vec3 sun = light.xyz * (0.2 + 0.8 * GetSunOnThing(here));		// as on the paint
+	vec3 lit = dirt.xyz * clamp(texture(s2, StayOnSide(s2, normal)).w * sun + d0.xyz, 0.0, 1.0);
+	float mirrors = clamp(edge - dirt.w, 0.0, 1.0);
+	lit = mix(lit, GetGreySky(seen.xyz), mirrors) + sun * (mirrors * seen.w);
+	float bright = max(drops.m_light, 0.0);		// what is behind the car, seen through a drop
+	lit = lit * max(1.0 + drops.m_light, 0.3) + GetGreySky(textureLod(s1, view * vec3(-1.0, 0.0, -1.0) + vec3(0.0, 0.7, 0.0), 3.0).xyz) * (bright * 0.5);
+	color = Finish(vec4(clamp(lit, 0.0, 1.0), clamp(seen.w * 0.5 + clamp(edge + dirt.w, 0.0, 1.0) + 0.3 * drops.m_water, 0.0, 1.0)));
+}
+#endif
+
 #ifdef PAINT
 // Texture 1 is what the car mirrors, with the shine of the sun in its alpha. Dull paint shows it blurred and has a wide shine, polished one the opposite.
 // Half of the angle to what is mirrored is that of the normal
@@ -828,6 +921,14 @@ void main()
 		mirror = reflect(-view, normal);
 	}
 	vec4 seen = hurt * (damaged - fresh) + fresh;
+	Drops drops = Drops(vec3(0.0), 0.0, 0.0, 0.0);
+	if (RAIN > 0.0 && IsRaining())
+	{
+		drops = GetDrops(c0t.xy, normal, here);
+		normal = normalize(normal + drops.m_tilt);
+		mirror = reflect(-view, normal);
+		seen.xyz *= max(1.0 - 0.15 * drops.m_film + drops.m_light, 0.2);
+	}
 	float polished = clamp(seen.w, 0.0, 1.0), coat = 1.0;
 	if ((MAPS & 2) != 0)
 	{
@@ -849,7 +950,7 @@ void main()
 		lit = mirrors * (mirrored.xyz - lit) + lit;
 	}
 	if (SHINES != 0)
-		lit = AddCoat(lit, clamp((fresh.w - 0.06) * 8.0, 0.0, 1.0) * coat * (1.0 - hurt), normal, view, mirror, sunlit);
+		lit = AddCoat(lit, max(clamp((fresh.w - 0.06) * 8.0, 0.0, 1.0) * coat * (1.0 - hurt), max(drops.m_water, drops.m_film)), normal, view, mirror, sunlit);
 	color = Finish(vec4(AddLamps(lit, seen.xyz, normal, here), seen.w));
 }
 #endif
