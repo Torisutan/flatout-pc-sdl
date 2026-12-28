@@ -12,7 +12,7 @@ layout(set = 1, binding = 1, rgba32f) uniform image2D collected;		// light and t
 
 struct Vertex { vec3 place; vec2 uv; uint normal, color; };
 struct Material { uint slot, damagedSlot, flags; float cut; uint mapSlot; float roughness, reflectance, metal; };		// WorldMaterial in PathWorld.h
-const uint TWO_SIDES = 1u, MIXED = 2u, LEAVES = 16u, GROUND = 32u, MAP_NORMALS = 64u, MAP_ROUGHNESS = 128u;		// PathMaterial in pathscene.h, and 4 and 8 for clamped u and v. The last two: PathWorld.cpp
+const uint TWO_SIDES = 1u, MIXED = 2u, LEAVES = 16u, GROUND = 32u, MAP_NORMALS = 64u, MAP_ROUGHNESS = 128u, PAINT = 256u;		// PathMaterial in pathscene.h, and 4 and 8 for clamped u and v. MAP: PathWorld.cpp
 layout(buffer_reference, scalar) readonly buffer Vertices { Vertex v[]; };
 layout(buffer_reference, scalar) readonly buffer Numbers { uint n[]; };
 layout(buffer_reference, scalar) readonly buffer Materials { Material m[]; };
@@ -360,6 +360,17 @@ vec3 GetShineRay(vec3 view, float rough, vec3 straight, out vec3 part)
 	return normalize(direction);
 }
 
+// The painters made whole paint a quarter polished, chrome more, and rust, rubber and the inside not at all
+void AddPaint(inout vec3 color, float polished, out float rough, out vec3 mirrored)
+{
+	float most = max(max(color.x, color.y), color.z), least = min(min(color.x, color.y), color.z);
+	float grey = 1.0 - smoothstep(0.35, 0.65, (most - least) / max(most, 0.001));
+	float chrome = smoothstep(0.42, 0.7, polished) * grey, coat = smoothstep(0.02, 0.2, polished);
+	rough = mix(mix(0.75, 0.13, coat), 0.18, chrome);
+	mirrored = mix(vec3(0.04), mix(color, vec3(0.6), 0.5), chrome);
+	color *= 1.0 - chrome;
+}
+
 struct Surface
 {
 	vec3 place, normal, flatNormal, color;		// normals: to the side of the ray, that of the triangle and that of the round thing that it belongs to. color: how much of the light goes on
@@ -380,13 +391,18 @@ Surface GetSurface(Hit hit, vec3 from, vec3 direction, float width)
 	else
 	{
 		Triangle on = GetTriangle(hit.thing, hit.number);
-		found.color = ReadTexture(on, hit.at, direction, width, on.material.slot + 1u).rgb;
+		vec4 seen = ReadTexture(on, hit.at, direction, width, on.material.slot + 1u);
 		bool isGround = (on.material.flags & GROUND) != 0u;
 		if (isGround && on.material.damagedSlot != 0u)
-			found.color *= ToLight(GetGroundColor(hit, on, width));
+			seen.rgb *= ToLight(GetGroundColor(hit, on, width));
 		float damage = on.material.damagedSlot != 0u && !isGround ? GetCornerColor(hit).a : 0.0;
 		if (damage > 0.0)
-			found.color = mix(found.color, ReadTexture(on, hit.at, direction, width, on.material.damagedSlot + 1u).rgb, damage);
+		{
+			// The scratches first, where both differ most
+			vec4 damaged = ReadTexture(on, hit.at, direction, width, on.material.damagedSlot + 1u);
+			damage = clamp(damage + (distance(sqrt(damaged.rgb), sqrt(seen.rgb)) - 0.25) * 6.0 * damage * (1.0 - damage), 0.0, 1.0);
+			seen = mix(seen, damaged, damage);
+		}
 		found.flatNormal = normalize(on.normal) * (dot(on.normal, direction) > 0.0 ? -1.0 : 1.0);
 		found.isLeaves = (on.material.flags & LEAVES) != 0u;
 		// From the triangle itself, and not from the ray: that is closer to it far away
@@ -402,8 +418,10 @@ Surface GetSurface(Hit hit, vec3 from, vec3 direction, float width)
 			found.place -= normal * min(dot(way - corners[i], normal), 0.0) * parts[i];
 		}
 		found.normal = normalize(sum);
-		found.color = min(found.color, vec3(0.9));
-		if (on.material.reflectance > 0.0)
+		found.color = min(seen.rgb, vec3(0.9));
+		if ((on.material.flags & PAINT) != 0u)
+			AddPaint(found.color, seen.a, found.rough, found.mirrored);
+		else if (on.material.reflectance > 0.0)
 		{
 			found.rough = on.material.roughness;
 			found.mirrored = mix(vec3(on.material.reflectance), found.color, on.material.metal);

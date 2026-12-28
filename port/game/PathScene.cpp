@@ -50,6 +50,8 @@ PathMaterial GetMaterial(const Material *material)
 		made.m_flags |= PathMaterial::MIXED;
 	if (HasLightMap(material))
 		made.m_flags |= PathMaterial::GROUND;
+	if (material->m_unk8C == SHADER_CAR_PAINT)
+		made.m_flags |= PathMaterial::PAINT;
 	return made;
 }
 unsigned int GetColor(const char *vertex, DWORD format)

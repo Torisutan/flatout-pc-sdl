@@ -14,7 +14,7 @@ struct PathVertex
 };
 struct PathMaterial
 {
-	enum { TWO_SIDES = 1, MIXED = 2, CLAMPED_U = 4, CLAMPED_V = 8, LEAVES = 16, GROUND = 32 };		// mixed: the alpha says how much of it is there. Leaves: many small ones in all directions. Ground: its colour is in the light map
+	enum { TWO_SIDES = 1, MIXED = 2, CLAMPED_U = 4, CLAMPED_V = 8, LEAVES = 16, GROUND = 32, PAINT = 256 };		// mixed: the alpha says how much of it is there. Leaves: many small ones in all directions. Ground: its colour is in the light map. Paint: the alpha says how polished it is
 	unsigned int m_flags;
 	float m_cut;			// where its alpha is not more than this, there is a hole. Less than 0: it has none
 };

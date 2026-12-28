@@ -9,7 +9,7 @@
 
 namespace
 {
-const uint32_t MAP_NORMALS = 64;				// in the flags beside those of PathMaterial, then 128 for roughness
+const uint32_t MAP_NORMALS = 64;				// in the flags beside those of PathMaterial, then 128 for roughness. 256 is PathMaterial::PAINT
 const VkDeviceSize WORK_ALIGNMENT = 256;		// no card may ask for more
 
 // In path.glsl it is Thing
