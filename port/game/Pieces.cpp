@@ -20,6 +20,7 @@
 #include "TrackObject.h"
 #include "VectorTools.h"
 #include "options.h"
+#include "pathscene.h"
 #include "pieces.h"
 #include "shadows.h"
 
@@ -29,6 +30,7 @@ namespace
 const float GRAVITY = 9.81f;
 const float FADE = 1.0f;				// seconds at the end of a life
 const float SEEN = 90.0f;				// meters
+const int POLISHED = 60;				// as whole paint
 const int VERTICES_OF_PIECE = 12;		// four triangles
 const int PIECES_AT_ONCE = 80;			// 341 pieces of glass with three vertices are the most that the game puts into the buffer
 
@@ -39,6 +41,7 @@ struct Piece : PhysicalPlace
 	float m_angle, m_turned, m_spin;	// radians, in the last step, a second
 	float m_age, m_life;
 	DWORD m_color;
+	int m_polish;						// 0 to 255, only for the path tracer
 	bool m_rests;
 	const RigidBody *m_support;			// what it lies on when that is not the track
 	Vector3 m_onSupport;				// its place there, along the axes of the body
@@ -76,7 +79,7 @@ int GetMost()
 	return most;
 }
 
-void Add(const Vector3 &position, const Vector3 &velocity, const Vector3 &shape, float life, DWORD color)
+void Add(const Vector3 &position, const Vector3 &velocity, const Vector3 &shape, float life, DWORD color, int polish)
 {
 	unsigned int most = GetMost();
 	Piece piece;
@@ -91,6 +94,7 @@ void Add(const Vector3 &position, const Vector3 &velocity, const Vector3 &shape,
 	piece.m_age = 0.0f;
 	piece.m_life = life;
 	piece.m_color = color;
+	piece.m_polish = polish;
 	piece.m_rests = false;
 	piece.m_support = NULL;
 	if (s_pieces.size() < most)
@@ -528,7 +532,7 @@ void PortThrowPieces(const Car *car, const Contact &contact)
 		// Two of three have paint on them, the others are bare metal and plastic
 		DWORD color = Random() < 0.67f ? GetPaint(car, onBody + RandomDirection() * 0.3f) : 0;
 		color = color ? Shade(color, RandomIn(0.7f, 1.0f), 1.0f) : GetGrey(RandomIn(0.08f, 0.55f), 1.0f, 1.0f);
-		Add(place + RandomDirection() * 0.15f, velocity, shape, RandomIn(15.0f, 40.0f), color);
+		Add(place + RandomDirection() * 0.15f, velocity, shape, RandomIn(15.0f, 40.0f), color, POLISHED);
 	}
 }
 
@@ -546,7 +550,7 @@ void PortThrowGlass(const Car *car, int window)
 		Vector3 position;
 		TransformPoint(position, place, car->m_body.m_matrix);
 		float size = RandomIn(0.008f, 0.022f);
-		Add(position, car->m_body.m_speed * RandomIn(0.5f, 0.9f) + RandomDirection() * RandomIn(0.3f, 2.0f), Vector3(size, size, size * 0.3f), RandomIn(15.0f, 40.0f), 0xB0B4C8C8);
+		Add(position, car->m_body.m_speed * RandomIn(0.5f, 0.9f) + RandomDirection() * RandomIn(0.3f, 2.0f), Vector3(size, size, size * 0.3f), RandomIn(15.0f, 40.0f), 0xB0B4C8C8, POLISHED);
 	}
 }
 
@@ -558,7 +562,81 @@ void PortThrowGravel(const Vector3 &position, const Vector3 &velocity, unsigned 
 	float size = RandomIn(0.006f, 0.022f), brightness = RandomIn(0.5f, 0.9f);
 	Vector3 speed = velocity * RandomIn(0.7f, 1.3f) + RandomDirection() * 0.6f;
 	speed.y += RandomIn(0.5f, 2.5f);
-	Add(position, speed, Vector3(size, size * RandomIn(0.6f, 1.0f), size * RandomIn(0.5f, 0.9f)), RandomIn(4.0f, 10.0f), Shade(color | 0xFF000000, brightness, 1.0f));
+	Add(position, speed, Vector3(size, size * RandomIn(0.6f, 1.0f), size * RandomIn(0.5f, 0.9f)), RandomIn(4.0f, 10.0f), Shade(color | 0xFF000000, brightness, 1.0f), 0);
+}
+
+// Always as many as were there at once, or a few more: so the renderer knows where each corner was in the last picture
+static void FillUp(std::vector<PathVertex> &vertices, size_t &most)
+{
+	const size_t STEP = 64 * VERTICES_OF_PIECE;
+	if (vertices.size() > most)
+		most = (vertices.size() + STEP - 1) / STEP * STEP;
+	if (!vertices.empty())
+		vertices.resize(most, PathVertex(vertices[0]));		// triangles without a size
+}
+
+void PortTakePieces(std::vector<PathVertex> &pieces, std::vector<PathVertex> &glass)
+{
+	static size_t mostPieces = 0, mostGlass = 0;
+	const ParticleRenderer &particles = g_particleRenderer;
+	PathVertex vertex;
+	memset(&vertex, 0, sizeof(vertex));
+	unsigned int i, j;
+	for (i = 0; i < s_pieces.size(); i++)
+	{
+		// They get smaller at the end, as what is half there would only be noise
+		Piece piece = s_pieces[i];
+		const float left = piece.m_life - piece.m_age;
+		if (left < FADE)
+			piece.m_shape *= left > 0.0f ? left / FADE : 0.0f;
+		PieceVertex corners[VERTICES_OF_PIECE];
+		Write(corners, piece, particles.m_unk24);
+		vertex.m_color = (piece.m_color & 0xFFFFFF) | (DWORD)piece.m_polish << 24;
+		for (j = 0; j < (unsigned int)VERTICES_OF_PIECE; j++)
+		{
+			memcpy(vertex.m_place, &corners[j].m_position, sizeof(vertex.m_place));
+			pieces.push_back(vertex);
+		}
+	}
+	FillUp(pieces, mostPieces);
+	// As DrawGlass
+	const bool isPhysical = PortMovesParticles();
+	vertex.m_color = 0xB4C8C8 | (DWORD)PathMaterial::SHARD_ALPHA << 24;
+	for (i = 0; i < (unsigned int)g_glassPieces.m_count; i++)
+	{
+		const GlassPiece &piece = g_glassPieces.m_particles[i];
+		const float age = (particles.m_numSteps - piece.m_startStep) * particles.m_stepTime + piece.m_startAge + particles.m_stepTime - particles.m_unk20;
+		if (age < 0.0f || age >= piece.m_life)
+			continue;
+		const bool isMoved = isPhysical && piece.m_startStep <= particles.m_numSteps;
+		const float half = (isMoved && piece.m_physical.m_markTime < age ? piece.m_physical.m_markTime : age) * 0.5f;
+		Quaternion turned = piece.m_rotation;
+		const Quaternion &from = piece.m_rotation;
+		const Vector3 &speed = piece.m_angleSpeed;
+		turned.x += (from.z * speed.y + from.w * speed.x - from.y * speed.z) * half;
+		turned.y += (from.x * speed.z + from.w * speed.y - from.z * speed.x) * half;
+		turned.z += (from.y * speed.x - from.x * speed.y + from.w * speed.z) * half;
+		turned.w -= (from.x * speed.x + from.y * speed.y + from.z * speed.z) * half;
+		const float scale = 1.0f / sqrtf(turned.x * turned.x + turned.y * turned.y + turned.z * turned.z + turned.w * turned.w);
+		turned.x *= scale;
+		turned.y *= scale;
+		turned.z *= scale;
+		turned.w *= scale;
+		Matrix matrix;
+		matrix.SetFromQuaternion(turned);
+		const Vector3 right = *(const Vector3 *)matrix.m[0] * piece.m_halfWidth, up = *(const Vector3 *)matrix.m[1] * piece.m_halfHeight;
+		Vector3 place = piece.m_position + piece.m_velocity * age;
+		place.y -= age * age * 4.0f;
+		if (isMoved)
+			place = piece.m_physical.m_position + (piece.m_physical.m_before - piece.m_physical.m_position) * particles.m_unk24;
+		const Vector3 corners[3] = { place + up, place - up + right, place - up - right };
+		for (j = 0; j < 3; j++)
+		{
+			memcpy(vertex.m_place, &corners[j], sizeof(vertex.m_place));
+			glass.push_back(vertex);
+		}
+	}
+	FillUp(glass, mostGlass);
 }
 
 bool g_drawsPhysical;

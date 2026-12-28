@@ -13,12 +13,14 @@
 #include "Model.h"
 #include "Plant.h"
 #include "Shader.h"
+#include "SkidMarks.h"
 #include "TrackNodes.h"
 #include "TrackObject.h"
 #include "Tree.h"
 #include "VectorTools.h"
 #include "daylight.h"
 #include "normals.h"
+#include "pieces.h"
 #include "shadows.h"
 #include "Race.h"
 #include "SkyDome.h"
@@ -463,6 +465,102 @@ void TakeNode(const SceneNode *node, Car *const *insideCars, int numViews)
 	g_direct3DDevice->AddThing(thing);
 }
 
+// Triangles that are made anew for each picture, all in one model
+struct LooseMesh
+{
+	LooseMesh() : m_number(0) {}
+
+	int m_number;
+	std::vector<PathVertex> m_vertices;		// as the renderer has them
+	std::vector<unsigned int> m_indices;
+
+	void Take(const std::vector<PathVertex> &vertices, const std::vector<unsigned int> &indices, unsigned int flags, const Texture *texture, unsigned int hiddenFrom)
+	{
+		if (indices.empty() && !m_number)
+			return;
+		const bool isSame = m_number && m_indices == indices && m_vertices.size() == vertices.size() && (vertices.empty() || !memcmp(&m_vertices[0], &vertices[0], vertices.size() * sizeof(vertices[0])));
+		PathMaterial material;
+		material.m_flags = flags;
+		material.m_cut = -1.0f;
+		if (!isSame)
+		{
+			m_vertices = vertices;
+			m_indices = indices;
+			PathMesh mesh;
+			mesh.m_vertices = vertices;
+			mesh.m_indices = indices;
+			mesh.m_triangleMaterials.resize(indices.size() / 3, 0);
+			mesh.m_materials.push_back(material);
+			mesh.m_isBent = true;
+			if (m_number)
+				g_direct3DDevice->ChangeModel(m_number, &mesh);
+			else
+				m_number = g_direct3DDevice->AddModel(&mesh);
+		}
+		if (indices.empty())
+			return;
+		IDirect3DBaseTexture9 *data = texture ? ((const DeviceTexture *)texture)->m_texture : NULL, *damaged = NULL;
+		PathThing thing;
+		memset(&thing, 0, sizeof(thing));
+		thing.m_object = this;
+		thing.m_model = m_number;
+		for (int i = 0; i < 3; i++)
+			thing.m_place[i][i] = 1.0f;
+		thing.m_hiddenFrom = hiddenFrom;
+		thing.m_materials = &material;
+		thing.m_textures = &data;
+		thing.m_damagedTextures = &damaged;
+		g_direct3DDevice->AddThing(thing);
+	}
+};
+
+void TakePieces()
+{
+	static LooseMesh meshes[2];
+	std::vector<PathVertex> vertices[2];
+	PortTakePieces(vertices[0], vertices[1]);
+	for (int i = 0; i < 2; i++)
+	{
+		std::vector<unsigned int> indices(vertices[i].size());
+		for (size_t j = 0; j < indices.size(); j++)
+			indices[j] = (unsigned int)j;
+		meshes[i].Take(vertices[i], indices, PathMaterial::TWO_SIDES | PathMaterial::COLORED | (i ? PathMaterial::GLASS | PathMaterial::MIXED : PathMaterial::PAINT), NULL, 0);
+	}
+}
+
+// The strips of all wheels
+void TakeSkidMarks()
+{
+	static LooseMesh mesh;
+	std::vector<PathVertex> vertices;
+	std::vector<unsigned int> indices;
+	for (const ListNode<SkidMarks *> *node = g_skidMarks.m_count ? g_skidMarks.m_next : &g_skidMarks; node != &g_skidMarks; node = node->m_next)
+	{
+		const SkidMarks &marks = *node->m_item;
+		for (int i = marks.m_firstSegment; ; i = (i + 1) & (MAX_SKID_SEGMENTS - 1))
+		{
+			const SkidSegment &segment = marks.m_segments[i];
+			const unsigned int first = (unsigned int)vertices.size();
+			for (int j = 0; j < segment.m_numVertices; j++)
+			{
+				const SkidVertex &from = marks.m_vertices[segment.m_firstVertex + j];
+				PathVertex vertex;
+				memcpy(vertex.m_place, &from.m_position, sizeof(vertex.m_place));
+				vertex.m_uv[0] = from.m_u;
+				vertex.m_uv[1] = from.m_v;
+				vertex.m_normal = 0;
+				vertex.m_color = from.m_color.m_value;
+				vertices.push_back(vertex);
+				for (int k = 0; k < 3 && j > 1; k++)
+					indices.push_back(first + j - 2 + k);
+			}
+			if (i == marks.m_lastSegment)
+				break;
+		}
+	}
+	mesh.Take(vertices, indices, PathMaterial::TWO_SIDES | PathMaterial::MIXED | PathMaterial::MARK, g_scene->m_unkDE0.m_texture, PathThing::ONLY_CAMERAS);
+}
+
 }
 
 void PortTakeTrack(TrackObjects *objects, const ModelBuffer *buffers, int numBuffers)
@@ -533,6 +631,8 @@ void PortTakeThings(const ActiveNodes *nodes, Car *const *insideCars, CameraView
 		if (insideCars[i])
 			insideCars[i]->SetViewMode(1);
 	}
+	TakePieces();
+	TakeSkidMarks();
 	const NodeList &list = nodes->m_list;
 	for (i = 0; list.m_leaves && i < list.m_unk28 * list.m_unk28; i++)
 	{

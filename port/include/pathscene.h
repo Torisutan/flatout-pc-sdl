@@ -14,7 +14,8 @@ struct PathVertex
 };
 struct PathMaterial
 {
-	enum { TWO_SIDES = 1, MIXED = 2, CLAMPED_U = 4, CLAMPED_V = 8, LEAVES = 16, GROUND = 32, PAINT = 256, GLASS = 512, SHINES = 1024, WATER = 2048 };		// mixed: the alpha says how much of it is there. Leaves: many small ones in all directions. Ground: its colour is in the light map. Paint: the alpha says how polished it is. Glass: how dirty. Shines: the glass of a lamp that is on. Water: its texture has the normals of waves, see PathSky
+	enum { TWO_SIDES = 1, MIXED = 2, CLAMPED_U = 4, CLAMPED_V = 8, LEAVES = 16, GROUND = 32, PAINT = 256, GLASS = 512, SHINES = 1024, WATER = 2048, COLORED = 4096, MARK = 8192 };		// mixed: the alpha says how much of it is there. Leaves: many small ones in all directions. Ground: its colour is in the light map. Paint: the alpha says how polished it is. Glass: how dirty. Shines: the glass of a lamp that is on. Water: its texture has the normals of waves, see PathSky. Colored: PathVertex::m_color instead of a texture. Mark: lies on the ground as paint, only cameras see it
+	enum { SHARD_ALPHA = 31 };		// of what is colored and glass, out of 255. The same in path.glsl
 	unsigned int m_flags;
 	float m_cut;			// where its alpha is not more than this, there is a hole. Less than 0: it has none
 };
@@ -43,7 +44,8 @@ struct PathThing
 	const void *m_object;				// the same in each picture, only compared
 	int m_model;						// of IDirect3DDevice9::AddModel
 	float m_place[4][3];				// where its x, y and z go, and its middle
-	unsigned int m_hiddenFrom;			// a bit for each view, for a camera that sits in it
+	enum { ONLY_CAMERAS = 0x80 };
+	unsigned int m_hiddenFrom;			// a bit for each view, for a camera that sits in it, or ONLY_CAMERAS: from the light
 	const PathMaterial *m_materials;	// as many as the model has. They may change at any time
 	IDirect3DBaseTexture9 *const *m_textures;
 	IDirect3DBaseTexture9 *const *m_damagedTextures;	// NULL for what has only one

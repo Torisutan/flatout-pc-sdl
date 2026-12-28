@@ -37,7 +37,7 @@ layout(set = 1, binding = 20, rgba16f) uniform image2D glowLight;		// of what sh
 
 struct Vertex { vec3 place; vec2 uv; uint normal, color; };
 struct Material { uint slot, damagedSlot, flags; float cut; uint mapSlot; float roughness, reflectance, metal; };		// WorldMaterial in PathWorld.h
-const uint TWO_SIDES = 1u, MIXED = 2u, LEAVES = 16u, GROUND = 32u, MAP_NORMALS = 64u, MAP_ROUGHNESS = 128u, PAINT = 256u, GLASS = 512u, SHINES = 1024u, WATER = 2048u;		// PathMaterial in pathscene.h, and 4 and 8 for clamped u and v. MAP: PathWorld.cpp
+const uint TWO_SIDES = 1u, MIXED = 2u, LEAVES = 16u, GROUND = 32u, MAP_NORMALS = 64u, MAP_ROUGHNESS = 128u, PAINT = 256u, GLASS = 512u, SHINES = 1024u, WATER = 2048u, COLORED = 4096u, MARK = 8192u;		// PathMaterial in pathscene.h, and 4 and 8 for clamped u and v. MAP: PathWorld.cpp
 layout(buffer_reference, scalar) readonly buffer Vertices { Vertex v[]; };
 layout(buffer_reference, scalar) readonly buffer Numbers { uint n[]; };
 layout(buffer_reference, scalar) readonly buffer Materials { Material m[]; };
@@ -120,6 +120,7 @@ const float SKY_COLOR = 0.5;		// how much of its colour the light of the sky kee
 const float THROUGH = 1.7;			// leaves let nearly as much light through as their picture says that they give back
 const float MOST_SHINE = 40.0;		// of the sun. White anyway, and more would only be noise
 const float LAMP_GLASS = 4.0;		// how bright the glass of a lamp is that is on, in the numbers of a picture that is as bright as it should be
+const float SHARD_ALPHA = 31.0 / 255.0;		// PathMaterial, how dirty flying glass is
 const float SHARP = 0.11;			// what is less rough shows the lamps as a mirror does, all else only their shine
 const float SUN_SIZE = 0.006;		// half of it as an angle. A bit more than the real one
 
@@ -235,11 +236,12 @@ uint GetNumber(uint thing, uint geometry, uint primitive) { return primitive + (
 
 struct Hit { bool isPicture; uint thing, number; vec2 at; float distance; };		// at: in a triangle, or the uv of a picture
 bool keepsPanes = false;		// for the camera of LIVE: rays go through clean panes, and nearestPane is the first one
-Hit nearestPane;
+Hit nearestPane, nearestShard;	// shard: of glass that flies
 const uint OTHERS = 0x80u, TURNS = 1u, STREAK = 2u, PARTICLE = 4u, COVERS = 8u;		// the last four of PathGlow
 float farthest = FAR;			// Follow looks no further
 bool keepsWater = false;		// for cameras: rays go through water too, and nearestWater is where. Beyond farthest: there was none
 Hit nearestWater;
+Hit nearestMark;				// of tyres on the ground, for cameras too, only they find them
 const uint NO_PICTURE = ~0u;
 #ifdef FOLLOWS
 rayQueryEXT query;				// one for all: on an RX 9060 XT a second one in the shader costs 1 to 1.6 ms
@@ -288,14 +290,26 @@ bool Follow(vec3 from, vec3 direction, float nearest, float spread, uint seenBy,
 			}
 			continue;
 		}
+		if ((on.material.flags & MARK) != 0u)
+		{
+			if (rayQueryGetIntersectionTEXT(query, false) < nearestMark.distance)
+				nearestMark = Hit(false, thing, number, rayQueryGetIntersectionBarycentricsEXT(query, false), rayQueryGetIntersectionTEXT(query, false));
+			continue;
+		}
 		if (on.material.cut < 0.0 && (on.material.flags & MIXED) == 0)
 		{
 			rayQueryConfirmIntersectionEXT(query);
 			continue;
 		}
-		float alpha = ReadTexture(on, rayQueryGetIntersectionBarycentricsEXT(query, false), direction, rayQueryGetIntersectionTEXT(query, false) * spread, on.material.slot).a;
+		float alpha = (on.material.flags & COLORED) != 0u ? SHARD_ALPHA : ReadTexture(on, rayQueryGetIntersectionBarycentricsEXT(query, false), direction, rayQueryGetIntersectionTEXT(query, false) * spread, on.material.slot).a;
 		if (keepsPanes && (on.material.flags & GLASS) != 0u)
 		{
+			if ((on.material.flags & COLORED) != 0u)
+			{
+				if (rayQueryGetIntersectionTEXT(query, false) < nearestShard.distance)
+					nearestShard = Hit(false, thing, number, rayQueryGetIntersectionBarycentricsEXT(query, false), rayQueryGetIntersectionTEXT(query, false));
+				continue;
+			}
 			if (alpha > 0.5)
 				rayQueryConfirmIntersectionEXT(query);
 			else if (rayQueryGetIntersectionTEXT(query, false) < nearestPane.distance)
@@ -519,7 +533,11 @@ Surface GetSurface(Hit hit, vec3 from, vec3 direction, float width)
 		bool isGround = (on.material.flags & GROUND) != 0u;
 		if (isGround && on.material.damagedSlot != 0u)
 			seen.rgb *= ToLight(GetGroundColor(hit, on, width));
-		float damage = on.material.damagedSlot != 0u && !isGround ? GetCornerColor(hit).a : 0.0;
+		bool isColored = (on.material.flags & COLORED) != 0u;
+		vec4 painted = isColored || (on.material.damagedSlot != 0u && !isGround) ? GetCornerColor(hit) : vec4(0.0);
+		float damage = isColored ? 0.0 : painted.a;
+		if (isColored)
+			seen = vec4(ToLight(painted.rgb), painted.a);
 		if (damage > 0.0)
 		{
 			// The scratches first, where both differ most
@@ -599,6 +617,15 @@ Surface GetSurface(Hit hit, vec3 from, vec3 direction, float width)
 	return found;
 }
 
+// The mark of a tyre is paint on what lies under it. spread: how much wider the ray gets with each meter
+void AddMark(inout Surface on, vec3 direction, float spread)
+{
+	Triangle mark = GetTriangle(nearestMark.thing, nearestMark.number);
+	vec4 painted = GetCornerColor(nearestMark);
+	float width = nearestMark.distance * spread, alpha = painted.a * ReadTexture(mark, nearestMark.at, direction, width, mark.material.slot).a;
+	on.color = ToLight(mix(ToNumbers(on.color), painted.rgb * ReadTexture(mark, nearestMark.at, direction, width, mark.material.slot).rgb, alpha));		// as the game mixes them: in light it would be fainter
+}
+
 // size: of a direction whose part to the front is 1. spread: how much wider the ray of a pixel gets with each meter
 vec3 GetRay(View view, vec2 at, out float size, out float spread)
 {
@@ -611,6 +638,21 @@ vec3 GetRay(View view, vec2 at, out float size, out float spread)
 vec3 GetSkyOrSun(vec3 from, vec3 direction, float spread)
 {
 	return GetSky(from, direction, spread) + (dot(direction, values.sky.toSun) > cos(SUN_SIZE) ? values.sky.sunLight * 20.0 : vec3(0.0));
+}
+
+// A bit of glass is so fast that the light of the last pictures does not fit to what is behind it, so it is a layer without noise as smoke is: the sky in it, whatever stands before that, and its dust
+void AddShard(inout vec4 glow, vec3 from, vec3 direction)
+{
+	Triangle on = GetTriangle(nearestShard.thing, nearestShard.number);
+	vec3 normal = normalize(on.normal);
+	normal *= dot(normal, direction) > 0.0 ? -1.0 : 1.0;
+	float mirror = (1.0 - SHARD_ALPHA) * GetPane(on, nearestShard.thing, nearestShard.number, nearestShard.at, direction), toSun = dot(normal, values.sky.toSun);
+	vec3 way = reflect(direction, normal), above = GetSky(from, vec3(0.0, 1.0, 0.0), 0.5), sky = GetSky(from, vec3(way.x, abs(way.y), way.z), 0.05);
+	// Dust shines through from the other side too
+	vec3 dust = ToLight(GetCornerColor(nearestShard).rgb) * (above * values.sky.skyLight + values.sky.sunLight * (toSun > 0.0 ? toSun : -0.5 * toSun));
+	sky += values.sky.sunLight * smoothstep(0.985, 1.0, dot(way, values.sky.toSun)) * MOST_SHINE;
+	glow.rgb += (sky * mirror + dust * SHARD_ALPHA) * glow.a;
+	glow.a *= 1.0 - mirror - SHARD_ALPHA;
 }
 
 #ifdef FOLLOWS
@@ -645,9 +687,9 @@ vec4 GetGlow(vec3 from, vec3 direction, float nearest, float far, float spread)
 				vec3 side = cross(right, direction);
 				if (dot(side, side) < 1.0e-8)
 					continue;
-				// Not less than a pixel, but as much light as it has
-				float wide = max(up.x, min(length(offset) * spread * 0.7, up.x + 0.04));
-				part = up.x / wide;
+				// Not less than a pixel, but as much light as it has. Close to the eye no beam, it stays a line
+				float away = length(offset), wide = min(max(up.x, min(away * spread * 0.7, up.x + 0.04)), max(away * 0.003, away * spread * 0.7));
+				part = min(up.x / wide, 1.0);
 				up = normalize(side) * wide;
 			}
 			vec3 normal = cross(right, up);
@@ -855,7 +897,7 @@ vec3 GetLight(uint viewNumber, View view, vec2 at)
 	if (values.world.tree == 0ul)
 		return vec3(0.0);
 	keepsWater = true;
-	nearestWater.distance = FAR;
+	nearestWater.distance = nearestMark.distance = FAR;
 	bool isFound = Trace(view.place, direction, view.near * size, spread, 1u << viewNumber, hit);
 	keepsWater = false;
 	bool isUnderWater = isFound && nearestWater.distance < hit.distance;
@@ -869,6 +911,8 @@ vec3 GetLight(uint viewNumber, View view, vec2 at)
 	if (!isFound)
 		return GetSkyOrSun(view.place, direction, spread) * glow.a + glow.rgb;
 	Surface on = GetSurface(hit, view.place, direction, hit.distance * spread);
+	if (nearestMark.distance < hit.distance)
+		AddMark(on, direction, spread);
 	if (isUnderWater)
 	{
 		on.normal = GetWaves(on.place, direction, hit.distance * spread, GetTriangle(hit.thing, hit.number).material.slot);
@@ -880,7 +924,11 @@ vec3 GetLight(uint viewNumber, View view, vec2 at)
 			on.mirrored = vec3(1.0);
 		}
 		else if (chance < mirror + through)
+		{
 			on = GetSurface(under, view.place, direction, under.distance * spread);
+			if (nearestMark.distance < under.distance)
+				AddMark(on, direction, spread);
+		}
 		else
 			on.mirrored = vec3(0.0);
 	}
@@ -1033,7 +1081,7 @@ void main()
 	const float fine = spread * float(view.drawn.w) / float(view.area.w);		// textures as sharp as the picture shows them
 	Hit hit;
 	keepsPanes = keepsWater = true;
-	nearestPane.distance = nearestWater.distance = FAR;
+	nearestPane.distance = nearestShard.distance = nearestWater.distance = nearestMark.distance = FAR;
 	bool isSky = !Trace(view.place, direction, view.near * size, fine, 1u << viewNumber, hit);
 	keepsWater = false;
 	bool isUnderWater = false;
@@ -1053,10 +1101,14 @@ void main()
 	if (!isSky)
 	{
 		on = GetSurface(hit, view.place, direction, hit.distance * fine);
+		if (nearestMark.distance < hit.distance)
+			AddMark(on, direction, fine);
 		way = GetBefore(hit, view.place + direction * hit.distance) - last.place;
 	}
 	keepsPanes = false;
 	vec4 glow = GetGlow(view.place, direction, view.near * size, glowsUntil, fine);
+	if (nearestShard.distance < glowsUntil)
+		AddShard(glow, view.place, direction);
 	imageStore(glowLight, pixel, vec4(min(on.glow * glow.a + glow.rgb, vec3(30000.0)), glow.a));
 	// The part of each side of the view, as GetRay adds them up
 	vec3 parts = inverse(mat3(last.right, last.down, last.corner)) * way;
