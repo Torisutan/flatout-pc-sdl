@@ -360,6 +360,7 @@ struct IDirect3DCubeTexture9 : IDirect3DBaseTexture9
 };
 
 struct ShadowValues;
+struct RutTile;
 struct OcclusionValues;
 struct AirValues;
 struct GlowValues;
@@ -416,6 +417,9 @@ struct IDirect3DDevice9 : IUnknown
 	virtual void EndShadowMaps() {}
 	virtual void SetShadowValues(const ShadowValues &) {}
 	virtual void SetSunMap(const float *) {}
+	virtual bool HasRuts(UINT) const { return false; }						// see ruts.h: a map for each view
+	virtual void SetRuts(UINT, const RutTile *, int) {}						// what has changed in it. A new map has none
+	virtual void UseRuts(UINT) {}
 	// See occlusion.h. What is drawn between the first two goes into a depth as large as the screen. The last one darkens the viewport with it
 	virtual bool BeginDepthMap() { return false; }
 	virtual void EndDepthMap() {}

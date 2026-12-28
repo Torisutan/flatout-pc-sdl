@@ -4,7 +4,7 @@
 
 const MaterialValues g_materials[NUM_MATERIALS] =
 {
-	{ 1.0f, 0.0f, 0.0f }, { 0.75f, 0.03f, 0.0f }, { 0.2f, 0.04f, 0.9f }, { 0.25f, 0.05f, 0.8f }, { 0.5f, 0.03f, 0.0f }, { 0.4f, 0.3f, 0.5f }, { 0.35f, 0.04f, 0.0f }, { 1.0f, 0.0f, 0.0f }
+	{ 1.0f, 0.0f, 0.0f }, { 0.75f, 0.03f, 0.0f }, { 0.2f, 0.04f, 0.9f }, { 0.25f, 0.05f, 0.8f }, { 0.5f, 0.03f, 0.0f }, { 0.4f, 0.3f, 0.5f }, { 0.35f, 0.04f, 0.0f }, { 1.0f, 0.0f, 0.0f }, { 1.0f, 0.0f, 0.0f }
 };
 
 SurfaceMaterial FindMaterial(const char *textureName)
@@ -19,8 +19,8 @@ SurfaceMaterial FindMaterial(const char *textureName)
 		{ "tarmac", MATERIAL_TARMAC }, { "road_hard", MATERIAL_TARMAC }, { "road_bowlingalley", MATERIAL_WET },
 		{ "metal", MATERIAL_METAL }, { "steel", MATERIAL_METAL }, { "gasbottle", MATERIAL_METAL }, { "barrels", MATERIAL_METAL }, { "lightpole", MATERIAL_METAL }, { "railing", MATERIAL_METAL },
 		{ "roadsigns", MATERIAL_PLASTIC }, { "ground_sign", MATERIAL_PLASTIC }, { "sponsorsigns", MATERIAL_PLASTIC }, { "big_ad", MATERIAL_PLASTIC }, { "cone", MATERIAL_PLASTIC }, { "bowling_pin", MATERIAL_PLASTIC },
-		{ "sandwall", MATERIAL_ROUGH }, { "mud_concrete", MATERIAL_ROUGH }, { "road_medium", MATERIAL_LOOSE }, { "road_mediunsoft", MATERIAL_LOOSE }, { "road_soft", MATERIAL_LOOSE },
-		{ "road_mud", MATERIAL_LOOSE }, { "erosion", MATERIAL_LOOSE }, { "sand", MATERIAL_LOOSE }, { "side_mould", MATERIAL_LOOSE }, { "roadbase", MATERIAL_LOOSE }
+		{ "sandwall", MATERIAL_ROUGH }, { "mud_concrete", MATERIAL_ROUGH }, { "road_medium", MATERIAL_MUD }, { "road_mediunsoft", MATERIAL_MUD }, { "road_softmedium", MATERIAL_MUD }, { "road_soft", MATERIAL_LOOSE },
+		{ "road_mud", MATERIAL_MUD }, { "erosion", MATERIAL_LOOSE }, { "sand", MATERIAL_LOOSE }, { "side_mould", MATERIAL_LOOSE }, { "roadbase", MATERIAL_LOOSE }
 	};
 	std::string name(textureName);
 	size_t folder = name.find_last_of("/\\");

@@ -10,6 +10,7 @@
 #include <string.h>
 #include "Pictures.h"
 #include "Resources.h"
+#include "ruts.h"
 #include "SpirvShader.h"
 #include "Surfaces.h"
 #include "air.h"
@@ -668,6 +669,10 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 			SDL_ReleaseGPUGraphicsPipeline(s_gpu, entry.second);
 		Free(m_shadowMaps);
 		Free(m_sunMap);
+		for (SDL_GPUTexture *map : m_ruts)
+			Free(map);
+		if (m_rutSampler)
+			SDL_ReleaseGPUSampler(s_gpu, m_rutSampler);
 		Free(m_depthMap);
 		Free(m_hiddenMap);
 		for (SDL_GPUShader *shader : m_occlusionShaders)
@@ -716,6 +721,7 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 		m_scale = max(width, height) * GetScreenScale() <= 16384 ? GetScreenScale() : 1;		// every card with Vulkan of today has that size
 		s_relief = GetPortOption(OPTION_RELIEF) > 0.0f;
 		g_deepGround = GetPortOption(OPTION_RELIEF) > 1.0f;
+		g_hasRuts = GetPortOption(OPTION_RELIEF) > 2.0f;
 		g_wetGround = GetPortOption(OPTION_WEATHER) > 1.0f;
 		s_materials = GetPortOption(OPTION_MATERIALS) > 0.0f;
 		m_wide = (GetPortOption(OPTION_LIGHT) > 0.0f || GetPortOption(OPTION_GLOW) > 0.0f || GetPortOption(OPTION_CALM) > 0.0f || GetPortOption(OPTION_SCALE) < 1.0f) && SDL_GPUTextureSupportsFormat(s_gpu, GetColorFormat(true), SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER);
@@ -1649,6 +1655,52 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 		return D3D_OK;
 	}
 
+	bool HasRuts(UINT map) const { return m_ruts[map] != NULL; }
+	void PutRuts(UINT map, int level, int x, int y, int size, const unsigned char *points)
+	{
+		SDL_GPUTextureTransferInfo from = {};
+		SDL_GPUTextureRegion to = {};
+		from.transfer_buffer = s_uploader.Put(points, size * size, from.offset);
+		to.texture = m_ruts[map];
+		to.mip_level = level;
+		to.x = x;
+		to.y = y;
+		to.w = to.h = size;
+		to.d = 1;
+		SDL_UploadToGPUTexture(s_uploader.GetPass(), &from, &to, false);
+		s_uploader.Release(from.transfer_buffer);
+	}
+	void SetRuts(UINT map, const RutTile *tiles, int count)
+	{
+		if (!m_rutSampler)
+		{
+			SDL_GPUSamplerCreateInfo info = {};		// repeats
+			info.min_filter = info.mag_filter = SDL_GPU_FILTER_LINEAR;
+			info.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_LINEAR;
+			info.max_lod = 1000.0f;
+			m_rutSampler = SDL_CreateGPUSampler(s_gpu, &info);
+		}
+		if (!m_ruts[map])
+		{
+			SDL_GPUTextureCreateInfo info = {};
+			info.type = SDL_GPU_TEXTURETYPE_2D;
+			info.format = SDL_GPU_TEXTUREFORMAT_R8_UNORM;
+			info.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
+			info.width = info.height = RUT_MAP;
+			info.layer_count_or_depth = 1;
+			info.num_levels = RUT_LEVELS;
+			m_ruts[map] = SDL_CreateGPUTexture(s_gpu, &info);
+			if (!m_ruts[map])
+				return ShowError("no map of the ruts");
+			const std::vector<unsigned char> nothing(RUT_MAP * RUT_MAP, RUT_GROUND);
+			for (int i = 0; i < RUT_LEVELS; i++)
+				PutRuts(map, i, 0, 0, RUT_MAP >> i, nothing.data());
+		}
+		for (int i = 0; i < count; i++)
+			for (int level = 0, size = RUT_TILE; level < RUT_LEVELS; level++, size /= 2)
+				PutRuts(map, level, tiles[i].m_x * size, tiles[i].m_y * size, size, tiles[i].m_levels[level]);
+	}
+	void UseRuts(UINT map) { m_usedRuts = map < MAX_RUT_MAPS && m_rutSampler ? m_ruts[map] : NULL; }
 	void SetSurroundings(IDirect3DBaseTexture9 *texture)
 	{
 		m_surroundings = texture ? GetGpuTexture(texture) : NULL;
@@ -2116,7 +2168,9 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 			m_list.Add(Command::TEXTURE, isThere ? m_temporalMaps[MAP_HISTORY + m_history] : m_noTexture->m_texture, SCREEN_SAMPLER + 1, 0, 0, isThere ? m_glowSampler : m_sunSampler);
 			m_boundTextures[SCREEN_SAMPLER] = 1;
 		}
-		if (m_numSamplers > DEPTH_SAMPLER)
+		if (m_numSamplers > DEPTH_SAMPLER && shadows == SHADOWS_GROUND)
+			m_list.Add(Command::TEXTURE, m_usedRuts ? m_usedRuts : m_noTexture->m_texture, DEPTH_SAMPLER, 0, 0, m_usedRuts ? m_rutSampler : m_sunSampler);
+		else if (m_numSamplers > DEPTH_SAMPLER)
 			m_list.Add(Command::TEXTURE, m_depthMap ? m_depthMap : m_noTexture->m_texture, DEPTH_SAMPLER, 0, 0, m_depthMap ? m_pointSampler : m_sunSampler);
 		for (int i = 0; i < min(m_numSamplers, (int)NUM_SAMPLERS); i++)
 		{
@@ -2178,7 +2232,8 @@ struct GpuDevice : Counted<IDirect3DDevice9>
 	std::map<PipelineKey, SDL_GPUGraphicsPipeline *> m_pipelines;
 	std::map<std::vector<DWORD>, SDL_GPUSampler *> m_samplers;
 
-	SDL_GPUTexture *m_shadowMaps = NULL, *m_sunMap = NULL;
+	SDL_GPUTexture *m_shadowMaps = NULL, *m_sunMap = NULL, *m_ruts[MAX_RUT_MAPS] = {}, *m_usedRuts = NULL;
+	SDL_GPUSampler *m_rutSampler = NULL;
 	SDL_GPUSampler *m_mapSampler = NULL, *m_sunSampler = NULL, *m_cubeSampler = NULL;
 	unsigned int m_shadowVersion = 0, m_sunVersion = 0, m_drawnMaps = 0, m_mapSize = 0, m_numMaps = 0;
 	bool m_inShadowMap = false, m_noMaps = false;

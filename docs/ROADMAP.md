@@ -194,6 +194,10 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
         all else, told by the names of the textures, so it needs "Materials" (`s_deep` in `port/src/Surfaces.cpp`).
         Only seen: wheels and grip stay the same. About 0.1 ms at 1920x1080 on an RX 9060 XT. While driving the pictures change by 15 percent more from one to the next in the pit, as before in the forest. Checked: both renderers,
         splitscreen, half size, without "Light" and the smoothing over time, normal and roughness maps of a player, all tracks, 15 of 15 recordings with it on and off, the other choices look as before, ASan and UBSan clean. Not checked: Windows.
+  - [x] Ruts ("Rough surfaces: Deep, with ruts", on by default but on small ARM boards), new as well. Each wheel presses into a height map of the ground (`port/game/Ruts.cpp`), in tiles of 8 m with a point every 6 cm that are kept
+        for the whole race. The card has the 128 m around each camera (`GetRut` in `port/src/surfaces.glsl`). About 0.1 ms. Only loose ground: not grass, tarmac or ice. Not there: ruts more than 52 m away, and a bridge shares
+        those of the road below it. Checked: both renderers, splitscreen, half size, in the rain, without each of the other effects, all tracks, 15 of 15 recordings with it on and off, "Deep" looks as before, ASan and UBSan
+        clean. Not checked: Windows, the replay of a race.
   - [x] Rain ("Weather: Snow and rain", an extra, never on by default) on all tracks but the winter ones, new as well. Drops come from the same grid as the snow and are streaks that lean with the speed of the car
         (`port/game/Weather.cpp`). Clouds take half of the sun, the colours get greyer in the last step of the picture (`port/src/glow.glsl`). The ground is darker under a film of water, with puddles where it is flat and
         rings around the drops (`RAIN` in `port/src/surfaces.glsl`); both mirror what is around them. Grip stays the same. 0.8 to 1.5 ms at 1920x1080 on an RX 9060 XT. Drops lie on paint and windows and some run down where it is

@@ -17,8 +17,10 @@ layout(constant_id = 11) const int MAPS = 0;				// 1: the player has normals for
 layout(constant_id = 12) const float GRAIN = 0.0;		// how strong the finer grain is where the texture is stretched
 layout(constant_id = 13) const float DEEP = 0.0;			// meters between the lowest and the highest place of loose ground near the camera, 0 for the single step of SHIFT
 layout(constant_id = 14) const float RAIN = 0.0;			// how much of a film of water stays on it in the rain
-layout(constant_id = 15) const int alphaFunction = 8;	// D3DCMPFUNC
-layout(constant_id = 16) const float alphaReference = 0.0;
+layout(constant_id = 15) const float RUTS = 0.0;			// how deep the wheels press into it, in meters
+layout(constant_id = 16) const int WET_RUTS = 0;		// and that water stays there
+layout(constant_id = 17) const int alphaFunction = 8;	// D3DCMPFUNC
+layout(constant_id = 18) const float alphaReference = 0.0;
 #define FROM(number) layout(location = number) in
 #define TEXTURE(number) layout(set = 2, binding = number) uniform
 #define BLOCK(number) layout(std140, set = 3, binding = number) uniform
@@ -87,6 +89,9 @@ TEXTURE(7) samplerCube surroundings;
 #define SCREEN				// what is mirrored can come from the screen
 TEXTURE(8) sampler2D motion;			// the way of each pixel since the last picture as a part of the view, then its distance (temporal.glsl)
 TEXTURE(9) sampler2D pictureBefore;
+#endif
+#ifdef GROUND
+TEXTURE(10) sampler2D ruts;				// ruts.h
 #endif
 #endif
 // ShadowValues in shadows.h, for Vulkan GpuShadowValues
@@ -541,7 +546,9 @@ vec3 AddWater(vec3 lit, vec3 normal, vec3 flatNormal, vec3 view, float rough, fl
 {
 #ifdef MIRRORS
 	share *= 0.02 + 0.98 * pow(1.0 - clamp(dot(normal, view), 0.0, 1.0), 5.0) * (1.0 - rough);
-	vec3 seen = GetGreySky(textureLod(surroundings, reflect(-view, normal), rough * WATER_BLUR).xyz);
+	vec3 seen = textureLod(surroundings, reflect(-view, normal), rough * WATER_BLUR).xyz;
+	if (IsRaining())
+		seen = GetGreySky(seen);
 	if (screen.x > 0.0 && share > 0.015)
 	{
 		vec3 mirrored = reflect(-view, GetTilted(normal, rough));
@@ -553,6 +560,33 @@ vec3 AddWater(vec3 lit, vec3 normal, vec3 flatNormal, vec3 view, float rough, fl
 #else
 	return lit;
 #endif
+}
+// ---- What the wheels have pressed into the ground (ruts.h) ----
+const float RUT_SIZE = 128.0, RUT_START = 36.0, RUT_END = 52.0, RUT_GROUND = 180.0 / 255.0, RUT_DARK = 0.6;
+struct Rut
+{
+	float m_depth;		// 0 to 1
+	vec3 m_tilt;		// of the normal
+};
+Rut GetRut(vec3 view, Pixel here)
+{
+	Rut rut = Rut(0.0, vec3(0.0));
+#ifdef MIRRORS
+	float share = clamp((RUT_END - length(here.m_ray.xz)) / (RUT_END - RUT_START), 0.0, 1.0);		// the map ends there
+	vec2 at = here.m_place.xz / RUT_SIZE, dx = dFdx(here.m_ray.xz) / RUT_SIZE, dy = dFdy(here.m_ray.xz) / RUT_SIZE;
+	if (share <= 0.0)
+		return rut;
+	// The bottom is seen a little further away
+	vec2 aside = view.xz * (RUTS / (max(view.y, 0.25) * RUT_SIZE));
+	at += aside * min(textureGrad(ruts, at, dx, dy).x / RUT_GROUND - 1.0, 0.0);
+	float next = max(0.0625 / RUT_SIZE, 0.5 * max(length(dx), length(dy)));
+	float high = textureGrad(ruts, at, dx, dy).x / RUT_GROUND - 1.0;
+	vec2 slope = vec2(textureGrad(ruts, at + vec2(next, 0.0), dx, dy).x - textureGrad(ruts, at - vec2(next, 0.0), dx, dy).x,
+		textureGrad(ruts, at + vec2(0.0, next), dx, dy).x - textureGrad(ruts, at - vec2(0.0, next), dx, dy).x) / (RUT_GROUND * 2.0 * next * RUT_SIZE);
+	rut.m_depth = clamp(-high, 0.0, 1.0) * share;
+	rut.m_tilt = vec3(-slope.x, 0.0, -slope.y) * (RUTS * share);
+#endif
+	return rut;
 }
 // Texture 0 is the light map, its alpha says how much of the sun the painters let through: that goes and the new one comes
 void main()
@@ -572,6 +606,27 @@ void main()
 		vec2 rings = GetRings(here) * mix(0.1, 0.35, puddle);
 		bumps.m_rough = normalize(mix(bumps.m_rough, bumps.m_flat, max(puddle, 0.4 * wet)) + vec3(rings.x, 0.0, rings.y));
 		bumps.m_sun = mix(bumps.m_sun, 1.0, puddle);
+	}
+	if (RUTS > 0.0)
+	{
+		Rut rut = GetRut(bumps.m_view, here);
+		vec3 toSun = GetSunDirection(), before = bumps.m_rough;
+		// Pressed flat, with steep sides
+		bumps.m_rough = normalize(mix(bumps.m_rough, bumps.m_flat, 0.8 * rut.m_depth * (1.0 - puddle)) + rut.m_tilt * (1.0 - puddle));
+		bumps.m_sun = clamp(bumps.m_sun + (dot(bumps.m_rough, toSun) - dot(before, toSun)) / max(dot(bumps.m_flat, toSun), 0.3), 0.0, 2.0);
+		bumps.m_sky *= 1.0 - 0.35 * rut.m_depth;
+		seen.xyz *= mix(1.0, WET_RUTS != 0 ? RUT_DARK : 0.78, rut.m_depth);
+		if (WET_RUTS != 0 || (RAIN > 0.0 && IsRaining()))
+		{
+			// Fills from the lowest places, here and there and not everywhere, when some cars were there
+			float spots = GetSpots(here.m_place.xz * 0.45 + 17.0), level = IsRaining() ? 0.45 : 0.62, height = GetHeight(s1, at, max(log2(float(textureSize(s1, 0).x)) - 6.0, 0.0));
+			float water = smoothstep(level, level + 0.12, rut.m_depth * (0.55 + 0.6 * spots) + (0.5 - height) * 0.25) * smoothstep(0.93, 0.98, bumps.m_flat.y);
+			seen.xyz *= mix(1.0, PUDDLE_DARK, water * (1.0 - puddle));
+			bumps.m_rough = normalize(mix(bumps.m_rough, bumps.m_flat, water));
+			bumps.m_sun = mix(bumps.m_sun, 1.0, water);
+			puddle = max(puddle, water);
+			wet = max(wet, water);
+		}
 	}
 	vec4 lit = painted * seen;
 	if (GLARE != 0)

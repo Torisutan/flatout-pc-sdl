@@ -11,6 +11,7 @@
 #include "Pictures.h"
 #include "Resources.h"
 #include "shadows.h"
+#include "ruts.h"
 #include "Surfaces.h"
 #include "air.h"
 #include "occlusion.h"
@@ -61,7 +62,7 @@
 	F(decltype(&glClearColor), ClearColor) F(decltype(&glClearStencil), ClearStencil) \
 	F(decltype(&glGenTextures), GenTextures) F(decltype(&glDeleteTextures), DeleteTextures) F(decltype(&glBindTexture), BindTexture) \
 	F(decltype(&glTexParameteri), TexParameteri) F(decltype(&glPixelStorei), PixelStorei) \
-	F(decltype(&glTexImage2D), TexImage2D) \
+	F(decltype(&glTexImage2D), TexImage2D) F(decltype(&glTexSubImage2D), TexSubImage2D) \
 	F(decltype(&glReadPixels), ReadPixels) \
 	F(decltype(&glDrawElements), DrawElements) F(decltype(&glDrawArrays), DrawArrays) \
 	F(decltype(&glFinish), Finish) F(decltype(&glGetError), GetError) F(decltype(&glGetString), GetString) F(decltype(&glGetFloatv), GetFloatv) F(decltype(&glGetIntegerv), GetIntegerv)
@@ -655,6 +656,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 			gl.DeleteTextures(1, &m_sunMap);
 			gl.DeleteBuffers(1, &m_shadowBuffer);
 		}
+		gl.DeleteTextures(MAX_RUT_MAPS, m_ruts);
 		if (m_depthFrame)
 		{
 			gl.DeleteFramebuffers(1, &m_depthFrame);
@@ -720,6 +722,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		m_wide = g_linearLight || GetPortOption(OPTION_GLOW) > 0.0f || GetPortOption(OPTION_CALM) > 0.0f || GetPortOption(OPTION_SCALE) < 1.0f;
 		m_relief = GetPortOption(OPTION_RELIEF) > 0.0f;
 		g_deepGround = GetPortOption(OPTION_RELIEF) > 1.0f;
+		g_hasRuts = GetPortOption(OPTION_RELIEF) > 2.0f;
 		g_wetGround = GetPortOption(OPTION_WEATHER) > 1.0f;
 		for (GLuint sampler : m_samplers)
 			gl.SamplerParameterf(sampler, GL_TEXTURE_LOD_BIAS, GetPortOption(OPTION_CALM) > 0.0f || GetPortOption(OPTION_SCALE) < 1.0f ? GetCalmLevels(GetPortOption(OPTION_SCALE)) : 0.0f);
@@ -1124,6 +1127,40 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		gl.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, SUN_MAP_SIZE, SUN_MAP_SIZE, 0, GL_RGBA, GL_FLOAT, values);
 		gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
 		gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+		gl.ActiveTexture(GL_TEXTURE0 + s_unit);
+	}
+	enum { RUTS_UNIT = 15 };		// the last one that every card has
+	bool HasRuts(UINT map) const { return m_ruts[map] != 0; }
+	void SetRuts(UINT map, const RutTile *tiles, int count)
+	{
+		if (!count && m_ruts[map])
+			return;
+		FlushDraws();
+		gl.ActiveTexture(GL_TEXTURE0 + RUTS_UNIT);
+		if (!m_ruts[map])
+		{
+			gl.GenTextures(1, &m_ruts[map]);
+			gl.BindTexture(GL_TEXTURE_2D, m_ruts[map]);
+			const std::vector<unsigned char> nothing(RUT_MAP * RUT_MAP, RUT_GROUND);
+			for (int i = 0; i < RUT_LEVELS; i++)
+				gl.TexImage2D(GL_TEXTURE_2D, i, GL_R8, RUT_MAP >> i, RUT_MAP >> i, 0, GL_RED, GL_UNSIGNED_BYTE, nothing.data());
+			gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, RUT_LEVELS - 1);
+			gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+			gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+		}
+		gl.BindTexture(GL_TEXTURE_2D, m_ruts[map]);
+		for (int i = 0; i < count; i++)
+			for (int level = 0, size = RUT_TILE; level < RUT_LEVELS; level++, size /= 2)
+				gl.TexSubImage2D(GL_TEXTURE_2D, level, tiles[i].m_x * size, tiles[i].m_y * size, size, size, GL_RED, GL_UNSIGNED_BYTE, tiles[i].m_levels[level]);
+		gl.ActiveTexture(GL_TEXTURE0 + s_unit);
+	}
+	void UseRuts(UINT map)
+	{
+		if (map >= MAX_RUT_MAPS || !m_ruts[map])
+			return;
+		FlushDraws();
+		gl.ActiveTexture(GL_TEXTURE0 + RUTS_UNIT);
+		gl.BindTexture(GL_TEXTURE_2D, m_ruts[map]);
 		gl.ActiveTexture(GL_TEXTURE0 + s_unit);
 	}
 	bool HasShadowMaps() const { return true; }
@@ -1876,6 +1913,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 			gl.Uniform1i(gl.GetUniformLocation(made, "pictureBefore"), HISTORY_UNIT);		// where MixPictures leaves the last one
 			gl.Uniform1i(gl.GetUniformLocation(made, "shadowMaps"), SHADOW_UNIT);
 			gl.Uniform1i(gl.GetUniformLocation(made, "sunMap"), SUN_UNIT);
+			gl.Uniform1i(gl.GetUniformLocation(made, "ruts"), RUTS_UNIT);
 			GLuint block = gl.GetUniformBlockIndex(made, "Shadows");
 			if (block != GL_INVALID_INDEX)		// a surface without light in its shader has none
 				gl.UniformBlockBinding(made, block, SHADOW_BLOCK);
@@ -2061,7 +2099,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 	unsigned int m_vertexVersion = 1, m_pixelVersion = 1;
 	std::map<ProgramKey, Program> m_programs;
 	Program *m_program = NULL;
-	GLuint m_shadowFrame = 0, m_shadowMaps = 0, m_shadowBuffer = 0, m_sunMap = 0;
+	GLuint m_shadowFrame = 0, m_shadowMaps = 0, m_shadowBuffer = 0, m_sunMap = 0, m_ruts[MAX_RUT_MAPS] = {};
 	bool m_inShadowMap = false;
 	unsigned int m_drawnMaps = 0, m_mapSize = 0, m_numMaps = 0;
 	GLuint m_depthFrame = 0, m_depthMap = 0, m_hiddenFrame = 0, m_hiddenMap = 0, m_occlusionBuffer = 0, m_noVertices = 0, m_occlusionPrograms[2] = {};

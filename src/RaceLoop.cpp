@@ -33,6 +33,7 @@
 #include "Settings.h"
 #include "Setup.h"
 #include "SkidMarks.h"
+#include "ruts.h"	// port
 #include "Sound.h"
 #include "Texture.h"
 #include "TrackNodes.h"
@@ -172,6 +173,7 @@ int RaceLoop::Run(Race *race)
 	g_displayAdapter->EndFrame();
 	g_displayAdapter->Present();
 	ClearSkidMarks();
+	PortClearRuts();	// port
 	g_controllerManager->SetUnk14(0);
 	g_controllerManager->ClearInput();
 	g_controllerManager->Poll();
@@ -362,6 +364,7 @@ int RaceLoop::Drive(SceneRenderer *renderer, int isReplay)
 		if (isFirstFrame)
 		{
 			m_race->Restart(isReplay);
+			PortClearRuts();	// port
 			isFirstFrame = 0;
 		}
 		if (!g_displayAdapter->m_unk1C[0])

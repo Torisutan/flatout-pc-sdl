@@ -12,6 +12,7 @@ enum SurfaceMaterial
 	MATERIAL_METAL,
 	MATERIAL_PLASTIC,		// painted signs, cones, tiles
 	MATERIAL_LOOSE,			// gravel, mud and sand: as rough, but with lumps (OPTION_RELIEF 2)
+	MATERIAL_MUD,			// the same, and wet enough for water in the ruts (OPTION_RELIEF 3)
 	NUM_MATERIALS,
 	// Added to it when the player has maps for the texture (textures.h)
 	MATERIAL_HAS_NORMALS = 16,

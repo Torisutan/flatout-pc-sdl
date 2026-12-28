@@ -28,6 +28,7 @@
 #include "Texture.h"
 #include "VectorTools.h"
 #include "pieces.h"	// port
+#include "ruts.h"	// port
 
 // FUNCTION: FLATOUT 0x00413260
 // name: inferred - speed of the place of the driver from the turning of the car, 0x4133b0 compares it with the one after the movement.
@@ -1971,6 +1972,7 @@ void Car::Unk42f190()
 			Vector3 point;
 			TransformPoint(point, *(const Vector3 *)wheel.m_matrix.m[3], m_rootNode->m_matrix);
 			point += m_groundNormals[i] * (s_skidMarkHeight - m_axleTires[i >> 1].m_radius);
+			PortPressGround(this, i, kind != 3 ? &point : NULL, m_axleTires[i >> 1].m_width);	// port: 3 is tarmac
 			const float *values = g_scene->m_unkCA4[kind - 1];
 			float slide = fabsf(wheel.m_unk1C4);
 			if (i < 2 && fabsf(wheel.m_unk1C0) < 0.8f)
@@ -1989,7 +1991,10 @@ void Car::Unk42f190()
 			}
 		}
 		else
+		{
+			PortPressGround(this, i, NULL, 0.0f);	// port
 			m_skidMarks[i].End();
+		}
 	}
 }
 
