@@ -221,6 +221,8 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
   - [x] A race that a person drove can be drawn again, step by step the same (`FO_RECORD` and `FO_PLAY` in `port/game/Replay.cpp`)
   - [x] No more hitches of 20 to 50 ms with Vulkan when an effect is seen for the first time after an update: during a race a thread makes the pipelines, and a new thing comes a few pictures later. 50 seconds in the
         forest without saved shaders: no late picture instead of 5
+  - [x] The ground keeps its effects further away, as the owner saw them end close to the car: ruts up to 118 m instead of 52, depth 100 instead of 35, small bumps 220 instead of 60. No time that could be measured,
+        16 MB more for the map of the ruts
   - [ ] The first race after an update has a hitch of 0.4 s with OpenGL, while the driver compiles the shaders
   - [x] Another time of day ("Time of day", off by default), new as well. Each track has three suns and skies in its files, but painted light only for the second. `port/game/Daylight.cpp` turns the painted light into that of the first:
         rays to both suns (`port/src/LightProbes.cpp`) tell what each vertex and each place of the light map had and gets, and the colours change by that. Leaves, plants and far trees get one factor for all. 0.2 to 1.2 seconds while loading

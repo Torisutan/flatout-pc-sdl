@@ -41,9 +41,9 @@ uniform vec4 pc[11];
 uniform int alphaFunction;
 uniform float alphaReference;
 #endif
-const float BUMPS_END = 60.0, MOST_SHINE = 8.0, MIRROR_BLUR = 5.0, PAINT_BLUR = 4.0, PAINT_COAT = 0.05, SUN_BOOST = 1.3, SKY_SHARE = 0.8;
+const float BUMPS_END = 220.0, MOST_SHINE = 8.0, MIRROR_BLUR = 5.0, PAINT_BLUR = 4.0, PAINT_COAT = 0.05, SUN_BOOST = 1.3, SKY_SHARE = 0.8;
 const float COAT = 0.04, COAT_EDGE = 0.5, COAT_SHINE = 0.0003, COAT_MOST = 2.5;
-const float DEEP_END = 35.0;
+const float DEEP_END = 100.0;
 const int DEEP_STEPS = 12, DEEP_SHADOW_STEPS = 5;
 const float GRAIN_SCALE = 6.0, GRAIN_BUMPS = 0.003;
 
@@ -570,7 +570,7 @@ vec3 AddWater(vec3 lit, vec3 normal, vec3 flatNormal, vec3 view, float rough, fl
 #endif
 }
 // ---- What the wheels have pressed into the ground (ruts.h) ----
-const float RUT_SIZE = 128.0, RUT_START = 36.0, RUT_END = 52.0, RUT_GROUND = 180.0 / 255.0, RUT_DARK = 0.6;
+const float RUT_SIZE = 256.0, RUT_START = 90.0, RUT_END = 118.0, RUT_GROUND = 180.0 / 255.0, RUT_DARK = 0.6;
 struct Rut
 {
 	float m_depth;		// 0 to 1

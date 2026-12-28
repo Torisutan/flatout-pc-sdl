@@ -7,7 +7,7 @@ enum
 {
 	RUT_TILE = 128,			// points along a side of a tile
 	RUT_LEVELS = 5,			// each one half as wide as the one before
-	RUT_MAP_TILES = 16,
+	RUT_MAP_TILES = 32,
 	RUT_MAP = RUT_TILE * RUT_MAP_TILES,
 	RUT_GROUND = 180,		// a byte where nothing drove. 0 is the deepest, above it is what was pushed aside
 	MAX_RUT_MAPS = 4
