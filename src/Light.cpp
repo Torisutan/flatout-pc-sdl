@@ -1178,6 +1178,7 @@ void DrawLists::DrawEntries(Material *material)
 					device->ResetWorldMatrix();
 			}
 			PortSetProbe((const Matrix *)entry->m_place);	// port
+			PortSetDirtPlace((const Matrix *)entry->m_place);	// port
 			device->Draw(entry->m_call, entry->m_unkC & 0xFFFF0001);
 		}
 	}

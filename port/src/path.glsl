@@ -773,6 +773,10 @@ void AddDirt(inout Surface on, vec4 dirt[3], float size)
 	vec3 at = vec3(dot(right, on.place) - dirt[2].w * 4096.0, dot(up, on.place) - dirt[0].w * 4096.0, dot(forward, on.place) - dirt[1].w * 4096.0);
 	// Thrown up from the ground, and the air behind the car carries it to the back
 	float low = 1.0 - smoothstep(0.1, 1.0, at.y) + 0.35 * max(-dot(on.normal, forward), 0.0) - 0.25 * max(dot(on.normal, up), 0.0);
+	// It turns with a wheel, all around the same
+	bool isWheel = dirt[2].z < -0.25;
+	float sand = isWheel ? -2.0 * dirt[2].z - 1.0 : dirt[2].z;
+	low = isWheel ? 0.8 + 0.5 * length(at.yz) : low;
 	vec2 much = dirt[2].xy, start = 1.45 - sqrt(much) * 0.66;
 	if (low * 0.6 + 1.0 < min(start.x, start.y) - 0.22)		// clean whatever the lumps are
 		return;
@@ -783,7 +787,7 @@ void AddDirt(inout Surface on, vec4 dirt[3], float size)
 	float lumps = GetLumps(a * 4.0) * 0.4 + GetLumps(b * 13.0 + 9.0) * 0.28 + fine * 0.2 + finest * 0.12;
 	vec2 share = smoothstep(start - 0.22, start + 0.28, vec2(low * 0.6 + lumps)) * min(much * 20.0, 1.0);
 	float grain = (fine + finest) * 0.5, all = 1.0 - (1.0 - share.x * (0.6 + 0.2 * much.x)) * (1.0 - share.y * (0.6 + 0.2 * much.y));
-	vec3 mud = mix(vec3(0.27, 0.195, 0.13), vec3(0.45, 0.36, 0.25), dirt[2].z) * (0.7 + 0.6 * grain), white = vec3(0.68, 0.72, 0.77) * (0.85 + 0.3 * grain);
+	vec3 mud = mix(vec3(0.27, 0.195, 0.13), vec3(0.45, 0.36, 0.25), sand) * (0.7 + 0.6 * grain), white = vec3(0.68, 0.72, 0.77) * (0.85 + 0.3 * grain);
 	on.color = mix(on.color, ToLight(mix(mud, white, share.y)), all);
 	on.rough = mix(on.rough, 0.9, all);
 	on.mirrored *= 1.0 - all;

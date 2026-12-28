@@ -460,7 +460,7 @@ void TakeNode(const SceneNode *node, Car *const *insideCars, int numViews)
 	{
 		const Material *material = model->m_parts.m_begin[j]->m_material;
 		const Texture *texture = GetTexture(material);
-		if (!thing.m_dirt && PortGetDirt(material, dirt))		// all its parts belong to the same car
+		if (!thing.m_dirt && PortGetDirt(material, place, dirt))		// all its parts belong to the same car
 			thing.m_dirt = dirt;
 		materials[j] = GetMaterial(material);
 		textures[j] = texture ? ((const DeviceTexture *)texture)->m_texture : NULL;

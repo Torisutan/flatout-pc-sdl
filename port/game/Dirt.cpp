@@ -54,6 +54,7 @@ struct Owner
 };
 std::map<const Material *, Owner> s_cars;
 bool s_isUsed = false, s_isSet = false;
+const Material *s_wheel = NULL;		// that of the wheels, while they are drawn
 
 bool HasDirt() { return GetPortOption(OPTION_DIRT) > 0.0f && (PortHasDynamicShadows() || g_direct3DDevice->HasOwnWorld()); }
 
@@ -63,6 +64,7 @@ void Clear()
 	if (s_isSet)
 		g_direct3DDevice->SetPixelShaderConstantF(DIRT_CONSTANT + 2, nothing, 1);
 	s_isSet = false;
+	s_wheel = NULL;
 }
 
 float GetDistance(const Vector3 &a, const Vector3 &b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
@@ -150,7 +152,7 @@ void PortUseDirt(bool on)
 	s_isUsed = on && !s_cars.empty();
 }
 
-bool PortGetDirt(const Material *material, DirtValues &values)
+bool PortGetDirt(const Material *material, const Matrix *thing, DirtValues &values)
 {
 	std::map<const Material *, Owner>::const_iterator found = s_cars.find(material);
 	if (found == s_cars.end())
@@ -162,6 +164,22 @@ bool PortGetDirt(const Material *material, DirtValues &values)
 	const Vector3 &right = *(const Vector3 *)place.m[0], &up = *(const Vector3 *)place.m[1], &forward = *(const Vector3 *)place.m[2], &origin = *(const Vector3 *)place.m[3];
 	const CenterBox &box = car->m_startBox;
 	const float mud = isWheel ? dirt.m_wheels : dirt.m_mud, snow = isWheel ? min(dirt.m_snow, WHEELS_SNOW) : dirt.m_snow;
+	if (isWheel && thing)
+	{
+		const Vector3 &wheelUp = *(const Vector3 *)thing->m[1], &ahead = *(const Vector3 *)thing->m[2], &middle = *(const Vector3 *)thing->m[3];
+		const Vector3 side(wheelUp.y * ahead.z - wheelUp.z * ahead.y, wheelUp.z * ahead.x - wheelUp.x * ahead.z, wheelUp.x * ahead.y - wheelUp.y * ahead.x);		// as the shaders make it
+		// Each wheel has a part of the pattern of its own
+		const Vector3 way(middle.x - origin.x, middle.y - origin.y, middle.z - origin.z);
+		const float other = (GetDistance(right, way) > 0.0f ? 3.0f : 0.0f) + (GetDistance(forward, way) > 0.0f ? 6.0f : 0.0f);
+		const DirtValues now =
+		{
+			{ wheelUp.x, wheelUp.y, wheelUp.z, GetDistance(wheelUp, middle) * DIRT_SCALE },
+			{ ahead.x, ahead.y, ahead.z, GetDistance(ahead, middle) * DIRT_SCALE },
+			{ mud, snow, -0.5f - 0.5f * dirt.m_sand, (GetDistance(side, middle) + other) * DIRT_SCALE }
+		};
+		memcpy(values, now, sizeof(values));
+		return mud + snow > 0.0f;
+	}
 	const DirtValues now =
 	{
 		{ up.x, up.y, up.z, (GetDistance(up, origin) + box.m_center.y - box.m_halfSize.y) * DIRT_SCALE },
@@ -177,11 +195,19 @@ void PortSetDirt(const Material *material)
 	if (!s_isUsed)
 		return;
 	DirtValues values;
-	if (!PortGetDirt(material, values))
+	if (!PortGetDirt(material, NULL, values))
 	{
 		Clear();
 		return;
 	}
 	g_direct3DDevice->SetPixelShaderConstantF(DIRT_CONSTANT, values[0], 3);
 	s_isSet = true;
+	s_wheel = s_cars[material].m_isWheel ? material : NULL;
+}
+
+void PortSetDirtPlace(const Matrix *place)
+{
+	DirtValues values;
+	if (s_wheel && place && PortGetDirt(s_wheel, place, values))
+		g_direct3DDevice->SetPixelShaderConstantF(DIRT_CONSTANT, values[0], 3);
 }

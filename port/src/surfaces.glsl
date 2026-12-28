@@ -921,6 +921,10 @@ vec4 GetDirt(vec3 normal, Pixel here)
 	vec3 at = vec3(dot(right, here.m_place) - pc[5].w * 4096.0, dot(up, here.m_place) - pc[3].w * 4096.0, dot(forward, here.m_place) - pc[4].w * 4096.0);
 	// Thrown up from the ground, and the air behind the car carries it to the back
 	float low = 1.0 - smoothstep(0.1, 1.0, at.y) + 0.35 * max(-dot(normal, forward), 0.0) - 0.25 * max(dot(normal, up), 0.0);
+	// It turns with a wheel, all around the same
+	bool isWheel = pc[5].z < -0.25;
+	float sand = isWheel ? -2.0 * pc[5].z - 1.0 : pc[5].z;
+	low = isWheel ? 0.8 + 0.5 * length(at.yz) : low;
 	vec2 much = pc[5].xy, start = 1.45 - sqrt(much) * 0.66;
 	float size = length(fwidth(at));
 	if (low * 0.6 + 1.0 < min(start.x, start.y) - 0.22)		// clean whatever the lumps are
@@ -932,7 +936,7 @@ vec4 GetDirt(vec3 normal, Pixel here)
 	float lumps = GetLumps(a * 4.0) * 0.4 + GetLumps(b * 13.0 + 9.0) * 0.28 + fine * 0.2 + finest * 0.12;
 	vec2 share = smoothstep(start - 0.22, start + 0.28, vec2(low * 0.6 + lumps)) * min(much * 20.0, 1.0);
 	float grain = (fine + finest) * 0.5;
-	vec3 mud = mix(vec3(0.27, 0.195, 0.13), vec3(0.45, 0.36, 0.25), pc[5].z) * (0.7 + 0.6 * grain), white = vec3(0.68, 0.72, 0.77) * (0.85 + 0.3 * grain);
+	vec3 mud = mix(vec3(0.27, 0.195, 0.13), vec3(0.45, 0.36, 0.25), sand) * (0.7 + 0.6 * grain), white = vec3(0.68, 0.72, 0.77) * (0.85 + 0.3 * grain);
 	return vec4(mix(mud, white, share.y), 1.0 - (1.0 - share.x * (0.6 + 0.2 * much.x)) * (1.0 - share.y * (0.6 + 0.2 * much.y)));
 }
 #endif
