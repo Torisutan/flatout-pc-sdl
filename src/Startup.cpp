@@ -173,7 +173,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previousInstance, LPSTR command
 		for (int i = 0; i < count; i++)
 			OpenBfsArchive(archives[i + 1].ToString());
 	}
-	if (FileExists("patch.ini", FILE_NOT_IN_ARCHIVE))
+	if (g_bfsManager && FileExists("patch.ini", FILE_NOT_IN_ARCHIVE))	// port: with loose files, as from GOG, its archive would hide them all
 	{
 		LuaState lua("unnamed");
 		lua.RunFile("patch.ini", FILE_NOT_IN_ARCHIVE);

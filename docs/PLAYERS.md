@@ -9,12 +9,12 @@ Source, news and bug reports: https://github.com/Torisutan/flatout-pc-sdl
 
 - Linux with 64 bits (x86-64 or ARM), glibc 2.34 or newer: Ubuntu 22.04, Debian 12, Fedora 36, SteamOS 3 and everything after them. Or Windows 10 or 11 with 64 bits. Or macOS 11 or newer, where no race was tried yet
 - Graphics with OpenGL 3.3, or 3.1 with `GL_ARB_sampler_objects`, like the Raspberry Pi 4
-- The files of the game with the patch 1.1
+- The files of the game with the patch 1.1, which the version of GOG already has
 
 ## Starting
 
-1. Install the game. The one on Steam works. Steam on Linux only downloads it when Proton is turned on for it (Properties, Compatibility).
-2. The game on Steam is version 1.0. Put the files of the patch 1.1 into its folder: `patch1.bfs`, `patch.ini` and its `flatout.exe`. Copies from a disc need the patch as well.
+1. Install the game. The ones on GOG and Steam work. Steam on Linux only downloads it when Proton is turned on for it (Properties, Compatibility).
+2. The game from GOG needs nothing more: its files are not in archives (`.bfs`), but in the folder `data`. The game on Steam is version 1.0. Put the files of the patch 1.1 into its folder: `patch1.bfs`, `patch.ini` and its `flatout.exe`. Copies from a disc need the patch as well.
 3. Start it: the `.AppImage` after making it executable, `./flatout-sdl` of the archive, `flatout-sdl.exe` on Windows after unpacking everything, or `FlatOut SDL.app` on macOS. That has no signature of Apple: when macOS refuses to open it, allow it once in the system settings under Privacy & Security. It looks for the game in the current folder, next to itself and in the folders of Steam. If it finds nothing, it asks for the folder. `--data FOLDER` names it directly.
 4. The first start asks for language, resolution and sound. `./flatout-sdl -setup` shows this window again.
 

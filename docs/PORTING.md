@@ -14,7 +14,7 @@
 Two scripts of the game are in `flatout.exe` and not in the archives. The port reads them from the exe of the player.
 
 `port/src/Folders.cpp` finds the game: `--data` or `FLATOUT_DATA`, else the folder the player chose last, the current one, that of the program, and those of Steam. The first one with
-all archives of `filesystem.ini` and `patch.ini` and the exe of version 1.1 is taken. That folder is the current one and only read. `Savegame` and `Screenshots` go to `--user`,
+all archives of `filesystem.ini` and `patch.ini` and the exe of version 1.1 is taken. Without `filesystem.ini` it can be the version of GOG, which has all files loose in `data`: the game reads them from there itself when no archive is open. That folder is the current one and only read. `Savegame` and `Screenshots` go to `--user`,
 `FLATOUT_USER` or `~/.local/share/flatout-sdl`. Saved games in the folder of the game are copied there at the first start. Replays use the folder of the game for both.
 
 ## Numbers

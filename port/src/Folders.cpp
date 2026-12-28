@@ -17,20 +17,43 @@ extern char g_windowFunctionsScript[7947];
 alignas(4) char g_hostScript[3468];
 alignas(4) char g_windowFunctionsScript[7947];
 
+// Finds a script by the hash of its bytes, as an exe of another shop can have it at another place than that of the patch 1.1
+static bool FindScript(const std::string &exe, size_t usualPlace, unsigned long long wanted, char *script, size_t size)
+{
+	const unsigned long long factor = 0x01000193;
+	const auto add = [&](unsigned long long hash, char c) { return hash * factor + (unsigned char)c + 1; };
+	if (exe.size() < size)
+		return false;
+	unsigned long long highest = 1;		// what the first byte is multiplied with
+	for (size_t i = 1; i < size; i++)
+		highest *= factor;
+	const auto test = [&](size_t first, size_t last)
+	{
+		unsigned long long hash = 0;
+		for (size_t i = 0; i < size; i++)
+			hash = add(hash, exe[first + i]);
+		for (size_t place = first; ; place++)
+		{
+			if (hash == wanted)
+			{
+				memcpy(script, &exe[place], size);
+				return true;
+			}
+			if (place == last)
+				return false;
+			hash = add(hash - ((unsigned char)exe[place] + 1) * highest, exe[place + size]);
+		}
+	};
+	const size_t last = exe.size() - size;
+	return (usualPlace <= last && test(usualPlace, usualPlace)) || test(0, last);
+}
+
+static std::string ReadText(const std::string &path);
+
 static bool ReadScripts()
 {
-	FILE *file = fopen(FindPath("flatout.exe").c_str(), "rb");
-	if (!file)
-		return false;
-	bool read = !fseek(file, 0x259FE0, SEEK_SET) && fread(g_hostScript, sizeof(g_hostScript), 1, file) == 1
-		&& !fseek(file, 0x25B018, SEEK_SET) && fread(g_windowFunctionsScript, sizeof(g_windowFunctionsScript), 1, file) == 1;
-	fclose(file);
-	unsigned int hash = 2166136261u;
-	for (char c : g_hostScript)
-		hash = (hash ^ (unsigned char)c) * 16777619u;
-	for (char c : g_windowFunctionsScript)
-		hash = (hash ^ (unsigned char)c) * 16777619u;
-	return read && hash == 0x60FE7CA5u;
+	const std::string exe = ReadText(FindPath("flatout.exe"));
+	return FindScript(exe, 0x259FE0, 0x85b6ebe70e012a02ull, g_hostScript, sizeof(g_hostScript)) && FindScript(exe, 0x25B018, 0x17d338f36421276dull, g_windowFunctionsScript, sizeof(g_windowFunctionsScript));
 }
 
 static const char *const USER_FOLDERS[] = { "savegame", "screenshots", "textures" };
@@ -123,12 +146,28 @@ static std::vector<std::string> GetQuoted(const std::string &text)
 	return parts;
 }
 
+// The version of GOG has no archives and no lists of them, but the same files in the folder "data", with those of the patch
+static bool HasLooseFiles()
+{
+	if (IsFile(FindPath("filesystem.ini")))
+		return false;
+	for (const char *name : { "data/scripts/main.bed", "data/language/languages.dat", "data/global/fonts/fonts.bed", "data/equipmnt/equipment.bed" })
+	{
+		if (!IsFile(FindPath(name)))
+			return false;
+	}
+	return true;
+}
+
 // What the current folder lacks, a line for each. Empty when the game is complete
 static std::string FindMissing()
 {
 	std::string missing;
+	const bool isLoose = HasLooseFiles();
 	for (const char *list : { "filesystem.ini", "patch.ini" })
 	{
+		if (isLoose)
+			break;
 		bool isPatch = !strcmp(list, "patch.ini");
 		std::string path = FindPath(list);
 		if (!IsFile(path))
@@ -171,6 +210,8 @@ static std::vector<std::string> ListFolders()
 #endif
 	}
 #ifdef _WIN32
+	folders.push_back("C:/GOG Games/FlatOut");
+	folders.push_back("C:/Program Files (x86)/GOG Galaxy/Games/FlatOut");
 	std::vector<std::string> steams(1, GetSteamFolder());
 #else
 	std::vector<std::string> steams;
@@ -254,7 +295,7 @@ static bool ChooseGameFolder(const char *given)
 	}
 	for (;;)
 	{
-		const char *help = "\n\nThe port needs the files of the game with the patch 1.1. The game on Steam is version 1.0, copy patch1.bfs, patch.ini and flatout.exe of the patch into its folder.";
+		const char *help = "\n\nThe port needs the files of the game with the patch 1.1. The game on Steam is version 1.0, copy patch1.bfs, patch.ini and flatout.exe of the patch into its folder. The game from GOG needs no patch, its folder has flatout.exe and the folder data.";
 		std::string text = wrong.empty() ? given ? "Cannot open the folder " + std::string(given) + "." : std::string("The game was not found.") : "The game in " + wrong + " is not complete:\n\n" + missing;
 		while (text.back() == '\n')
 			text.pop_back();

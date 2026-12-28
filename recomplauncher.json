@@ -6,11 +6,11 @@
   "inputs": [
     {
       "id": "game",
-      "label": "Your folder of FlatOut (PC, 2004) with the patch 1.1",
-      "help": "The game on Steam is version 1.0. Copy patch1.bfs, patch.ini and flatout.exe of the patch 1.1 into its folder first.",
+      "label": "Your folder of FlatOut (PC, 2004)",
+      "help": "The game from GOG works as it is. The one on Steam is version 1.0: copy patch1.bfs, patch.ini and flatout.exe of the patch 1.1 into its folder first.",
       "role": "game",
       "formats": [{"type": "folder"}],
-      "check": {"file": "patch1.bfs"}
+      "check": {"file": "flatout.exe"}
     }
   ],
   "start": {"program": ["flatout-sdl.exe", "flatout-sdl-linux-x64.AppImage", "FlatOut SDL.app", "flatout-sdl"], "args": ["--data", "{input:game}"], "opens": "game"},
@@ -321,7 +321,7 @@
     {"id": "pictures", "label": "Open Pictures", "open": "pictures", "help": "F12 saves one in a race."}
   ],
   "exit_codes": {
-    "20": "The folder of the game is not complete. It needs the game with the patch 1.1: patch1.bfs, patch.ini and flatout.exe of version 1.1. The log says what is missing."
+    "20": "The folder of the game is not complete. The game on Steam and on discs needs the patch 1.1: patch1.bfs, patch.ini and flatout.exe of version 1.1. The game from GOG needs its flatout.exe and the folder data. The log says what is missing."
   },
   "looks": {"graphics": "opengl"},
   "system": {

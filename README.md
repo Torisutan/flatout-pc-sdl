@@ -69,7 +69,7 @@ On macOS: `brew install cmake ninja sdl3`, then the same.
 
 `-DBUILD_32=ON` builds with 32 bits like the original, which needs SDL3 with 32 bits (`lib32-sdl3` on Arch Linux).
 
-The folder needs the archives of the game, `patch1.bfs` and `flatout.exe` of the patch 1.1. [docs/PORTING.md](docs/PORTING.md) describes how the port works.
+The folder needs the archives of the game, `patch1.bfs` and `flatout.exe` of the patch 1.1, or `flatout.exe` and the folder `data` of the version of GOG. [docs/PORTING.md](docs/PORTING.md) describes how the port works.
 
 The game starts in full screen, `FLATOUT_WINDOW=1` starts it in a window. Alt+Enter switches.
 
