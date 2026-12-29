@@ -4,6 +4,9 @@
 #define PARTICLESYSTEM_H
 
 #include <stdlib.h>
+#ifdef __PSP__
+#include <malloc.h>	// port
+#endif
 #include <string.h>
 #include <windows.h>
 #include "Array.h"
@@ -81,7 +84,7 @@ public:
 		{
 			int count = m_numPlaces ? m_numPlaces * 2 : 16;
 			count = number == m_capacity - 1 || count > m_capacity ? m_capacity : count;
-			T *particles = (T *)realloc(m_particles, count * sizeof(T));
+			T *particles = (T *)memalign(64, count * sizeof(T));		// a line of the cache for each one with 64 bytes
 			if (!particles)		// no memory: the last one is used again
 			{
 				if (!m_numPlaces)
@@ -93,6 +96,9 @@ public:
 				m_count = m_numPlaces;
 				return &m_particles[m_numPlaces - 1];
 			}
+			if (m_numPlaces)
+				memcpy(particles, m_particles, m_numPlaces * sizeof(T));
+			free(m_particles);
 			m_particles = particles;
 			m_numPlaces = count;
 		}

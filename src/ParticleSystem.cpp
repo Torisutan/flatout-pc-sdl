@@ -272,10 +272,150 @@ void DebrisParticleSystem::UpdateBounds()
 	m_numParticles = m_particles.m_count;
 }
 
+#ifdef __PSP__
+// port: DrawSprites has all systems collected this way. Most particles are beside the picture or do not show, and the whole sprite is only made of the others.
+// What m_numDrawn counts are those between the near and the far distance, as in the original
+static bool g_collectsQuickly;
+static float s_pictureWidth, s_pictureHeight;	// half of them, a meter from the eye
+static float s_leastShown;						// half the width in pixels times the opacity of 255
+static float s_spriteReach, s_spriteCorner;		// from the eye to the farthest corner of the sprites
+
+struct DebrisShape
+{
+	typedef DebrisParticle Particle;
+	static float GetNear(const Particle &) { return g_particleNearDistance; }
+	static float GetFar(const Particle &particle) { return min(g_particleSizeScale * particle.m_size, g_particleFarDistance); }
+	static float GetSize(const Particle &particle, float) { return particle.m_size; }
+	static unsigned int GetAlpha(const Particle &particle, float time)
+	{
+		const int alpha = particle.m_color.m_alpha;
+		return alpha - (int)(Rounded)((particle.m_time - time) / particle.m_life * alpha);
+	}
+};
+struct DirtShape
+{
+	typedef SmokeParticle Particle;
+	static float GetNear(const Particle &) { return g_particleNearDistance; }
+	static float GetFar(const Particle &particle) { return min(g_particleSizeScale * particle.m_size, g_particleFarDistance); }
+	static float GetSize(const Particle &particle, float step) { return particle.m_size - particle.m_grow * step; }
+	static unsigned int GetAlpha(const Particle &particle, float time) { return 255 - (int)(Rounded)((particle.m_time - time) / particle.m_life * 255.0f); }
+};
+struct WaterShape
+{
+	typedef SmokeParticle Particle;
+	static float GetNear(const Particle &) { return g_particleNearDistance; }
+	static float GetFar(const Particle &) { return g_particleFarDistance; }
+	static float GetSize(const Particle &particle, float step) { return particle.m_size - particle.m_grow * step; }
+	static unsigned int GetAlpha(const Particle &particle, float time)
+	{
+		const float peak = particle.m_fadePeak * particle.m_life, age = particle.m_time - time;
+		if (age < peak)
+			return (int)(Rounded)(particle.m_color.m_alpha / peak * age);
+		return particle.m_color.m_alpha - (int)(Rounded)((age - peak) * particle.m_color.m_alpha / (particle.m_life - peak));
+	}
+};
+struct ExhaustShape
+{
+	typedef ExhaustParticle Particle;
+	static float GetNear(const Particle &particle) { return g_particleNearDistance + particle.m_size; }
+	static float GetFar(const Particle &particle) { return min(g_particleSizeScale * particle.m_size, g_particleFarDistance); }
+	static float GetSize(const Particle &particle, float step) { return particle.m_size - particle.m_grow * step; }
+	static unsigned int GetAlpha(const Particle &particle, float time)
+	{
+		const unsigned int alpha = particle.m_color.m_alpha;
+		const float peak = particle.m_life * 0.1f;
+		if (peak > particle.m_time)
+			return (unsigned int)(Rounded)((particle.m_time - time) / peak * alpha);
+		return (unsigned int)(Rounded)((1.0f - (particle.m_time - time - peak) / (particle.m_life - peak)) * alpha);
+	}
+};
+struct SurfaceShape
+{
+	typedef SurfaceParticle Particle;
+	static float GetNear(const Particle &) { return g_particleNearDistance; }
+	static float GetFar(const Particle &particle) { return min(g_particleSizeScale * particle.m_size, g_particleFarDistance); }
+	static float GetSize(const Particle &particle, float) { return particle.m_size; }
+	static unsigned int GetAlpha(const Particle &particle, float) { return particle.m_color.m_value >> 24; }
+};
+
+template <class Shape> static void CollectSprites(ParticleSystem &system, const typename Shape::Particle *particle, int count)
+{
+	if (!count)
+		return;
+	const float step = g_particleRenderer.m_unk24, time = g_particleRenderer.m_unk20;
+	const Vector3 eye = g_particleViewPosition, right = *(const Vector3 *)&g_particleViewX, up = *(const Vector3 *)&g_particleViewY;
+	float __attribute__((aligned(16))) rows[3][4] = { { right.x, right.y, right.z, -eye.Dot(right) }, { up.x, up.y, up.z, -eye.Dot(up) },
+		{ g_particleViewPlane.x, g_particleViewPlane.y, g_particleViewPlane.z, g_particleViewPlane.w } };
+	__asm__ volatile (
+		"lv.q	C000, 0(%0)\n"
+		"lv.q	C010, 16(%0)\n"
+		"lv.q	C020, 32(%0)\n"
+		"mtv	%1, S030\n"
+		: : "r"(rows), "r"(-step), "m"(rows));
+	ParticleSprite *sprite = &g_particleSprites[g_numParticleSprites];
+	float *distances = &g_particleDistances[g_numParticleSprites];
+	const float width = s_pictureWidth, height = s_pictureHeight, least = s_leastShown;
+	float farthest = s_spriteReach;
+	int numDrawn = 0, numSprites = 0;
+	for (const typename Shape::Particle *end = particle + count; particle != end; particle++)
+	{
+		float __attribute__((aligned(16))) seen[4];		// to the right, up, forward
+		__asm__ volatile (
+			"lv.s	S100, 0(%1)\n"
+			"lv.s	S101, 4(%1)\n"
+			"lv.s	S102, 8(%1)\n"
+			"lv.s	S110, 16(%1)\n"
+			"lv.s	S111, 20(%1)\n"
+			"lv.s	S112, 24(%1)\n"
+			"vscl.t	C110, C110, S030\n"
+			"vone.s	S103\n"
+			"vadd.t	C100, C100, C110\n"
+			"vdot.q	S120, C000, C100\n"
+			"vdot.q	S121, C010, C100\n"
+			"vdot.q	S122, C020, C100\n"
+			"sv.q	C120, %0\n"
+			: "=m"(seen) : "r"(particle), "m"(*particle));
+		const float distance = seen[2];
+		if (!(distance > Shape::GetNear(*particle)) || !(distance < Shape::GetFar(*particle)))
+			continue;
+		numDrawn++;
+		const float size = Shape::GetSize(*particle, step), reach = size * 2.0f, shown = distance * least;		// to a corner, against a plane that is not straight
+		if (255.0f * size < shown || fabsf(seen[0]) - reach > distance * width || fabsf(seen[1]) - reach > distance * height)
+			continue;
+		const unsigned int alpha = Shape::GetAlpha(*particle, time) & 255;
+		if ((int)alpha * size < shown)
+			continue;
+		__asm__ volatile (
+			"sv.s	S100, 0(%1)\n"
+			"sv.s	S101, 4(%1)\n"
+			"sv.s	S102, 8(%1)\n"
+			: "=m"(*sprite) : "r"(sprite));
+		distances[numSprites] = distance;
+		sprite->m_size = size;
+		sprite->m_angle = (unsigned short)(Rounded)(particle->m_angle - particle->m_angleSpeed * step) & 1023;
+		sprite->m_color = alpha << 24 | (particle->m_color.m_value & 0xFFFFFF);
+		sprite->m_unk10 = particle->m_unkC;
+		farthest = max(farthest, distance * s_spriteCorner + reach * 2.0f);
+		sprite++;
+		numSprites++;
+	}
+	s_spriteReach = farthest;
+	system.m_numDrawn += numDrawn;
+	g_numParticleSprites += numSprites;
+}
+#endif
+
 // FUNCTION: FLATOUT 0x0046aa30
 // name: inferred - adds a sprite for every particle that can be seen
 void DebrisParticleSystem::Draw(int a)
 {
+#ifdef __PSP__
+	if (g_collectsQuickly)	// port
+	{
+		CollectSprites<DebrisShape>(*this, m_particles.m_particles, m_particles.m_count);
+		return;
+	}
+#endif
 	float step = g_particleRenderer.m_unk24;
 	float time = g_particleRenderer.m_unk20;
 	unsigned int numSprites = g_numParticleSprites;
@@ -985,6 +1125,13 @@ void DirtParticleSystem::UpdateBounds()
 // name: inferred - adds a sprite for every particle that can be seen
 void DirtParticleSystem::Draw(int a)
 {
+#ifdef __PSP__
+	if (g_collectsQuickly)	// port
+	{
+		CollectSprites<DirtShape>(*this, m_particles.m_particles, m_particles.m_count);
+		return;
+	}
+#endif
 	float step = g_particleRenderer.m_unk24;
 	float time = g_particleRenderer.m_unk20;
 	unsigned int numSprites = g_numParticleSprites;
@@ -1098,6 +1245,13 @@ void WaterParticleSystem::UpdateBounds()
 // name: inferred - adds a sprite for every particle that can be seen
 void WaterParticleSystem::Draw(int a)
 {
+#ifdef __PSP__
+	if (g_collectsQuickly)	// port
+	{
+		CollectSprites<WaterShape>(*this, m_particles.m_particles, m_particles.m_count);
+		return;
+	}
+#endif
 	float time = g_particleRenderer.m_unk20;
 	float step = g_particleRenderer.m_unk24;
 	unsigned int numSprites = g_numParticleSprites;
@@ -1505,6 +1659,13 @@ void ExhaustParticleSystem::UpdateBounds()
 // name: inferred - adds a sprite for every particle that can be seen
 void ExhaustParticleSystem::Draw(int a)
 {
+#ifdef __PSP__
+	if (g_collectsQuickly)	// port
+	{
+		CollectSprites<ExhaustShape>(*this, m_particles.m_particles, m_particles.m_count);
+		return;
+	}
+#endif
 	float step = g_particleRenderer.m_unk24;
 	float time = g_particleRenderer.m_unk20;
 	unsigned int numSprites = g_numParticleSprites;
@@ -2132,7 +2293,6 @@ void ParticleRenderer::CountVisible(const CameraView *view, float nearDistance, 
 #ifdef __PSP__
 // port: most sprites are beside the picture, as only whole systems were tested, and many are a few pixels that hardly show. They are left out while they
 // are still in the cache. ChooseDetail has counted them already
-static float s_spriteReach;		// from the eye to the farthest corner of those that are left
 static void DropSprites(int first, float width, float height)
 {
 	const float corner = sqrtf(1.0f + width * width + height * height);
@@ -2309,6 +2469,10 @@ void ParticleRenderer::DrawSprites(const CameraView *view)
 	const bool hasQuads = !drawsAll && !isOld;
 	s_spriteReach = 1.0f;
 	const float pictureWidth = 1.0f / fabsf(projection.m[0][0]), pictureHeight = 1.0f / fabsf(projection.m[1][1]);
+	s_pictureWidth = pictureWidth;
+	s_pictureHeight = pictureHeight;
+	s_leastShown = 48.0f * pictureWidth / 240.0f;		// as in DropSprites
+	s_spriteCorner = sqrtf(1.0f + pictureWidth * pictureWidth + pictureHeight * pictureHeight);
 #endif
 	for (next = begin; next != end; next++)
 	{
@@ -2316,8 +2480,10 @@ void ParticleRenderer::DrawSprites(const CameraView *view)
 			break;
 #ifdef __PSP__
 		const int firstSprite = g_numParticleSprites;
+		g_collectsQuickly = hasQuads;
 		(*next)->Draw(63);
-		if (!drawsAll)
+		g_collectsQuickly = false;
+		if (!drawsAll && !hasQuads)
 			DropSprites(firstSprite, pictureWidth, pictureHeight);
 #else
 		(*next)->Draw(63);
@@ -2829,6 +2995,13 @@ void SurfaceParticleSystem::UpdateBounds()
 // name: inferred - adds a sprite for every particle that can be seen
 void SurfaceParticleSystem::Draw(int a)
 {
+#ifdef __PSP__
+	if (g_collectsQuickly)	// port
+	{
+		CollectSprites<SurfaceShape>(*this, m_particles.m_particles, m_particles.m_count);
+		return;
+	}
+#endif
 	float step = g_particleRenderer.m_unk24;
 	SurfaceParticle *particle = m_particles.m_particles;
 	unsigned int count = m_particles.m_count;
