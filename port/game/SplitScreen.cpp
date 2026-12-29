@@ -2,6 +2,7 @@
 // Everything else (menu with the cars, views, displays, results) is the original's.
 #include <string.h>
 #include <strings.h>
+#include "SmashySmash.h"
 #include "File.h"
 #include "SplitScreen.h"
 #include "Controller.h"
@@ -208,6 +209,8 @@ void ExtendScript(LuaState &state, const char *fileName)
 	if (strcasecmp(name, "mainmenu.bed") == 0)
 		PortLoadSigns(state);
 #endif
+	if (strcasecmp(name, "timetrialmenu.bed") == 0)	// the last one that main.bed loads for all systems
+		AddSmashySmashMenus(state);
 	if (strcasecmp(name, "multiplayer.bed") != 0)
 		return;
 #ifdef __PSP__

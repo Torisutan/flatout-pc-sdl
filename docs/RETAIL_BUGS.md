@@ -165,3 +165,10 @@ Bugs of the retail game (v1.1) that came up while porting. Each one gets an entr
   displays of the left views are in the middle of the screen, where the map covers them. Nobody sees it in the version for the PC, which has no entry for four players.
 - **Seen:** in the port with four views at 4:3.
 - **Fix:** a view that starts at 0 counts as a left one.
+
+## 19. With one driver the sorting reads a result that is not there
+
+- **Where:** `LocalScoring::Update` 0x454a40.
+- **What happens:** it looks at the second result in every event but the time trial. Smashy Smash has only one driver as well, so it reads behind the array. The original has no entry for this event.
+- **Seen:** in the code.
+- **Fix:** only with two results or more.

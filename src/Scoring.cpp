@@ -16,6 +16,7 @@
 #include "Texture.h"
 #include "Track.h"
 #include "NetworkScoring.h"
+#include "SmashySmash.h"	// port
 
 float g_smashMoney[10];
 float g_smashNitro[10];
@@ -240,7 +241,11 @@ void LocalDriverResult::Update(Player *player, RaceTrack *track, int time)
 		if (g_game->m_subEventType == SUBEVENTTYPE_RACE_SMASHYSMASH)
 		{
 			if (time >= 300000)
+			{
 				m_finished = true;
+				m_endTime = time;		// port: not set in the original
+				FinishSmashySmash();	// port
+			}
 		}
 		else
 		{
@@ -522,7 +527,7 @@ void LocalScoring::Update(int time)
 	if (m_running && !g_scoringManager->IsEveryoneFinished() && !m_takeTurns && time >= m_lastSortTime + 500)
 	{
 		Sort();
-		if (g_game->m_subEventType != SUBEVENTTYPE_RACE_TIMETRIAL)
+		if (g_game->m_subEventType != SUBEVENTTYPE_RACE_TIMETRIAL && m_numResults > 1)	// port: RETAIL BUG 19, Smashy Smash has one driver as well
 		{
 			LocalDriverResult *first = m_results[0];
 			LocalDriverResult *second = m_results[1];
@@ -609,7 +614,10 @@ void LocalScoring::DrawRace(Player *player)
 {
 	int subEventType = g_game->m_subEventType;
 	if (subEventType == SUBEVENTTYPE_RACE_SMASHYSMASH)
+	{
+		DrawSmashySmash(player);	// port: the original shows nothing
 		return;
+	}
 	RenderDevice *device = g_renderDevice;
 	LocalDriverResult *result = NULL;
 	float scaleX = device->m_width * (1.0f / 640.0f);
@@ -1258,7 +1266,7 @@ int LocalScoring::Unk1C()
 			break;
 		}
 	}
-	if (!result->IsFinished())
+	if (!result->IsFinished() || IsSmashySmash())	// port: five minutes are no time for the high scores of the track
 		return 0;
 	if (g_game->m_careerMode && g_game->m_eventType != EVENTTYPE_STUNT && g_game->m_eventType != EVENTTYPE_DERBY)
 	{

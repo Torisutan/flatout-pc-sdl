@@ -3,6 +3,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <wchar.h>
+#include "SmashySmash.h"	// port
 #include "Application.h"
 #include "Car.h"
 #include "Controller.h"
@@ -1216,6 +1217,8 @@ int IngameMenu::UpdateResults()
 		font->DrawFormatted(scaleX * 276.0f + x, y, L"%S", g_race->GetPlayer(result->m_index)->m_car->m_name.c_str());
 		if (g_game->m_eventType == EVENTTYPE_RACE && g_game->m_subEventType == SUBEVENTTYPE_RACE_NORMAL && result->IsOut())
 			font->DrawFormatted(scaleX * 396.0f + x, y, GetPhrase(0x311));
+		else if (IsSmashySmash())	// port
+			font->DrawFormatted(scaleX * 396.0f + x, y, L"$%d", GetSmashySmashMoney());
 		else if (!g_game->IsNetworkGame()
 			|| (g_game->m_eventType == EVENTTYPE_DERBY && result->IsOut()) || g_game->m_eventType == EVENTTYPE_RACE)
 		{
@@ -1260,7 +1263,8 @@ int IngameMenu::UpdateResults()
 	font->m_color.m_value = g_palette[11];
 	font->DrawFormatted(scaleX * 45.0f + x, scaleY * 72.0f + top, GetPhrase(0x313));
 	font->DrawFormatted(scaleX * 276.0f + x, scaleY * 72.0f + top, GetPhrase(0x314));
-	font->DrawFormatted(scaleX * 396.0f + x, scaleY * 72.0f + top, g_game->m_eventType == EVENTTYPE_DERBY ? GetPhrase(0x315) : GetPhrase(0x316));
+	if (!IsSmashySmash())	// port: money instead of a time
+		font->DrawFormatted(scaleX * 396.0f + x, scaleY * 72.0f + top, g_game->m_eventType == EVENTTYPE_DERBY ? GetPhrase(0x315) : GetPhrase(0x316));
 	font->m_scaleX = oldScaleX;
 	font->m_scaleY = oldScaleY;
 
