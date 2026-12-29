@@ -112,4 +112,7 @@ void TrackPart::Draw(const CameraView *view, int a, DrawList *lists)
 		distance -= extent;
 	entry.m_distance = distance;
 	lists[call->m_layer].Add(entry);
+#ifdef __PSP__
+	call->Expect(g_renderDevice->m_numFrames);	// port
+#endif
 }
