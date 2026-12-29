@@ -31,4 +31,6 @@ private:
 	int m_file, m_thread, m_news;		// m_news: the thread waits for it
 };
 
+// Before the program goes away: no song begins to read any more. Waits for the read that is under way, at most a second, and returns whether it ended
+bool EndSongReads();
 #endif

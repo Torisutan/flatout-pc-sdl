@@ -17,6 +17,7 @@
 #include "TrackNodes.h"
 #include "Tree.h"
 #include "VectorTools.h"
+#include "stillobjects.h"	// port
 
 DrawCall g_wireDrawCall;
 
@@ -388,12 +389,18 @@ void TrackObjects::Show(ActiveNodes *nodes, PhysicsWorld *physics, const Image *
 			node->m_unkC = (state->m_unk2 << 8 | state->m_unk1) << 16 | 1;
 		}
 	}
+#ifdef __PSP__
+	ListStillObjects(this);		// port
+#endif
 }
 
 // FUNCTION: FLATOUT 0x004c94d0
 // name: inferred - takes the nodes and bodies back that Show gave away, 0x465910 calls it when the race is deleted
 void TrackObjects::Hide(ActiveNodes *nodes, PhysicsWorld *physics)
 {
+#ifdef __PSP__
+	ForgetStillObjects();	// port
+#endif
 	for (TrackObject **p = m_objects.Begin(), **end = m_objects.End(); p != end; p++)
 	{
 		TrackObject *object = *p;

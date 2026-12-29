@@ -82,7 +82,7 @@ bool SimplifyMesh(const char *vertices, int numVertices, int vertexSize, unsigne
 	for (int i = 0; i < numVertices; i++)
 		if (locks && locks[i])
 			flags[i] |= meshopt_SimplifyVertex_Lock;
-	std::vector<float> weights(numAttributes, 0.5f);
+	std::vector<float> weights(numAttributes, prunes ? 0.1f : 0.5f);		// at a distance the skin may slip a little
 	std::fill(weights.begin(), weights.begin() + 3, normalWeight);
 	std::fill(weights.begin() + numOthers, weights.end(), 1.0f / sqrtf((float)std::max(numColors, 1)));
 	std::vector<unsigned int> simple(list.size());

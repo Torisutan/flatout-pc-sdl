@@ -325,6 +325,19 @@ void Car::UpdateNodes()
 				SmoothNodeMoved(node);
 		}
 	}
+#ifdef __PSP__	// port
+	Vector3 points[4], normals[4];
+	int numPoints = 0;
+	for (int k = 0; k < 4; k++)
+	{
+		if (m_wheels[k].m_unk170)
+		{
+			points[numPoints] = m_groundPoints[k];
+			normals[numPoints++] = m_groundNormals[k];
+		}
+	}
+	m_shadow->SetGround(points, normals, numPoints);
+#endif
 	m_shadow->Update();
 	if (m_driverShadow)
 		m_driverShadow->Update();

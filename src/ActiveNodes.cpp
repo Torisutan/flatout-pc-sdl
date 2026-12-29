@@ -559,6 +559,13 @@ void NodeList::Init(const Vector3 &min, const Vector3 &max, float margin)
 // name: inferred - gives a node a place with its center and radius in the world, without a distance the radius takes its place
 void NodeList::Add(SceneNode *node, float maxDistance)
 {
+#ifdef __PSP__	// port
+	if (node->m_flags & NODE_IN_BATCH)
+	{
+		node->m_flags |= NODE_IS_LISTED;
+		return;
+	}
+#endif
 	NodePlace *place = (NodePlace *)m_pool.Take();
 	node->m_place = place;
 	place->m_next = NULL;

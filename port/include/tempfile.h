@@ -3,6 +3,16 @@
 #define TEMPFILE_H
 
 struct TempFileState;
+// A block on its way into the file, see TempFile::WriteLater
+struct FileWrite
+{
+	enum { NONE, WAITING, WRITTEN, FAILED };
+	class TempFile *m_file;
+	const void *m_data;			// may not change until Finish
+	unsigned int m_place, m_size;
+	volatile int m_state = NONE;
+	bool Finish();		// waits for it. Whether the last one is in the file, true when there was none
+};
 class TempFile
 {
 public:
@@ -11,6 +21,9 @@ public:
 	unsigned int Write(const void *data, unsigned int size);	// the place in the file, NOWHERE: it has to stay in memory
 	bool Read(unsigned int place, void *data, unsigned int size);
 	void Remove(unsigned int place, unsigned int size);
+	unsigned int Reserve(unsigned int size);		// a place without writing, NOWHERE as above
+	bool WriteAt(unsigned int place, const void *data, unsigned int size);
+	void WriteLater(FileWrite &write, unsigned int place, const void *data, unsigned int size);	// by a thread of its own, while the game goes on. Only one thread may call it
 	void Close();		// for the sleep mode. All others wait until it is allowed again
 	void Allow();
 
@@ -19,5 +32,7 @@ private:
 };
 TempFile &GetTrackFile();		// for what is drawn
 TempFile &GetDataFile();		// for sounds and tables
+
+bool EndFileWrites();		// before the program goes away: waits until all is written, at most a second, and returns whether it is
 
 #endif

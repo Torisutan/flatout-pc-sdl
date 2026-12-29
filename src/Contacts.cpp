@@ -1,5 +1,6 @@
 // File name: inferred (0x4b1000..0x4b26a4 make the contacts of the world).
 #include "Car.h"
+#include <stdlib.h>	// port
 #include "DynamicObject.h"
 #include "CollisionQuery.h"
 #include "CollisionSound.h"
@@ -29,6 +30,49 @@ int PhysicsWorld::CollideBodies(RigidBody *a, RigidBody *b, ContactPoint *contac
 	return a->m_box.Collide(b->m_box, a, b, contacts, maxContacts);
 }
 
+#ifdef __PSP__
+static bool KeepsAllContacts()
+{
+	static const bool isWanted = getenv("FLATOUT_ALLCONTACTS") != NULL;
+	return isWanted;
+}
+
+// port: a thing that lies on the ground has up to twelve contacts with it, and each costs the solver the same. Four are kept: the deepest, then always the one
+// that is farthest from those already kept. Where they point to counts too, so that a wall is not lost next to the ground
+static int KeepSpreadContacts(ContactPoint *contacts, int count)
+{
+	enum { MOST = 4 };
+	if (count <= MOST || KeepsAllContacts())
+		return count;
+	int best = 0;
+	int i;
+	for (i = 1; i < count; i++)
+	{
+		if (contacts[i].m_depth > contacts[best].m_depth)
+			best = i;
+	}
+	std::swap(contacts[0], contacts[best]);
+	float nearest[12];
+	for (i = 1; i < count; i++)
+		nearest[i] = 1.0e9f;
+	for (int kept = 1; kept < MOST; kept++)
+	{
+		best = kept;
+		for (i = kept; i < count; i++)
+		{
+			const float distance = (contacts[i].m_point - contacts[kept - 1].m_point).LengthSquared() + (contacts[i].m_normal - contacts[kept - 1].m_normal).LengthSquared() * 0.25f;
+			if (distance < nearest[i])
+				nearest[i] = distance;
+			if (nearest[i] > nearest[best])
+				best = i;
+		}
+		std::swap(contacts[kept], contacts[best]);
+		std::swap(nearest[kept], nearest[best]);
+	}
+	return MOST;
+}
+#endif
+
 // FUNCTION: FLATOUT 0x004b10e0
 // name: inferred - finds the contacts of all pairs and of the bodies with the track, makes a joint for each and tells the sounds and the damage about
 // them. The original has inline assembly for the cross products and where vectors go through a matrix, written in C++, stays OPEN
@@ -53,7 +97,15 @@ void PhysicsWorld::Unk4b10e0()
 		ContactPoint points[8];
 		CollisionContact hardest;
 		hardest.m_force = 0.0f;
+#ifdef __PSP__
+		// port: a pile of loose things needs less than a car
+		int most = maxContacts;
+		if (!((a->m_flags | b->m_flags) & 0x2000) && !KeepsAllContacts())
+			most = min(maxContacts, numPairs > 32 ? 1 : 2);
+		int count = CollideBodies(a, b, points, most);
+#else
 		int count = CollideBodies(a, b, points, maxContacts);
+#endif
 		int fastest = -1;
 		float lowestSpeed = -0.01f;
 		for (int i = 0; i < count; i++)
@@ -189,6 +241,10 @@ void PhysicsWorld::Unk4b10e0()
 				count = 12;
 			CollisionQuery query;
 			count = query.FindContacts(m_track, body->m_unk1AC.m_nodes, body, contact, m_surfaces, SURFACE_BODY_COLLISION, count);
+#ifdef __PSP__
+			if (!(body->m_flags & 0x2000))
+				count = KeepSpreadContacts(contact, count);		// port
+#endif
 			unsigned int flags = body->m_flags & 8;
 			int i;
 			for (i = 0; i < count; i++)
@@ -406,7 +462,14 @@ void PhysicsWorld::Step(float time)
 		bool isMoving = true;
 		body->m_unk15C += time;
 		Vector3 distance(body->m_matrix.m[3][0] - body->m_previousPosition.x, body->m_matrix.m[3][1] - body->m_previousPosition.y, body->m_matrix.m[3][2] - body->m_previousPosition.z);
-		if (distance.LengthSquaredLastX() < 0.0004f)
+#ifdef __PSP__
+		// port: loose things come to rest sooner, but not at the highest point of a flight, where they hardly move either
+		const bool isLoose = !(body->m_flags & 0x12000) && body->m_lastLink && !KeepsAllContacts();
+		const float restTime = isLoose ? m_unk1E13C * 0.4f : m_unk1E13C, restDistance = isLoose ? 0.0016f : 0.0004f;
+#else
+		const float restTime = m_unk1E13C, restDistance = 0.0004f;
+#endif
+		if (distance.LengthSquaredLastX() < restDistance)
 		{
 			Quaternion turn;
 			turn.x = body->m_rotation.x;
@@ -434,7 +497,7 @@ void PhysicsWorld::Step(float time)
 			body->m_previousRotation.w = body->m_rotation.w;
 			continue;
 		}
-		if (!(body->m_flags & 0x10000) && body->m_unk15C > m_unk1E13C)
+		if (!(body->m_flags & 0x10000) && body->m_unk15C > restTime)
 			m_unkEC.Add(node->m_item);
 	}
 	for (unsigned int i = 0; i < m_unkEC.GetCount(); i++)

@@ -9,6 +9,7 @@
 #include "VectorMath.h"
 #ifdef __PSP__
 #include "pspvertices.h"	// port
+#include "carbatches.h"	// port
 #endif
 
 class File;
@@ -128,6 +129,7 @@ public:
 	{
 #ifdef __PSP__
 		m_damages = NULL;
+		m_isBoxKnown = false;
 #endif
 	}
 	~ObjectPart()
@@ -174,6 +176,7 @@ public:
 		if (m_isInBuffer)
 		{
 			KeptVerticesChanged(m_shape->m_memory, m_shape->m_numVertices * GetKeptSize(m_shape->m_format));
+			g_numDents++;
 			return;
 		}
 #endif
@@ -187,6 +190,9 @@ public:
 #ifdef __PSP__
 	const PartPoint *m_points;	// port: shared
 	short *m_damages;			// port: one for each point
+	int m_low[3], m_high[3];	// port: all places that a point can have, 1024 for a meter
+	mutable bool m_isBoxKnown;	// port: for ExtendBox, until a point moves
+	mutable int m_boxMaxY, m_boxMinZ, m_boxMaxZ;
 #else
 	PartPoint *m_points;	// +0x08
 #endif

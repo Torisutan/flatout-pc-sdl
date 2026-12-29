@@ -4,6 +4,9 @@
 #ifndef EXACT_H
 #define EXACT_H
 #include <math.h>
+#ifdef FAST_FLOATS
+#include "floatmath.h"
+#else
 #ifdef __PSP__
 #include "fastmath.h"
 #else
@@ -140,6 +143,7 @@ struct Rounded
 	}
 	double m_value;
 };
+#endif
 #endif
 
 #define LUA_ROUNDED (Rounded)

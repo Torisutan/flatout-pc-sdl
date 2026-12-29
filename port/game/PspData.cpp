@@ -344,7 +344,7 @@ static bool SimplifyParts(ByteReader &in, Bytes &out, const std::set<int> &keptM
 			totals.m_kept += indices ? numIndices : numVertices;
 		// For a distance: the wider parts may gape a little, as a point of the screen covers more than that
 		SimpleMesh far[2] = {};
-		static const float FAR_ERRORS[2] = { 0.03f, 0.1f }, FAR_PART = 0.03f;
+		static const float FAR_ERRORS[2] = { 0.03f, 0.13f }, FAR_PART = 0.05f;
 		// No more than a part of its size, or wheels get corners
 		float least[3] = { 1e9f, 1e9f, 1e9f }, most[3] = { -1e9f, -1e9f, -1e9f }, extent = 0.0f;
 		for (int k = 0; k < numVertices * 3 && size >= 12; k++)
@@ -357,7 +357,7 @@ static bool SimplifyParts(ByteReader &in, Bytes &out, const std::set<int> &keptM
 		for (int k = 0; k < 3; k++)
 			extent = max(extent, most[k] - least[k]);
 		for (int k = 0; k < 2 && indices && hasDistances[i] && (type == D3DPT_TRIANGLELIST || type == D3DPT_TRIANGLESTRIP); k++)
-			SimplifyMesh(from, numVertices, (int)size, part.m_header[3], own.empty() ? NULL : &own[0], numIndices, type == D3DPT_TRIANGLESTRIP, k || locks.empty() ? NULL : &locks[0], NULL, 0, min(FAR_ERRORS[keptMaterials.count(part.m_header[1]) ? 0 : k], extent * FAR_PART * (k + 1)), normalWeight * 0.5f, !keptMaterials.count(part.m_header[1]), far[k]);
+			SimplifyMesh(from, numVertices, (int)size, part.m_header[3], own.empty() ? NULL : &own[0], numIndices, type == D3DPT_TRIANGLESTRIP, NULL, NULL, 0, min(FAR_ERRORS[keptMaterials.count(part.m_header[1]) ? 0 : k], extent * FAR_PART * (k + 1)), normalWeight * 0.5f, k && !keptMaterials.count(part.m_header[1]), far[k]);		// the first one is the player's car: its skin must not slip
 		// Everything moves to a new place, in the order of the parts
 		*vertexPlace = (int)vertices->m_new.size();
 		if (isNew && keepsVertices)

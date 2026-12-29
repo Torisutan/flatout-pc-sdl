@@ -17,12 +17,16 @@ void PortMoveParticles(float time);				// those of the game, before their own st
 void PortMarkParticles();						// after it
 bool PortMovesParticles();
 extern bool g_drawsPhysical;					// while a picture is drawn, not while the particles are counted
+#ifdef __PSP__
+template <class T> inline void PortPlace(const T *, float, Vector3 &) {}
+#else
 template <class T> inline void PortPlace(const T *particle, float back, Vector3 &position)
 {
 	const PhysicalPlace &place = particle->m_physical;
 	if (g_drawsPhysical && place.m_markTime == particle->m_time && place.m_markX == particle->m_position.x)
 		position = place.m_position + (place.m_before - place.m_position) * back;
 }
+#endif
 Vector3 PortGetWind(const Car *car, float age);	// how far the flames on a car are blown
 void PortDrawPieces(const CameraView *view, float back);					// back: the part of the last step that the picture has not reached yet
 

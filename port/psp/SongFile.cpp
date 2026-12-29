@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <atomic>
 #include <stdlib.h>
 #include <pspiofilemgr.h>
 #include <pspthreadman.h>
@@ -6,6 +7,17 @@
 #include "sleep.h"
 #include "songfile.h"
 #include "../src/Port.h"
+
+static std::atomic<int> s_numReading;
+static std::atomic<bool> s_isLeaving;
+struct Reading { Reading() { s_numReading++; } ~Reading() { s_numReading--; } };
+bool EndSongReads()
+{
+	s_isLeaving = true;
+	for (int i = 0; i < 500 && s_numReading; i++)
+		sceKernelDelayThread(2000);
+	return !s_numReading;
+}
 
 SongFile::SongFile(const std::string &path, unsigned int offset, unsigned int size, bool loops)
 	: m_path(path), m_offset(offset), m_size(size), m_numPages((size + PAGE_SIZE - 1) / PAGE_SIZE), m_numSleeps(0), m_loops(loops), m_wanted(0), m_isDone(false), m_file(-1), m_thread(-1), m_news(-1)
@@ -67,6 +79,9 @@ const SongFile::Page *SongFile::Find(unsigned int number) const
 // The next page that will be heard and is not there. False: all are there, or it cannot be read
 bool SongFile::ReadNext()
 {
+	const Reading reading;
+	if (s_isLeaving)
+		return false;
 	const unsigned int wanted = m_wanted;
 	unsigned int next[COUNT];
 	for (unsigned int i = 0; i < COUNT; i++)

@@ -16,6 +16,7 @@ struct TempFileState
 	bool m_isBroken = false, m_wasOpen = false;
 	unsigned int m_end = 0;
 	std::map<unsigned int, unsigned int> m_gaps;	// by their start
+	SceUID m_books = sceKernelCreateSema("places", 0, 1, 1, NULL);		// for the places, never held while something is read or written
 	SceUID m_turn = sceKernelCreateSema("file", 0, 1, 1, NULL);		// the thread of the system uses it, too, where a std::mutex may not work
 
 	// A file that was closed for the sleep mode has its content
@@ -35,13 +36,40 @@ struct Turn
 	~Turn() { sceKernelSignalSema(m_state.m_turn, 1); }
 	TempFileState &m_state;
 };
+struct Books
+{
+	explicit Books(TempFileState &state) : m_state(state) { sceKernelWaitSema(state.m_books, 1, NULL); }
+	~Books() { sceKernelSignalSema(m_state.m_books, 1); }
+	TempFileState &m_state;
+};
 TempFile::TempFile(const char *name) : m_state(new TempFileState) { m_state->m_name = name; }
 
 typedef std::map<unsigned int, unsigned int>::iterator Gap;
 
 unsigned int TempFile::Write(const void *data, unsigned int length)
 {
+	const unsigned int place = Reserve(length);
+	return place != NOWHERE && WriteAt(place, data, length) ? place : (unsigned int)NOWHERE;
+}
+
+bool TempFile::WriteAt(unsigned int place, const void *data, unsigned int length)
+{
 	Turn turn(*m_state);
+	if (m_state->m_isBroken)
+		return false;
+	if (!m_state->Open(!m_state->m_wasOpen) || sceIoLseek32(m_state->m_file, place, PSP_SEEK_SET) != (int)place || sceIoWrite(m_state->m_file, data, length) != (int)length)
+	{
+		fprintf(stderr, "%s cannot be written, all stays in memory\n", m_state->m_name);
+		m_state->m_isBroken = true;
+		return false;
+	}
+	m_state->m_wasOpen = true;
+	return true;
+}
+
+unsigned int TempFile::Reserve(unsigned int length)
+{
+	Books books(*m_state);
 	if (m_state->m_isBroken || !length)
 		return NOWHERE;
 	// The first gap that is large enough, or the end
@@ -50,13 +78,6 @@ unsigned int TempFile::Write(const void *data, unsigned int length)
 	while (gap != m_state->m_gaps.end() && gap->second < size)
 		++gap;
 	const unsigned int place = gap != m_state->m_gaps.end() ? gap->first : m_state->m_end;
-	if (!m_state->Open(!m_state->m_wasOpen) || sceIoLseek32(m_state->m_file, place, PSP_SEEK_SET) != (int)place || sceIoWrite(m_state->m_file, data, length) != (int)length)
-	{
-		fprintf(stderr, "%s cannot be written, all stays in memory\n", m_state->m_name);
-		m_state->m_isBroken = true;
-		return NOWHERE;
-	}
-	m_state->m_wasOpen = true;
 	if (gap == m_state->m_gaps.end())
 		m_state->m_end += size;
 	else
@@ -68,8 +89,19 @@ unsigned int TempFile::Write(const void *data, unsigned int length)
 	return place;
 }
 
+unsigned int g_longestRead;		// in millionths of a second, for the times of a replay
 bool TempFile::Read(unsigned int place, void *data, unsigned int size)
 {
+	struct Clock
+	{
+		const unsigned int m_start = sceKernelGetSystemTimeLow();
+		~Clock()
+		{
+			const unsigned int time = sceKernelGetSystemTimeLow() - m_start;
+			if (time > g_longestRead)
+				g_longestRead = time;
+		}
+	} clock;
 	Turn turn(*m_state);
 	for (int i = 0; i < 3; i++)
 	{
@@ -79,9 +111,68 @@ bool TempFile::Read(unsigned int place, void *data, unsigned int size)
 	return false;
 }
 
+// What waits to be written. One thread puts it in, another takes it out
+enum { NUM_WAITING = 64 };
+static FileWrite *volatile s_waiting[NUM_WAITING];
+static volatile unsigned int s_numPut, s_numWritten;
+static SceUID s_news = -1;
+
+static int WriteAll(unsigned int, void *)
+{
+	for (;;)
+	{
+		sceKernelWaitSema(s_news, 1, NULL);
+		FileWrite &write = *s_waiting[s_numWritten % NUM_WAITING];
+		const bool isWritten = write.m_file->WriteAt(write.m_place, write.m_data, write.m_size);
+		s_numWritten = s_numWritten + 1;
+		write.m_state = isWritten ? FileWrite::WRITTEN : FileWrite::FAILED;		// the last access, it may be gone after that
+	}
+	return 0;
+}
+
+void TempFile::WriteLater(FileWrite &write, unsigned int place, const void *data, unsigned int size)
+{
+	static SceUID s_thread = -1;
+	if (s_news < 0)
+	{
+		s_news = sceKernelCreateSema("writes", 0, 0, NUM_WAITING, NULL);
+		s_thread = sceKernelCreateThread("writer", WriteAll, 0x28, 0x2000, 0, NULL);		// behind the game: it runs while that waits for the screen
+		if (s_thread >= 0)
+			sceKernelStartThread(s_thread, 0, NULL);
+	}
+	write.m_file = this;
+	write.m_place = place;
+	write.m_data = data;
+	write.m_size = size;
+	// The first one opens the file, which has to happen in the folder of this thread
+	if (s_news < 0 || s_thread < 0 || !m_state->m_wasOpen || s_numPut - s_numWritten >= NUM_WAITING)
+	{
+		write.m_state = WriteAt(place, data, size) ? FileWrite::WRITTEN : FileWrite::FAILED;
+		return;
+	}
+	write.m_state = FileWrite::WAITING;
+	s_waiting[s_numPut % NUM_WAITING] = &write;
+	s_numPut = s_numPut + 1;
+	sceKernelSignalSema(s_news, 1);
+}
+
+bool FileWrite::Finish()
+{
+	while (m_state == WAITING)
+		sceKernelDelayThread(500);
+	return m_state != FAILED;
+}
+
+bool EndFileWrites()
+{
+	for (int i = 0; i < 500 && s_numPut != s_numWritten; i++)
+		sceKernelDelayThread(2000);
+	return s_numPut == s_numWritten;
+}
+
 void TempFile::Remove(unsigned int place, unsigned int size)
 {
-	Turn turn(*m_state);
+	Books books(*m_state);
 	size = (size + 63) & ~63;
 	Gap next = m_state->m_gaps.lower_bound(place);
 	if (next != m_state->m_gaps.end() && next->first == place + size)

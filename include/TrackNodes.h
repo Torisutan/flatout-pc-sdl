@@ -25,6 +25,9 @@ public:
 	const Matrix *m_matrix;	// +0x24
 	ObjectState *m_state;	// +0x28, 0x4c52e0 sets it
 	LodSet m_lods;			// +0x2C
+#ifdef __PSP__
+	short m_square, m_member;	// port: see port/game/StillObjects.cpp, -1: none
+#endif
 };
 
 // VTABLE: FLATOUT 0x006671b0

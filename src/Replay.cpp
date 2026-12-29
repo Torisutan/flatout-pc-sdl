@@ -38,24 +38,35 @@ template <class T, int BLOCK> FrameFile<T, BLOCK>::FrameFile(int numFrames)
 }
 template <class T, int BLOCK> FrameFile<T, BLOCK>::~FrameFile()
 {
+	m_writes[0].Finish();
+	m_writes[1].Finish();
 	for (int i = 0; i < m_numBlocks; i++)
 		if (m_places[i] != TempFile::NOWHERE)
 			GetDataFile().Remove(m_places[i], sizeof(m_blocks[0]));
 	delete[] m_places;
 }
+template <class T, int BLOCK> void FrameFile<T, BLOCK>::StartWrite(int slot)
+{
+	m_writes[slot].Finish();
+	unsigned int &place = m_places[m_loaded[slot]];
+	if (place == TempFile::NOWHERE)
+		place = GetDataFile().Reserve(sizeof(m_blocks[slot]));
+	if (place == TempFile::NOWHERE)
+		return;
+	GetDataFile().WriteLater(m_writes[slot], place, m_blocks[slot], sizeof(m_blocks[slot]));
+	m_isChanged[slot] = false;
+}
 template <class T, int BLOCK> T *FrameFile<T, BLOCK>::Get(int index)
 {
 	int number = index / BLOCK, slot = number & 1;
+	if (!m_writes[slot].Finish())
+		return NULL;
 	if (m_loaded[slot] != number)
 	{
 		if (m_isChanged[slot])
 		{
-			unsigned int &place = m_places[m_loaded[slot]];
-			if (place != TempFile::NOWHERE)
-				GetDataFile().Remove(place, sizeof(m_blocks[slot]));
-			place = GetDataFile().Write(m_blocks[slot], sizeof(m_blocks[slot]));
-			m_isChanged[slot] = false;
-			if (place == TempFile::NOWHERE)
+			StartWrite(slot);
+			if (m_isChanged[slot] || !m_writes[slot].Finish())
 				return NULL;
 		}
 		m_loaded[slot] = number;

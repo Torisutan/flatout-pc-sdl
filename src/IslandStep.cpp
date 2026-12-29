@@ -190,6 +190,115 @@ void PhysicsWorld::StepJoint(Joint *joint, RigidBody **bodies, Matrix **inverseI
 	}
 }
 
+#ifdef __PSP__
+// port: a contact of loose things, with each other or with the track. The solver takes 20 microseconds for each and a pile has a hundred of them in a step. This is
+// the same task, one push along the normal and two of friction that depend on it, each solved alone and all of them twice. What touches a car or a driver keeps the solver
+struct ContactRow
+{
+	Vector3 m_direction, m_turnA, m_turnB;		// the last two: how a push of 1 in this direction turns the bodies
+	Vector3 m_armA, m_armB;
+	float m_inverse, m_target, m_push;
+};
+enum { PASSES = 2 };
+static bool IsLooseContact(const Joint *joint, const RigidBody *a, const RigidBody *b)
+{
+	static const bool isOld = getenv("FLATOUT_ALLCONTACTS") != NULL;
+	return !isOld && !joint->m_limits && !(a->m_flags & 0x2000) && !(a->m_shape.m_category & 4) && (!b || (!(b->m_flags & 0x2000) && !(b->m_shape.m_category & 4)));
+}
+static void StepLooseContact(const ContactJoint &joint, RigidBody &a, RigidBody *b, const Matrix &inverseA, const Matrix *inverseB, float fps, float erp, float softness)
+{
+	const ContactPoint &contact = *joint.m_contact;
+	const float massA = a.m_inverseMass, massB = b ? b->m_inverseMass : 0.0f;
+	Vector3 armA, armB(0.0f, 0.0f, 0.0f);
+	armA.SetDifference(contact.m_point, *(const Vector3 *)a.m_matrix.m[3]);
+	if (b)
+		armB.SetDifference(contact.m_point, *(const Vector3 *)b->m_matrix.m[3]);
+	ContactRow rows[3];
+	rows[0].m_direction = contact.m_normal;
+	GetPlaneSpace(contact.m_normal, rows[1].m_direction, rows[2].m_direction);
+	// the change of speed without this contact, as in StepJoint
+	Vector3 moveA = a.m_speed * fps + a.m_force * massA, turnA, moveB(0.0f, 0.0f, 0.0f), turnB(0.0f, 0.0f, 0.0f);
+	RotateInverse(turnA, inverseA, a.m_unk140);
+	turnA += a.m_unk120 * fps;
+	if (b)
+	{
+		moveB = b->m_speed * fps + b->m_force * massB;
+		RotateInverse(turnB, *inverseB, b->m_unk140);
+		turnB += b->m_unk120 * fps;
+	}
+	const int numRows = joint.m_flags & 1 ? 3 : 1;
+	for (int i = 0; i < numRows; i++)
+	{
+		ContactRow &row = rows[i];
+		SetCross(row.m_armA, armA, row.m_direction);
+		RotateInverse(row.m_turnA, inverseA, row.m_armA);
+		float sum = massA + massB + fps * softness + row.m_armA.Dot(row.m_turnA);
+		if (b)
+		{
+			SetCross(row.m_armB, armB, row.m_direction);
+			RotateInverse(row.m_turnB, *inverseB, row.m_armB);
+			sum += row.m_armB.Dot(row.m_turnB);
+		}
+		row.m_inverse = 1.0f / sum;
+		row.m_target = 0.0f;
+		row.m_push = 0.0f;
+	}
+	const float depth = contact.m_depth < 0.0f ? 0.0f : contact.m_depth > 0.5f ? 0.5f : contact.m_depth;
+	float target = fps * erp * depth;
+	if (joint.m_flags & 2)
+	{
+		float outgoing = a.m_speed.Dot(rows[0].m_direction) + a.m_unk120.Dot(rows[0].m_armA);
+		if (b)
+			outgoing -= b->m_speed.Dot(rows[0].m_direction) + b->m_unk120.Dot(rows[0].m_armB);
+		if (outgoing < -0.05f && -(joint.m_restitution * outgoing) > target)
+			target = -(joint.m_restitution * outgoing);
+	}
+	rows[0].m_target = target * fps;
+	float most = 0.0f;		// the friction, from the first push alone, as the solver does it
+	for (int pass = 0; pass < PASSES; pass++)
+	{
+		for (int i = 0; i < numRows; i++)
+		{
+			ContactRow &row = rows[i];
+			float speed = moveA.Dot(row.m_direction) + turnA.Dot(row.m_armA);
+			if (b)
+				speed -= moveB.Dot(row.m_direction) + turnB.Dot(row.m_armB);
+			float push = row.m_push + (row.m_target - speed - fps * softness * row.m_push) * row.m_inverse;
+			if (!i)
+				push = push < 0.0f ? 0.0f : push;
+			else
+				push = push > most ? most : push < -most ? -most : push;
+			if (!i && !pass)
+				most = push * joint.m_friction;
+			const float change = push - row.m_push;
+			if (change == 0.0f)
+				continue;
+			row.m_push = push;
+			moveA += row.m_direction * (change * massA);
+			turnA += row.m_turnA * change;
+			if (b)
+			{
+				moveB -= row.m_direction * (change * massB);
+				turnB -= row.m_turnB * change;
+			}
+		}
+	}
+	Vector3 force = rows[0].m_direction * rows[0].m_push;
+	for (int i = 1; i < numRows; i++)
+		force += rows[i].m_direction * rows[i].m_push;
+	Vector3 torque;
+	SetCross(torque, armA, force);
+	a.m_force += force;
+	a.m_unk140 += torque;
+	if (b)
+	{
+		SetCross(torque, armB, force);
+		b->m_force -= force;
+		b->m_unk140 -= torque;
+	}
+}
+#endif
+
 // FUNCTION: FLATOUT 0x004b60d0
 // name: inferred - takes the torque away that a turning body needs to keep its axis
 // origin: ODE 0.5 ode/src/stepfast.cpp dInternalStepIslandFast, changed: a function of its own, both products in assembly
@@ -233,6 +342,13 @@ void PhysicsWorld::StepIsland(PointerList<RigidBody *> &bodies, PointerList<Join
 		pairInertias[0] = &inverseInertias[pair[0]->m_unk12C];
 		if (pair[1])
 			pairInertias[1] = &inverseInertias[pair[1]->m_unk12C];
+#ifdef __PSP__
+		if (joint >= m_contactJoints && joint < m_contactJoints + MAX_CONTACTS && IsLooseContact(joint, pair[0], pair[1]))
+		{
+			StepLooseContact(*(const ContactJoint *)joint, *pair[0], pair[1], *pairInertias[0], pair[1] ? pairInertias[1] : NULL, m_unk1E124, m_unk1E138, m_unk1E134);
+			continue;
+		}
+#endif
 		StepJoint(joint, pair, pairInertias);
 	}
 	for (i = 0; i < numBodies; i++)

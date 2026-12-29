@@ -129,7 +129,12 @@ void CarWheel::CalculateTorque()
 		float load = m_unk180 * 0.001f;
 		float loadSquared = load * load;
 		float zStiffness = loadSquared * surface->m_zStiffness[0] + load * surface->m_zStiffness[1];
+#ifdef __PSP__
+		const float ratio = load / surface->m_xStiffness[1];		// port: the same without cosine and arc tangent
+		float xStiffness = 2.0f * ratio / (1.0f + ratio * ratio) * surface->m_xStiffness[0];
+#else
 		float xStiffness = cosf(2.0f * atanf(load / surface->m_xStiffness[1]) - 1.57079637f) * surface->m_xStiffness[0];
+#endif
 		float zFriction = load * surface->m_zFriction.y + surface->m_zFriction.x;
 		float xFriction = load * surface->m_xFriction.y + surface->m_xFriction.x;
 		float stiffnessRatio = zFriction * xStiffness / (xFriction * zStiffness);
@@ -206,7 +211,11 @@ void CarWheel::CalculateTorque()
 		xForce += m_inverseRadius * 0.0f;	// evidence: the exe multiplies with 0 and adds the product, as for a camber that is always 0
 
 		// torque of the resistance
+#ifdef __PSP__
+		m_unk1A0.z = fabsf(tangent * xForce) / sqrtf(1.0f + tangent * tangent) * surface->m_inducedDragCoeff;		// port: the same without a cosine
+#else
 		m_unk1A0.z = fabsf(cosf(slipAngle - 1.57079637f) * xForce) * surface->m_inducedDragCoeff;
+#endif
 		if (IsNegative(m_angularVelocity))
 			m_unk1A0.z = -m_unk1A0.z;
 		m_unk1A0.x = 0.0f;

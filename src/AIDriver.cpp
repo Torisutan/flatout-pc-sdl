@@ -404,6 +404,10 @@ void AIDriver::ResetBehaviour()
 void AIDriver::UpdateMode0()
 {
 	m_behaviour.m_unk8 *= 0.97f;
+#ifdef __PSP__	// port: once for each step of the original
+	for (int more = g_race->m_world.m_milliseconds; more > 10; more -= 10)
+		m_behaviour.m_unk8 *= 0.97f;
+#endif
 	const Car *car = m_car;
 	if (car->m_performance.m_gearbox.m_unk98[1] * 1.25f > car->m_performance.m_engine.m_rpm)
 	{

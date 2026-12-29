@@ -1,6 +1,7 @@
 // Particles of the effects.
 // File name: string - "DirtParticleSystem" and "SurfaceParticleSystem" in the functions 0x46daf0 and 0x479240.
 #include "ParticleSystem.h"
+#include <stdlib.h>	// port
 #include "RadixSort.h"
 #include "BodyRecord.h"
 #include "Camera.h"
@@ -544,6 +545,7 @@ void DrawParticleStrips(const CameraView *view)
 				strip->m_position = spark->m_velocity * age + spark->m_position + Vector3(0.0f, g_sparkGravity, 0.0f) * 0.5f * (age * age);
 				strip->m_age = age;
 				strip->m_gravity = Vector3(0.0f, g_sparkGravity, 0.0f);
+#ifndef __PSP__
 				if (g_drawsPhysical && spark->m_step <= g_particleRenderer.m_numSteps)	// port
 				{
 					const PhysicalPlace &place = spark->m_physical;
@@ -552,6 +554,7 @@ void DrawParticleStrips(const CameraView *view)
 					if (place.m_sinceHit < strip->m_age)
 						strip->m_age = place.m_sinceHit;
 				}
+#endif
 				unsigned char alpha = spark->m_color.m_alpha;
 				strip->m_color = (alpha - (int)(Rounded)((share * share) * alpha)) << 24 | (spark->m_color.m_value & 0xFFFFFF);
 				strip->m_unk2C = spark->m_unkC;
@@ -718,8 +721,10 @@ void DrawGlass(const CameraView *view)
 				{
 					Quaternion rotation = piece->m_rotation;
 					float half = age * 0.5f;
+#ifndef __PSP__
 					if (g_drawsPhysical && piece->m_startStep <= step && piece->m_physical.m_markTime < age)	// port: it lies still since then
 						half = piece->m_physical.m_markTime * 0.5f;
+#endif
 					float x = (rotation.z * piece->m_angleSpeed.y + rotation.w * piece->m_angleSpeed.x - rotation.y * piece->m_angleSpeed.z) * half;
 					float y = (rotation.x * piece->m_angleSpeed.z + rotation.w * piece->m_angleSpeed.y - rotation.z * piece->m_angleSpeed.x) * half;
 					float z = (rotation.y * piece->m_angleSpeed.x - rotation.x * piece->m_angleSpeed.y + rotation.w * piece->m_angleSpeed.z) * half;
@@ -739,8 +744,10 @@ void DrawGlass(const CameraView *view)
 					Vector3 up = *(const Vector3 *)matrix.m[1] * piece->m_halfHeight;
 					Vector3 position = piece->m_position + piece->m_velocity * age;
 					position.y -= age * age * 4.0f;
+#ifndef __PSP__
 					if (g_drawsPhysical && piece->m_startStep <= step)	// port
 						position = piece->m_physical.m_position + (piece->m_physical.m_before - piece->m_physical.m_position) * g_particleRenderer.m_unk24;
+#endif
 					GlassVertex vertices[3];
 					vertices[0].m_position = position + up;
 					vertices[1].m_position = position - up + right;
@@ -857,6 +864,38 @@ void DirtParticleSystem::Update(float time)
 {
 	float fall = time * time * 9.81f;
 	SmokeParticle *particle = m_particles.m_particles;
+#ifdef __PSP__
+	// port: the search for the ground was nearly all of the cost. Dirt flies a few meters, so the ground below the wheel it comes from does for all of it
+	static const bool searches = getenv("FLATOUT_ALLCONTACTS") != NULL;
+	if (m_unk44 == 3 && !searches)
+	{
+		const Vector3 point = m_groundPoint, normal = m_groundNormal;
+		for (unsigned int i = m_particles.m_count; i != 0; i--)
+		{
+			particle->m_time += time;
+			if (!(particle->m_time < particle->m_life))
+			{
+				m_particles.Remove(particle);
+				continue;
+			}
+			Vector3 velocity = particle->m_velocity * g_dirtDamping;
+			velocity.y -= fall;
+			Vector3 position = particle->m_position + velocity;
+			const float height = (position - point).Dot(normal), speed = velocity.Dot(normal);
+			if (height < 0.0f && speed < 0.0f)
+			{
+				position -= normal * height;
+				velocity = (velocity - normal * (speed * 1.5f)) * 0.7f;
+			}
+			particle->m_position = position;
+			particle->m_velocity = velocity;
+			particle->m_angle += particle->m_angleSpeed;
+			particle->m_size += particle->m_grow;
+			particle++;
+		}
+		return;
+	}
+#endif
 	if (m_unk44 == 3)
 	{
 		Ray ray;
@@ -2087,6 +2126,63 @@ void ParticleRenderer::CountVisible(const CameraView *view, float nearDistance, 
 	}
 }
 
+#ifdef __PSP__
+// port: most sprites are beside the picture, as only whole systems were tested, and many are a few pixels that hardly show. They are left out while they
+// are still in the cache. ChooseDetail has counted them already
+static void DropSprites(int first, float width, float height)
+{
+	const Vector3 eye = g_particleViewPosition, viewX = *(const Vector3 *)&g_particleViewX, viewY = *(const Vector3 *)&g_particleViewY;
+	const float least = 48.0f * width / 240.0f;		// half the width in pixels times the opacity of 255
+	const int count = g_numParticleSprites;
+	ParticleSprite *sprites = g_particleSprites.m_begin;
+	float *distances = g_particleDistances.m_begin;
+	int numSeen = first;
+	for (int k = first; k < count; k++)
+	{
+		const ParticleSprite &sprite = sprites[k];
+		const float distance = distances[k], reach = sprite.m_size * 2.0f;		// to a corner, against a plane that is not straight
+		if ((int)(sprite.m_color >> 24) * sprite.m_size < distance * least)
+			continue;
+		const Vector3 place = sprite.m_position - eye;
+		if (fabsf(place.Dot(viewX)) - reach > distance * width || fabsf(place.Dot(viewY)) - reach > distance * height)
+			continue;
+		if (numSeen != k)
+		{
+			sprites[numSeen] = sprite;
+			distances[numSeen] = distance;
+		}
+		numSeen++;
+	}
+	g_numParticleSprites = numSeen;
+}
+
+// port: from far to near in one go, distances within 1.6% count as the same
+static void SortSprites(const float *distances, ParticleSprite *place, ParticleSprite **sprites, int count)
+{
+	enum { LOWEST = 120 << 6, NUMBER = 1024 };		// 1/128 m to 512 m
+	static unsigned short starts[NUMBER];
+	unsigned short *groups = (unsigned short *)_alloca(count * sizeof(unsigned short));
+	memset(starts, 0, sizeof(starts));
+	int i;
+	for (i = 0; i < count; i++)
+	{
+		int group = (*(const int *)&distances[i] >> 17) - LOWEST;
+		group = NUMBER - 1 - (group < 0 ? 0 : group >= NUMBER ? NUMBER - 1 : group);
+		groups[i] = (unsigned short)group;
+		starts[group]++;
+	}
+	int sum = 0;
+	for (i = 0; i < NUMBER; i++)
+	{
+		const int number = starts[i];
+		starts[i] = (unsigned short)sum;
+		sum += number;
+	}
+	for (i = 0; i < count; i++)
+		sprites[starts[groups[i]]++] = place + i;
+}
+#endif
+
 // FUNCTION: FLATOUT 0x004767a0
 // name: inferred - collects the sprites of all visible systems and draws them from far to near
 void ParticleRenderer::DrawSprites(const CameraView *view)
@@ -2117,11 +2213,24 @@ void ParticleRenderer::DrawSprites(const CameraView *view)
 	float width = g_displayAdapter->m_width * (1.0f / 3.0f);
 	float pixelsPerRadian = 1.5707964f / view->m_fov;
 	g_particleSizeScale = pixelsPerRadian * width;
+#ifdef __PSP__
+	static const bool drawsAll = getenv("FLATOUT_ALLSPRITES") != NULL;		// port
+	Matrix projection;
+	view->m_volume.GetProjection(projection);
+	const float pictureWidth = 1.0f / fabsf(projection.m[0][0]), pictureHeight = 1.0f / fabsf(projection.m[1][1]);
+#endif
 	for (next = begin; next != end; next++)
 	{
 		if ((int)(g_numParticleSprites + (*next)->m_numParticles) > numSprites)
 			break;
+#ifdef __PSP__
+		const int firstSprite = g_numParticleSprites;
 		(*next)->Draw(63);
+		if (!drawsAll)
+			DropSprites(firstSprite, pictureWidth, pictureHeight);
+#else
+		(*next)->Draw(63);
+#endif
 	}
 	int count = g_numParticleSprites;
 	if (count == 0)
@@ -2130,9 +2239,16 @@ void ParticleRenderer::DrawSprites(const CameraView *view)
 	ParticleSprite **sprites = (ParticleSprite **)_alloca(count * sizeof(ParticleSprite *));
 	ParticleSprite *place = g_particleSprites.m_begin;
 	int i;
-	for (i = 0; i < count; i++)
-		sprites[i] = place++;
-	RadixSort(g_particleDistances.m_begin, (void **)sprites, count, 1);
+#ifdef __PSP__
+	if (count > 200 && !drawsAll)
+		SortSprites(g_particleDistances.m_begin, place, sprites, count);
+	else
+#endif
+	{
+		for (i = 0; i < count; i++)
+			sprites[i] = place++;
+		RadixSort(g_particleDistances.m_begin, (void **)sprites, count, 1);
+	}
 	int first = 0;
 	g_displayAdapter->BeginMaterial(g_particleDrawCall.m_material);
 	g_displayAdapter->BeginPass(0);
@@ -2153,6 +2269,35 @@ void ParticleRenderer::DrawSprites(const CameraView *view)
 			for (i = 0; i < number; i++)
 			{
 				const ParticleSprite *sprite = sprites[first + i];
+#ifdef __PSP__
+				// port: written where they stay
+				const float c = g_particleTurns[sprite->m_angle].x * sprite->m_size, s = g_particleTurns[sprite->m_angle].y * sprite->m_size;
+				const float sumX = c - s, sumY = c + s;		// right + up in the picture, right - up is (sumY, -sumX)
+				const float x = sprite->m_position.x, y = sprite->m_position.y, z = sprite->m_position.z;
+				const float ax = g_particleViewX.x * sumX + g_particleViewY.x * sumY, ay = g_particleViewX.y * sumX + g_particleViewY.y * sumY, az = g_particleViewX.z * sumX + g_particleViewY.z * sumY;
+				const float bx = g_particleViewX.x * sumY - g_particleViewY.x * sumX, by = g_particleViewX.y * sumY - g_particleViewY.y * sumX, bz = g_particleViewX.z * sumY - g_particleViewY.z * sumX;
+				const int places = sprite->m_unk10;
+				const float left = g_particleTexturePlaces[places & 31], top = g_particleTexturePlaces[(places >> 8) & 31];
+				const float rightEnd = g_particleTexturePlaces[(places >> 16) & 31], bottom = g_particleTexturePlaces[(places >> 24) & 31];
+				const DWORD color = sprite->m_color;
+				target[0].m_u = left;
+				target[0].m_v = top;
+				target[0].m_color = color;
+				target[0].m_position = Vector3(x - bx, y - by, z - bz);
+				target[1].m_u = rightEnd;
+				target[1].m_v = top;
+				target[1].m_color = color;
+				target[1].m_position = Vector3(x + ax, y + ay, z + az);
+				target[2].m_u = rightEnd;
+				target[2].m_v = bottom;
+				target[2].m_color = color;
+				target[2].m_position = Vector3(x + bx, y + by, z + bz);
+				target[3].m_u = left;
+				target[3].m_v = bottom;
+				target[3].m_color = color;
+				target[3].m_position = Vector3(x - ax, y - ay, z - az);
+				target += 4;
+#else
 				SpriteVertex vertices[4];
 				Vector3 right = g_particleViewX * (g_particleTurns[sprite->m_angle].x * sprite->m_size);
 				right.AddScaled(g_particleViewY, g_particleTurns[sprite->m_angle].y * sprite->m_size);
@@ -2186,6 +2331,7 @@ void ParticleRenderer::DrawSprites(const CameraView *view)
 				vertices[3].m_v = bottom;
 				memcpy(target, vertices, sizeof(vertices));
 				target += 4;
+#endif
 			}
 			g_particleDrawCall.m_numVertices = number * 4;
 			g_particleDrawCall.m_numPrimitives = number * 2;
@@ -2754,6 +2900,10 @@ bool EmitWheelParticle(const ParticleType &type, int detail, CarWheel *wheel, Ca
 // name: inferred - a wheel of the car throws dirt, called in 0x42ed00 with the number in "RoadEffect1" or "RoadEffect2"
 void DirtParticleSystem::AddFromWheel(Car *car, int type, CarWheel *wheel)
 {
+#ifdef __PSP__
+	m_groundPoint = car->m_groundPoints[wheel - car->m_wheels];		// port
+	m_groundNormal = car->m_groundNormals[wheel - car->m_wheels];
+#endif
 	m_position.x = car->m_body.m_matrix.m[3][0];
 	m_position.y = car->m_body.m_matrix.m[3][1];
 	m_position.z = car->m_body.m_matrix.m[3][2];

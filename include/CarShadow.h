@@ -80,6 +80,15 @@ public:
 	// port: the triangles of the ground are only looked for when the camera sees the car, and the picture of a car far away is left out. Both together took 6 ms of a picture
 	void Collect(const CameraView *view);
 	bool m_isOld;
+	// port: a car on its wheels does not need a picture and the triangles of the ground. Its outline, seen from the sun, is laid on the plane below the wheels
+	void SetGround(const Vector3 *points, const Vector3 *normals, int count);
+	bool UpdateFlat();
+	bool FindHullPoints();
+	enum { MAX_HULL = 26 };
+	bool m_hasGround;
+	Vector3 m_groundPoint, m_groundNormal;
+	int m_numHullPoints;			// -1: not looked for yet
+	Vector3 m_hullPoints[MAX_HULL];	// the outermost ones of m_node, as it has them
 #endif
 };
 

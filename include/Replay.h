@@ -7,6 +7,9 @@
 #include "Memory.h"
 #include "Network.h"
 #include "Ragdoll.h"
+#ifdef __PSP__
+#include "tempfile.h"		// port
+#endif
 
 class Car;
 
@@ -38,10 +41,19 @@ public:
 	explicit FrameFile(int numFrames);
 	~FrameFile();
 	T *Get(int index);	// NULL when it cannot be read. Only valid until two others are asked for
-	void SetChanged(int index) { m_isChanged[index / BLOCK & 1] = true; }
+	void SetChanged(int index)
+	{
+		const int slot = index / BLOCK & 1;
+		m_isChanged[slot] = true;
+		if (index % BLOCK == BLOCK - 1)		// full: written while the other one is in use
+			StartWrite(slot);
+	}
 
 private:
+	void StartWrite(int slot);
+
 	T m_blocks[2][BLOCK];
+	FileWrite m_writes[2];
 	int m_loaded[2];			// number of the block, -1 for none
 	bool m_isChanged[2];
 	unsigned int *m_places;		// in the file

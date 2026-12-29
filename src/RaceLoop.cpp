@@ -397,7 +397,7 @@ int RaceLoop::Drive(SceneRenderer *renderer, int isReplay)
 			g_networkScript->Update(g_frameTime);
 		blinkTime += g_frameTime;
 		unsigned int time = g_frameTime + restTime;
-		unsigned int step = 10;
+		unsigned int step = PortGetStep();	// port: 10
 		m_unk4 = 0;
 		if ((g_game->m_gameMode == GAMEMODE_SINGLEPLAYER || g_game->IsTakingTurns()) && !isReplay)
 		{

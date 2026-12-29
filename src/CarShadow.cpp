@@ -10,12 +10,21 @@
 #include "RenderDevice.h"
 #include "Setup.h"
 #include "VectorTools.h"
+#ifdef __PSP__	// port
+#include <stdlib.h>
+#include "DeviceBuffers.h"
+#include "DeviceTexture.h"
+#include "pspvertices.h"
+#endif
 
 Vector3 g_shadowScaleU;
 Vector3 g_shadowScaleV;
 Vector3 g_shadowCenter;
 float g_shadowFadeScale;
 float g_shadowFadeHeight;
+#ifdef __PSP__
+static const unsigned int FLAT_COLOR = 0x62000000;	// port: how dark the flat shadow is
+#endif
 
 // FUNCTION: FLATOUT 0x00473670
 // name: inferred - a point of the ground, a little above it, with its place in the texture
@@ -61,6 +70,8 @@ CarShadow::CarShadow()
 	m_ragdoll = NULL;
 #ifdef __PSP__	// port
 	m_isOld = false;
+	m_hasGround = false;
+	m_numHullPoints = -1;
 #endif
 	for (int i = 0; i < 4; i++)
 		m_wheelNodes[i] = NULL;
@@ -181,6 +192,184 @@ void CarShadow::Update()
 }
 
 #ifdef __PSP__
+void CarShadow::SetGround(const Vector3 *points, const Vector3 *normals, int count)
+{
+	m_hasGround = count >= 3;
+	if (!m_hasGround)
+		return;
+	m_groundPoint = points[0];
+	m_groundNormal = normals[0];
+	for (int i = 1; i < count; i++)
+	{
+		m_groundPoint += points[i];
+		m_groundNormal += normals[i];
+	}
+	m_groundPoint *= 1.0f / count;
+	Normalize(m_groundNormal);
+}
+
+// The outermost points of the shape that the game has for the shadow, in 26 directions
+bool CarShadow::FindHullPoints()
+{
+	m_numHullPoints = 0;
+	const Model *model = m_node->m_lods.m_lods[0].m_model;
+	float directions[MAX_HULL][3], points[MAX_HULL][3], most[MAX_HULL];
+	int i = 0;
+	for (int x = -1; x <= 1; x++)
+		for (int y = -1; y <= 1; y++)
+			for (int z = -1; z <= 1; z++)
+				if (x || y || z)
+				{
+					const float scale = 1.0f / sqrtf((float)(x * x + y * y + z * z));
+					directions[i][0] = x * scale;
+					directions[i][1] = y * scale;
+					directions[i][2] = z * scale;
+					most[i++] = -1000.0f;
+				}
+	for (DrawCall **part = model->m_parts.m_begin; part != model->m_parts.m_end; part++)
+		if (!(*part)->m_vertexBuffer || !FindOutermost((*part)->m_vertexBuffer->m_buffer, (*part)->m_firstVertex, (*part)->m_numVertices, directions, points, most, MAX_HULL))
+			return false;
+	for (i = 0; i < MAX_HULL; i++)
+	{
+		if (most[i] == -1000.0f)
+			return false;
+		const Vector3 point(points[i][0], points[i][1], points[i][2]);
+		int k = 0;
+		while (k < m_numHullPoints && (m_hullPoints[k] - point).LengthSquared() > 0.0025f)
+			k++;
+		if (k == m_numHullPoints)
+			m_hullPoints[m_numHullPoints++] = point;
+	}
+	return m_numHullPoints > 3;
+}
+
+struct PlanePoint { float m_x, m_y; };
+static int ComparePlanePoints(const void *a, const void *b)
+{
+	const PlanePoint &first = *(const PlanePoint *)a, &second = *(const PlanePoint *)b;
+	const float difference = first.m_x != second.m_x ? first.m_x - second.m_x : first.m_y - second.m_y;
+	return difference < 0.0f ? -1 : difference > 0.0f;
+}
+static float GetTurn(const PlanePoint &a, const PlanePoint &b, const PlanePoint &c) { return (b.m_x - a.m_x) * (c.m_y - a.m_y) - (b.m_y - a.m_y) * (c.m_x - a.m_x); }
+
+// False: this car needs the shadow of the original
+bool CarShadow::UpdateFlat()
+{
+	static const bool isOff = getenv("FLATOUT_OLDSHADOW") != NULL;
+	if (isOff || !m_hasGround || !(m_flags & SHADOW_SIMPLE) || (m_flags & SHADOW_SKIN) || m_node->m_worldMatrix.m[1][1] < 0.5f)
+		return false;
+	if (m_numHullPoints < 0 && !FindHullPoints())
+		m_numHullPoints = 0;
+	if (m_numHullPoints < 4)
+		return false;
+	const Vector3 &normal = m_groundNormal;
+	Vector3 direction(m_light.m[2]);
+	float slope = direction.Dot(normal);
+	if (slope > -0.25f)
+	{
+		direction = normal * -1.0f;		// a sun that low would make it endless
+		slope = -1.0f;
+	}
+	Vector3 across, along;
+	SetCross(across, normal, *(const Vector3 *)m_node->m_worldMatrix.m[2]);
+	Normalize(across);
+	SetCross(along, normal, across);		// this way round, or the triangles would be seen from below
+
+	// onto the ground, and around it
+	PlanePoint points[MAX_HULL], outline[MAX_HULL + 1];
+	int i, count = 0;
+	for (i = 0; i < m_numHullPoints; i++)
+	{
+		Vector3 point;
+		TransformPoint(point, m_hullPoints[i], m_node->m_worldMatrix);
+		point -= m_groundPoint;
+		point -= direction * (point.Dot(normal) / slope);
+		points[i].m_x = point.Dot(across);
+		points[i].m_y = point.Dot(along);
+	}
+	qsort(points, m_numHullPoints, sizeof(points[0]), ComparePlanePoints);
+	for (i = 0; i < m_numHullPoints; i++)
+	{
+		while (count > 1 && GetTurn(outline[count - 2], outline[count - 1], points[i]) <= 0.0001f)
+			count--;
+		outline[count++] = points[i];
+	}
+	const int half = count + 1;
+	for (i = m_numHullPoints - 2; i >= 0; i--)
+	{
+		while (count >= half && GetTurn(outline[count - 2], outline[count - 1], points[i]) <= 0.0001f)
+			count--;
+		outline[count++] = points[i];
+	}
+	count--;		// the first one again
+	if (count < 3)
+		return false;
+
+	const float height = 0.02f, soft = 0.12f;
+	const Vector3 origin = m_groundPoint + normal * height;
+	PlanePoint middle = { 0.0f, 0.0f };
+	for (i = 0; i < count; i++)
+	{
+		middle.m_x += outline[i].m_x / count;
+		middle.m_y += outline[i].m_y / count;
+	}
+	ShadowVertex inner[MAX_HULL], outer[MAX_HULL];
+	Vector3 low = origin, high = origin;
+	for (i = 0; i < count; i++)
+	{
+		const float x = outline[i].m_x - middle.m_x, y = outline[i].m_y - middle.m_y, part = soft / sqrtf(x * x + y * y + 0.01f);
+		inner[i].m_position = origin + across * (outline[i].m_x - x * part) + along * (outline[i].m_y - y * part);
+		outer[i].m_position = origin + across * (outline[i].m_x + x * part) + along * (outline[i].m_y + y * part);
+		// the middle of the picture for the simple shadow is dark everywhere
+		inner[i].m_u = inner[i].m_v = outer[i].m_u = outer[i].m_v = 0.5f;
+		inner[i].m_color.m_value = FLAT_COLOR;
+		outer[i].m_color.m_value = 0;
+		const Vector3 &point = outer[i].m_position;
+		low = Vector3(min(low.x, point.x), min(low.y, point.y), min(low.z, point.z));
+		high = Vector3(max(high.x, point.x), max(high.y, point.y), max(high.z, point.z));
+	}
+	ShadowVertex *vertex = (ShadowVertex *)m_simpleCall.m_memory;
+	for (i = 1; i < count - 1; i++)
+	{
+		*vertex++ = inner[0];
+		*vertex++ = inner[i];
+		*vertex++ = inner[i + 1];
+	}
+	for (i = 0; i < count; i++)
+	{
+		const int next = i + 1 < count ? i + 1 : 0;
+		*vertex++ = inner[i];
+		*vertex++ = outer[i];
+		*vertex++ = outer[next];
+		*vertex++ = inner[i];
+		*vertex++ = outer[next];
+		*vertex++ = inner[next];
+	}
+	// the simple shadow below the car
+	const Vector3 center = (m_node->m_boxMin + m_node->m_boxMax) * 0.5f, size = (m_node->m_boxMax - m_node->m_boxMin) * 0.5f;
+	Vector3 below;
+	TransformPoint(below, center, m_node->m_worldMatrix);
+	below -= normal * ((below - m_groundPoint).Dot(normal) - height);
+	static const signed char corners[6][2] = { { -1, -1 }, { 1, -1 }, { 1, 1 }, { -1, -1 }, { 1, 1 }, { -1, 1 } };
+	for (i = 0; i < 6; i++, vertex++)
+	{
+		vertex->m_position = below + across * (size.x * corners[i][0]) + along * (size.z * corners[i][1]);
+		vertex->m_u = corners[i][0] * 0.5f + 0.5f;
+		vertex->m_v = corners[i][1] * 0.5f + 0.5f;
+		vertex->m_color.m_value = 0x80000000;
+	}
+	// The texture is only there when it is drawn for the first time
+	const DeviceTexture *texture = (const DeviceTexture *)m_simpleCall.m_material->m_texture;
+	if (texture && texture->m_texture)
+		PortRaise((IDirect3DTexture9 *)texture->m_texture);
+	const int numVertices = vertex - (ShadowVertex *)m_simpleCall.m_memory;
+	m_simpleCall.m_numVertices = m_simpleCall.m_numIndices = numVertices;
+	m_simpleCall.m_numPrimitives = numVertices / 3;
+	m_bounds.m_min = low;
+	m_bounds.m_max = high;
+	return true;
+}
+
 // port: the rest of Update, as soon as the camera is known
 void CarShadow::Collect(const CameraView *view)
 {
@@ -193,6 +382,8 @@ void CarShadow::Collect(const CameraView *view)
 	if (depth < -radius || fabsf(way.Dot(*(const Vector3 *)view->m_worldMatrix.m[0])) > max(depth, 0.0f) * slope + radius * sqrtf(1.0f + slope * slope))
 		return;
 	m_isOld = false;
+	if (UpdateFlat())
+		return;
 	if (m_flags & SHADOW_SIMPLE)
 		UpdateSimple();
 	if ((m_flags & SHADOW_TEXTURE) && depth < farthestPicture)

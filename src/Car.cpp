@@ -2687,6 +2687,9 @@ Car::~Car()
 		delete[] m_modelNodes[i];
 	for (i = 0; i < m_modelDummies.GetCount(); i++)
 		delete[] m_modelDummies[i];
+#ifdef __PSP__
+	ForgetCarBatch(this);	// port
+#endif
 	delete m_rootNode;
 	for (i = 0; i < (int)m_materials.GetCount(); i++)
 		delete m_materials[i];

@@ -1,5 +1,6 @@
 // Sine, cosine and arc tangent of a float with integers. The PSP has no unit for doubles, and the functions of its library take the time of thousands of
 // instructions. The results here have 60 exact bits before they are rounded to a double, so they are at least as close to the x87 as those of the library
+#ifndef FAST_FLOATS
 #include <cstdint>
 #include <cstring>
 #include <cmath>
@@ -544,3 +545,4 @@ double ToDouble(float value)
 	__builtin_memcpy(&result, bits, 8);
 	return result;
 }
+#endif

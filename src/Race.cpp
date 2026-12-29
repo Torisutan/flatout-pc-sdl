@@ -329,8 +329,14 @@ void Race::Simulate(int time, int duration, int isStarting)
 	{
 		int i;
 		int step = duration - done;
+#ifdef __PSP__	// port
+		if (step > PortGetStep())
+			step = PortGetStep();
+		m_world.SetTimeStep(step);
+#else
 		if (step > 10)
 			step = 10;
+#endif
 		done += step;
 		if (isStarting && time + done >= 0)
 		{
@@ -371,7 +377,11 @@ void Race::Simulate(int time, int duration, int isStarting)
 			}
 		}
 		PortBeforeStep();	// port: records the state for a comparison with the original
+#ifdef __PSP__	// port
+		m_world.Step(m_world.m_seconds);
+#else
 		m_world.Step(0.01f);
+#endif
 		g_scene->UpdateWires();
 		g_particleRenderer.Update(step);
 

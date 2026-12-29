@@ -240,6 +240,14 @@ void ObjectPart::Read(File &file, DrawCall *shape)
 	}
 #endif
 	PartPoint *point = points;
+#ifdef __PSP__	// port
+	for (int k = 0; k < 3; k++)
+	{
+		m_low[k] = 1 << 20;
+		m_high[k] = -(1 << 20);
+	}
+	m_isBoxKnown = false;
+#endif
 	for (int i = 0; i < m_numPoints; i++, point++)
 	{
 		PartPointData data;
@@ -260,6 +268,14 @@ void ObjectPart::Read(File &file, DrawCall *shape)
 		if (packedScale > 0xFFFF)
 			packedScale = 0xFFFF;
 		point->m_scale = (unsigned short)packedScale;
+#ifdef __PSP__	// port
+		const int places[3][2] = { { point->m_x, point->m_x + point->m_wayX }, { point->m_y, point->m_y + point->m_wayY }, { point->m_z, point->m_z + point->m_wayZ } };
+		for (int k = 0; k < 3; k++)
+		{
+			m_low[k] = min(m_low[k], min(places[k][0], places[k][1]));
+			m_high[k] = max(m_high[k], max(places[k][0], places[k][1]));
+		}
+#endif
 	}
 #ifdef __PSP__	// port
 	m_points = SharePoints(points, m_numPoints);
@@ -267,6 +283,13 @@ void ObjectPart::Read(File &file, DrawCall *shape)
 	shape->m_unk8 = (shape->m_unk8 & ~0x200) | 0xD00;
 }
 
+#ifdef __PSP__
+enum { IS_PSP = 1 };
+static inline int Least(int a, int b) { return a < b ? a : b; }
+static inline int Most(int a, int b) { return a > b ? a : b; }
+#else
+enum { IS_PSP = 0 };
+#endif
 // FUNCTION: FLATOUT 0x0042fe90
 // name: inferred - makes the box larger; 0x415c20 needs the height above and both ends
 void ObjectPart::ExtendBox(Vector3 &min, Vector3 &max) const
@@ -277,7 +300,25 @@ void ObjectPart::ExtendBox(Vector3 &min, Vector3 &max) const
 	const PartPoint *point = m_points;
 	int minZ = (int)(Rounded)(low.z * 1024.0f);
 	int maxZ = (int)(Rounded)(high.z * 1024.0f);
-	for (int i = 0; i < m_numPoints; i++, point++)
+#ifdef __PSP__	// port: after each dent all parts of the car are asked, most of them have not changed
+	if (!m_isBoxKnown)
+	{
+		m_boxMaxY = m_boxMaxZ = -(1 << 30);
+		m_boxMinZ = 1 << 30;
+		for (int i = 0; i < m_numPoints; i++, point++)
+		{
+			const int damage = GetDamage(i), y = ((point->m_wayY * damage) >> 8) + point->m_y, z = ((point->m_wayZ * damage) >> 8) + point->m_z;
+			m_boxMaxY = Most(m_boxMaxY, y);
+			m_boxMinZ = Least(m_boxMinZ, z);
+			m_boxMaxZ = Most(m_boxMaxZ, z);
+		}
+		m_isBoxKnown = true;
+	}
+	maxY = Most(maxY, m_boxMaxY);
+	minZ = Least(minZ, m_boxMinZ);
+	maxZ = Most(maxZ, m_boxMaxZ);
+#endif
+	for (int i = 0; i < m_numPoints && !IS_PSP; i++, point++)
 	{
 		int damage = GetDamage(i);
 		int y = ((point->m_wayY * damage) >> 8) + point->m_y;
@@ -299,6 +340,9 @@ void ObjectPart::Reset()
 {
 	m_damaged = 0;
 	const PartPoint *point = m_points;
+#ifdef __PSP__	// port
+	m_isBoxKnown = false;
+#endif
 	SetChanged();
 	PartVertex *vertex = (PartVertex *)m_shape->m_memory;
 	unsigned int stride = m_shape->m_vertexSize / sizeof(float);
@@ -373,6 +417,30 @@ int ObjectPart::Damage(const Array<Contact> &contacts)
 		range->m_innerSquare = radius * radius;
 		range->m_scale = 1.0f / (range->m_outerSquare - range->m_innerSquare);
 	}
+#ifdef __PSP__	// port: a contact reaches a few of the parts and of their points. The others are left out with whole numbers, two steps of them for the rounding
+	int low[3] = { 1 << 20, 1 << 20, 1 << 20 }, high[3] = { -(1 << 20), -(1 << 20), -(1 << 20) };
+	range = ranges;
+	for (const Contact *contact = contacts.m_begin; contact != contacts.m_end; contact++, range++)
+	{
+		const float reach = sqrtf(range->m_outerSquare), *place = &contact->m_position.x;
+		int from[3], to[3];
+		bool isNear = true;
+		for (int k = 0; k < 3; k++)
+		{
+			const float first = max(-900.0f, min(900.0f, place[k] - reach)), last = max(-900.0f, min(900.0f, place[k] + reach));
+			from[k] = (int)(first * 1024.0f) - 3;
+			to[k] = (int)(last * 1024.0f) + 3;
+			isNear &= from[k] <= m_high[k] && to[k] >= m_low[k];
+		}
+		for (int k = 0; k < 3 && isNear; k++)
+		{
+			low[k] = min(low[k], from[k]);
+			high[k] = max(high[k], to[k]);
+		}
+	}
+	if (low[0] > high[0])
+		return 0;
+#endif
 	const PartPoint *point = m_points;
 	int hasColor = m_shape->m_format & 0x40;
 	PartVertex *vertex = (PartVertex *)m_shape->m_memory;
@@ -380,6 +448,14 @@ int ObjectPart::Damage(const Array<Contact> &contacts)
 	int changed = 0;
 	for (int i = 0; i < m_numPoints; i++, point++)
 	{
+#ifdef __PSP__	// port
+		const int moved = GetDamage(i), nowZ = point->m_z + ((point->m_wayZ * moved) >> 8), nowX = point->m_x + ((point->m_wayX * moved) >> 8), nowY = point->m_y + ((point->m_wayY * moved) >> 8);
+		if (nowZ < low[2] || nowZ > high[2] || nowX < low[0] || nowX > high[0] || nowY < low[1] || nowY > high[1])
+		{
+			vertex = (PartVertex *)((float *)vertex + stride);
+			continue;
+		}
+#endif
 		Vector3 position = point->GetPosition();
 		Vector3 way = point->GetWay();
 		float damage = GetDamage(i) * (1.0f / 256.0f);
@@ -461,6 +537,10 @@ int ObjectPart::Damage(const Array<Contact> &contacts)
 		}
 		vertex = (PartVertex *)((float *)vertex + stride);
 	}
+#ifdef __PSP__	// port
+	if (changed)
+		m_isBoxKnown = false;
+#endif
 	if (changed)
 		SetChanged();
 	if (allDamage > 8)

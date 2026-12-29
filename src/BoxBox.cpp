@@ -74,6 +74,13 @@ void CullPoints(int n, const float p[], int m, int i0, int iret[])
 		iret[0] = 0;
 		return;
 	}
+#ifdef __PSP__
+	if (m == 1)		// port: always the deepest one, the angles were for nothing
+	{
+		iret[0] = i0;
+		return;
+	}
+#endif
 	if (n == 2)
 	{
 		cx = 0.5f * (p[0] + p[2]);
@@ -97,6 +104,33 @@ void CullPoints(int n, const float p[], int m, int i0, int iret[])
 		cy = a * (cy + q * (p[n * 2 - 1] + p[1]));
 	}
 
+#ifdef __PSP__
+	// port: of two points the second is the one most opposite to the first, seen from the centre. That needs no angles
+	if (m == 2)
+	{
+		const float x = p[i0 * 2] - cx, y = p[i0 * 2 + 1] - cy;
+		float least = 2.0f;
+		int opposite = i0 == 0 ? 1 : 0;
+		for (i = 0; i < n; i++)
+		{
+			if (i == i0)
+				continue;
+			const float px = p[i * 2] - cx, py = p[i * 2 + 1] - cy;
+			const float along = px * x + py * y, square = (px * px + py * py) * (x * x + y * y);
+			if (!(square > 0.0f))
+				continue;
+			const float cosine = along / sqrtf(square);
+			if (cosine <= least)
+			{
+				least = cosine;
+				opposite = i;
+			}
+		}
+		iret[0] = i0;
+		iret[1] = opposite;
+		return;
+	}
+#endif
 	float A[8];
 	int avail[8];
 	for (i = 0; i < n; i++)

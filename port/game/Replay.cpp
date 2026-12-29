@@ -16,6 +16,11 @@
 // FO_SCRIPT, FO_INPUT, FO_TRACE, FO_WHEELS, FO_STEPS and FO_FRAMETIME have the same meaning as for tools/trace/trace.cpp.
 #ifdef __PSP__
 #include <malloc.h>
+#include <pspge.h>
+#include <pspthreadman.h>
+#include "../psp/sleep.h"
+#include "../psp/songfile.h"
+#include "tempfile.h"
 unsigned int GetSmallBlocksInUse();		// see SmallBlocks.cpp
 #endif
 #include <unistd.h>
@@ -140,6 +145,19 @@ static void Stop(int code)
 	if (s_wheels)
 		fclose(s_wheels);
 	fprintf(stderr, "replay: %u steps, %u frames\n", s_step, s_frame);
+#ifdef __PSP__
+	// PSPLink stops all threads wherever they are and starts the system again. Twice it did not come back, so nothing may still read, play or draw then
+	const bool hasRead = EndSongReads() & EndFileWrites();
+	CloseSoundDevice();
+	for (int i = 0; i < 100 && sceGeDrawSync(1) > 0; i++)
+		sceKernelDelayThread(2000);
+	const int drawing = sceGeDrawSync(1);
+	if (drawing <= 0)
+		GiveBackExtraMemory();
+	fprintf(stderr, "leaving: song %s, chip %d\n", hasRead ? "quiet" : "STILL READS", drawing);
+	fflush(stderr);
+	sceKernelDelayThread(200000);
+#endif
 	_exit(code);
 }
 
@@ -462,23 +480,31 @@ void PortOrderShape(CollisionShape *shape)
 }
 
 // With FLATOUT_STATS: how long a step takes, and what else a picture needs. In milliseconds of the machine, not of the replay
+#ifdef __PSP__
+extern unsigned int g_longestRead;		// port/psp/TempFile.cpp
+#endif
 static void MeasureSteps()
 {
 	static const bool isWanted = getenv("FLATOUT_STATS") != NULL;
 	static unsigned long long last;
 	static unsigned int lastFrame, numSteps, numFrames;
 	static double inSteps, inFrames;
+	static unsigned long long longestStep, longestFrame;
 	if (!isWanted)
 		return;
 	unsigned long long now = GetMachineClock();
 	if (last && s_frame == lastFrame)
 	{
 		inSteps += now - last;
+		if (now - last > longestStep)
+			longestStep = now - last;
 		numSteps++;
 	}
-	else if (last)
+	else if (last && s_frame > s_firstFrame + 1)		// not the first picture, which is still drawn behind the loading screen
 	{
 		inFrames += now - last;
+		if (now - last > longestFrame)
+			longestFrame = now - last;
 		numFrames++;
 	}
 	if (numSteps >= 50 && numFrames)
@@ -486,6 +512,13 @@ static void MeasureSteps()
 		double step = inSteps / numSteps;
 		fprintf(stderr, "replay: step %u, %.2f ms for a step, %.2f ms for the rest of a picture, %ld KB in use\n", s_step, step * 0.001, (inFrames / numFrames - step) * 0.001,
 			GetMemoryInUse() / 1024);
+		fprintf(stderr, "replay: longest step %.1f, picture %.1f", longestStep * 0.001, longestFrame * 0.001);
+#ifdef __PSP__
+		fprintf(stderr, ", read %.1f", g_longestRead * 0.001);
+		g_longestRead = 0;
+#endif
+		fprintf(stderr, " ms\n");
+		longestStep = longestFrame = 0;
 		inSteps = inFrames = 0.0;
 		numSteps = numFrames = 0;
 	}
@@ -517,6 +550,13 @@ static void WriteWheels(Player **player, unsigned int count)
 	}
 }
 
+#ifdef __PSP__
+int PortGetStep()
+{
+	static const int step = getenv("FLATOUT_STEP") ? atoi(getenv("FLATOUT_STEP")) : 20;
+	return step;
+}
+#endif
 void PortBeforeStep()
 {
 	if (!s_replay)

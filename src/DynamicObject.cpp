@@ -491,6 +491,9 @@ void DynamicObject::Hide()
 // name: inferred - gives the place of the node back, nodes with flag 1 are in a second list
 void ActiveNodes::Remove(SceneNode *node)
 {
+#ifdef __PSP__
+	node->m_flags &= ~NODE_IS_LISTED;	// port
+#endif
 	NodePlace *place = node->m_place;
 	if (place)
 	{
@@ -528,7 +531,11 @@ SceneNode::~SceneNode()
 void ObjectNode::Draw(const CameraView *view, int a, DrawList *lists)
 {
 	int sortKey = m_unkC;
+#ifdef __PSP__
+	if (m_flags & (2 | NODE_IN_BATCH))	// port
+#else
 	if (m_flags & 2)
+#endif
 		return;
 	Vector4 delta;
 	delta.x = m_worldMatrix.m[3][0] - view->m_worldMatrix.m[3][0];

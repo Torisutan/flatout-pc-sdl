@@ -133,8 +133,17 @@ public:
 				FindChipRoom(piece);
 			while (!piece.m_memory && m_used + piece.m_size > m_budget && m_oldest && m_oldest->m_picture != m_picture)
 				Drop(*m_oldest);
-			while (!piece.m_memory && !FindRoom(piece, m_start, m_room, m_inRoom) && m_oldest && m_oldest->m_picture != m_picture)
-				Drop(*m_oldest);
+			if (!piece.m_memory && !m_inRoom.Find(piece))
+			{
+				// Only the gap that a dropped one leaves can be large enough. To search all of them again each time took 90 ms for one large piece
+				while (!piece.m_memory && m_oldest && m_oldest->m_picture != m_picture)
+				{
+					const int place = m_inRoom.Has(*m_oldest) ? m_inRoom.GetNumber(*m_oldest) : -1;
+					Drop(*m_oldest);
+					if (place >= 0)
+						m_inRoom.PutInto(piece, place);
+				}
+			}
 			if (!piece.m_memory)
 				piece.m_memory = (char *)memalign(64, GetRoom(piece));
 			if (!piece.m_memory)
@@ -181,8 +190,12 @@ public:
 	{
 		if (!piece.m_memory)
 			return;
-		Unlink(piece);
 		Free(piece);
+		Forget(piece);
+	}
+	void Forget(Piece &piece)
+	{
+		Unlink(piece);
 		m_used -= piece.m_size;
 		if (!piece.m_isListed)
 			return;
@@ -229,6 +242,14 @@ public:
 			piece = piece->m_chain;
 		return piece != NULL;
 	}
+	void Forget(UINT offset, UINT size, UINT user)
+	{
+		Piece *piece = GetList(offset);
+		while (piece && (piece->m_offset != offset || piece->m_size != size || piece->m_user != user))
+			piece = piece->m_chain;
+		if (piece)
+			Drop(*piece);
+	}
 	// For a buffer that goes away
 	void DropParts(UINT offset, UINT size)
 	{
@@ -241,11 +262,32 @@ public:
 				piece = next;
 			}
 	}
+	void DropParts(const std::vector<std::pair<UINT, UINT>> &parts)
+	{
+		UINT from = ~0u, to = 0;
+		for (const std::pair<UINT, UINT> &part : parts)
+		{
+			from = min(from, part.first);
+			to = max(to, part.first + part.second);
+		}
+		for (Piece *&list : m_lists)
+			for (Piece *piece = list; piece; )
+			{
+				Piece *next = piece->m_chain;
+				const UINT offset = piece->m_offset;
+				bool isStale = false;
+				for (size_t i = 0; i < parts.size() && !isStale && offset >= from && offset < to; i++)
+					isStale = offset >= parts[i].first && offset < parts[i].first + parts[i].second;
+				if (isStale)
+					Drop(*piece);
+				piece = next;
+			}
+	}
 	// Gives memory back to the heap. False: all that is left there is in the picture that is drawn now
 	bool DropOldest()
 	{
 		for (Piece *piece = m_oldest; piece && piece->m_picture != m_picture; piece = piece->m_next)
-			if (!IsInRoom(*piece) && !IsInChip(*piece))
+			if (!m_inRoom.Has(*piece) && !m_inChip.Has(*piece))
 			{
 				Drop(*piece);
 				return true;
@@ -261,6 +303,8 @@ public:
 		m_budget = max(max(m_room + (m_chip ? (UINT)CHIP_ROOM_SIZE : 0), m_inPicture / 4 * 5), m_budget - 4096);
 		if (!IsAsleep())
 			PushTogether();
+		m_inRoom.CloseUp();
+		m_inChip.CloseUp();
 		m_picture++;
 		s_counts.m_mostInPicture = max(s_counts.m_mostInPicture, m_inPicture);
 		m_inPicture = 0;
@@ -271,10 +315,13 @@ public:
 	// Before the first picture, and after the PSP has slept: the extra memory is empty then, or it is not there any more
 	RARE void FindRoom()
 	{
-		for (size_t i = m_inRoom.size(); i-- > 0; )
-			Drop(*m_inRoom[i]);
-		for (size_t i = m_inChip.size(); i-- > 0; )
-			Drop(*m_inChip[i]);
+		for (Places *places : { &m_inRoom, &m_inChip })
+		{
+			for (size_t i = places->m_pieces.size(); i-- > 0; )
+				if (places->m_pieces[i])
+					Drop(*places->m_pieces[i]);
+			places->CloseUp();
+		}
 		char *extra = GetExtraMemory();
 		m_chip = extra ? (char *)sceGeEdramGetAddr() + CHIP_ROOM : NULL;		// see FindPlain, without it there is nothing to put there
 		m_isLarge = extra != NULL;
@@ -283,6 +330,10 @@ public:
 		m_start = extra ? extra : m_own;
 		m_room = extra ? (UINT)(EXTRA_MEMORY - VOICE_ROOM) : m_own ? (UINT)LEAST_ROOM : 0;
 		m_budget = m_room + (m_chip ? (UINT)CHIP_ROOM_SIZE : 0);
+		m_inRoom.m_start = m_start;
+		m_inRoom.m_size = m_room;
+		m_inChip.m_start = m_chip;
+		m_inChip.m_size = m_chip ? (UINT)CHIP_ROOM_SIZE : 0;
 		m_numSleeps = GetNumSleeps();
 	}
 	bool m_isLarge = false;
@@ -293,46 +344,128 @@ private:
 	enum { NUM_LISTS = 256 };
 	Piece *&GetList(UINT offset) { return m_lists[(offset ^ offset >> 8 ^ offset >> 16) % NUM_LISTS]; }
 	static UINT GetRoom(const Piece &piece) { return (piece.m_size + 63) & ~63; }
-	bool IsInRoom(const Piece &piece) const { return piece.m_memory >= m_start && piece.m_memory < m_start + m_room; }
-	bool IsInChip(const Piece &piece) const { return piece.m_memory >= m_chip && piece.m_memory < m_chip + CHIP_ROOM_SIZE; }
-	// Pieces come and go all the time. In the heap that leaves gaps that are too small after some minutes, so most of them are in a place of their own
-	static bool FindRoom(Piece &piece, char *const first, UINT room, std::vector<Piece *> &pieces)
+	// Pieces come and go all the time. In the heap that leaves gaps that are too small after some minutes, so most of them are in a place of their own.
+	// There are more than a thousand, and each new one looks for the first gap that is large enough. So where they are is in a list of its own, next to each
+	// other: half as a number of 64 bytes from the start, half how many. One that went away leaves an entry without a size and a piece
+	struct Places
 	{
-		char *start = first;
-		for (size_t i = 0; ; i++)
+		char *m_start = NULL;
+		UINT m_size = 0, m_numEmpty = 0;
+		std::vector<unsigned int> m_spans;
+		std::vector<Piece *> m_pieces;
+
+		bool Has(const Piece &piece) const { return piece.m_memory >= m_start && piece.m_memory < m_start + m_size; }
+		static UINT GetUnits(const Piece &piece) { return max(GetRoom(piece) >> 6, 1u); }
+		int GetNumber(const Piece &piece) const
 		{
-			char *end = i < pieces.size() ? pieces[i]->m_memory : first + room;
-			if (end - start >= (int)GetRoom(piece))
-			{
-				piece.m_memory = start;
-				pieces.insert(pieces.begin() + i, &piece);
-				return true;
-			}
-			if (i == pieces.size())
-				return false;
-			start = end + GetRoom(*pieces[i]);
+			int number = std::lower_bound(m_spans.begin(), m_spans.end(), (unsigned int)(piece.m_memory - m_start) >> 6 << 16) - m_spans.begin();
+			while (!m_pieces[number])
+				number++;		// an empty one can have the same start
+			return number;
 		}
-	}
+		// before: the entry behind the gap
+		void Put(Piece &piece, size_t before, UINT start)
+		{
+			const unsigned int span = start << 16 | GetUnits(piece);
+			piece.m_memory = m_start + (start << 6);
+			size_t first = before;
+			while (first > 0 && !m_pieces[first - 1])
+				first--;
+			if (first < before)		// the first empty one in the gap. The piece can reach over others behind it, which have to stay in order
+			{
+				m_spans[first] = span;
+				m_pieces[first] = &piece;
+				m_numEmpty--;
+				for (size_t i = first + 1; i < before; i++)
+					m_spans[i] = (start + (span & 0xFFFF)) << 16;
+				return;
+			}
+			m_spans.insert(m_spans.begin() + before, span);
+			m_pieces.insert(m_pieces.begin() + before, &piece);
+		}
+		bool Find(Piece &piece)
+		{
+			const UINT units = GetUnits(piece), number = m_spans.size();
+			UINT start = 0;
+			for (UINT i = 0; i < number; i++)
+			{
+				const unsigned int span = m_spans[i];
+				if (!(span & 0xFFFF))
+					continue;
+				if ((span >> 16) >= start + units)
+				{
+					Put(piece, i, start);
+					return true;
+				}
+				start = (span >> 16) + (span & 0xFFFF);
+			}
+			if ((m_size >> 6) < start + units)
+				return false;
+			Put(piece, number, start);
+			return true;
+		}
+		// Into the gap around an empty entry, when it is large enough
+		bool PutInto(Piece &piece, size_t empty)
+		{
+			size_t before = empty, behind = empty;
+			while (before > 0 && !m_pieces[before - 1])
+				before--;
+			while (behind < m_pieces.size() && !m_pieces[behind])
+				behind++;
+			const UINT start = before ? (m_spans[before - 1] >> 16) + (m_spans[before - 1] & 0xFFFF) : 0, end = behind < m_spans.size() ? m_spans[behind] >> 16 : m_size >> 6;
+			if (end < start + GetUnits(piece))
+				return false;
+			Put(piece, behind, start);
+			return true;
+		}
+		void TakeOut(Piece &piece)
+		{
+			const int number = GetNumber(piece);
+			m_spans[number] &= 0xFFFF0000;
+			m_pieces[number] = NULL;
+			m_numEmpty++;
+		}
+		void CloseUp()
+		{
+			if (!m_numEmpty)
+				return;
+			size_t to = 0;
+			for (size_t i = 0; i < m_pieces.size(); i++)
+				if (m_pieces[i])
+				{
+					m_spans[to] = m_spans[i];
+					m_pieces[to++] = m_pieces[i];
+				}
+			m_spans.resize(to);
+			m_pieces.resize(to);
+			m_numEmpty = 0;
+		}
+	};
+	static_assert(EXTRA_MEMORY - VOICE_ROOM < 4 << 20 && LEAST_ROOM < 4 << 20 && CHIP_ROOM_SIZE < 4 << 20, "a place has 16 bits");
 	// What was not drawn for a second can go for it
 	void FindChipRoom(Piece &piece)
 	{
-		while (m_chip && !FindRoom(piece, m_chip, CHIP_ROOM_SIZE, m_inChip))
+		if (!m_chip || m_inChip.Find(piece))
+			return;
+		for (Piece *oldest = m_oldest; oldest && oldest->m_picture + 30 <= m_picture; )
 		{
-			Piece *oldest = NULL;
-			for (Piece *other : m_inChip)
-				if (!oldest || other->m_picture < oldest->m_picture)
-					oldest = other;
-			if (!oldest || oldest->m_picture + 30 > m_picture)
-				return;
-			Drop(*oldest);
+			Piece *next = oldest->m_next;
+			if (m_inChip.Has(*oldest))
+			{
+				const int place = m_inChip.GetNumber(*oldest);
+				Drop(*oldest);
+				if (m_inChip.PutInto(piece, place))
+					return;
+			}
+			oldest = next;
 		}
 	}
 	void Free(Piece &piece)
 	{
-		if (IsInRoom(piece))
-			m_inRoom.erase(std::find(m_inRoom.begin(), m_inRoom.end(), &piece));
-		else if (IsInChip(piece))
-			m_inChip.erase(std::find(m_inChip.begin(), m_inChip.end(), &piece));
+		if (m_inRoom.Has(piece))
+			m_inRoom.TakeOut(piece);
+		else if (m_inChip.Has(piece))
+			m_inChip.TakeOut(piece);
 		else
 			free(piece.m_memory);
 		piece.m_memory = NULL;
@@ -342,9 +475,9 @@ private:
 	{
 		UINT largest = 0, used = 0;
 		char *start = m_start;
-		for (const Piece *piece : m_inRoom)
+		for (const Piece *piece : m_inRoom.m_pieces)
 		{
-			if (piece->m_picture != m_picture)
+			if (!piece || piece->m_picture != m_picture)
 				continue;
 			largest = max(largest, (UINT)(piece->m_memory - start));
 			start = piece->m_memory + GetRoom(*piece);
@@ -354,9 +487,11 @@ private:
 		if (largest >= LARGEST_GAP || m_room - used < largest + (32 << 10))
 			return;
 		start = m_start;
-		for (size_t i = 0; i < m_inRoom.size(); )
+		for (size_t i = 0; i < m_inRoom.m_pieces.size(); i++)
 		{
-			Piece &piece = *m_inRoom[i];
+			if (!m_inRoom.m_pieces[i])
+				continue;
+			Piece &piece = *m_inRoom.m_pieces[i];
 			if (piece.m_picture != m_picture)
 			{
 				Drop(piece);
@@ -367,9 +502,9 @@ private:
 				memmove(start, piece.m_memory, piece.m_size);
 				sceKernelDcacheWritebackRange(start, piece.m_size);
 				piece.m_memory = start;
+				m_inRoom.m_spans[i] = (unsigned int)(start - m_start) >> 6 << 16 | Places::GetUnits(piece);
 			}
 			start += GetRoom(piece);
-			i++;
 		}
 		s_counts.m_pushed++;
 	}
@@ -381,12 +516,19 @@ private:
 	char *m_start = NULL;		// the room
 	UINT m_room = 0;
 	char *m_chip = NULL;
-	std::vector<Piece *> m_inRoom, m_inChip;		// by their place
+	Places m_inRoom, m_inChip;
 	UINT m_used = 0, m_inPicture = 0, m_budget = 0;
 	unsigned int m_picture = 1, m_fullUntil = 0;
 	Piece *m_oldest = NULL, *m_newest = NULL;
 	Piece *m_lists[NUM_LISTS] = {};
 } s_pages;
+std::vector<std::pair<UINT, UINT>> s_stale;
+// The copies of vertices that have changed, see FindPlain. To look for them takes as long for one part as for all, so it waits for the next draw
+RARE void DropStale()
+{
+	s_pages.DropParts(s_stale);
+	s_stale.clear();
+}
 
 void FinishPicture()
 {
@@ -545,6 +687,11 @@ struct VertexBuffer : Buffer<IDirect3DVertexBuffer9>
 		if (!m_skins.empty())
 			Flush();		// the chip may still read them
 		ForgetPlain();
+		if (m_isJoined)
+		{
+			FinishPicture();
+			s_pages.Forget((UINT)m_memory.data(), m_memory.size(), 1);
+		}
 		if (m_isKept)
 			s_kept.erase(std::remove(s_kept.begin(), s_kept.end(), this), s_kept.end());
 	}
@@ -612,6 +759,7 @@ struct VertexBuffer : Buffer<IDirect3DVertexBuffer9>
 	static std::vector<VertexBuffer *> s_kept;		// the parts of cars that get dents
 	bool m_isDynamic, m_isShort = false;
 	bool m_isKept = false, m_canBeKept = false;		// see KeepVertices
+	bool m_isJoined = false;		// see JoinVertices
 	DWORD m_format;
 	float m_scale = 1.0f, m_start[3] = {}, m_coordinateScale = 1.0f, m_coordinateStart[2] = {}, m_secondScale = 1.0f;	// of short vertices
 };
@@ -1033,7 +1181,7 @@ struct Texture : MemoryTexture
 
 	UINT m_level = 0;
 	int m_width = 0, m_height = 0, m_format = 0, m_numLevels = 1;
-	bool m_isTarget = false, m_isReady = false;
+	bool m_isTarget = false, m_isReady = false, m_isRaised = false;
 	unsigned int m_targetPicture = 0, m_targetPlace = 0;		// see FindTarget
 	std::vector<char> m_data;
 	enum { SMALLEST_IN_FILE = 2 << 10, LARGEST_IN_FILE = 128 << 10 };
@@ -1357,12 +1505,15 @@ void Skin::AddGroup(unsigned int bones, const KeptVertex *vertices, const unsign
 	group.m_vertices = m_vertices.size();
 	group.m_firstIndex = m_indices.size();
 	group.m_format = GU_WEIGHTS(numBones) | GU_WEIGHT_8BIT | GU_TEXTURE_16BIT | GU_NORMAL_8BIT | GU_VERTEX_16BIT | GU_TRANSFORM_3D;
-	std::map<unsigned short, unsigned short> numbers;
+	unsigned short largest = 0, numNumbers = 0;
+	for (UINT i = 0; i < numTriangles * step + (isStrip ? 2 : 0); i++)
+		largest = max(largest, indices[i]);
+	std::vector<unsigned short> numbers(largest + 1, 0xFFFF);
 	auto add = [&](unsigned short index)
 	{
-		std::pair<std::map<unsigned short, unsigned short>::iterator, bool> found = numbers.insert(std::make_pair(index, (unsigned short)numbers.size()));
-		if (found.second)
+		if (numbers[index] == 0xFFFF)
 		{
+			numbers[index] = numNumbers++;
 			const KeptVertex &from = vertices[index];
 			m_vertices.resize(m_vertices.size() + size);
 			char *out = &m_vertices[m_vertices.size() - size];
@@ -1375,7 +1526,7 @@ void Skin::AddGroup(unsigned int bones, const KeptVertex *vertices, const unsign
 			memcpy(out + start + 4, from.m_normal, 4);
 			memcpy(out + start + 8, from.m_position, 6);
 		}
-		m_indices.push_back(found.first->second);
+		m_indices.push_back(numbers[index]);
 	};
 	for (UINT i = 0; i < numTriangles; i++)
 	{
@@ -1423,15 +1574,18 @@ Skin::Skin(unsigned long long key, const KeptVertex *vertices, const unsigned sh
 		// The few bones with the most triangles. When every triangle that is left has more of them: those of one triangle, at most six
 		unsigned int best = left.begin()->first;
 		UINT most = 0;
+		const std::vector<std::pair<unsigned int, UINT>> kinds(left.begin(), left.end());		// next to each other, as this is done thousands of times
 		for (int a = 0; a < 32; a++)
 			for (int b = a; b < 32 && all >> a & 1; b++)
 				for (int c = b; c < 32 && all >> b & 1; c++)
 				{
 					const unsigned int bones = 1u << a | 1u << b | 1u << c;
+					if (bones & ~all)
+						continue;
 					UINT number = 0;
-					for (const std::pair<const unsigned int, UINT> &kind : left)
+					for (const std::pair<unsigned int, UINT> &kind : kinds)
 						number += kind.first & ~bones ? 0 : kind.second;
-					if (number > most && !(bones & ~all))
+					if (number > most)
 					{
 						most = number;
 						best = bones;
@@ -1967,6 +2121,25 @@ struct GeDevice : NullDevice
 	{
 		const float largest = 1.0f / (m_vertices->m_isShort ? m_vertices->m_scale : 1.0f);		// a meter
 		UINT numLarge = 0;
+		if (m_vertices->m_isShort)
+		{
+			// The same with the numbers as they are in memory: this is done during the race, for each part of the track that is seen for the first time
+			const float limit = largest * 32768.0f * (largest * 32768.0f);
+			vertices += GetShortPosition(layout);
+			for (UINT i = 0; i + 3 <= count; i += 3)
+			{
+				const short *a = (const short *)(vertices + indices[i] * size), *b = (const short *)(vertices + indices[i + 1] * size), *c = (const short *)(vertices + indices[i + 2] * size);
+				const float x[3] = { (float)(a[0] - b[0]), (float)(b[0] - c[0]), (float)(c[0] - a[0]) }, y[3] = { (float)(a[1] - b[1]), (float)(b[1] - c[1]), (float)(c[1] - a[1]) },
+					z[3] = { (float)(a[2] - b[2]), (float)(b[2] - c[2]), (float)(c[2] - a[2]) };
+				if (x[0] * x[0] + y[0] * y[0] + z[0] * z[0] <= limit && x[1] * x[1] + y[1] * y[1] + z[1] * z[1] <= limit && x[2] * x[2] + y[2] * y[2] + z[2] * z[2] <= limit)
+					continue;
+				for (int k = 0; k < 3; k++)
+					std::swap(indices[i + k], indices[numLarge + k]);
+				numLarge += 3;
+			}
+			sceKernelDcacheWritebackRange(indices, count * 2);
+			return numLarge;
+		}
 		for (UINT i = 0; i + 3 <= count; i += 3)
 		{
 			float longest = 0.0f;
@@ -2062,7 +2235,25 @@ struct GeDevice : NullDevice
 		box.m_number = last - box.m_first + 1;
 		if (!FindVertices(box, layout, size, firstVertex, vertices))
 			return NULL;
-		for (UINT i = 0; i < count; i++)
+		if (m_vertices->m_isShort)
+		{
+			const char *positions = vertices + GetShortPosition(layout);
+			int least[3] = { 32767, 32767, 32767 }, most[3] = { -32768, -32768, -32768 };
+			for (UINT i = 0; i < count; i++)
+			{
+				const short *position = (const short *)(positions + (indices ? indices[i] : i) * size);
+				const int x = position[0], y = position[1], z = position[2];
+				least[0] = min(least[0], x); most[0] = max(most[0], x);
+				least[1] = min(least[1], y); most[1] = max(most[1], y);
+				least[2] = min(least[2], z); most[2] = max(most[2], z);
+			}
+			for (int k = 0; k < 3; k++)
+			{
+				box.m_least[k] = least[k] / 32768.0f;
+				box.m_most[k] = most[k] / 32768.0f;
+			}
+		}
+		for (UINT i = 0; i < count && !m_vertices->m_isShort; i++)
 		{
 			Corner corner = ReadCorner(vertices + (indices ? indices[i] : i) * size, layout);
 			for (int k = 0; k < 3; k++)
@@ -2500,9 +2691,9 @@ struct GeDevice : NullDevice
 	void UseTexture(const Texture *texture)
 	{
 		// A shadow lies exactly on the ground, which has other triangles and rounded corners. With 16 bits of depth it has to be a bit nearer
-		const bool isRaised = texture && texture->m_isTarget;
+		const int isRaised = !texture ? 0 : texture->m_isTarget ? 4 : texture->m_isRaised ? 16 : 0;
 		if (isRaised != m_isRaised)
-			sceGuDepthOffset(isRaised ? -4 : 0);
+			sceGuDepthOffset(-isRaised);
 		m_isRaised = isRaised;
 		Switch(GU_TEXTURE_2D, texture != NULL);
 		if (texture)
@@ -2643,6 +2834,8 @@ struct GeDevice : NullDevice
 	{
 		if (s_isPending)
 			FinishPicture();
+		if (!s_stale.empty())
+			DropStale();
 		if (IsAsleep())
 			return D3D_OK;
 		if (s_pages.m_numSleeps != GetNumSleeps())
@@ -2740,6 +2933,19 @@ struct GeDevice : NullDevice
 			const char *from = vertices;
 			plain = FindPlain(*drawBox, type, layout, size, numVertices, from, list, firstVertex, firstIndex);
 		}
+		if (m_vertices->m_isJoined)
+		{
+			// Into the memory of the chip
+			bool isNew;
+			char *copy = s_pages.Get((UINT)vertices, numVertices * size, 1, &isNew, true);
+			if (copy && isNew)
+			{
+				memcpy(copy, vertices, numVertices * size);
+				sceKernelDcacheWritebackRange(copy, numVertices * size);
+			}
+			if (copy)
+				vertices = copy;
+		}
 		if (plain)
 		{
 			vertices = plain;
@@ -2831,7 +3037,8 @@ struct GeDevice : NullDevice
 
 	enum { NUM_STATES = 256, NUM_SAMPLER_STATES = 16, NUM_CONSTANTS = 96 };
 	DWORD m_states[NUM_STATES] = {}, m_sampler[NUM_SAMPLER_STATES] = {};
-	bool m_statesChanged = true, m_viewportChanged = true, m_isOnTarget = false, m_isRaised = false;
+	bool m_statesChanged = true, m_viewportChanged = true, m_isOnTarget = false;
+	int m_isRaised = 0;
 	alignas(16) float m_constants[NUM_CONSTANTS][4] = {};		// for the vector unit
 	float m_pixelConstants[8][4] = {};
 	IDirect3DSurface9 *m_screen;
@@ -2890,12 +3097,315 @@ void KeptVerticesChanged(const void *vertices, UINT size)
 		{
 			buffer->ForgetGroups();
 			if (buffer->m_hasPlain)
-			{
-				FinishPicture();
-				s_pages.DropParts((UINT)vertices, size);
-			}
+				s_stale.push_back(std::make_pair((UINT)vertices, size));
 		}
 	}
+}
+void PortRaise(IDirect3DTexture9 *texture) { ((Texture *)texture)->m_isRaised = true; }
+bool FindOutermost(IDirect3DVertexBuffer9 *source, unsigned int first, unsigned int count, const float (*directions)[3], float (*points)[3], float *most, int numDirections)
+{
+	const VertexBuffer &buffer = *(const VertexBuffer *)source;
+	if (buffer.m_place != PageFile::NOWHERE || buffer.m_memory.empty())
+		return false;
+	const Layout layout = ReadFormat(buffer.m_format);
+	const UINT size = buffer.m_isShort ? GetShortSize(layout) : layout.m_size, place = buffer.m_isShort ? GetShortPosition(layout) : 0;
+	if (!size || (first + count) * size > buffer.m_memory.size())
+		return false;
+	const float scale = buffer.m_scale / 32768.0f;
+	for (UINT i = first; i < first + count; i++)
+	{
+		const char *vertex = buffer.m_memory.data() + i * size + place;
+		float point[3];
+		for (int k = 0; k < 3; k++)
+			point[k] = buffer.m_isShort ? ((const short *)vertex)[k] * scale : ((const float *)vertex)[k];
+		for (int k = 0; k < numDirections; k++)
+		{
+			const float distance = point[0] * directions[k][0] + point[1] * directions[k][1] + point[2] * directions[k][2];
+			if (distance <= most[k])
+				continue;
+			most[k] = distance;
+			memcpy(points[k], point, sizeof(point));
+		}
+	}
+	return true;
+}
+// Every strip has to begin at an even place, or its triangles would be the other way round
+template <class Put, class Again> void AddToStrip(const JoinedPart &part, const unsigned short *indices, UINT &number, const Put &put, const Again &again)
+{
+	auto begin = [&](UINT index)
+	{
+		if (number)
+		{
+			again();
+			put(index);
+			if (number & 1)
+				again();
+		}
+		put(index);
+	};
+	if (part.m_type == D3DPT_TRIANGLESTRIP)
+	{
+		begin(indices[0]);
+		for (UINT k = 1; k < part.m_numIndices; k++)
+			put(indices[k]);
+		return;
+	}
+	UINT last[2] = { ~0u, ~0u };		// the end of the strip
+	for (UINT k = 0; k + 3 <= part.m_numIndices; k += 3)
+	{
+		const unsigned short *t = indices + k;
+		// Next to the one before: the edge has to be there the other way round, at the right turn of the strip
+		int turn = -1;
+		for (int r = 0; r < 3 && turn < 0 && k; r++)
+			if ((number & 1) ? t[r] == last[1] && t[(r + 1) % 3] == last[0] : t[r] == last[0] && t[(r + 1) % 3] == last[1])
+				turn = r;
+		if (turn >= 0)
+		{
+			put(t[(turn + 2) % 3]);
+			last[0] = last[1];
+			last[1] = t[(turn + 2) % 3];
+			continue;
+		}
+		begin(t[0]);
+		put(t[1]);
+		put(t[2]);
+		last[0] = t[1];
+		last[1] = t[2];
+	}
+}
+bool CanJoinStill(IDirect3DVertexBuffer9 *source, DWORD format)
+{
+	const VertexBuffer &buffer = *(const VertexBuffer *)source;
+	const Layout layout = ReadFormat(format);
+	return buffer.m_isShort && !buffer.m_isDynamic && IsModel(layout) && layout.m_color < 0;
+}
+// They are lit here, as the chip would do it
+unsigned int JoinStill(IDirect3DVertexBuffer9 *to, const JoinedPart *parts, const StillLight *lights, int count, const float *middle, float reach, const float *sun)
+{
+	VertexBuffer &target = *(VertexBuffer *)to;
+	const VertexBuffer &source = *(const VertexBuffer *)parts[0].m_vertices;
+	if (!target.m_memory.empty())
+	{
+		FinishPicture();
+		if (target.m_isJoined)
+			s_pages.Forget((UINT)target.m_memory.data(), target.m_memory.size(), 1);
+	}
+	static std::vector<ShortVertex> s_joined;
+	static std::vector<unsigned short> s_indices;
+	s_joined.clear();
+	UINT number = 0;
+	const float scale = 32767.0f / reach;
+	for (int i = 0; i < count; i++)
+	{
+		const JoinedPart &part = parts[i];
+		const IndexBuffer &indexBuffer = *(const IndexBuffer *)part.m_indices;
+		const unsigned short *from = (const unsigned short *)((IndexBuffer *)part.m_indices)->GetMemory() + part.m_firstIndex;
+		if (indexBuffer.m_place != PageFile::NOWHERE)
+			from = (const unsigned short *)s_pages.Get(indexBuffer.m_place + part.m_firstIndex * 2, part.m_numIndices * 2, 0x40000000);	// not those of a draw, which puts them into another order
+		if (!from)
+			return 0;
+		s_indices.assign(from, from + part.m_numIndices);		// they may have to go for the vertices
+		const UINT least = *std::min_element(s_indices.begin(), s_indices.end()), most = *std::max_element(s_indices.begin(), s_indices.end());
+		const UINT size = sizeof(KeptPlainVertex);
+		const char *vertices = source.m_memory.data() + part.m_firstVertex * size;
+		if (source.m_place != PageFile::NOWHERE)
+		{
+			vertices = s_pages.Get(source.m_place + (part.m_firstVertex + least) * size, (most - least + 1) * size, 0);
+			if (!vertices)
+				return 0;
+			vertices -= least * size;
+		}
+		const float *m = part.m_matrix;
+		const float (*light)[3] = lights[i].m_colors;
+		const float unit = source.m_scale / 32768.0f;
+		auto put = [&](UINT index)
+		{
+			const KeptPlainVertex &vertex = *(const KeptPlainVertex *)(vertices + index * size);
+			float place[3], normal[3];
+			for (int k = 0; k < 3; k++)
+				place[k] = vertex.m_position[k] * unit + source.m_start[k];
+			for (int k = 0; k < 3; k++)
+				normal[k] = (vertex.m_normal[0] * m[k] + vertex.m_normal[1] * m[4 + k] + vertex.m_normal[2] * m[8 + k]) * (1.0f / 127.0f);
+			ShortVertex out;
+			out.m_u = vertex.m_u;
+			out.m_v = vertex.m_v;
+			for (int k = 0; k < 3; k++)
+				out.m_position[k] = (short)max(-32767L, min(32767L, lrintf((place[0] * m[k] + place[1] * m[4 + k] + place[2] * m[8 + k] + m[12 + k] - middle[k]) * scale)));
+			out.m_position[3] = 0;
+			const float up = max(0.0f, normal[1]), straight = max(0.0f, normal[0] * sun[0] + normal[1] * sun[1] + normal[2] * sun[2]);
+			out.m_color = 0xFF000000;
+			for (int k = 0; k < 3; k++)
+				out.m_color |= (unsigned int)(min(1.0f, light[0][k] + light[1][k] * up + light[2][k] * straight) * 255.0f + 0.5f) << k * 8;
+			s_joined.push_back(out);
+			number++;
+		};
+		auto again = [&]() { const ShortVertex last = s_joined.back(); s_joined.push_back(last); number++; };
+		AddToStrip(part, s_indices.data(), number, put, again);
+	}
+	if (number > 65535)
+		return 0;
+	const char *start = (const char *)s_joined.data();
+	std::vector<char>(start, start + number * sizeof(ShortVertex)).swap(target.m_memory);
+	sceKernelDcacheWritebackRange(target.m_memory.data(), target.m_memory.size());
+	target.m_isShort = target.m_isJoined = true;
+	target.m_canBeKept = false;
+	target.m_scale = reach * (32768.0f / 32767.0f);
+	memcpy(target.m_start, middle, sizeof(target.m_start));
+	target.m_format = STILL_FORMAT;
+	target.m_coordinateScale = source.m_coordinateScale;
+	target.m_coordinateStart[0] = source.m_coordinateStart[0];
+	target.m_coordinateStart[1] = source.m_coordinateStart[1];
+	target.m_changedFrom = ~0u;
+	target.m_changedTo = 0;
+	target.m_boxes.clear();
+	target.m_groups.clear();
+	return number;
+}
+bool CanJoinVertices(IDirect3DVertexBuffer9 *source)
+{
+	const VertexBuffer &buffer = *(const VertexBuffer *)source;
+	return buffer.m_isShort && buffer.m_canBeKept && buffer.m_place == PageFile::NOWHERE;
+}
+// A car is made again every 20 pictures or so, 3000 vertices in one picture. KeptPlainVertex as numbers of 16 bits, it begins at any even place
+struct PlainHalves
+{
+	unsigned short m_u, m_v, m_normal[2];
+	short m_position[3];
+};
+static __forceinline void TurnVertex(const PlainHalves &from, PlainHalves &to, const int *move)
+{
+	int x, y, z, normal;
+	__asm__ volatile (
+		"mtv	%4, S400\n"
+		"mtv	%5, S401\n"
+		"mtv	%6, S430\n"
+		"vs2i.p	C410, C400\n"
+		"vc2i.s	C430, S430\n"
+		"vi2f.t	C410, C410, 16\n"
+		"vi2f.t	C430, C430, 24\n"
+		"vtfm3.t	C420, E500, C410\n"
+		"vtfm3.t	C400, E500, C430\n"
+		"vf2in.t	C420, C420, 0\n"
+		"vadd.t	C400, C400, C530\n"		// a half, as the last step cuts off
+		"vf2iz.q	C400, C400, 24\n"
+		"vi2c.q	S430, C400\n"
+		"mfv	%0, S420\n"
+		"mfv	%1, S421\n"
+		"mfv	%2, S422\n"
+		"mfv	%3, S430\n"
+		: "=&r"(x), "=&r"(y), "=&r"(z), "=&r"(normal)
+		: "r"((from.m_position[0] & 0xFFFF) | from.m_position[1] << 16), "r"((int)from.m_position[2]), "r"(from.m_normal[0] | from.m_normal[1] << 16));
+	to.m_u = from.m_u;
+	to.m_v = from.m_v;
+	to.m_normal[0] = (unsigned short)normal;
+	to.m_normal[1] = (unsigned short)((normal >> 16 & 0xFF) | (from.m_normal[1] & 0xFF00));
+	to.m_position[0] = (short)(x + move[0]);
+	to.m_position[1] = (short)(y + move[1]);
+	to.m_position[2] = (short)(z + move[2]);
+}
+unsigned int JoinVertices(IDirect3DVertexBuffer9 *to, DWORD format, const JoinedPart *parts, int count)
+{
+	VertexBuffer &target = *(VertexBuffer *)to;
+	const VertexBuffer &source = *(const VertexBuffer *)parts[0].m_vertices;
+	const Layout layout = ReadFormat(format);
+	const UINT size = GetShortSize(layout), place = GetShortPosition(layout), normalPlace = place - 4;
+	FinishPicture();
+	if (!target.m_memory.empty() && target.m_isJoined)
+		s_pages.Forget((UINT)target.m_memory.data(), target.m_memory.size(), 1);
+	// How many there will be at most: two or three more to get from one strip to the next, and each triangle of a list can be a strip
+	UINT most = 0;
+	for (int i = 0; i < count; i++)
+		most += parts[i].m_type == D3DPT_TRIANGLESTRIP ? parts[i].m_numIndices + 3 : parts[i].m_numIndices * 2;
+	static std::vector<char> s_joined;
+	s_joined.resize(most * size);
+	char *const start = s_joined.data(), *out = start;
+	UINT number = 0;
+	for (int i = 0; i < count; i++)
+	{
+		const JoinedPart &part = parts[i];
+		if (((IndexBuffer *)part.m_indices)->m_place != PageFile::NOWHERE)
+			return 0;
+		const unsigned short *indices = (const unsigned short *)((IndexBuffer *)part.m_indices)->GetMemory() + part.m_firstIndex;
+		const char *vertices = source.m_memory.data() + part.m_firstVertex * size;
+		const float *m = part.m_matrix;
+		const float scale = 32768.0f / KEPT_SCALE;
+		const bool isTurned = fabsf(m[0] - 1.0f) + fabsf(m[5] - 1.0f) + fabsf(m[10] - 1.0f) > 0.0001f;
+		const int move[3] = { (int)lrintf(m[12] * scale), (int)lrintf(m[13] * scale), (int)lrintf(m[14] * scale) };
+		static const bool isOld = getenv("FLATOUT_SLOWJOIN") != NULL;
+		if (size == sizeof(PlainHalves) && place == 8 && !isOld)
+		{
+			PlainHalves *next = (PlainHalves *)out, *const first = next;
+			const PlainHalves *const all = (const PlainHalves *)vertices;
+			auto again = [&]() { next[0] = next[-1]; next++; };
+			UINT done = number;
+			if (!isTurned)
+				AddToStrip(part, indices, done, [&](UINT index)
+				{
+					const PlainHalves &from = all[index];
+					*next = from;
+					next->m_position[0] = (short)(from.m_position[0] + move[0]);
+					next->m_position[1] = (short)(from.m_position[1] + move[1]);
+					next->m_position[2] = (short)(from.m_position[2] + move[2]);
+					next++;
+					done++;
+				}, [&]() { again(); done++; });
+			else
+			{
+				float __attribute__((aligned(16))) rows[4][4] = { { m[0], m[1], m[2], 0.0f }, { m[4], m[5], m[6], 0.0f }, { m[8], m[9], m[10], 0.0f }, { 0.5f, 0.5f, 0.5f, 0.0f } };
+				__asm__ volatile (
+					"lv.q	C500, 0(%0)\n"
+					"lv.q	C510, 16(%0)\n"
+					"lv.q	C520, 32(%0)\n"
+					"lv.q	C530, 48(%0)\n"
+					"vzero.s	S403\n"
+					: : "r"(rows), "m"(rows));
+				AddToStrip(part, indices, done, [&](UINT index) { TurnVertex(all[index], *next, move); next++; done++; }, [&]() { again(); done++; });
+			}
+			number = done;
+			out += (next - first) * sizeof(PlainHalves);
+			continue;
+		}
+		auto put = [&](UINT index)
+		{
+			const char *from = vertices + index * size;
+			memcpy(out, from, size);
+			const short *position = (const short *)(from + place);
+			short *newPosition = (short *)(out + place);
+			if (!isTurned)
+				for (int k = 0; k < 3; k++)
+					newPosition[k] = position[k] + move[k];
+			else
+			{
+				const signed char *normal = (const signed char *)(from + normalPlace);
+				signed char *newNormal = (signed char *)(out + normalPlace);
+				for (int k = 0; k < 3; k++)
+				{
+					newPosition[k] = (short)lrintf(position[0] * m[k] + position[1] * m[4 + k] + position[2] * m[8 + k]) + move[k];
+					newNormal[k] = (signed char)max(-127L, min(127L, lrintf(normal[0] * m[k] + normal[1] * m[4 + k] + normal[2] * m[8 + k])));
+				}
+			}
+			out += size;
+			number++;
+		};
+		auto again = [&]() { memcpy(out, out - size, size); out += size; number++; };
+		AddToStrip(part, indices, number, put, again);
+	}
+	if (number > 65535)
+		return 0;
+	std::vector<char>(start, out).swap(target.m_memory);
+	sceKernelDcacheWritebackRange(target.m_memory.data(), target.m_memory.size());
+	target.m_isShort = target.m_isJoined = true;
+	target.m_canBeKept = false;
+	target.m_scale = KEPT_SCALE;
+	target.m_format = format;
+	target.m_coordinateScale = source.m_coordinateScale;
+	target.m_coordinateStart[0] = source.m_coordinateStart[0];
+	target.m_coordinateStart[1] = source.m_coordinateStart[1];
+	target.m_changedFrom = ~0u;
+	target.m_changedTo = 0;
+	target.m_boxes.clear();
+	target.m_groups.clear();
+	return number;
 }
 void GetKeptCoordinates(IDirect3DVertexBuffer9 *source, const void *vertex, float *coordinates)
 {

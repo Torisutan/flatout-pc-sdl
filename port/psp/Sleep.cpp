@@ -14,12 +14,12 @@ unsigned int GetNumSleeps() { return s_numSleeps; }
 bool IsAsleep() { return s_isAsleep; }
 
 static char *volatile s_extra;
-static volatile bool s_wantsExtra;
+static volatile bool s_wantsExtra, s_isLeaving;
 static void TakeExtra()
 {
 	void *memory = NULL;
 	int size = 0;
-	if (!s_extra && !sceKernelVolatileMemTryLock(0, &memory, &size))
+	if (!s_isLeaving && !s_extra && !sceKernelVolatileMemTryLock(0, &memory, &size))
 	{
 		if (size >= EXTRA_MEMORY)
 			s_extra = (char *)memory;
@@ -33,6 +33,15 @@ char *GetExtraMemory()
 	if (!s_isAsleep)
 		TakeExtra();
 	return s_extra;
+}
+
+void GiveBackExtraMemory()
+{
+	s_isLeaving = true;
+	if (!s_extra)
+		return;
+	s_extra = NULL;
+	sceKernelVolatileMemUnlock(0);
 }
 
 // The time of day would go on

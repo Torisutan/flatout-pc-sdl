@@ -167,7 +167,9 @@ struct SmokeParticle
 	float m_grow;			// +0x34
 	float m_fadePeak;		// +0x38, part of the life
 	float m_weight;			// +0x3C
+#ifndef __PSP__	// 48 bytes that nobody uses there, and a particle is read twice in every picture
 	PhysicalPlace m_physical;	// port
+#endif
 };
 
 // name: inferred - piece that falls off a car
@@ -182,7 +184,9 @@ struct DebrisParticle
 	float m_size;			// +0x28
 	Color m_color;			// +0x2C
 	float m_angleSpeed;		// +0x30
+#ifndef __PSP__	// 48 bytes that nobody uses there, and a particle is read twice in every picture
 	PhysicalPlace m_physical;	// port
+#endif
 };
 
 // VTABLE: FLATOUT 0x006622c0
@@ -225,6 +229,9 @@ public:
 
 	ParticlePool<SmokeParticle> m_particles;	// +0x58
 	Vector3 m_position;							// +0x64
+#ifdef __PSP__
+	Vector3 m_groundPoint, m_groundNormal;		// port: where the wheel touched the ground that threw up the last dirt
+#endif
 };
 
 // name: inferred - one of four, the time runs down in 0x46ef20
@@ -285,7 +292,9 @@ struct ExhaustParticle
 	float m_size;				// +0x44
 	Color m_color;				// +0x48
 	float m_grow;				// +0x4C
+#ifndef __PSP__	// 48 bytes that nobody uses there, and a particle is read twice in every picture
 	PhysicalPlace m_physical;	// port
+#endif
 };
 
 // VTABLE: FLATOUT 0x006626e4
@@ -322,7 +331,9 @@ struct SurfaceParticle
 	Color m_color;			// +0x2C
 	float m_angleSpeed;		// +0x30
 	float m_damping;		// +0x34, name: inferred - from "Damping" in 0x479240, what is left of the speed after a step
+#ifndef __PSP__	// 48 bytes that nobody uses there, and a particle is read twice in every picture
 	PhysicalPlace m_physical;	// port
+#endif
 };
 
 // VTABLE: FLATOUT 0x00662868
@@ -420,7 +431,9 @@ struct GlassPiece
 	int m_startStep;		// +0x3C, compared with ParticleRenderer::m_numSteps
 	float m_startAge;		// +0x40, seconds
 	float m_life;			// +0x44
+#ifndef __PSP__	// 48 bytes that nobody uses there, and a particle is read twice in every picture
 	PhysicalPlace m_physical;	// port
+#endif
 };
 
 struct GlassVertex
@@ -441,7 +454,9 @@ struct Spark
 	float m_size;		// +0x28
 	Color m_color;		// +0x2C
 	int m_unk30[4];		// +0x30
+#ifndef __PSP__	// 48 bytes that nobody uses there, and a particle is read twice in every picture
 	PhysicalPlace m_physical;	// port
+#endif
 };
 
 // name: inferred - a spark at this moment, 0x4771a0 makes a strip along its way from it

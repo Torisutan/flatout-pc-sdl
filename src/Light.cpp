@@ -1,6 +1,7 @@
 // Lights and the lists of what is drawn in a viewport.
 // File name: inferred, see Light.h.
 #include "Light.h"
+#include <stdlib.h>	// port
 #include <malloc.h>
 #include <math.h>
 #include <string.h>
@@ -820,6 +821,32 @@ void DrawLists::DrawTransparentWithMaterial(Material *material, int layer)
 	device->ResetWorldMatrix();
 	int unk18 = material->m_unk18;
 	int unk14 = material->m_unk14;
+#ifdef __PSP__
+	// port: what is far away once instead of twice, from far to near, soft and with a depth. What is nearly not to be seen has no depth and is left out. Near
+	// the camera that makes hard edges which flicker, so those stay as they were
+	static const bool isTwice = getenv("FLATOUT_TWICE") != NULL;
+	const float nearDistance = 20.0f;
+	unsigned int numNear = 0;
+	while (numNear < count && (isTwice || entries[numNear]->m_distance < nearDistance))
+		numNear++;
+	if (numNear < count)
+	{
+		const int flags = material->m_flags;
+		material->m_unk18 = 0x50;
+		material->m_flags = (flags & ~2) | 0x40;
+		device->SetState(3, 4);
+		device->BeginMaterial(material);
+		device->BeginPass(0);
+		for (i = count; i > numNear; i--)
+			device->Draw(entries[i - 1]->m_call, entries[i - 1]->m_unkC);
+		device->EndMaterial();
+		material->m_unk18 = unk18;
+		material->m_flags = flags | 2;
+		count = numNear;
+		if (count == 0)
+			return;
+	}
+#endif
 	material->m_unk18 = 0xC0;
 	material->m_unk14 = 0;
 	material->m_flags = (material->m_flags & ~2) | 0x40;

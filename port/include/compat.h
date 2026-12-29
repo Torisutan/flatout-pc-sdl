@@ -121,6 +121,13 @@ extern "C" void PortQsort(void *base, size_t count, size_t width, int (*compare)
 
 #ifdef __cplusplus
 void PortBeforeStep();	// port/game/Replay.cpp
+// How long a step of the simulation is, in ms. The game always has 10. The PSP takes 20: half as many steps are half the time of the processor, and it does not have to
+// match the original to the bit
+#ifdef __PSP__
+int PortGetStep();		// port/game/Replay.cpp
+#else
+inline int PortGetStep() { return 10; }
+#endif
 struct CollisionShape;
 void PortOrderShape(CollisionShape *shape);
 #endif

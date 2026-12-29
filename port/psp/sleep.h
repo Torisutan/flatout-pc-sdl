@@ -13,4 +13,6 @@ enum { EXTRA_MEMORY = 4 << 20 };
 void CloseTempFiles();					// before it, nobody can use them until they are opened
 void OpenTempFiles();
 
+// Before the program goes away, when nothing plays or draws any more
+void GiveBackExtraMemory();
 #endif

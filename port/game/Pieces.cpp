@@ -364,6 +364,7 @@ void Whirl(PhysicalPlace &place, const Car *own, float time)
 	}
 }
 
+#ifndef __PSP__	// the particles of the game have no second place there, see ParticleSystem.h
 // A new particle starts where that of the original is
 template <class T> void Begin(T &particle, float time)
 {
@@ -393,6 +394,7 @@ void MoveDebris(ParticlePool<DebrisParticle> &pool, float time)
 		MoveAmongCars(place, time, 0.35f, 0.7f);
 	}
 }
+#endif
 
 struct PieceVertex
 {
@@ -571,6 +573,11 @@ void PortThrowGravel(const Vector3 &position, const Vector3 &velocity, unsigned 
 
 bool g_drawsPhysical;
 
+#ifdef __PSP__
+bool PortMovesParticles() { return false; }
+void PortMoveParticles(float) {}
+void PortMarkParticles() {}
+#else
 bool PortMovesParticles() { return GetMost() > 0; }
 
 void PortMoveParticles(float time)
@@ -688,6 +695,7 @@ void PortMarkParticles()
 		}
 	}
 }
+#endif
 
 Vector3 PortGetWind(const Car *car, float age)
 {

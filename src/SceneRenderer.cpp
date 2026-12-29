@@ -22,6 +22,8 @@
 #include "TrackObject.h"
 #include "Tree.h"
 #include "Settings.h"
+#include "stillobjects.h"	// port
+#include "carbatches.h"	// port
 #include "pieces.h"	// port
 #include "glow.h"	// port
 #include "occlusion.h"	// port
@@ -273,6 +275,10 @@ void SceneRenderer::DrawRace(CameraView **views, int drawArrows, const float *fo
 		FindVisible(i, view);
 		DrawLists *lists = &m_drawLists[i];
 		lists->Clear();
+#ifdef __PSP__
+		DrawCarBatches(view, lists->m_lists);	// port
+		BeginStillObjects(view, lists->m_lists);
+#endif
 		VisibleSector *visible = (VisibleSector *)m_visible.m_begin;
 		int count = m_visible.GetCount();
 		for (int j = 0; j < count; j++)
@@ -462,6 +468,11 @@ void SceneRenderer::DrawRace(CameraView **views, int drawArrows, const float *fo
 		CameraView *view = views[i];
 		SetViewport(i, view);
 		PortSetDepthView(this, view, i);	// port
+#ifdef __PSP__
+		if (!g_isBetweenSteps)		// port: need not be counted a second time for the original's view
+			g_particleRenderer.Draw(view, &scene->m_unkE80, view->m_nearClipping, m_insideCars[i]);
+		else
+#endif
 		if (g_smoothing || g_sideWidth || PortMovesParticles())	// port
 		{
 			g_particleRenderer.DrawUncounted(view, &scene->m_unkE80, view->m_nearClipping, m_insideCars[i]);
@@ -700,6 +711,94 @@ void SceneRenderer::SetPlants(PlantSettings *plants)
 	s_plantZ.m_max = (plants->m_z.m_max - plants->m_z.m_min) * (1.0f / 4095.0f);
 }
 
+#ifdef __PSP__
+// port: the vector unit makes the place and the opacity of a plant from its packed numbers and the corners from that. Beside the registers of
+// Frustum::LoadPlanes: M600 the rows for x, y, z and the opacity, C700 the place, C710 to C730 what is worked on
+static void LoadPlantRows(const float (*rows)[4])
+{
+	__asm__ volatile (
+		"lv.q	C600, 0(%0)\n"
+		"lv.q	C610, 16(%0)\n"
+		"lv.q	C620, 32(%0)\n"
+		"lv.q	C630, 48(%0)\n"
+		: : "r"(rows), "m"(*(const float (*)[4][4])rows));
+}
+static __forceinline int PlacePlant(int x, int y, int z)
+{
+	int alpha;
+	__asm__ volatile (
+		"mtv	%1, S710\n"
+		"mtv	%2, S711\n"
+		"mtv	%3, S712\n"
+		"vi2f.t	C710, C710, 0\n"
+		"vone.s	S713\n"
+		"vtfm4.q	C700, M600, C710\n"
+		"vf2in.s	S710, S703, 0\n"
+		"vone.s	S703\n"
+		"mfv	%0, S710\n"
+		: "=r"(alpha) : "r"(x), "r"(y), "r"(z));
+	return alpha;
+}
+// Whether it reaches into the picture, distance is that from the first plane. Leaves width and height in C720
+static __forceinline bool TestPlant(const float &width, const float &height, float &distance)
+{
+	float least;
+	__asm__ volatile (
+		"lv.s	S720, %2\n"
+		"lv.s	S721, %3\n"
+		"vfim.s	S722, 1.2\n"
+		"vtfm4.q	C420, M000, C700\n"
+		"vmul.s	S722, S722, S720\n"
+		"vdot.q	S500, C100, C700\n"
+		"vdot.q	S501, C110, C700\n"
+		"vadd.s	S722, S722, S721\n"
+		"vmin.p	C510, C420, C422\n"
+		"vmin.p	C510, C510, C500\n"
+		"vmin.s	S510, S510, S511\n"
+		"vadd.s	S510, S510, S722\n"
+		"mfv	%1, S420\n"
+		"mfv	%0, S510\n"
+		: "=r"(least), "=r"(distance) : "m"(width), "m"(height));
+	return !(least < 0.0f);
+}
+static __forceinline void WritePlant(SpriteVertex *corners, const Vector2 &direction, const Vector3 &sway)
+{
+	__asm__ volatile (
+		"lv.s	S710, %4\n"			// the way along the picture of the plant
+		"lv.s	S712, %5\n"
+		"lv.s	S730, %6\n"
+		"lv.s	S731, %7\n"
+		"lv.s	S732, %8\n"
+		"vzero.s	S711\n"
+		"vscl.p	C730, C730, S721\n"	// bend and height of the top
+		"vmul.s	S510, S712, S730\n"
+		"vmul.s	S512, S710, S730\n"
+		"vscl.t	C710, C710, S720\n"	// half of the width
+		"vscl.t	C500, C710, S732\n"
+		"vadd.s	S500, S500, S510\n"
+		"vmov.s	S501, S731\n"
+		"vsub.s	S502, S502, S512\n"
+		"vadd.t	C510, C700, C710\n"
+		"vsub.t	C520, C700, C710\n"
+		"sv.s	S510, 0+%0\n"
+		"sv.s	S511, 4+%0\n"
+		"sv.s	S512, 8+%0\n"
+		"vadd.t	C510, C510, C500\n"
+		"sv.s	S520, 0+%1\n"
+		"sv.s	S521, 4+%1\n"
+		"sv.s	S522, 8+%1\n"
+		"vadd.t	C520, C520, C500\n"
+		"sv.s	S510, 0+%3\n"
+		"sv.s	S511, 4+%3\n"
+		"sv.s	S512, 8+%3\n"
+		"sv.s	S520, 0+%2\n"
+		"sv.s	S521, 4+%2\n"
+		"sv.s	S522, 8+%2\n"
+		: "=o"(corners[0].m_position), "=o"(corners[1].m_position), "=o"(corners[2].m_position), "=o"(corners[3].m_position)
+		: "m"(direction.x), "m"(direction.y), "m"(sway.x), "m"(sway.y), "m"(sway.z));
+}
+#endif
+
 // FUNCTION: FLATOUT 0x0047e7d0
 // name: inferred - draws the plants of the visible sectors, from far to near; they sway and fade with the distance
 void SceneRenderer::DrawPlants(CameraView *view, RenderDevice *device, float nearDistance)
@@ -762,6 +861,14 @@ void SceneRenderer::DrawPlants(CameraView *view, RenderDevice *device, float nea
 #ifdef __PSP__
 	SpriteVertex *vertices;		// port: written where they stay, and only those that reach into the picture
 	m_nodes->m_frustum.LoadPlanes();
+	const float __attribute__((aligned(16))) rows[4][4] = {
+		{ s_plantX.m_max, 0.0f, 0.0f, s_plantX.m_min },
+		{ 0.0f, s_plantY.m_max, 0.0f, s_plantY.m_min },
+		{ 0.0f, 0.0f, s_plantZ.m_max, s_plantZ.m_min },
+		{ s_plantX.m_max * fade.x, s_plantY.m_max * fade.y, s_plantZ.m_max * fade.z, s_plantX.m_min * fade.x + s_plantY.m_min * fade.y + s_plantZ.m_min * fade.z + fade.w }
+	};
+	LoadPlantRows(rows);
+	static const bool isOld = getenv("FLATOUT_NEARPLANTS") != NULL;
 #else
 	char memory[64 + 4 * sizeof(SpriteVertex)];
 	SpriteVertex *corners = (SpriteVertex *)(((uintptr_t)memory + 63) & ~(uintptr_t)63);
@@ -786,6 +893,7 @@ void SceneRenderer::DrawPlants(CameraView *view, RenderDevice *device, float nea
 				device->Draw(&s_plantCall, 0);
 #ifdef __PSP__
 				m_nodes->m_frustum.LoadPlanes();	// port: the drawing uses the vector unit too
+				LoadPlantRows(rows);
 #endif
 			}
 #ifdef __PSP__
@@ -797,6 +905,45 @@ void SceneRenderer::DrawPlants(CameraView *view, RenderDevice *device, float nea
 			numFree = capacity;
 		}
 		const Plant *plant = sectors[i]->m_plants;
+#ifdef __PSP__
+		SpriteVertex *corners = vertices;
+		for (const Plant *const end = plant + numPlants; plant != end; plant++)
+		{
+			const int place = plant->m_place;
+			int alpha = PlacePlant(place & 4095, plant->m_y, place >> 12 & 4095);
+			if (alpha < 0 || alpha > maxAlpha)
+				continue;
+			if (alpha > 255)
+				alpha = 255;
+			const int bits = (unsigned int)place >> 24, kind = bits >> 2 & 3, size = plant->m_size;
+			float distance;
+			if (!TestPlant(s_plantWidths[kind][size], s_plantHeights[kind][size], distance))
+				continue;
+			WritePlant(corners, s_circle[plant->m_angle], s_plantSways[bits >> 4]);
+			if (distance < 4.0f && !isOld)
+			{
+				// the chip leaves out a triangle with a corner far beside the picture, so half of a plant next to the camera came and went. Such a plant fades
+				// out before that
+				const Vector3 &eye = *(const Vector3 *)matrix.m[3];
+				float nearest = 1.0f;
+				for (int k = 0; k < 4; k++)
+					nearest = min(nearest, front.Dot(corners[k].m_position - eye));
+				if (nearest <= 0.25f)
+					continue;
+				alpha = (int)(alpha * (nearest - 0.25f) * (1.0f / 0.75f));
+			}
+			const DWORD color = (plant->m_color & 0xFFFFFF) | (alpha << 24);
+			const float *const u = &s_plantCorners[bits & 3], *const v = &s_plantCorners[kind];
+			corners[0].m_u = corners[3].m_u = u[1];
+			corners[1].m_u = corners[2].m_u = u[0];
+			corners[0].m_v = corners[1].m_v = v[1];
+			corners[2].m_v = corners[3].m_v = v[0];
+			corners[0].m_color = corners[1].m_color = corners[2].m_color = corners[3].m_color = color;
+			corners += 4;
+		}
+		numFree -= (corners - vertices) >> 2;
+		vertices = corners;
+#else
 		for (int j = 0; j < numPlants; j++)
 		{
 			int place = plant->m_place & 0xFFFFFF;
@@ -811,16 +958,6 @@ void SceneRenderer::DrawPlants(CameraView *view, RenderDevice *device, float nea
 					alpha = 255;
 				int kind = (plant->m_bits & 12) >> 2;
 				int size = plant->m_size;
-#ifdef __PSP__
-				unsigned int crossed;		// port
-				float distance;
-				if (!Frustum::TestLoadedSphere(position, s_plantWidths[kind][size] * 1.2f + s_plantHeights[kind][size], ALL_PLANES, crossed, distance))
-				{
-					plant++;
-					continue;
-				}
-				SpriteVertex *corners = vertices;
-#endif
 				unsigned char angle = plant->m_angle;
 				int sway = plant->m_bits >> 4;
 				float width = s_circle[angle].x * s_plantWidths[kind][size];
@@ -847,14 +984,13 @@ void SceneRenderer::DrawPlants(CameraView *view, RenderDevice *device, float nea
 				corners[2].m_v = s_plantCorners[row];
 				corners[3].m_u = s_plantCorners[column + 1];
 				corners[3].m_v = s_plantCorners[row];
-#ifndef __PSP__
 				memcpy(vertices, corners, 4 * sizeof(SpriteVertex));
-#endif
 				vertices += 4;
 				numFree--;
 			}
 			plant++;
 		}
+#endif
 	}
 	if (numFree < capacity)
 	{

@@ -7,6 +7,11 @@
 #include "Race.h"
 #include "Steering.h"
 #include "VectorTools.h"
+#ifdef __PSP__	// port: how many steps of the original this one is, see PortGetStep
+#define PORT_STEPS (g_race->m_world.m_milliseconds * 0.1f)
+#else
+#define PORT_STEPS 1
+#endif
 
 // FUNCTION: FLATOUT 0x0040a2a0
 // name: inferred - clears the slots and all other members
@@ -499,25 +504,25 @@ void Steering::Unk40aef0(const AIDriver *driver)
 	m_unk3BC = direction2;
 	if (isCloseAhead)
 	{
-		m_unk3D0 += 0.01f;
+		m_unk3D0 += 0.01f * PORT_STEPS;
 		if (m_unk3D0 > 1.0f)
 			m_unk3D0 = 1.0f;
 	}
 	else
 	{
-		m_unk3D0 += isAhead ? -0.0025f : -0.01f;
+		m_unk3D0 += (isAhead ? -0.0025f : -0.01f) * PORT_STEPS;
 		if (m_unk3D0 < 0.0f)
 			m_unk3D0 = 0.0f;
 	}
 	if (isBehind)
 	{
-		m_unk3D8 += 0.04f;
+		m_unk3D8 += 0.04f * PORT_STEPS;
 		if (m_unk3D8 > 1.0f)
 			m_unk3D8 = 1.0f;
 	}
 	else
 	{
-		m_unk3D8 -= 0.005f;
+		m_unk3D8 -= 0.005f * PORT_STEPS;
 		if (m_unk3D8 < 0.0f)
 			m_unk3D8 = 0.0f;
 	}

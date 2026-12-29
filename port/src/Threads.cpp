@@ -1,4 +1,7 @@
 // Threads, events and locks.
+#ifdef __PSP__
+#include <pspthreadman.h>
+#endif
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -94,6 +97,9 @@ HANDLE CreateThread(SECURITY_ATTRIBUTES *, SIZE_T, LPTHREAD_START_ROUTINE functi
 		*id = number;
 	std::thread([=] {
 		AllowAllFloats();
+#ifdef __PSP__
+		sceKernelChangeCurrentThreadAttr(0, PSP_THREAD_ATTR_VFPU);		// for the sine and the like (floatmath.h)
+#endif
 		s_thread = number;
 		function(parameter);
 		finished->Set();

@@ -1,6 +1,7 @@
 // File name: inferred, see TrackNodes.h.
 #include "RenderDevice.h"
 #include "TrackNodes.h"
+#include "stillobjects.h"	// port
 #include <math.h>
 
 // FUNCTION: FLATOUT 0x004f9280
@@ -10,6 +11,9 @@ TrackModel::TrackModel()
 	m_unk4 = 6;
 	m_matrix = NULL;
 	m_state = 0;
+#ifdef __PSP__
+	m_square = m_member = -1;	// port
+#endif
 }
 
 // FUNCTION: FLATOUT 0x004f92b0
@@ -22,6 +26,10 @@ TrackModel::~TrackModel()
 // name: inferred - see DrawnObject::Draw
 void TrackModel::Draw(const CameraView *view, int a, DrawList *lists)
 {
+#ifdef __PSP__
+	if (DrawStillObject(this, view, lists))	// port
+		return;
+#endif
 	const Matrix *matrix = m_matrix;
 	Vector4 offset;
 	offset.x = matrix->m[3][0] - view->m_worldMatrix.m[3][0];
