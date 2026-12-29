@@ -2209,49 +2209,76 @@ struct GeDevice : NullDevice
 
 	// The chip leaves out a triangle when a corner is more than 2048 pixels from the middle, as happens to the ground below the camera. These are cut
 	// here at four planes a bit closer than that, and at the one in front of the camera
-	struct Corner { float m_coordinates[2]; unsigned int m_color; float m_normal[3], m_position[3], m_clip[4]; };
+	// In the order for the vector unit. m_sides: the distances from the planes 1 to 4, m_front: from plane 0
+	struct __attribute__((aligned(16))) Corner { float m_position[3], m_u, m_normal[3], m_v, m_sides[4], m_front; unsigned int m_color; };
 	enum { NUM_PLANES = 5 };
 	// In halves of the picture. It is less high than wide, so there is twice the room above and below: 2048 / 240 = 8.5, 2048 / 136 = 15
 	static constexpr float LIMIT = 7.0f, LIMIT_Y = LIMIT * 2.0f, SEEN = 1.02f;
-	static float GetDistance(const Corner &corner, int plane)
+	static float GetDistance(const Corner &corner, int plane) { return plane ? corner.m_sides[plane - 1] : corner.m_front; }
+	// Needs the registers of LoadPlanes
+	static void SetDistances(Corner &corner)
 	{
-		switch (plane)
+		__asm__ volatile (
+			"lv.s	S110, 0(%0)\n"
+			"lv.s	S111, 4(%0)\n"
+			"lv.s	S112, 8(%0)\n"
+			"vtfm4.q	C130, M000, C110\n"
+			"vdot.q	S120, C100, C110\n"
+			"sv.q	C130, 32(%0)\n"
+			"sv.s	S120, 48(%0)\n"
+			: : "r"(&corner) : "memory");
+	}
+	static void SetMix(Corner &result, const Corner &a, const Corner &b, float part)
+	{
+		__asm__ volatile (
+			"lv.q	C300, 0(%1)\n"
+			"lv.q	C600, 0(%2)\n"
+			"lv.q	C310, 16(%1)\n"
+			"lv.q	C610, 16(%2)\n"
+			"lv.q	C320, 32(%1)\n"
+			"lv.q	C620, 32(%2)\n"
+			"mtv	%3, S700\n"
+			"lv.s	S701, 48(%1)\n"
+			"lv.s	S702, 48(%2)\n"
+			"vsub.q	C600, C600, C300\n"
+			"vsub.q	C610, C610, C310\n"
+			"vsub.q	C620, C620, C320\n"
+			"vsub.s	S702, S702, S701\n"
+			"vscl.q	C600, C600, S700\n"
+			"vscl.q	C610, C610, S700\n"
+			"vscl.q	C620, C620, S700\n"
+			"vmul.s	S702, S702, S700\n"
+			"vadd.q	C300, C300, C600\n"
+			"vadd.q	C310, C310, C610\n"
+			"vadd.q	C320, C320, C620\n"
+			"vadd.s	S701, S701, S702\n"
+			"sv.q	C300, 0(%0)\n"
+			"sv.q	C310, 16(%0)\n"
+			"sv.q	C320, 32(%0)\n"
+			"sv.s	S701, 48(%0)\n"
+			: : "r"(&result), "r"(&a), "r"(&b), "r"(part) : "memory");
+		unsigned int color = a.m_color;
+		if (color != b.m_color)
 		{
-		case 0: return corner.m_clip[2] + corner.m_clip[3];
-		case 1: return corner.m_clip[3] * LIMIT - corner.m_clip[0];
-		case 2: return corner.m_clip[3] * LIMIT + corner.m_clip[0];
-		case 3: return corner.m_clip[3] * LIMIT_Y - corner.m_clip[1];
-		default: return corner.m_clip[3] * LIMIT_Y + corner.m_clip[1];
+			const int share = (int)(part * 256.0f + 0.5f);
+			const unsigned int from = a.m_color, to = b.m_color;
+			color = 0;
+			for (int i = 0; i < 32; i += 8)
+				color |= (unsigned int)((int)(from >> i & 0xFF) + (((int)(to >> i & 0xFF) - (int)(from >> i & 0xFF)) * share + 128 >> 8)) << i;
 		}
+		result.m_color = color;
 	}
-	void Transform(Corner &corner) const
+	// Without the distances
+	void ReadCorner(Corner &corner, const char *vertex, const Layout &layout) const
 	{
-		const float *m = &m_matrix.x.x, *v = corner.m_position;
-		for (int i = 0; i < 4; i++)
-			corner.m_clip[i] = m[i] * v[0] + m[4 + i] * v[1] + m[8 + i] * v[2] + m[12 + i];
-	}
-	static Corner Mix(const Corner &a, const Corner &b, float part)
-	{
-		Corner result;
-		const float *from = a.m_coordinates, *to = b.m_coordinates;
-		float *out = result.m_coordinates;
-		for (size_t i = 0; i < sizeof(Corner) / 4; i++)
-			out[i] = i == 2 ? 0.0f : from[i] + (to[i] - from[i]) * part;
-		result.m_color = a.m_color == b.m_color ? a.m_color : 0;
-		for (int i = 0; i < 32 && a.m_color != b.m_color; i += 8)
-			result.m_color |= (unsigned int)((a.m_color >> i & 0xFF) + ((int)(b.m_color >> i & 0xFF) - (int)(a.m_color >> i & 0xFF)) * part + 0.5f) << i;
-		return result;
-	}
-	Corner ReadCorner(const char *vertex, const Layout &layout) const
-	{
-		Corner corner = {};
+		corner.m_u = corner.m_v = corner.m_normal[0] = corner.m_normal[1] = corner.m_normal[2] = 0.0f;
 		corner.m_color = 0xFFFFFFFF;
 		if (m_vertices->m_isShort)
 		{
 			const unsigned short *coordinates = (const unsigned short *)vertex;
 			const short *position = (const short *)(vertex + GetShortPosition(layout)), *second = (const short *)(vertex + 4);
-			for (int i = 0; i < 2; i++)
-				corner.m_coordinates[i] = coordinates[i] / 32768.0f;
+			corner.m_u = coordinates[0] / 32768.0f;
+			corner.m_v = coordinates[1] / 32768.0f;
 			for (int i = 0; i < 3; i++)
 			{
 				corner.m_position[i] = position[i] / 32768.0f;
@@ -2264,7 +2291,8 @@ struct GeDevice : NullDevice
 		{
 			if (layout.m_coordinate >= 0)
 			{
-				memcpy(corner.m_coordinates, vertex, 8);
+				corner.m_u = ((const float *)vertex)[0];
+				corner.m_v = ((const float *)vertex)[1];
 				vertex += 8;
 			}
 			if (layout.m_color >= 0)
@@ -2279,7 +2307,6 @@ struct GeDevice : NullDevice
 			}
 			memcpy(corner.m_position, vertex, 12);
 		}
-		return corner;
 	}
 	// The planes as vectors in the registers of the vector unit: the four at the sides in M000, the one in front in C100. Nothing else uses these registers
 	void LoadPlanes() const
@@ -2365,7 +2392,9 @@ struct GeDevice : NullDevice
 			float longest = 0.0f;
 			for (int k = 0; k < 3; k++)
 			{
-				Corner a = ReadCorner(vertices + indices[i + k] * size, layout), b = ReadCorner(vertices + indices[i + (k + 1) % 3] * size, layout);
+				Corner a, b;
+				ReadCorner(a, vertices + indices[i + k] * size, layout);
+				ReadCorner(b, vertices + indices[i + (k + 1) % 3] * size, layout);
 				float x = a.m_position[0] - b.m_position[0], y = a.m_position[1] - b.m_position[1], z = a.m_position[2] - b.m_position[2];
 				longest = max(longest, x * x + y * y + z * z);
 			}
@@ -2475,7 +2504,8 @@ struct GeDevice : NullDevice
 		}
 		for (UINT i = 0; i < count && !m_vertices->m_isShort; i++)
 		{
-			Corner corner = ReadCorner(vertices + (indices ? indices[i] : i) * size, layout);
+			Corner corner;
+			ReadCorner(corner, vertices + (indices ? indices[i] : i) * size, layout);
 			for (int k = 0; k < 3; k++)
 			{
 				box.m_least[k] = i ? min(box.m_least[k], corner.m_position[k]) : corner.m_position[k];
@@ -2808,26 +2838,23 @@ struct GeDevice : NullDevice
 				const char *position = vertices + numbers[k] * size + place;
 				for (int i = 0; i < 3; i++)
 					corners[k].m_position[i] = isShort ? ((const short *)position)[i] * (1.0f / 32768.0f) : ((const float *)position)[i];
-				Transform(corners[k]);
+				SetDistances(corners[k]);
+				lists[0][k] = &corners[k];
 			}
-			// Most of them are next to the picture as a whole, with a corner that is too far away. A bit more than the picture, as the chip rounds
+			// Most of them are next to the picture as a whole, with a corner that is too far away. A bit more than the picture, as the chip rounds.
+			// Sums and differences of the distances are the width and the place
 			bool isSeen = true;
-			for (int axis = 0; axis < 2 && isSeen; axis++)
+			const float *sa = corners[0].m_sides, *sb = corners[1].m_sides, *sc = corners[2].m_sides;
+			const float wa = (sa[0] + sa[1]) * (SEEN / LIMIT), wb = (sb[0] + sb[1]) * (SEEN / LIMIT), wc = (sc[0] + sc[1]) * (SEEN / LIMIT);
+			for (int axis = 0; axis < 4 && isSeen; axis += 2)
 			{
-				const float a = corners[0].m_clip[axis], b = corners[1].m_clip[axis], c = corners[2].m_clip[axis];
-				const float wa = corners[0].m_clip[3] * SEEN, wb = corners[1].m_clip[3] * SEEN, wc = corners[2].m_clip[3] * SEEN;
+				const float a = sa[axis + 1] - sa[axis], b = sb[axis + 1] - sb[axis], c = sc[axis + 1] - sc[axis];
 				isSeen = !((a > wa && b > wb && c > wc) || (a < -wa && b < -wb && c < -wc));
 			}
 			if (!isSeen)
 				continue;
 			for (int k = 0; k < 3; k++)
-			{
-				float clip[4];
-				memcpy(clip, corners[k].m_clip, sizeof(clip));
-				corners[k] = ReadCorner(vertices + numbers[k] * size, layout);
-				memcpy(corners[k].m_clip, clip, sizeof(clip));
-				lists[0][k] = &corners[k];
-			}
+				ReadCorner(corners[k], vertices + numbers[k] * size, layout);
 			for (int plane = 0; plane < NUM_PLANES && num; plane++)
 			{
 				if (!(crossed & GetPlaneBit(plane)))
@@ -2844,7 +2871,7 @@ struct GeDevice : NullDevice
 						lists[!now][left++] = &a;
 					if ((da >= 0.0f) != (db >= 0.0f) && numCorners < 3 + NUM_PLANES * 2 && left < 3 + NUM_PLANES)
 					{
-						corners[numCorners] = Mix(a, b, da / (da - db));
+						SetMix(corners[numCorners], a, b, da / (da - db));
 						lists[!now][left++] = &corners[numCorners++];
 					}
 					da = db;
@@ -2857,27 +2884,28 @@ struct GeDevice : NullDevice
 			for (int k = 2; k < num; k++)
 			{
 				const Corner *triangle[3] = { lists[now][0], lists[now][k - 1], lists[now][k] };
+				float *to = (float *)out;
 				for (const Corner *corner : triangle)
 				{
 					if (layout.m_coordinate >= 0)
 					{
-						memcpy(out, corner->m_coordinates, 8);
-						out += 8;
+						*to++ = corner->m_u;
+						*to++ = corner->m_v;
 					}
 					if (layout.m_color >= 0)
-					{
-						memcpy(out, &corner->m_color, 4);
-						out += 4;
-					}
+						*(unsigned int __attribute__((may_alias)) *)to++ = corner->m_color;
 					if (layout.m_normal >= 0 || layout.m_second >= 0)
 					{
-						memcpy(out, corner->m_normal, 12);
-						out += 12;
+						*to++ = corner->m_normal[0];
+						*to++ = corner->m_normal[1];
+						*to++ = corner->m_normal[2];
 					}
-					memcpy(out, corner->m_position, 12);
-					out += 12;
-					pieces.m_numVertices++;
+					*to++ = corner->m_position[0];
+					*to++ = corner->m_position[1];
+					*to++ = corner->m_position[2];
 				}
+				out = (char *)to;
+				pieces.m_numVertices += 3;
 			}
 			s_counts.m_clipped++;
 		}
