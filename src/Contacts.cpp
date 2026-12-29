@@ -1,6 +1,7 @@
 // File name: inferred (0x4b1000..0x4b26a4 make the contacts of the world).
 #include "Car.h"
 #include <stdlib.h>	// port
+#include "Game.h"	// port
 #include "DynamicObject.h"
 #include "CollisionQuery.h"
 #include "CollisionSound.h"
@@ -39,10 +40,9 @@ static bool KeepsAllContacts()
 
 // port: a thing that lies on the ground has up to twelve contacts with it, and each costs the solver the same. Four are kept: the deepest, then always the one
 // that is farthest from those already kept. Where they point to counts too, so that a wall is not lost next to the ground
-static int KeepSpreadContacts(ContactPoint *contacts, int count)
+static int KeepSpreadContacts(ContactPoint *contacts, int count, int most)
 {
-	enum { MOST = 4 };
-	if (count <= MOST || KeepsAllContacts())
+	if (count <= most || KeepsAllContacts())
 		return count;
 	int best = 0;
 	int i;
@@ -55,7 +55,7 @@ static int KeepSpreadContacts(ContactPoint *contacts, int count)
 	float nearest[12];
 	for (i = 1; i < count; i++)
 		nearest[i] = 1.0e9f;
-	for (int kept = 1; kept < MOST; kept++)
+	for (int kept = 1; kept < most; kept++)
 	{
 		best = kept;
 		for (i = kept; i < count; i++)
@@ -69,7 +69,20 @@ static int KeepSpreadContacts(ContactPoint *contacts, int count)
 		std::swap(contacts[kept], contacts[best]);
 		std::swap(nearest[kept], nearest[best]);
 	}
-	return MOST;
+	return most;
+}
+
+// port: a driver on the ground has more than fifty contacts for seconds. As few for each part of him as for loose things do, but not where it matters how far he gets
+bool HasSimpleDrivers()
+{
+	static const char *const number = getenv("FLATOUT_DRIVERCONTACTS");
+	return !KeepsAllContacts() && !(number && *number == '0') && !(g_game && g_game->m_eventType == EVENTTYPE_STUNT);
+}
+static int GetDriverContacts()
+{
+	static const char *const number = getenv("FLATOUT_DRIVERCONTACTS");
+	static const int most = number ? atoi(number) : 3;
+	return most;
 }
 #endif
 
@@ -88,6 +101,9 @@ void PhysicsWorld::Unk4b10e0()
 	else if (numPairs > 16)
 		maxContacts = 4;
 
+#ifdef __PSP__
+	const bool hasSimpleDrivers = HasSimpleDrivers();
+#endif
 	for (ShapePair **position = m_pairs.Begin(); position != m_pairs.End(); position++)
 	{
 		ShapePair *pair = *position;
@@ -102,6 +118,8 @@ void PhysicsWorld::Unk4b10e0()
 		int most = maxContacts;
 		if (!((a->m_flags | b->m_flags) & 0x2000) && !KeepsAllContacts())
 			most = min(maxContacts, numPairs > 32 ? 1 : 2);
+		else if (!((a->m_shape.m_category | b->m_shape.m_category) & 4) && hasSimpleDrivers)
+			most = min(maxContacts, 2);
 		int count = CollideBodies(a, b, points, most);
 #else
 		int count = CollideBodies(a, b, points, maxContacts);
@@ -243,11 +261,14 @@ void PhysicsWorld::Unk4b10e0()
 			count = query.FindContacts(m_track, body->m_unk1AC.m_nodes, body, contact, m_surfaces, SURFACE_BODY_COLLISION, count);
 #ifdef __PSP__
 			if (!(body->m_flags & 0x2000))
-				count = KeepSpreadContacts(contact, count);		// port
+				count = KeepSpreadContacts(contact, count, 4);		// port
+			const bool isDriver = (body->m_flags & 0x2000) && !(body->m_shape.m_category & 4) && hasSimpleDrivers;
+#else
+			const bool isDriver = false;
 #endif
 			unsigned int flags = body->m_flags & 8;
 			int i;
-			for (i = 0; i < count; i++)
+			for (i = 0; i < count && !isDriver; i++)
 				AddContactJoint(body, NULL, &contact[i], flags);
 
 			CollisionContact hardest;
@@ -298,6 +319,15 @@ void PhysicsWorld::Unk4b10e0()
 					}
 				}
 			}
+#ifdef __PSP__
+			if (isDriver)
+			{
+				// port: all of them were told, now those that push
+				count = KeepSpreadContacts(contact, count, GetDriverContacts());
+				for (i = 0; i < count; i++)
+					AddContactJoint(body, NULL, &contact[i], flags);
+			}
+#endif
 			m_numContacts += count;
 			contact += count;
 			if (m_collisionCallback && hardest.m_force >= m_unk1E148)
@@ -453,6 +483,9 @@ void PhysicsWorld::Step(float time)
 		}
 	}
 
+#ifdef __PSP__
+	const bool hasSimpleDrivers = HasSimpleDrivers();
+#endif
 	m_unkEC.Clear();
 	for (node = m_activeBodies.m_next; node != &m_activeBodies; node = node->m_next)
 	{
@@ -465,9 +498,11 @@ void PhysicsWorld::Step(float time)
 #ifdef __PSP__
 		// port: loose things come to rest sooner, but not at the highest point of a flight, where they hardly move either
 		const bool isLoose = !(body->m_flags & 0x12000) && body->m_lastLink && !KeepsAllContacts();
-		const float restTime = isLoose ? m_unk1E13C * 0.4f : m_unk1E13C, restDistance = isLoose ? 0.0016f : 0.0004f;
+		const bool isDriver = (body->m_flags & 0x2000) && !(body->m_shape.m_category & 4) && hasSimpleDrivers;		// he rests when all parts do, see Unk4c0010
+		const float restTime = isLoose ? m_unk1E13C * 0.4f : m_unk1E13C, restDistance = isDriver ? 0.0036f : isLoose ? 0.0016f : 0.0004f;
+		const float restTurn = isDriver ? 0.04f : 0.01f;
 #else
-		const float restTime = m_unk1E13C, restDistance = 0.0004f;
+		const float restTime = m_unk1E13C, restDistance = 0.0004f, restTurn = 0.01f;
 #endif
 		if (distance.LengthSquaredLastX() < restDistance)
 		{
@@ -480,7 +515,7 @@ void PhysicsWorld::Step(float time)
 			turn.y -= body->m_previousRotation.y;
 			turn.z -= body->m_previousRotation.z;
 			turn.w -= body->m_previousRotation.w;
-			if (turn.w * turn.w + turn.z * turn.z + turn.y * turn.y + turn.x * turn.x <= 0.01f)
+			if (turn.w * turn.w + turn.z * turn.z + turn.y * turn.y + turn.x * turn.x <= restTurn)
 				isMoving = false;
 		}
 		if (body->m_matrix.m[3][1] < -250.0f && (body->m_flags & 4))

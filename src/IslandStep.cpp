@@ -192,7 +192,7 @@ void PhysicsWorld::StepJoint(Joint *joint, RigidBody **bodies, Matrix **inverseI
 
 #ifdef __PSP__
 // port: a contact of loose things, with each other or with the track. The solver takes 20 microseconds for each and a pile has a hundred of them in a step. This is
-// the same task, one push along the normal and two of friction that depend on it, each solved alone and all of them twice. What touches a car or a driver keeps the solver
+// the same task, one push along the normal and two of friction that depend on it, each solved alone and all of them twice. What touches a car keeps the solver, and a driver in a stunt
 struct ContactRow
 {
 	Vector3 m_direction, m_turnA, m_turnB;		// the last two: how a push of 1 in this direction turns the bodies
@@ -200,10 +200,12 @@ struct ContactRow
 	float m_inverse, m_target, m_push;
 };
 enum { PASSES = 2 };
-static bool IsLooseContact(const Joint *joint, const RigidBody *a, const RigidBody *b)
+bool HasSimpleDrivers();		// Contacts.cpp
+static bool IsLooseContact(const Joint *joint, const RigidBody *a, const RigidBody *b, bool hasSimpleDrivers)
 {
 	static const bool isOld = getenv("FLATOUT_ALLCONTACTS") != NULL;
-	return !isOld && !joint->m_limits && !(a->m_flags & 0x2000) && !(a->m_shape.m_category & 4) && (!b || (!(b->m_flags & 0x2000) && !(b->m_shape.m_category & 4)));
+	const unsigned int others = hasSimpleDrivers ? 0 : 0x2000;
+	return !isOld && !joint->m_limits && !(a->m_flags & others) && !(a->m_shape.m_category & 4) && (!b || (!(b->m_flags & others) && !(b->m_shape.m_category & 4)));
 }
 static void StepLooseContact(const ContactJoint &joint, RigidBody &a, RigidBody *b, const Matrix &inverseA, const Matrix *inverseB, float fps, float erp, float softness)
 {
@@ -330,6 +332,9 @@ void PhysicsWorld::StepIsland(PointerList<RigidBody *> &bodies, PointerList<Join
 		GetWorldInertia(body->m_inertia, body->m_inverseInertia, body->m_matrix, inertia, inverseInertias[i]);
 		AddGyroTorque(body->m_unk140, body->m_unk120, inertia);
 	}
+#ifdef __PSP__
+	const bool hasSimpleDrivers = HasSimpleDrivers();
+#endif
 	for (i = 0; i < numJoints; i++)
 	{
 		Joint *joint = jointList[i];
@@ -343,7 +348,7 @@ void PhysicsWorld::StepIsland(PointerList<RigidBody *> &bodies, PointerList<Join
 		if (pair[1])
 			pairInertias[1] = &inverseInertias[pair[1]->m_unk12C];
 #ifdef __PSP__
-		if (joint >= m_contactJoints && joint < m_contactJoints + MAX_CONTACTS && IsLooseContact(joint, pair[0], pair[1]))
+		if (joint >= m_contactJoints && joint < m_contactJoints + MAX_CONTACTS && IsLooseContact(joint, pair[0], pair[1], hasSimpleDrivers))
 		{
 			StepLooseContact(*(const ContactJoint *)joint, *pair[0], pair[1], *pairInertias[0], pair[1] ? pairInertias[1] : NULL, m_unk1E124, m_unk1E138, m_unk1E134);
 			continue;

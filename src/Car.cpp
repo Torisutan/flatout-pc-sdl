@@ -29,6 +29,10 @@
 #include "VectorTools.h"
 #include "pieces.h"	// port
 
+#ifdef __PSP__
+bool HasSimpleDrivers();		// port: Contacts.cpp
+#endif
+
 // FUNCTION: FLATOUT 0x00413260
 // name: inferred - speed of the place of the driver from the turning of the car, 0x4133b0 compares it with the one after the movement.
 // The original has inline assembly for the place and the cross product, written in C++, stays OPEN
@@ -2770,6 +2774,14 @@ void Car::Load(LoadingScreen *screen)
 		m_unk4FEC.Reserve(1);
 		m_ragdoll.SetContacts(&m_unk4FEC);
 		m_unk1E3C = 0;
+#ifdef __PSP__
+		if (g_game->m_eventType == EVENTTYPE_RACE && HasSimpleDrivers())	// port: as those of all others, when he lies still. It takes a millisecond of a step
+		{
+			for (i = 0; i < m_ragdoll.m_numBodies; i++)
+				m_ragdoll.m_bodies[i].m_flags |= 0x10000;
+			m_ragdoll.m_unk24 = 1;
+		}
+#endif
 	}
 	else if (g_game->m_eventType == 1)
 	{
