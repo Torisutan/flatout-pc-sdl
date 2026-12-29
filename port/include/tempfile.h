@@ -32,8 +32,8 @@ public:
 	bool WriteAt(unsigned int place, const void *data, unsigned int size);
 	void WriteLater(FileWrite &write, unsigned int place, const void *data, unsigned int size);	// by a thread of its own, while the game goes on. Only one thread may call it
 	// Also by a thread of its own, which goes before the game but mostly waits for the memory stick. False: too many are waiting, nothing happens. Nobody may touch
-	// the memory until Finish
-	bool ReadLater(FileRead &read, unsigned int place, void *data, unsigned int size);
+	// the memory until Finish. Those with a smaller turn go first
+	bool ReadLater(FileRead &read, unsigned int place, void *data, unsigned int size, unsigned int turn = 0);
 	void Close();		// for the sleep mode. All others wait until it is allowed again
 	void Allow();
 

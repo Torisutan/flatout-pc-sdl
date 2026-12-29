@@ -1,6 +1,7 @@
 // File name: inferred, see LineBatch.h.
 #ifdef __PSP__
 #include "DeviceBuffers.h"
+#include "DeviceTexture.h"
 #include "pspvertices.h"
 #endif
 #include "LineBatch.h"
@@ -36,12 +37,23 @@ DrawCall::DrawCall()
 }
 
 #ifdef __PSP__
-void DrawCall::ReadAhead() const
+// When DrawRace gets to a layer: what is needed first is read first
+static unsigned int GetTurn(unsigned int layer)
+{
+	static const unsigned char s_layers[] = { 10, 2, 1, SKIN_LAYER, 3, 0, 4, 5, 19, 16, 15, 12, 11, 14, 13, 6, 7 };
+	unsigned int turn = 0;
+	while (turn < sizeof(s_layers) && s_layers[turn] != layer)
+		turn++;
+	return turn;
+}
+
+void DrawCall::ReadAhead(unsigned int layer) const
 {
 	if (!m_vertexBuffer || !m_indexBuffer || !m_numIndices)
 		return;
 	const AheadDraw draw = { m_vertexBuffer->m_buffer, m_indexBuffer->m_buffer, m_primitiveType, m_firstVertex, m_unk20, m_numVertices, m_firstIndex, m_numPrimitives };
-	PortReadAhead(draw);
+	const DeviceTexture *texture = m_material ? (const DeviceTexture *)m_material->m_texture : NULL;
+	PortReadAhead(draw, texture && texture->m_unk8 != TEXTURE_SURFACE ? texture->m_texture : NULL, GetTurn(layer));
 }
 #endif
 

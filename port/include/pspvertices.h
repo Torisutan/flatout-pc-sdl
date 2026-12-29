@@ -52,7 +52,8 @@ struct AheadDraw
 	D3DPRIMITIVETYPE m_type;
 	unsigned int m_firstVertex, m_leastVertex, m_numVertices, m_firstIndex, m_numPrimitives;
 };
-void PortReadAhead(const AheadDraw &draw);
+// turn: when it is drawn in the picture, see GetTurn
+void PortReadAhead(const AheadDraw &draw, IDirect3DBaseTexture9 *texture, unsigned int turn);
 // Quads that the game has written as the chip reads them best. The next draw takes them instead of the vertices in the buffer
 struct QuadVertex
 {

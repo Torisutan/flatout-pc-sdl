@@ -177,6 +177,7 @@ struct WaitingRead
 	void *m_data;
 	unsigned int m_place, m_size;
 	bool m_isDone, m_isTaken;
+	unsigned int m_turn;
 };
 static WaitingRead s_reads[MOST_READS];
 static volatile unsigned int s_numWanted, s_numRead;
@@ -194,14 +195,23 @@ static int ReadAll(unsigned int, void *)
 		const unsigned int first = s_numRead, end = s_numWanted;
 		if (first == end)
 			continue;		// was read with another one
-		WaitingRead &oldest = s_reads[first % MOST_READS];
+		unsigned int next = end;
+		for (unsigned int i = first; i != end; i++)
+		{
+			const WaitingRead &read = s_reads[i % MOST_READS];
+			if (!read.m_isTaken && (next == end || read.m_turn < s_reads[next % MOST_READS].m_turn))
+				next = i;
+		}
+		if (next == end)
+			continue;
+		WaitingRead &oldest = s_reads[next % MOST_READS];
 		TempFile *file = oldest.m_file;
 		unsigned int from = oldest.m_place, to = from + oldest.m_size, number = 1;
 		oldest.m_isTaken = true;
 		for (bool isMore = !isAlone; isMore; )
 		{
 			isMore = false;
-			for (unsigned int i = first + 1; i != end; i++)
+			for (unsigned int i = first; i != end; i++)
 			{
 				WaitingRead &read = s_reads[i % MOST_READS];
 				if (read.m_isTaken || read.m_file != file || read.m_place > to + LARGEST_GAP || read.m_place + read.m_size + LARGEST_GAP < from)
@@ -236,7 +246,7 @@ static int ReadAll(unsigned int, void *)
 	return 0;
 }
 
-bool TempFile::ReadLater(FileRead &read, unsigned int place, void *data, unsigned int size)
+bool TempFile::ReadLater(FileRead &read, unsigned int place, void *data, unsigned int size, unsigned int turn)
 {
 	static SceUID s_thread = -1;
 	if (s_readNews < 0)
@@ -255,6 +265,7 @@ bool TempFile::ReadLater(FileRead &read, unsigned int place, void *data, unsigne
 	waiting.m_place = place;
 	waiting.m_size = size;
 	waiting.m_isDone = waiting.m_isTaken = false;
+	waiting.m_turn = turn;
 	read.m_state = FileRead::WAITING;
 	s_numWanted = s_numWanted + 1;
 	sceKernelSignalSema(s_readNews, 1);

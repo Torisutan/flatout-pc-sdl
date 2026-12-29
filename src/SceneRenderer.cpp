@@ -320,6 +320,7 @@ void SceneRenderer::DrawRace(CameraView **views, int drawArrows, const float *fo
 	device->SetState(2, 1);
 	device->SetState(3, 4);
 	PortDrawDepth(this, views, numViewports);	// port
+#ifndef __PSP__
 	for (i = 0; i < numViewports; i++)
 	{
 		SetViewport(i, views[i]);
@@ -334,6 +335,7 @@ void SceneRenderer::DrawRace(CameraView **views, int drawArrows, const float *fo
 		m_drawLists[i].DrawLayer(0);
 		PortSetShadows(SHADOWS_NONE);	// port
 	}
+#endif
 	for (i = 0; i < numViewports; i++)
 	{
 		SetViewport(i, views[i]);
@@ -362,6 +364,19 @@ void SceneRenderer::DrawRace(CameraView **views, int drawArrows, const float *fo
 		m_drawLists[i].DrawSkins(SKIN_LAYER);
 		PortSetShadows(SHADOWS_NONE);	// port
 	}
+#ifdef __PSP__
+	// port: the ground comes last of all that is solid. Its new parts are still being read, and what stands on it covers a part of it
+	for (i = 0; i < numViewports; i++)
+	{
+		SetViewport(i, views[i]);
+		m_drawLists[i].DrawLayer(3);
+	}
+	for (i = 0; i < numViewports; i++)
+	{
+		SetViewport(i, views[i]);
+		m_drawLists[i].DrawLayer(0);
+	}
+#endif
 	for (i = 0; i < numViewports; i++)
 	{
 		SetViewport(i, views[i]);

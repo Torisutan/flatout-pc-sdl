@@ -130,13 +130,14 @@ struct DrawCall
 	unsigned short *m_indices;		// +0x30, in the memory of the program like m_memory
 #ifdef __PSP__
 	// port: for each part that goes into a list. What was not in the last picture is read by a thread until it is drawn
-	void Expect(unsigned int picture)
+	void Expect(unsigned int picture) { Expect(picture, m_layer); }
+	void Expect(unsigned int picture, unsigned int layer)
 	{
 		if (picture - m_lastPicture > 1)
-			ReadAhead();
+			ReadAhead(layer);
 		m_lastPicture = picture;
 	}
-	void ReadAhead() const;
+	void ReadAhead(unsigned int layer) const;
 	unsigned int m_lastPicture;
 #endif
 };

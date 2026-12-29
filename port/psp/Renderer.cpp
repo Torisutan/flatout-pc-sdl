@@ -185,7 +185,7 @@ public:
 				m_fullUntil = m_picture + 150;
 				return false;
 			}
-			const bool isLater = isAhead && GetTrackFile().ReadLater(piece.m_read, Cells::GetPlace(piece.m_offset), piece.m_memory, piece.m_size);
+			const bool isLater = isAhead && GetTrackFile().ReadLater(piece.m_read, Cells::GetPlace(piece.m_offset), piece.m_memory, piece.m_size, m_turn);
 			if (!piece.m_isMade && !isLater && !GetTrackFile().Read(Cells::GetPlace(piece.m_offset), piece.m_memory, piece.m_size))
 			{
 				Free(piece);
@@ -209,6 +209,18 @@ public:
 			m_inPicture += piece.m_size;
 		}
 		return isNew;
+	}
+	// For one that may still be on its way, see ReadAhead
+	void UseRead(Piece &piece)
+	{
+		if (piece.m_read.m_state != FileRead::NONE)
+		{
+			const bool isRead = piece.m_read.Finish() || GetTrackFile().Read(Cells::GetPlace(piece.m_offset), piece.m_memory, piece.m_size);
+			piece.m_read.m_state = FileRead::NONE;
+			if (!isRead)
+				Drop(piece);
+		}
+		Use(piece);
 	}
 	// Also takes the place of what was drawn in this picture. The chip must be done with it
 	void MakeRoom(Piece &piece)
@@ -375,6 +387,7 @@ public:
 	}
 
 	bool m_isFull = false;
+	unsigned int m_turn = 0;		// of what is read ahead now
 
 	// Before the first picture, and after the PSP has slept: the extra memory is empty then, or it is not there any more
 	RARE void FindRoom()
@@ -528,6 +541,7 @@ private:
 	{
 		if (piece.m_read.m_state == FileRead::WAITING)
 			piece.m_read.Finish();
+		piece.m_read.m_state = FileRead::NONE;
 		if (m_inRoom.Has(piece))
 			m_inRoom.TakeOut(piece);
 		else if (m_inChip.Has(piece))
@@ -1069,6 +1083,15 @@ struct Texture : MemoryTexture
 		locked->pBits = s_unused.data() + (rect ? (surface->m_compressed ? rect->left / 4 : rect->left) * surface->m_unitSize : 0);
 		return D3D_OK;
 	}
+	// Lets a thread read what Use will most likely want
+	void ReadAhead()
+	{
+		if (m_isTarget || !m_isReady)
+			return;
+		PageFile::Piece &piece = s_pages.m_isFull && m_smallPiece.m_size ? m_smallPiece : m_wasPlain && m_plainPiece.m_size ? m_plainPiece : m_piece;
+		if (piece.m_size && !piece.m_memory)
+			s_pages.Use(piece, false, true);
+	}
 	bool Use(bool needsAlpha, bool isDisplay)
 	{
 		if (m_isTarget)
@@ -1085,9 +1108,10 @@ struct Texture : MemoryTexture
 			return false;
 		bool isSmall = s_pages.m_isFull && !isDisplay && m_smallPiece.m_size, isPlain = !isSmall && !needsAlpha && m_plainPiece.m_size;
 		PageFile::Piece *large = isPlain ? &m_plainPiece : &m_piece;
+		m_wasPlain = !needsAlpha;
 		if (!isSmall && large->m_size)
 		{
-			s_pages.Use(*large);
+			s_pages.UseRead(*large);
 			if (!large->m_memory && isDisplay)
 			{
 				// Text comes last, when the picture may have taken all room. What the chip has drawn already can go
@@ -1106,7 +1130,7 @@ struct Texture : MemoryTexture
 		PageFile::Piece &piece = isSmall ? m_smallPiece : *large;
 		if (isSmall)
 		{
-			s_pages.Use(piece);
+			s_pages.UseRead(piece);
 			if (!piece.m_memory)
 				return false;
 		}
@@ -1291,6 +1315,7 @@ struct Texture : MemoryTexture
 	UINT m_level = 0;
 	int m_width = 0, m_height = 0, m_format = 0, m_numLevels = 1;
 	bool m_isTarget = false, m_isReady = false, m_isRaised = false;
+	bool m_wasPlain = true;		// drawn without alpha the last time
 	unsigned int m_targetPicture = 0, m_targetPlace = 0;		// see FindTarget
 	std::vector<char> m_data;
 	enum { SMALLEST_IN_FILE = 2 << 10, LARGEST_IN_FILE = 128 << 10 };
@@ -3704,14 +3729,19 @@ void PortUseQuads(const QuadVertex *vertices, unsigned int count, const float *m
 }
 
 // What a draw will need that was not in the last picture. Its vertices are guessed when it is new: those that it says it has
-void PortReadAhead(const AheadDraw &draw)
+void PortReadAhead(const AheadDraw &draw, IDirect3DBaseTexture9 *texture, unsigned int turn)
 {
 	static const bool isOff = getenv("FLATOUT_NOREADAHEAD") != NULL;
 	static const int s_perPrimitive[7] = { 0, 1, 2, 1, 3, 1, 1 }, s_more[7] = { 0, 0, 0, 1, 0, 2, 2 };
 	const VertexBuffer &vertices = *(const VertexBuffer *)draw.m_vertices;
 	const IndexBuffer &indices = *(const IndexBuffer *)draw.m_indices;
 	const bool hasVertices = vertices.m_place != PageFile::NOWHERE, hasIndices = indices.m_place != PageFile::NOWHERE;
-	if ((!hasVertices && !hasIndices) || isOff || s_thread < 0 || s_isPending || IsAsleep() || s_pages.m_numSleeps != GetNumSleeps())
+	if (isOff || s_thread < 0 || s_isPending || IsAsleep() || s_pages.m_numSleeps != GetNumSleeps())
+		return;
+	s_pages.m_turn = turn;
+	if (texture && texture->GetType() == D3DRTYPE_TEXTURE)
+		((Texture *)texture)->ReadAhead();
+	if (!hasVertices && !hasIndices)
 		return;
 	const Layout layout = ReadFormat(vertices.m_format);
 	const UINT size = vertices.m_isShort ? GetShortSize(layout) : layout.m_size, count = draw.m_numPrimitives * s_perPrimitive[draw.m_type] + s_more[draw.m_type];
