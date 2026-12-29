@@ -97,6 +97,36 @@ void Flush()
 
 // The vertices and indices of a track take 10 MB, but a picture needs less than one of it. So they are in a file, and only the pieces that were drawn last
 // are in memory. The chip reads them until the picture is finished. Textures are there as well
+// Vertices and their indices lie in turns in the file, so that what a draw needs is one read (see SimplifyParts in PspData.cpp). For all others they are one after
+// the other: the vertices from m_start on, the indices behind them. Only who reads has to know where a cell is
+struct Cells
+{
+	struct Cell { UINT m_vertices, m_indices; };		// where it starts, in bytes. The last one is the end of both
+	std::vector<Cell> m_cells;
+	UINT m_start = 0, m_indexStart = 0, m_size = 0;
+	~Cells()
+	{
+		s_all.erase(std::remove(s_all.begin(), s_all.end(), this), s_all.end());
+		if (m_size)
+			GetTrackFile().Remove(m_start, m_size);
+	}
+	static UINT GetPlace(UINT offset)
+	{
+		for (const Cells *cells : s_all)
+		{
+			if (offset < cells->m_start || offset >= cells->m_start + cells->m_size)
+				continue;
+			const bool isIndex = offset >= cells->m_indexStart;
+			const UINT inside = offset - (isIndex ? cells->m_indexStart : cells->m_start);
+			const auto next = std::upper_bound(cells->m_cells.begin(), cells->m_cells.end() - 1, inside, [isIndex](UINT place, const Cell &cell) { return place < (isIndex ? cell.m_indices : cell.m_vertices); });
+			return cells->m_start + inside + (isIndex ? next->m_vertices : (next - 1)->m_indices);
+		}
+		return offset;
+	}
+	static std::vector<Cells *> s_all;
+};
+std::vector<Cells *> Cells::s_all;
+
 class PageFile
 {
 public:
@@ -155,8 +185,8 @@ public:
 				m_fullUntil = m_picture + 150;
 				return false;
 			}
-			const bool isLater = isAhead && GetTrackFile().ReadLater(piece.m_read, piece.m_offset, piece.m_memory, piece.m_size);
-			if (!piece.m_isMade && !isLater && !GetTrackFile().Read(piece.m_offset, piece.m_memory, piece.m_size))
+			const bool isLater = isAhead && GetTrackFile().ReadLater(piece.m_read, Cells::GetPlace(piece.m_offset), piece.m_memory, piece.m_size);
+			if (!piece.m_isMade && !isLater && !GetTrackFile().Read(Cells::GetPlace(piece.m_offset), piece.m_memory, piece.m_size))
 			{
 				Free(piece);
 				return false;
@@ -222,7 +252,7 @@ public:
 			piece->m_isFresh = false;
 			if (piece->m_read.m_state != FileRead::NONE)
 			{
-				const bool isRead = piece->m_read.Finish() || GetTrackFile().Read(piece->m_offset, piece->m_memory, piece->m_size);
+				const bool isRead = piece->m_read.Finish() || GetTrackFile().Read(Cells::GetPlace(piece->m_offset), piece->m_memory, piece->m_size);
 				piece->m_read.m_state = FileRead::NONE;
 				if (!isRead)
 				{
@@ -602,7 +632,8 @@ template <class T> struct Buffer : MemoryBuffer<T>
 		if (m_place == PageFile::NOWHERE)
 			return;
 		s_pages.DropParts(m_place, m_placeSize);
-		GetTrackFile().Remove(m_place, m_placeSize);
+		if (!m_cells)		// they do it when both are gone
+			GetTrackFile().Remove(m_place, m_placeSize);
 	}
 	HRESULT Lock(UINT offset, UINT size, void **data, DWORD flags)
 	{
@@ -629,7 +660,10 @@ template <class T> struct Buffer : MemoryBuffer<T>
 	}
 	bool m_used = false;
 	UINT m_place = PageFile::NOWHERE, m_placeSize = 0;
+	std::shared_ptr<Cells> m_cells;
 };
+struct IndexBuffer;
+bool PutTogether(IndexBuffer &indices);
 struct IndexBuffer : Buffer<IDirect3DIndexBuffer9>
 {
 	IndexBuffer(UINT size, DWORD usage) : Buffer(size), m_isDynamic(usage & D3DUSAGE_DYNAMIC) {}
@@ -637,7 +671,8 @@ struct IndexBuffer : Buffer<IDirect3DIndexBuffer9>
 	{
 		if (!m_isDynamic && !m_memory.empty() && !m_changedFrom && m_changedTo >= m_memory.size())
 		{
-			PutAway();
+			if (!PutTogether(*this))
+				PutAway();
 			if (m_place == PageFile::NOWHERE)
 				Share();
 		}
@@ -761,6 +796,13 @@ struct VertexBuffer : Buffer<IDirect3DVertexBuffer9>
 	}
 	HRESULT Unlock() { m_isLocked = false; return D3D_OK; }
 	void Pack();
+	void PutAway()
+	{
+		if (!m_ownIndices || !WriteTogether(*m_ownIndices))
+			Buffer::PutAway();
+	}
+	RARE bool WriteTogether(IndexBuffer &indices);
+	IndexBuffer *m_ownIndices = NULL;		// only while they are written, see Cells
 	// Around the vertices of a draw, in the numbers that are in the buffer
 	struct Box
 	{
@@ -1516,6 +1558,84 @@ void VertexBuffer::Pack()
 			PutAway();
 		}
 	}
+}
+
+bool VertexBuffer::WriteTogether(IndexBuffer &indices)
+{
+	const UINT size = m_isShort ? GetShortSize(ReadFormat(m_format)) : ReadFormat(m_format).m_size, numIndices = indices.m_memory.size() / 2;
+	if (m_memory.size() < PageFile::SMALLEST)
+		return false;
+	std::shared_ptr<Cells> cells = std::make_shared<Cells>();
+	const unsigned short *numbers = (const unsigned short *)indices.m_memory.data();
+	for (UINT i = 0; i + 4 <= numIndices; i++)
+		if (numbers[i] == 0xFFFF && numbers[i + 1] == 0xFFFF && numbers[i + 2] == 0xFFFF)
+		{
+			cells->m_cells.push_back({ numbers[i + 3] * size, i * 2 });
+			i += 3;
+		}
+	const Cells::Cell end = { (UINT)m_memory.size(), (UINT)indices.m_memory.size() };
+	cells->m_cells.push_back(end);
+	for (UINT i = 1; i < cells->m_cells.size(); i++)
+		if (cells->m_cells[i].m_vertices < cells->m_cells[i - 1].m_vertices || cells->m_cells[i].m_vertices > end.m_vertices)
+			return false;
+	const UINT start = GetTrackFile().Reserve(end.m_vertices + end.m_indices);
+	if (start == PageFile::NOWHERE)
+		return false;
+	cells->m_start = start;
+	cells->m_indexStart = start + end.m_vertices;
+	cells->m_size = end.m_vertices + end.m_indices;
+	// Not each cell alone, a write takes as long as a read
+	enum { AT_ONCE = 64 << 10 };
+	std::vector<char> together;
+	together.reserve(AT_ONCE);
+	UINT place = start;
+	bool isWritten = true;
+	auto put = [&](const char *data, UINT length)
+	{
+		while (length && isWritten)
+		{
+			const UINT now = min(length, (UINT)AT_ONCE - (UINT)together.size());
+			together.insert(together.end(), data, data + now);
+			data += now;
+			length -= now;
+			if (together.size() < AT_ONCE)
+				continue;
+			isWritten = GetTrackFile().WriteAt(place, together.data(), together.size());
+			place += together.size();
+			together.clear();
+		}
+	};
+	for (UINT i = 0; i + 1 < cells->m_cells.size(); i++)
+	{
+		const Cells::Cell &cell = cells->m_cells[i], &next = cells->m_cells[i + 1];
+		put(m_memory.data() + cell.m_vertices, next.m_vertices - cell.m_vertices);
+		put(indices.m_memory.data() + cell.m_indices, next.m_indices - cell.m_indices);
+	}
+	if (!isWritten || (!together.empty() && !GetTrackFile().WriteAt(place, together.data(), together.size())))
+		return false;		// all stays in memory
+	Cells::s_all.push_back(cells.get());
+	m_cells = indices.m_cells = cells;
+	m_place = start;
+	m_placeSize = end.m_vertices;
+	indices.m_place = cells->m_indexStart;
+	indices.m_placeSize = end.m_indices;
+	std::vector<char>().swap(m_memory);
+	std::vector<char>().swap(indices.m_memory);
+	m_changedFrom = indices.m_changedFrom = ~0u;
+	m_changedTo = indices.m_changedTo = 0;
+	return true;
+}
+// The vertices come right before their indices. They wait in memory until the next ones are filled
+bool PutTogether(IndexBuffer &indices)
+{
+	const unsigned short *numbers = (const unsigned short *)indices.m_memory.data();
+	VertexBuffer *vertices = VertexBuffer::s_filling;
+	if (!vertices || vertices->m_isLocked || indices.m_memory.size() < 8 || numbers[0] != 0xFFFF || numbers[1] != 0xFFFF || numbers[2] != 0xFFFF || numbers[3])
+		return false;
+	vertices->m_ownIndices = &indices;
+	vertices->Pack();
+	vertices->m_ownIndices = NULL;
+	return indices.m_place != PageFile::NOWHERE;
 }
 
 // The color was turned around: the first bone and its weight are in the third and the second byte, the other bone and weight in the first and the fourth

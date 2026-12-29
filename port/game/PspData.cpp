@@ -273,6 +273,17 @@ static bool SimplifyParts(ByteReader &in, Bytes &out, const std::set<int> &keptM
 
 	std::map<std::vector<int>, std::pair<RawPart, int> > done;	// several parts can have the same triangles
 	const size_t numParts = parts.size();
+	// The PSP reads parts of a track while it drives. There the vertices of a buffer and their indices lie in turns, in cells of a few KB, so that a part is
+	// one read. For that each buffer of vertices gets indices of its own right behind it. Three times the highest number and the first vertex start a cell
+	enum { CELL_SIZE = 4096 };
+	const bool isPaired = !car && !weathers.empty();
+	const size_t numBuffers = buffers.size();
+	std::vector<size_t> cellStarts(numBuffers);
+	if (isPaired)
+	{
+		RawBuffer empty = {};
+		buffers.resize(numBuffers * 3, empty);		// behind the old ones: with cells, and what is too much for the 16 bits of a first index
+	}
 	// The PSP reads parts of a track while it drives. What is seen together lies together, so that it is one read
 	std::vector<std::pair<unsigned int, size_t> > order;
 	for (size_t i = 0; i < numParts; i++)
@@ -379,6 +390,32 @@ static bool SimplifyParts(ByteReader &in, Bytes &out, const std::set<int> &keptM
 		for (int k = 0; k < 2 && indices && hasDistances[i] && (type == D3DPT_TRIANGLELIST || type == D3DPT_TRIANGLESTRIP); k++)
 			SimplifyMesh(from, numVertices, (int)size, part.m_header[3], own.empty() ? NULL : &own[0], numIndices, type == D3DPT_TRIANGLESTRIP, NULL, NULL, 0, min(FAR_ERRORS[keptMaterials.count(part.m_header[1]) ? 0 : k], extent * FAR_PART * (k + 1)), normalWeight * 0.5f, k && !keptMaterials.count(part.m_header[1]), far[k]);		// the first one is the player's car: its skin must not slip
 		// Everything moves to a new place, in the order of this loop
+		if (isPaired && indices)
+		{
+			const size_t number = vertices - &buffers[0];
+			size_t instead = numBuffers + number;
+			if (buffers[instead].m_new.size() / 2 + 4 + numIndices > 65535 || buffers[instead + numBuffers].m_type)
+				instead += numBuffers;
+			RawBuffer &own = buffers[instead];
+			if (!own.m_type)
+			{
+				own.m_type = BUFFER_INDICES;
+				own.m_header[0] = indices->m_header[0];
+				own.m_headerSize = 2;
+				own.m_elementSize = 2;
+			}
+			for (size_t k = 0; k < part.m_used.size(); k++)
+				if (&buffers[part.m_used[k].first] == indices)
+					part.m_used[k].first = (int)instead;
+			indices = &own;
+			const size_t start = vertices->m_new.size();
+			if (instead < numBuffers * 2 && (own.m_new.empty() || start - cellStarts[number] >= CELL_SIZE))
+			{
+				const unsigned short mark[4] = { 0xFFFF, 0xFFFF, 0xFFFF, (unsigned short)(start / size) };
+				Append(own.m_new, mark, sizeof(mark));
+				cellStarts[number] = start;
+			}
+		}
 		*vertexPlace = (int)vertices->m_new.size();
 		if (isNew && keepsVertices)
 		{
@@ -462,10 +499,19 @@ static bool SimplifyParts(ByteReader &in, Bytes &out, const std::set<int> &keptM
 		}
 	}
 
-	AppendInt(out, (int)buffers.size());
-	for (size_t i = 0; i < buffers.size(); i++)
+	std::vector<size_t> written;
+	std::vector<int> numbers(buffers.size(), -1);
+	for (size_t i = 0; i < numBuffers; i++)
+		for (size_t k = i; k < buffers.size(); k += numBuffers)
+			if (!isPaired || (buffers[k].m_type && (k >= numBuffers || buffers[k].m_type != BUFFER_INDICES || !buffers[k].m_new.empty())))
+			{
+				numbers[k] = (int)written.size();
+				written.push_back(k);
+			}
+	AppendInt(out, (int)written.size());
+	for (size_t i = 0; i < written.size(); i++)
 	{
-		RawBuffer &buffer = buffers[i];
+		RawBuffer &buffer = buffers[written[i]];
 		bool isKept = buffer.m_type == BUFFER_MEMORY;
 		size_t size = isKept ? buffer.m_size : buffer.m_new.size();
 		// The game has 16 bits for the first vertex and the first index of a part
@@ -487,7 +533,9 @@ static bool SimplifyParts(ByteReader &in, Bytes &out, const std::set<int> &keptM
 		AppendInt(out, (int)parts[i].m_used.size());
 		for (size_t k = 0; k < parts[i].m_used.size(); k++)
 		{
-			AppendInt(out, parts[i].m_used[k].first);
+			if (numbers[parts[i].m_used[k].first] < 0)
+				return false;
+			AppendInt(out, numbers[parts[i].m_used[k].first]);
 			AppendInt(out, parts[i].m_used[k].second);
 		}
 	}
