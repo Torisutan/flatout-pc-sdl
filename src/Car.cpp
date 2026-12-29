@@ -1190,6 +1190,98 @@ void Car::Unk42f100()
 	m_exhaustSmoke.AddFire(this, m_smokePosition, m_firePosition, strength, -1.0f);
 }
 
+#ifdef __PSP__
+// port: the ground around a car. Each wheel searched the whole tree in each step, for a place that has hardly changed. Now the triangles of a larger box are
+// kept with their limits until a wheel leaves it. They are in the order of the tree, so what a wheel gets is the same
+struct GroundList
+{
+	enum { MOST = 64 };
+	struct Entry { Vector3 m_low, m_high; const TrackTriangle *m_triangle; };
+	const Car *m_car;
+	const TrackCollision *m_track;
+	const TrackCollisionNode *m_nodes[4];
+	Vector3 m_low, m_high;
+	int m_count;
+	bool m_hasWater;
+	Entry m_entries[MOST];
+
+	static GroundList &Get(const Car *car)
+	{
+		static int s_next;
+		for (int i = 0; i < NUM_LISTS; i++)
+		{
+			if (s_lists[i].m_car == car)
+				return s_lists[i];
+		}
+		GroundList &list = s_lists[s_next++ % NUM_LISTS];
+		list.m_car = car;
+		list.m_track = NULL;
+		return list;
+	}
+	static void Forget(const Car *car)
+	{
+		for (int i = 0; i < NUM_LISTS; i++)
+		{
+			if (s_lists[i].m_car == car)
+				s_lists[i].m_car = NULL;
+		}
+	}
+	// speed: the box reaches as far as the car gets in some steps
+	void Update(CollisionQuery &query, const TrackCollision *track, const TrackCollisionNode *const *nodes, const Vector3 &position, const Vector3 &speed, const SurfaceProperties *surfaces)
+	{
+		m_track = track;
+		memcpy(m_nodes, nodes, sizeof(m_nodes));
+		CenterBox box;
+		box.m_center = position + speed * 0.05f;
+		box.m_halfSize = Vector3(3.0f + fabsf(speed.x) * 0.05f, 2.5f + fabsf(speed.y) * 0.05f, 3.0f + fabsf(speed.z) * 0.05f);
+		m_low = box.m_center - box.m_halfSize;
+		m_high = box.m_center + box.m_halfSize;
+		const TrackTriangle *triangles[MOST];
+		m_hasWater = query.FindTriangles(track, NULL, box, triangles, surfaces, 4, 1) != 0;
+		m_count = query.FindTriangles(track, nodes, box, triangles, surfaces, 1, MOST);
+		if (m_count == MOST)
+			return;		// there may be more: this place is searched as before
+		for (int i = 0; i < m_count; i++)
+		{
+			const TrackVertex *points[3];
+			triangles[i]->GetPoints(track->m_vertices, points);
+			const unsigned int lowest = g_extremeVertices[(triangles[i]->m_extremes >> 6) & 31], highest = g_extremeVertices[triangles[i]->m_extremes >> 11];
+			Entry &entry = m_entries[i];
+			entry.m_low = Vector3(points[lowest & 3]->m_position.x, points[lowest >> 2 & 3]->m_position.y, points[lowest >> 4]->m_position.z);
+			entry.m_high = Vector3(points[highest & 3]->m_position.x, points[highest >> 2 & 3]->m_position.y, points[highest >> 4]->m_position.z);
+			entry.m_triangle = triangles[i];
+		}
+	}
+	bool Has(const TrackCollision *track, const TrackCollisionNode *const *nodes, const Vector3 &low, const Vector3 &high) const
+	{
+		return m_track == track && !memcmp(m_nodes, nodes, sizeof(m_nodes)) && low.x >= m_low.x && low.y >= m_low.y && low.z >= m_low.z && high.x <= m_high.x && high.y <= m_high.y && high.z <= m_high.z;
+	}
+	// Whether a line from here to there may meet water, see Unk42ee60
+	bool MayHaveWater(const TrackCollision *track, const Vector3 &from, const Vector3 &to) const
+	{
+		return m_track != track || m_hasWater || from.x < m_low.x || from.y < m_low.y || from.z < m_low.z || from.x > m_high.x || from.y > m_high.y || from.z > m_high.z
+			|| to.x < m_low.x || to.y < m_low.y || to.z < m_low.z || to.x > m_high.x || to.y > m_high.y || to.z > m_high.z;
+	}
+	// The same test as in CollisionQuery::FindInTree
+	int Find(const CenterBox &box, const TrackTriangle **results) const
+	{
+		const float lowX = box.m_center.x - box.m_halfSize.x, lowY = box.m_center.y - box.m_halfSize.y, lowZ = box.m_center.z - box.m_halfSize.z;
+		const float highX = box.m_halfSize.x + box.m_center.x, highY = box.m_halfSize.y + box.m_center.y, highZ = box.m_halfSize.z + box.m_center.z;
+		int count = 0;
+		for (const Entry *entry = m_entries, *end = m_entries + m_count; entry != end; entry++)
+		{
+			if (entry->m_high.x < lowX || highX < entry->m_low.x || entry->m_high.z < lowZ || highZ < entry->m_low.z || entry->m_high.y < lowY || highY < entry->m_low.y)
+				continue;
+			results[count++] = entry->m_triangle;
+		}
+		return count;
+	}
+	enum { NUM_LISTS = 8 };
+	static GroundList s_lists[NUM_LISTS];
+};
+GroundList GroundList::s_lists[NUM_LISTS];
+#endif
+
 // FUNCTION: FLATOUT 0x0042ee60
 // name: inferred - searches water between the top of the car and the lower end of each wheel, the particles follow.
 void Car::Unk42ee60()
@@ -1203,6 +1295,9 @@ void Car::Unk42ee60()
 	Ray ray;
 	RayHit hit;
 	const TrackCollision *track = g_scene->m_collision;
+#ifdef __PSP__
+	const GroundList &ground = GroundList::Get(this);
+#endif
 	for (int i = 0; i < 4; i++)
 	{
 		CarWheel *wheel = &m_wheels[i];
@@ -1212,6 +1307,10 @@ void Car::Unk42ee60()
 		TransformPoint(start, place, body->m_matrix);
 		float length = top - (wheel->m_matrix.m[3][1] - wheel->m_radius);
 		ray.m_length = length;
+#ifdef __PSP__
+		if (!ground.MayHaveWater(track, start, start + direction * length))
+			continue;
+#endif
 		ray.m_unk40 = 1.0f / length;
 		if (track->CastRay(ray, start, 0, direction, &hit, 4, NULL))
 			m_unk1D34->Unk4705c0(wheel, this);
@@ -1543,90 +1642,6 @@ void Car::Unk419b80()
 		}
 	}
 }
-
-#ifdef __PSP__
-// port: the ground around a car. Each wheel searched the whole tree in each step, for a place that has hardly changed. Now the triangles of a larger box are
-// kept with their limits until a wheel leaves it. They are in the order of the tree, so what a wheel gets is the same
-struct GroundList
-{
-	enum { MOST = 64 };
-	struct Entry { Vector3 m_low, m_high; const TrackTriangle *m_triangle; };
-	const Car *m_car;
-	const TrackCollision *m_track;
-	const TrackCollisionNode *m_nodes[4];
-	Vector3 m_low, m_high;
-	int m_count;
-	Entry m_entries[MOST];
-
-	static GroundList &Get(const Car *car)
-	{
-		static int s_next;
-		for (int i = 0; i < NUM_LISTS; i++)
-		{
-			if (s_lists[i].m_car == car)
-				return s_lists[i];
-		}
-		GroundList &list = s_lists[s_next++ % NUM_LISTS];
-		list.m_car = car;
-		list.m_track = NULL;
-		return list;
-	}
-	static void Forget(const Car *car)
-	{
-		for (int i = 0; i < NUM_LISTS; i++)
-		{
-			if (s_lists[i].m_car == car)
-				s_lists[i].m_car = NULL;
-		}
-	}
-	// speed: the box reaches as far as the car gets in some steps
-	void Update(CollisionQuery &query, const TrackCollision *track, const TrackCollisionNode *const *nodes, const Vector3 &position, const Vector3 &speed, const SurfaceProperties *surfaces)
-	{
-		m_track = track;
-		memcpy(m_nodes, nodes, sizeof(m_nodes));
-		CenterBox box;
-		box.m_center = position + speed * 0.05f;
-		box.m_halfSize = Vector3(3.0f + fabsf(speed.x) * 0.05f, 2.5f + fabsf(speed.y) * 0.05f, 3.0f + fabsf(speed.z) * 0.05f);
-		m_low = box.m_center - box.m_halfSize;
-		m_high = box.m_center + box.m_halfSize;
-		const TrackTriangle *triangles[MOST];
-		m_count = query.FindTriangles(track, nodes, box, triangles, surfaces, 1, MOST);
-		if (m_count == MOST)
-			return;		// there may be more: this place is searched as before
-		for (int i = 0; i < m_count; i++)
-		{
-			const TrackVertex *points[3];
-			triangles[i]->GetPoints(track->m_vertices, points);
-			const unsigned int lowest = g_extremeVertices[(triangles[i]->m_extremes >> 6) & 31], highest = g_extremeVertices[triangles[i]->m_extremes >> 11];
-			Entry &entry = m_entries[i];
-			entry.m_low = Vector3(points[lowest & 3]->m_position.x, points[lowest >> 2 & 3]->m_position.y, points[lowest >> 4]->m_position.z);
-			entry.m_high = Vector3(points[highest & 3]->m_position.x, points[highest >> 2 & 3]->m_position.y, points[highest >> 4]->m_position.z);
-			entry.m_triangle = triangles[i];
-		}
-	}
-	bool Has(const TrackCollision *track, const TrackCollisionNode *const *nodes, const Vector3 &low, const Vector3 &high) const
-	{
-		return m_track == track && !memcmp(m_nodes, nodes, sizeof(m_nodes)) && low.x >= m_low.x && low.y >= m_low.y && low.z >= m_low.z && high.x <= m_high.x && high.y <= m_high.y && high.z <= m_high.z;
-	}
-	// The same test as in CollisionQuery::FindInTree
-	int Find(const CenterBox &box, const TrackTriangle **results) const
-	{
-		const float lowX = box.m_center.x - box.m_halfSize.x, lowY = box.m_center.y - box.m_halfSize.y, lowZ = box.m_center.z - box.m_halfSize.z;
-		const float highX = box.m_halfSize.x + box.m_center.x, highY = box.m_halfSize.y + box.m_center.y, highZ = box.m_halfSize.z + box.m_center.z;
-		int count = 0;
-		for (const Entry *entry = m_entries, *end = m_entries + m_count; entry != end; entry++)
-		{
-			if (entry->m_high.x < lowX || highX < entry->m_low.x || entry->m_high.z < lowZ || highZ < entry->m_low.z || entry->m_high.y < lowY || highY < entry->m_low.y)
-				continue;
-			results[count++] = entry->m_triangle;
-		}
-		return count;
-	}
-	enum { NUM_LISTS = 8 };
-	static GroundList s_lists[NUM_LISTS];
-};
-GroundList GroundList::s_lists[NUM_LISTS];
-#endif
 
 // FUNCTION: FLATOUT 0x0041a040
 // name: inferred - searches the ground below each wheel and moves the wheel with its spring, a spring that is pushed in to the end gets damage.

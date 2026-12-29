@@ -110,12 +110,87 @@ DebrisParticleSystem::DebrisParticleSystem() : m_particles(256), m_unk64(256)
 	m_unk3C = 3;
 }
 
+#ifdef __PSP__
+// port: each piece of debris searched the ground on its way, up to 2 ms for a picture after a crash. All pieces of a car are near each other, so the ground below
+// the middle of them does for all
+static bool FindGroundOfPieces(const DebrisParticle *pieces, unsigned int count, Vector3 &point, Vector3 &normal)
+{
+	if (count == 0)
+		return false;
+	Vector3 start(0.0f, 0.0f, 0.0f);
+	for (unsigned int i = 0; i < count; i++)
+		start += pieces[i].m_position;
+	start *= 1.0f / count;
+	start.y += 1.0f;
+	Ray ray;
+	RayHit hit;
+	ray.m_unk75 = false;
+	ray.m_unk74 = true;
+	ray.m_length = 15.0f;
+	ray.m_unk40 = 1.0f / 15.0f;
+	const TrackCollision *track = g_scene->m_collision;
+	if (!track->CastRay(ray, start, NULL, Vector3(0.0f, -1.0f, 0.0f), &hit, 8, NULL))
+		return false;
+	const TrackVertex *points[3];
+	hit.m_triangle->GetPoints(track->m_vertices, points);
+	SetCross(normal, points[1]->m_position - points[0]->m_position, points[2]->m_position - points[0]->m_position);
+	Normalize(normal);
+	if (normal.y < 0.0f)
+		normal *= -1.0f;
+	point = start;
+	point.y -= hit.m_distance;
+	return true;
+}
+
+static void MovePieces(ParticlePool<DebrisParticle> &pieces, float time, float fall, bool turns)
+{
+	Vector3 point, normal;
+	const bool hasGround = FindGroundOfPieces(pieces.m_particles, pieces.m_count, point, normal);
+	DebrisParticle *particle = pieces.m_particles;
+	for (unsigned int i = pieces.m_count; i != 0; i--)
+	{
+		particle->m_time += time;
+		if (!(particle->m_time < particle->m_life))
+		{
+			pieces.Remove(particle);
+			continue;
+		}
+		Vector3 velocity = particle->m_velocity;
+		velocity.y -= fall;
+		Vector3 position = particle->m_position + velocity;
+		if (hasGround)
+		{
+			const float height = (position - point).Dot(normal), speed = velocity.Dot(normal);
+			if (height < 0.0f && speed < 0.0f)
+			{
+				position -= normal * height;
+				velocity = (velocity - normal * (speed * 1.5f)) * 0.7f;
+			}
+		}
+		particle->m_position = position;
+		particle->m_velocity = velocity;
+		if (turns)
+			particle->m_angle += particle->m_angleSpeed;
+		particle++;
+	}
+}
+#endif
+
 // FUNCTION: FLATOUT 0x00469f80
 // name: inferred - moves the particles and removes the old ones. With the most detail they bounce off the ground.
 // The original has inline assembly for the cross product, written in C++, stays OPEN
 void DebrisParticleSystem::Update(float time)
 {
 	float fall = time * time * 7.81f;
+#ifdef __PSP__
+	static const bool searches = getenv("FLATOUT_ALLCONTACTS") != NULL;
+	if (m_unk44 == 3 && !searches)
+	{
+		MovePieces(m_particles, time, fall, true);
+		MovePieces(m_unk64, time, fall, false);
+		return;
+	}
+#endif
 	DebrisParticle *particle = m_particles.m_particles;
 	if (m_unk44 == 3)
 	{
