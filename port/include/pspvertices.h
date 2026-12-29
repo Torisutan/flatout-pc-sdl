@@ -53,6 +53,16 @@ struct AheadDraw
 	unsigned int m_firstVertex, m_leastVertex, m_numVertices, m_firstIndex, m_numPrimitives;
 };
 void PortReadAhead(const AheadDraw &draw);
+// Quads that the game has written as the chip reads them best. The next draw takes them instead of the vertices in the buffer
+struct QuadVertex
+{
+	unsigned int m_coordinates;		// 32768 is the whole picture, the second one in the upper half
+	unsigned int m_color;			// as the chip wants it
+	short m_position[4];			// 32768 is the reach
+};
+enum { MOST_QUADS = 1024 };
+// Four vertices for each one, as a strip
+void PortUseQuads(const QuadVertex *vertices, unsigned int count, const float *middle, float reach);
 // The strips and lists of several draws as one strip in the buffer target, for port/game/CarBatches.cpp. The matrix leads from the part to where all of them are, 16
 // numbers. All sources are the same buffer. Returns the number of vertices, 0 when it cannot be done
 struct JoinedPart

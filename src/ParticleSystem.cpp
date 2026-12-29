@@ -20,6 +20,9 @@
 #include "pieces.h"	// port
 #include "occlusion.h"	// port
 #include "shadows.h"	// port
+#ifdef __PSP__
+#include "pspvertices.h"	// port
+#endif
 
 const char *g_effectParameterFile = "data/particle/effectparams.txt";
 ConfigRegistry *g_effectParameters;
@@ -2129,8 +2132,10 @@ void ParticleRenderer::CountVisible(const CameraView *view, float nearDistance, 
 #ifdef __PSP__
 // port: most sprites are beside the picture, as only whole systems were tested, and many are a few pixels that hardly show. They are left out while they
 // are still in the cache. ChooseDetail has counted them already
+static float s_spriteReach;		// from the eye to the farthest corner of those that are left
 static void DropSprites(int first, float width, float height)
 {
+	const float corner = sqrtf(1.0f + width * width + height * height);
 	const Vector3 eye = g_particleViewPosition, viewX = *(const Vector3 *)&g_particleViewX, viewY = *(const Vector3 *)&g_particleViewY;
 	const float least = 48.0f * width / 240.0f;		// half the width in pixels times the opacity of 255
 	const int count = g_numParticleSprites;
@@ -2146,6 +2151,9 @@ static void DropSprites(int first, float width, float height)
 		const Vector3 place = sprite.m_position - eye;
 		if (fabsf(place.Dot(viewX)) - reach > distance * width || fabsf(place.Dot(viewY)) - reach > distance * height)
 			continue;
+		const float farthest = distance * corner + reach * 2.0f;
+		if (farthest > s_spriteReach)
+			s_spriteReach = farthest;
 		if (numSeen != k)
 		{
 			sprites[numSeen] = sprite;
@@ -2154,6 +2162,86 @@ static void DropSprites(int first, float width, float height)
 		numSeen++;
 	}
 	g_numParticleSprites = numSeen;
+}
+
+// port: the four corners of each sprite as the chip reads them best. 64 bytes, as long as a line of the cache
+static void WriteQuads(QuadVertex *target, ParticleSprite **sprites, int number)
+{
+	static unsigned int places[32];
+	if (!places[16])
+		for (int i = 0; i < 17; i++)
+			places[i] = (unsigned int)(g_particleTexturePlaces[i] * 32768.0f);
+	const float scale = 32767.0f / s_spriteReach;
+	const Vector3 right = *(const Vector3 *)&g_particleViewX * scale, up = *(const Vector3 *)&g_particleViewY * scale, eye = g_particleViewPosition;
+	__asm__ volatile (
+		"lv.s	S000, 0(%0)\n"
+		"lv.s	S001, 4(%0)\n"
+		"lv.s	S002, 8(%0)\n"
+		"lv.s	S010, 0(%1)\n"
+		"lv.s	S011, 4(%1)\n"
+		"lv.s	S012, 8(%1)\n"
+		"lv.s	S020, 0(%2)\n"
+		"lv.s	S021, 4(%2)\n"
+		"lv.s	S022, 8(%2)\n"
+		"mtv	%3, S023\n"
+		: : "r"(&right), "r"(&up), "r"(&eye), "r"(scale), "m"(right), "m"(up), "m"(eye));
+	for (int i = 0; i < number; i++, target += 4)
+	{
+		const ParticleSprite *sprite = sprites[i];
+		VertexColor color;
+		color = sprite->m_color;
+		const unsigned int texture = sprite->m_unk10, shown = *(const unsigned int *)&color;
+		const unsigned int left = places[texture & 31], top = places[texture >> 8 & 31] << 16, rightEnd = places[texture >> 16 & 31], bottom = places[texture >> 24 & 31] << 16;
+		target[0].m_coordinates = left | bottom;
+		target[0].m_color = shown;
+		target[1].m_coordinates = left | top;
+		target[1].m_color = shown;
+		target[2].m_coordinates = rightEnd | bottom;
+		target[2].m_color = shown;
+		target[3].m_coordinates = rightEnd | top;
+		target[3].m_color = shown;
+		// C100: the place, C200 and C220: to the corners beside each other
+		__asm__ volatile (
+			"lv.s	S100, 0(%1)\n"
+			"lv.s	S101, 4(%1)\n"
+			"lv.s	S102, 8(%1)\n"
+			"lv.s	S110, 12(%1)\n"
+			"lv.s	S111, 0(%2)\n"
+			"lv.s	S112, 4(%2)\n"
+			"vsub.t	C100, C100, C020\n"
+			"vscl.t	C100, C100, S023\n"
+			"vmul.s	S111, S111, S110\n"
+			"vmul.s	S112, S112, S110\n"
+			"vsub.s	S120, S111, S112\n"
+			"vadd.s	S121, S111, S112\n"
+			"vscl.t	C200, C000, S120\n"
+			"vscl.t	C210, C010, S121\n"
+			"vscl.t	C220, C000, S121\n"
+			"vscl.t	C230, C010, S120\n"
+			"vadd.t	C200, C200, C210\n"
+			"vsub.t	C220, C220, C230\n"
+			"vsub.t	C300, C100, C200\n"
+			"vsub.t	C310, C100, C220\n"
+			"vadd.t	C320, C100, C220\n"
+			"vadd.t	C330, C100, C200\n"
+			"vf2iz.t	C300, C300, 16\n"
+			"vf2iz.t	C310, C310, 16\n"
+			"vf2iz.t	C320, C320, 16\n"
+			"vf2iz.t	C330, C330, 16\n"
+			"vi2s.q	C400, C300\n"
+			"vi2s.q	C410, C310\n"
+			"vi2s.q	C420, C320\n"
+			"vi2s.q	C430, C330\n"
+			"sv.s	S400, 8(%0)\n"
+			"sv.s	S401, 12(%0)\n"
+			"sv.s	S410, 24(%0)\n"
+			"sv.s	S411, 28(%0)\n"
+			"sv.s	S420, 40(%0)\n"
+			"sv.s	S421, 44(%0)\n"
+			"sv.s	S430, 56(%0)\n"
+			"sv.s	S431, 60(%0)\n"
+			: : "r"(target), "r"(sprite), "r"(&g_particleTurns[sprite->m_angle]) : "memory");
+	}
 }
 
 // port: from far to near in one go, distances within 1.6% count as the same
@@ -2217,6 +2305,9 @@ void ParticleRenderer::DrawSprites(const CameraView *view)
 	static const bool drawsAll = getenv("FLATOUT_ALLSPRITES") != NULL;		// port
 	Matrix projection;
 	view->m_volume.GetProjection(projection);
+	static const bool isOld = getenv("FLATOUT_OLDSPRITES") != NULL;
+	const bool hasQuads = !drawsAll && !isOld;
+	s_spriteReach = 1.0f;
 	const float pictureWidth = 1.0f / fabsf(projection.m[0][0]), pictureHeight = 1.0f / fabsf(projection.m[1][1]);
 #endif
 	for (next = begin; next != end; next++)
@@ -2264,9 +2355,22 @@ void ParticleRenderer::DrawSprites(const CameraView *view)
 		if (numFree < number && numFree >= 32)
 			number = numFree;
 		SpriteVertex *target = (SpriteVertex *)vertexBuffer->Lock(number * 4 * sizeof(SpriteVertex));
+#ifdef __PSP__
+		if (target && hasQuads)
+		{
+			// There is room for six vertices of this size
+			QuadVertex *quads = (QuadVertex *)(((size_t)target + (number > 1 ? 63 : 0)) & ~(size_t)(number > 1 ? 63 : 0));
+			WriteQuads(quads, sprites + first, number);
+			PortUseQuads(quads, number, &g_particleViewPosition.x, s_spriteReach * (32768.0f / 32767.0f));
+		}
+#endif
 		if (target)
 		{
+#ifdef __PSP__
+			for (i = hasQuads ? number : 0; i < number; i++)
+#else
 			for (i = 0; i < number; i++)
+#endif
 			{
 				const ParticleSprite *sprite = sprites[first + i];
 #ifdef __PSP__

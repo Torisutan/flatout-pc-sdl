@@ -844,6 +844,35 @@ struct VertexBuffer : Buffer<IDirect3DVertexBuffer9>
 	float m_scale = 1.0f, m_start[3] = {}, m_coordinateScale = 1.0f, m_coordinateStart[2] = {}, m_secondScale = 1.0f;	// of short vertices
 };
 
+// See PortUseQuads. For one draw the buffer of the game looks like one with short vertices
+struct Quads
+{
+	const QuadVertex *m_vertices;
+	unsigned int m_count;
+	float m_middle[3], m_reach;
+} s_quads;
+struct UseQuads
+{
+	explicit UseQuads(VertexBuffer &buffer) : m_buffer(s_quads.m_count ? &buffer : NULL)
+	{
+		if (!m_buffer)
+			return;
+		buffer.m_isShort = true;
+		buffer.m_scale = s_quads.m_reach;
+		memcpy(buffer.m_start, s_quads.m_middle, sizeof(buffer.m_start));
+	}
+	~UseQuads()
+	{
+		if (!m_buffer)
+			return;
+		m_buffer->m_isShort = false;
+		m_buffer->m_scale = 1.0f;
+		memset(m_buffer->m_start, 0, sizeof(m_buffer->m_start));
+		s_quads.m_count = 0;
+	}
+	VertexBuffer *m_buffer;
+};
+
 enum ColorSource { COLOR_WHITE, COLOR_VERTEX, COLOR_TINTED, COLOR_CONSTANT, COLOR_LIT };
 
 struct VertexShader : Counted<IDirect3DVertexShader9>
@@ -2826,6 +2855,25 @@ struct GeDevice : NullDevice
 
 	// sceGuDrawArray tells the system every time how far the list is, which takes as long as the rest of it. Every eighth time is enough for the chip to have work,
 	// and the end of the list does it as well
+	// A strip needs a command of its own for each quad. They are always the same, so they are in a list that is called near its end
+	void DrawQuads(int format)
+	{
+		static unsigned int __attribute__((aligned(64))) s_commands[MOST_QUADS + 1];
+		enum { VERTEX_ADDRESS = 1, DRAW = 4, RETURN = 11, BASE = 16, VERTEX_TYPE = 18 };
+		if (!s_commands[0])
+		{
+			for (int i = 0; i < MOST_QUADS; i++)
+				s_commands[i] = DRAW << 24 | GU_TRIANGLE_STRIP << 16 | 4;
+			s_commands[MOST_QUADS] = RETURN << 24;
+			sceKernelDcacheWritebackRange(s_commands, sizeof(s_commands));
+		}
+		const unsigned int address = (unsigned int)s_quads.m_vertices;
+		sceKernelDcacheWritebackRange(s_quads.m_vertices, s_quads.m_count * 4 * sizeof(QuadVertex));
+		sceGuSendCommandi(VERTEX_TYPE, format & ~GU_INDEX_BITS);
+		sceGuSendCommandi(BASE, address >> 8 & 0xF0000);
+		sceGuSendCommandi(VERTEX_ADDRESS, address & 0xFFFFFF);
+		sceGuCallList(s_commands + MOST_QUADS - s_quads.m_count);
+	}
 	void DrawArray(int type, int format, UINT count, const void *indices, const void *vertices)
 	{
 		if (++m_numSent % 8 == 0)
@@ -3029,6 +3077,7 @@ struct GeDevice : NullDevice
 		m_vertices->m_used = true;
 		if (m_vertexShader->m_isSkinned)
 			return DrawSkin(type, firstVertex, firstIndex, count);
+		const UseQuads quads(*m_vertices);
 		FindMatrix(m_vertices->m_start);
 		static const int s_types[7] = { 0, GU_POINTS, GU_LINES, GU_LINE_STRIP, GU_TRIANGLES, GU_TRIANGLE_STRIP, GU_TRIANGLE_FAN };
 		static const int s_perPrimitive[7] = { 0, 1, 2, 1, 3, 1, 1 }, s_more[7] = { 0, 0, 0, 1, 0, 2, 2 };
@@ -3143,6 +3192,11 @@ struct GeDevice : NullDevice
 		}
 		auto draw = [&]()
 		{
+			if (s_quads.m_count)
+			{
+				DrawQuads(format);
+				return;
+			}
 			if (place == PLACE_INSIDE)
 			{
 				DrawArray(s_types[type], format, numVertices, indices, vertices);
@@ -3570,6 +3624,16 @@ void GetKeptCoordinates(IDirect3DVertexBuffer9 *source, const void *vertex, floa
 	const VertexBuffer &buffer = *(const VertexBuffer *)source;
 	for (int i = 0; i < 2; i++)
 		coordinates[i] = buffer.m_coordinateStart[i] + ((const unsigned short *)vertex)[i] / 32768.0f * buffer.m_coordinateScale;
+}
+
+void PortUseQuads(const QuadVertex *vertices, unsigned int count, const float *middle, float reach)
+{
+	if (!HasPicture())
+		return;
+	s_quads.m_vertices = vertices;
+	s_quads.m_count = min(count, (unsigned int)MOST_QUADS);
+	memcpy(s_quads.m_middle, middle, sizeof(s_quads.m_middle));
+	s_quads.m_reach = reach;
 }
 
 // What a draw will need that was not in the last picture. Its vertices are guessed when it is new: those that it says it has
