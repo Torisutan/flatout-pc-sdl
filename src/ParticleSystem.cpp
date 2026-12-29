@@ -1500,6 +1500,10 @@ void WaterParticleSystem::AddSpray(Car *car, CarWheel *wheel)
 	position -= velocity * g_particleRenderer.m_stepTime;
 	particle.m_velocity = particle.m_position - position;
 	particle.m_size += particle.m_grow * g_particleRenderer.m_unk20;
+#ifdef __PSP__	// port
+	if (IsLeftOut(particle.m_size))
+		return;
+#endif
 	memcpy(m_particles.Add(), &particle, sizeof(particle));
 }
 
@@ -3286,6 +3290,10 @@ void DirtParticleSystem::AddFromWheel(Car *car, int type, CarWheel *wheel)
 	particle.m_size = (1.0f - g_particleRenderer.m_unk24) * particle.m_grow + size;
 	particle.m_position = velocity * g_particleRenderer.m_unk20 + position;
 	particle.m_velocity = velocity * g_particleRenderer.m_stepTime;
+#ifdef __PSP__	// port
+	if (IsLeftOut(particle.m_size))
+		return;
+#endif
 	memcpy(m_particles.Add(), &particle, sizeof(particle));
 }
 

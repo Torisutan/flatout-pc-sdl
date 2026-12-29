@@ -132,8 +132,23 @@ public:
 		m_unk50 = 9999999.0f;
 		m_unk54 = 100.0f;
 		m_car = NULL;
+#ifdef __PSP__
+		m_numThrown = 0;
+#endif
 	}
 	virtual ~ParticleSystem() {}
+#ifdef __PSP__
+	// port: of what the wheels of the other cars throw every second particle is left out, the ones that stay are larger. The random numbers are taken all the
+	// same, the race needs them. The system that has all the detail is that of the nearest car
+	bool IsLeftOut(float &size)
+	{
+		if (m_unk44 == 3)
+			return false;
+		size *= 1.25f;
+		return ++m_numThrown & 1;
+	}
+	unsigned int m_numThrown;
+#endif
 	virtual void Reset();
 	virtual void UpdateBounds() = 0;
 	virtual void Update(float time) = 0;
