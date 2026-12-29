@@ -31,7 +31,7 @@ namespace
 enum { WIDTH = 480, HEIGHT = 272, ROW = 512, SCREEN_SIZE = ROW * HEIGHT * 2, LIST_SIZE = 256 << 10 };
 unsigned int __attribute__((aligned(16))) s_list[LIST_SIZE / 4];
 
-struct Counts { unsigned int m_pictures, m_draws, m_skipped, m_triangles, m_vertices, m_converted, m_flushes, m_clipped; unsigned long long m_waited; unsigned int m_loads, m_loaded, m_mostInPicture, m_pushed, m_plain; } s_counts;
+struct Counts { unsigned int m_pictures, m_draws, m_skipped, m_triangles, m_vertices, m_converted, m_flushes, m_clipped; unsigned long long m_waited; unsigned int m_loads, m_loaded, m_mostInPicture, m_pushed, m_plain, m_repeated; } s_counts;
 
 // Vertices and indices that only exist until the list is drawn
 enum { SPARE_SIZE = 192 << 10 };
@@ -1883,6 +1883,7 @@ struct GeDevice : NullDevice
 	HRESULT Present(const RECT *, const RECT *, HWND, const RGNDATA *)
 	{
 		FinishPicture();		// nothing was drawn since the last one
+		m_canRepeat = false;
 		s_isShown = false;
 		s_isPending = true;
 		sceGuFinish();
@@ -1930,20 +1931,22 @@ struct GeDevice : NullDevice
 	HRESULT CreateVertexDeclaration(const D3DVERTEXELEMENT9 *elements, IDirect3DVertexDeclaration9 **declaration) { *declaration = new Declaration(elements); return D3D_OK; }
 	HRESULT CreateVertexShader(const ShaderCode &code, IDirect3DVertexShader9 **shader) { *shader = new VertexShader(code); return D3D_OK; }
 	HRESULT CreatePixelShader(const ShaderCode &code, IDirect3DPixelShader9 **shader) { *shader = new PixelShader(code); return D3D_OK; }
-	HRESULT SetVertexDeclaration(IDirect3DVertexDeclaration9 *declaration) { SetReference(m_declaration, (Declaration *)declaration); return D3D_OK; }
-	HRESULT SetVertexShader(IDirect3DVertexShader9 *shader) { SetReference(m_vertexShader, (VertexShader *)shader); return D3D_OK; }
-	HRESULT SetPixelShader(IDirect3DPixelShader9 *shader) { SetReference(m_pixelShader, (PixelShader *)shader); return D3D_OK; }
+	HRESULT SetVertexDeclaration(IDirect3DVertexDeclaration9 *declaration) { m_canRepeat &= declaration == m_declaration; SetReference(m_declaration, (Declaration *)declaration); return D3D_OK; }
+	HRESULT SetVertexShader(IDirect3DVertexShader9 *shader) { m_canRepeat &= shader == m_vertexShader; SetReference(m_vertexShader, (VertexShader *)shader); return D3D_OK; }
+	HRESULT SetPixelShader(IDirect3DPixelShader9 *shader) { m_canRepeat &= shader == m_pixelShader; SetReference(m_pixelShader, (PixelShader *)shader); return D3D_OK; }
 	HRESULT SetStreamSource(UINT, IDirect3DVertexBuffer9 *buffer, UINT offset, UINT stride)
 	{
+		m_canRepeat &= buffer == m_vertices && offset == m_offset;
 		SetReference(m_vertices, (VertexBuffer *)buffer);
 		m_offset = offset;
 		m_stride = stride;
 		return D3D_OK;
 	}
-	HRESULT SetIndices(IDirect3DIndexBuffer9 *buffer) { SetReference(m_indices, (IndexBuffer *)buffer); return D3D_OK; }
+	HRESULT SetIndices(IDirect3DIndexBuffer9 *buffer) { m_canRepeat &= buffer == m_indices; SetReference(m_indices, (IndexBuffer *)buffer); return D3D_OK; }
 	HRESULT SetRenderTarget(DWORD, IDirect3DSurface9 *surface)
 	{
 		D3DSURFACE_DESC desc;
+		m_canRepeat = false;
 		SetReference(m_target, surface);
 		surface->GetDesc(&desc);
 		m_viewport = { 0, 0, desc.Width, desc.Height, 0.0f, 1.0f };
@@ -1963,7 +1966,10 @@ struct GeDevice : NullDevice
 	HRESULT SetSamplerState(DWORD sampler, D3DSAMPLERSTATETYPE type, DWORD value)
 	{
 		if (!sampler && type < NUM_SAMPLER_STATES)
+		{
+			m_canRepeat &= m_sampler[type] == value;
 			m_sampler[type] = value;
+		}
 		return D3D_OK;
 	}
 	HRESULT GetSamplerState(DWORD sampler, D3DSAMPLERSTATETYPE type, DWORD *value) { *value = !sampler && type < NUM_SAMPLER_STATES ? m_sampler[type] : 0; return D3D_OK; }
@@ -1971,12 +1977,14 @@ struct GeDevice : NullDevice
 	{
 		if (stage == 0 && texture != m_texture)
 		{
+			m_canRepeat = false;
 			SetReference(m_texture, texture);
 			m_hasPlainTexture = texture && texture->GetType() == D3DRTYPE_TEXTURE;
 			m_usedMemory = NULL;
 		}
 		else if (stage == 1 && texture != m_second)
 		{
+			m_canRepeat = false;
 			SetReference(m_second, texture);
 			m_secondType = texture ? (int)texture->GetType() : 0;
 		}
@@ -3036,6 +3044,51 @@ struct GeDevice : NullDevice
 		Switch(GU_BLEND, true);
 		SetBlendFunc(GU_FIX, GU_ONE_MINUS_SRC_ALPHA, 0xFFFFFF, 0);
 	}
+	// Things of the track come one after the other from the same buffer with the same material: only the place, the light and which triangles are new, all else
+	// was looked at for the draw before. false: this one needs the long way
+	bool DrawAgain(D3DPRIMITIVETYPE type, int firstVertex, UINT firstIndex, UINT count)
+	{
+		const bool isDisplay = !m_constants[3][0] && !m_constants[3][1] && !m_constants[3][2];
+		if (m_statesChanged || m_viewportChanged || m_vertices->m_changedFrom < m_vertices->m_changedTo || m_indices->m_changedFrom < m_indices->m_changedTo
+			|| (m_repeated.m_hasTexture && (s_sent != m_usedMemory || s_targetPicture != m_usedPicture || isDisplay != m_usedDisplay)))
+			return false;
+		if (++m_numRepeated % 4 == 0 && sceGuCheckList() > LIST_SIZE - 8192)
+			return false;
+		const Layout &layout = m_declaration->m_layout;
+		const int size = m_repeated.m_size;
+		int format = m_repeated.m_format;
+		const UINT numVertices = type == D3DPT_TRIANGLELIST ? count * 3 : count + 2;
+		unsigned short *indices = (unsigned short *)(m_indices->GetMemory() + firstIndex * 2);
+		const char *vertices = m_vertices->m_memory.data() + m_offset / layout.m_size * size + firstVertex * size;
+		FindMatrix(m_vertices->m_start);
+		Box *box = FindBox(type, layout, vertices, size, indices, true, numVertices, firstVertex, firstIndex);
+		if (!box)
+			return false;
+		const Place place = FindPlace(*box);
+		if (place == PLACE_EDGE)
+			return false;
+		if (place == PLACE_INSIDE)
+		{
+			const char *plain = s_pages.m_isLarge ? FindPlain(*box, type, layout, size, numVertices, vertices, indices, firstVertex, firstIndex) : NULL;
+			if (plain)
+			{
+				vertices = plain;
+				indices = NULL;
+				format &= ~GU_INDEX_BITS;
+				s_counts.m_plain += count;
+			}
+			else if (m_repeated.m_isInFile && !FindMemory(*box, type, layout, size, numVertices, vertices, indices, true, firstVertex, firstIndex))
+				return false;
+			const bool hasMoved = !m_matrixSent;		// then the light comes from elsewhere, as the object sees it
+			SendMatrix();
+			if (layout.m_second < 0 && (hasMoved || m_colorsChanged || m_vertexShader->m_color != COLOR_LIT))
+				UseColor(*m_vertexShader);
+			DrawArray(type == D3DPT_TRIANGLELIST ? GU_TRIANGLES : GU_TRIANGLE_STRIP, format, numVertices, indices, vertices);
+		}
+		s_counts.m_triangles += count;
+		s_counts.m_repeated++;
+		return true;
+	}
 	HRESULT Draw(D3DPRIMITIVETYPE type, int firstVertex, UINT firstIndex, UINT count, bool isIndexed)
 	{
 		if (s_isPending)
@@ -3050,8 +3103,12 @@ struct GeDevice : NullDevice
 			s_pages.FindRoom();
 			memset(s_words, 0, sizeof(s_words));
 			m_statesChanged = true;
+			m_canRepeat = false;
 		}
 		s_counts.m_draws++;
+		static const bool isOff = getenv("FLATOUT_NOREPEAT") != NULL;
+		if (m_canRepeat && !isOff && isIndexed && type == m_repeated.m_type && DrawAgain(type, firstVertex, firstIndex, count))
+			return D3D_OK;
 		const bool isTarget = m_target != m_screen;
 		if ((isTarget && (!GetTarget() || !GetTarget()->FindTarget(false))) || !m_declaration || !m_vertices || !m_vertexShader || !m_pixelShader || (m_vertexShader->m_isSkinned && !isIndexed) || (isIndexed && !m_indices))
 		{
@@ -3075,6 +3132,7 @@ struct GeDevice : NullDevice
 		if (!m_vertices->m_used && m_vertices->m_canBeKept && !m_vertices->m_isKept)
 			m_vertices->PutAway();
 		m_vertices->m_used = true;
+		m_canRepeat = false;
 		if (m_vertexShader->m_isSkinned)
 			return DrawSkin(type, firstVertex, firstIndex, count);
 		const UseQuads quads(*m_vertices);
@@ -3216,6 +3274,12 @@ struct GeDevice : NullDevice
 				DrawArray(GU_TRIANGLES, pieces.m_format, pieces.m_numVertices, NULL, pieces.m_vertices);
 		};
 		draw();
+		if (isIndexed && !isTarget && drawBox && (type == D3DPT_TRIANGLELIST || type == D3DPT_TRIANGLESTRIP) && !m_vertices->m_isJoined && !m_vertices->m_isDynamic && !m_indices->m_isDynamic && m_vertexShader->m_offset < 0
+			&& !(m_secondType == D3DRTYPE_CUBETEXTURE && m_vertexShader->m_usesCamera) && layout.m_second < 0)
+		{
+			m_canRepeat = true;
+			m_repeated = { type, size, (m_vertices->m_isShort ? GetShortFormat(layout) : layout.m_type) | GU_INDEX_16BIT, texture != NULL, isInFile };
+		}
 		if (m_secondType == D3DRTYPE_CUBETEXTURE && m_vertexShader->m_usesCamera && !m_vertexShader->m_usesColor && layout.m_normal >= 0 && ((MemoryCubeTexture *)m_second)->m_levels.Get(0)->m_memory.size() == Mirror::SKY * Mirror::SKY * 4)
 		{
 			UseMirror(*(MemoryCubeTexture *)m_second);
@@ -3250,6 +3314,9 @@ struct GeDevice : NullDevice
 	enum { NUM_STATES = 256, NUM_SAMPLER_STATES = 16, NUM_CONSTANTS = 96 };
 	DWORD m_states[NUM_STATES] = {}, m_sampler[NUM_SAMPLER_STATES] = {};
 	bool m_statesChanged = true, m_viewportChanged = true, m_isOnTarget = false;
+	bool m_canRepeat = false;		// only place, light and triangles can be others than for the last draw, see DrawAgain
+	struct { D3DPRIMITIVETYPE m_type; int m_size, m_format; bool m_hasTexture, m_isInFile; } m_repeated = {};
+	unsigned int m_numRepeated = 0;
 	int m_isRaised = 0;
 	alignas(16) float m_constants[NUM_CONSTANTS][4] = {};		// for the vector unit
 	float m_pixelConstants[8][4] = {};
