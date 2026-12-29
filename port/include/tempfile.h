@@ -13,6 +13,13 @@ struct FileWrite
 	volatile int m_state = NONE;
 	bool Finish();		// waits for it. Whether the last one is in the file, true when there was none
 };
+// The other way, see TempFile::ReadLater
+struct FileRead
+{
+	enum { NONE, WAITING, READ, FAILED };
+	volatile int m_state = NONE;
+	bool Finish();		// waits for it
+};
 class TempFile
 {
 public:
@@ -24,6 +31,9 @@ public:
 	unsigned int Reserve(unsigned int size);		// a place without writing, NOWHERE as above
 	bool WriteAt(unsigned int place, const void *data, unsigned int size);
 	void WriteLater(FileWrite &write, unsigned int place, const void *data, unsigned int size);	// by a thread of its own, while the game goes on. Only one thread may call it
+	// Also by a thread of its own, which goes before the game but mostly waits for the memory stick. False: too many are waiting, nothing happens. Nobody may touch
+	// the memory until Finish
+	bool ReadLater(FileRead &read, unsigned int place, void *data, unsigned int size);
 	void Close();		// for the sleep mode. All others wait until it is allowed again
 	void Allow();
 
@@ -33,6 +43,6 @@ private:
 TempFile &GetTrackFile();		// for what is drawn
 TempFile &GetDataFile();		// for sounds and tables
 
-bool EndFileWrites();		// before the program goes away: waits until all is written, at most a second, and returns whether it is
+bool EndFileWrites();		// before the program goes away: waits until all is written and read, at most a second, and returns whether it is
 
 #endif

@@ -128,6 +128,17 @@ struct DrawCall
 	IndexBuffer *m_indexBuffer;	// +0x28
 	char *m_memory;		// +0x2C, see BUFFER_MEMORY
 	unsigned short *m_indices;		// +0x30, in the memory of the program like m_memory
+#ifdef __PSP__
+	// port: for each part that goes into a list. What was not in the last picture is read by a thread until it is drawn
+	void Expect(unsigned int picture)
+	{
+		if (picture - m_lastPicture > 1)
+			ReadAhead();
+		m_lastPicture = picture;
+	}
+	void ReadAhead() const;
+	unsigned int m_lastPicture;
+#endif
 };
 
 // name: inferred - what is drawn with one call, 0x473bb0 adds two of them, 0x4ef570 one for each part of a model

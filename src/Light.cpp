@@ -141,6 +141,9 @@ void Tree::Draw(const CameraView *view, int a, DrawList *lists)
 		if (m_trunk)
 		{
 			entry.m_call = m_trunk;
+#ifdef __PSP__
+			m_trunk->Expect(g_renderDevice->m_numFrames);	// port
+#endif
 			entry.m_place = NULL;
 			entry.m_distance = 0.0f;
 			entry.m_unkC = 0;
@@ -149,6 +152,9 @@ void Tree::Draw(const CameraView *view, int a, DrawList *lists)
 		if (m_branches)
 		{
 			entry.m_call = m_branches;
+#ifdef __PSP__
+			m_branches->Expect(g_renderDevice->m_numFrames);	// port
+#endif
 			entry.m_place = NULL;
 			entry.m_distance = distance;
 			entry.m_unkC = (nearAlpha << 24) | 0xFFFFFF;
@@ -157,6 +163,9 @@ void Tree::Draw(const CameraView *view, int a, DrawList *lists)
 		if (m_leaves)
 		{
 			entry.m_call = m_leaves;
+#ifdef __PSP__
+			m_leaves->Expect(g_renderDevice->m_numFrames);	// port
+#endif
 			entry.m_place = this;
 			entry.m_distance = distance;
 			entry.m_unkC = nearAlpha << 24;

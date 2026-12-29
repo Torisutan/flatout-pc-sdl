@@ -1,10 +1,12 @@
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <map>
 #include <string>
 #include <unistd.h>
 #include <pspiofilemgr.h>
 #include <pspthreadman.h>
+#include <psputils.h>
 #include "sleep.h"
 #include "tempfile.h"
 
@@ -25,6 +27,9 @@ struct TempFileState
 		char folder[256];
 		if (isNew && getcwd(folder, sizeof(folder)))
 			m_path = std::string(folder) + (folder[strlen(folder) - 1] == '/' ? "" : "/") + m_name;
+		// To measure with the files somewhere else: the start of their names
+		if (const char *start = isNew ? getenv("FLATOUT_TEMP") : NULL)
+			m_path = std::string(start) + m_name;
 		if (m_file < 0 && !m_isBroken)
 			m_file = OpenAwake(m_path.c_str(), isNew ? PSP_O_RDWR | PSP_O_CREAT | PSP_O_TRUNC : PSP_O_RDWR);
 		return m_file >= 0;
@@ -163,11 +168,70 @@ bool FileWrite::Finish()
 	return m_state != FAILED;
 }
 
+// The same for reading
+enum { MOST_READS = 128 };
+struct WaitingRead
+{
+	TempFile *m_file;
+	FileRead *m_read;
+	void *m_data;
+	unsigned int m_place, m_size;
+};
+static WaitingRead s_reads[MOST_READS];
+static volatile unsigned int s_numWanted, s_numRead;
+static SceUID s_readNews = -1;
+
+static int ReadAll(unsigned int, void *)
+{
+	for (;;)
+	{
+		sceKernelWaitSema(s_readNews, 1, NULL);
+		const WaitingRead read = s_reads[s_numRead % MOST_READS];
+		const bool isRead = read.m_file->Read(read.m_place, read.m_data, read.m_size);
+		if (isRead)
+			sceKernelDcacheWritebackRange(read.m_data, read.m_size);
+		s_numRead = s_numRead + 1;
+		read.m_read->m_state = isRead ? FileRead::READ : FileRead::FAILED;		// the last access
+	}
+	return 0;
+}
+
+bool TempFile::ReadLater(FileRead &read, unsigned int place, void *data, unsigned int size)
+{
+	static SceUID s_thread = -1;
+	if (s_readNews < 0)
+	{
+		s_readNews = sceKernelCreateSema("reads", 0, 0, MOST_READS, NULL);
+		s_thread = sceKernelCreateThread("reader", ReadAll, 0x1C, 0x2000, 0, NULL);
+		if (s_thread >= 0)
+			sceKernelStartThread(s_thread, 0, NULL);
+	}
+	if (s_readNews < 0 || s_thread < 0 || s_numWanted - s_numRead >= MOST_READS)
+		return false;
+	WaitingRead &waiting = s_reads[s_numWanted % MOST_READS];
+	waiting.m_file = this;
+	waiting.m_read = &read;
+	waiting.m_data = data;
+	waiting.m_place = place;
+	waiting.m_size = size;
+	read.m_state = FileRead::WAITING;
+	s_numWanted = s_numWanted + 1;
+	sceKernelSignalSema(s_readNews, 1);
+	return true;
+}
+
+bool FileRead::Finish()
+{
+	while (m_state == WAITING)
+		sceKernelDelayThread(100);
+	return m_state != FAILED;
+}
+
 bool EndFileWrites()
 {
-	for (int i = 0; i < 500 && s_numPut != s_numWritten; i++)
+	for (int i = 0; i < 500 && (s_numPut != s_numWritten || s_numWanted != s_numRead); i++)
 		sceKernelDelayThread(2000);
-	return s_numPut == s_numWritten;
+	return s_numPut == s_numWritten && s_numWanted == s_numRead;
 }
 
 void TempFile::Remove(unsigned int place, unsigned int size)

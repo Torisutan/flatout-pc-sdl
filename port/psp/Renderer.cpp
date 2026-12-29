@@ -111,6 +111,8 @@ public:
 		UINT m_user = 0;
 		bool m_isListed = false;
 		bool m_isMade = false;		// not from the file, see Get
+		bool m_isFresh = false;		// was read ahead and nobody has got it yet
+		FileRead m_read;
 	};
 	enum { NOWHERE = TempFile::NOWHERE, SMALLEST = 64 << 10, LEAST_ROOM = 1088 << 10, LARGEST_GAP = 160 << 10 };
 
@@ -122,7 +124,7 @@ public:
 		return GetTrackFile().Write(data.data(), data.size());
 	}
 	// True: it was read from the file again
-	bool Use(Piece &piece, bool isAgain = false)
+	bool Use(Piece &piece, bool isAgain = false, bool isAhead = false)
 	{
 		bool isNew = !piece.m_memory;
 		if (isNew)
@@ -153,12 +155,13 @@ public:
 				m_fullUntil = m_picture + 150;
 				return false;
 			}
-			if (!piece.m_isMade && !GetTrackFile().Read(piece.m_offset, piece.m_memory, piece.m_size))
+			const bool isLater = isAhead && GetTrackFile().ReadLater(piece.m_read, piece.m_offset, piece.m_memory, piece.m_size);
+			if (!piece.m_isMade && !isLater && !GetTrackFile().Read(piece.m_offset, piece.m_memory, piece.m_size))
 			{
 				Free(piece);
 				return false;
 			}
-			if (!piece.m_isMade)
+			if (!piece.m_isMade && !isLater)
 				sceKernelDcacheWritebackRange(piece.m_memory, piece.m_size);
 			m_used += piece.m_size;
 			s_counts.m_loads++;
@@ -213,9 +216,20 @@ public:
 		while (piece && (piece->m_offset != offset || piece->m_size != size || piece->m_user != user))
 			piece = piece->m_chain;
 		if (isNew)
-			*isNew = !piece;
+			*isNew = !piece || piece->m_isFresh;
 		if (piece)
 		{
+			piece->m_isFresh = false;
+			if (piece->m_read.m_state != FileRead::NONE)
+			{
+				const bool isRead = piece->m_read.Finish() || GetTrackFile().Read(piece->m_offset, piece->m_memory, piece->m_size);
+				piece->m_read.m_state = FileRead::NONE;
+				if (!isRead)
+				{
+					Drop(*piece);
+					return NULL;
+				}
+			}
 			Use(*piece);
 			return piece->m_memory;
 		}
@@ -234,6 +248,26 @@ public:
 		piece->m_chain = GetList(offset);		// not before Use, which can drop others of the list
 		GetList(offset) = piece;
 		return piece->m_memory;
+	}
+	// Lets a thread read it, while the game goes on until it needs it
+	void ReadAhead(UINT offset, UINT size, UINT user)
+	{
+		if (Has(offset, size, user))
+			return;
+		Piece *piece = new Piece;
+		piece->m_offset = offset;
+		piece->m_size = size;
+		piece->m_user = user;
+		piece->m_isFresh = true;
+		Use(*piece, false, true);
+		if (!piece->m_memory)
+		{
+			delete piece;
+			return;
+		}
+		piece->m_isListed = true;
+		piece->m_chain = GetList(offset);
+		GetList(offset) = piece;
 	}
 	bool Has(UINT offset, UINT size, UINT user)
 	{
@@ -462,6 +496,8 @@ private:
 	}
 	void Free(Piece &piece)
 	{
+		if (piece.m_read.m_state == FileRead::WAITING)
+			piece.m_read.Finish();
 		if (m_inRoom.Has(piece))
 			m_inRoom.TakeOut(piece);
 		else if (m_inChip.Has(piece))
@@ -499,6 +535,8 @@ private:
 			}
 			if (piece.m_memory != start)
 			{
+				if (piece.m_read.m_state == FileRead::WAITING)
+					piece.m_read.Finish();
 				memmove(start, piece.m_memory, piece.m_size);
 				sceKernelDcacheWritebackRange(start, piece.m_size);
 				piece.m_memory = start;
@@ -3412,6 +3450,31 @@ void GetKeptCoordinates(IDirect3DVertexBuffer9 *source, const void *vertex, floa
 	const VertexBuffer &buffer = *(const VertexBuffer *)source;
 	for (int i = 0; i < 2; i++)
 		coordinates[i] = buffer.m_coordinateStart[i] + ((const unsigned short *)vertex)[i] / 32768.0f * buffer.m_coordinateScale;
+}
+
+// What a draw will need that was not in the last picture. Its vertices are guessed when it is new: those that it says it has
+void PortReadAhead(const AheadDraw &draw)
+{
+	static const bool isOff = getenv("FLATOUT_NOREADAHEAD") != NULL;
+	static const int s_perPrimitive[7] = { 0, 1, 2, 1, 3, 1, 1 }, s_more[7] = { 0, 0, 0, 1, 0, 2, 2 };
+	const VertexBuffer &vertices = *(const VertexBuffer *)draw.m_vertices;
+	const IndexBuffer &indices = *(const IndexBuffer *)draw.m_indices;
+	const bool hasVertices = vertices.m_place != PageFile::NOWHERE, hasIndices = indices.m_place != PageFile::NOWHERE;
+	if ((!hasVertices && !hasIndices) || isOff || s_thread < 0 || s_isPending || IsAsleep() || s_pages.m_numSleeps != GetNumSleeps())
+		return;
+	const Layout layout = ReadFormat(vertices.m_format);
+	const UINT size = vertices.m_isShort ? GetShortSize(layout) : layout.m_size, count = draw.m_numPrimitives * s_perPrimitive[draw.m_type] + s_more[draw.m_type];
+	const unsigned long long key = (unsigned long long)(draw.m_firstIndex + 1) << 40 ^ (unsigned long long)draw.m_firstVertex << 20 ^ count;
+	const std::vector<VertexBuffer::Box> &boxes = vertices.m_boxes;
+	const auto box = std::lower_bound(boxes.begin(), boxes.end(), key);
+	const bool isKnown = box != boxes.end() && box->m_key == key;
+	const UINT first = isKnown ? box->m_first : draw.m_leastVertex, number = isKnown ? box->m_number : draw.m_numVertices, place = vertices.m_place + (draw.m_firstVertex + first) * size;
+	if (hasVertices && s_pages.m_isLarge && s_pages.Has(place, count * size, draw.m_firstIndex + 1))
+		return;		// see FindPlain
+	if (hasIndices)
+		s_pages.ReadAhead(indices.m_place + draw.m_firstIndex * 2, count * 2, draw.m_firstVertex);
+	if (hasVertices)
+		s_pages.ReadAhead(place, number * size, 0);
 }
 
 bool PortReadPicture(IDirect3DTexture9 *texture, unsigned int level, ReadBytes read, void *file)

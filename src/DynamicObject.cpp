@@ -567,6 +567,9 @@ void ObjectNode::Draw(const CameraView *view, int a, DrawList *lists)
 		{
 			entry.m_call = *part;
 			lists[(*part)->m_layer].Add(entry);
+#ifdef __PSP__
+			(*part)->Expect(g_renderDevice->m_numFrames);	// port
+#endif
 		}
 	}
 }

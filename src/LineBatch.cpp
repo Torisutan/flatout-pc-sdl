@@ -1,4 +1,8 @@
 // File name: inferred, see LineBatch.h.
+#ifdef __PSP__
+#include "DeviceBuffers.h"
+#include "pspvertices.h"
+#endif
 #include "LineBatch.h"
 #include "Array.h"
 #include "Memory.h"
@@ -26,7 +30,20 @@ DrawCall::DrawCall()
 	m_firstIndex = 0;
 	m_vertexBuffer = NULL;
 	m_indexBuffer = NULL;
+#ifdef __PSP__
+	m_lastPicture = 0;	// port
+#endif
 }
+
+#ifdef __PSP__
+void DrawCall::ReadAhead() const
+{
+	if (!m_vertexBuffer || !m_indexBuffer || !m_numIndices)
+		return;
+	const AheadDraw draw = { m_vertexBuffer->m_buffer, m_indexBuffer->m_buffer, m_primitiveType, m_firstVertex, m_unk20, m_numVertices, m_firstIndex, m_numPrimitives };
+	PortReadAhead(draw);
+}
+#endif
 
 // FUNCTION: FLATOUT 0x004f29c0
 // name: inferred - takes over everything, called in 0x4beff0

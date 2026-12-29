@@ -48,6 +48,9 @@ void TrackModel::Draw(const CameraView *view, int a, DrawList *lists)
 		{
 			entry.m_call = *part;
 			lists[entry.m_call->m_layer].Add(entry);
+#ifdef __PSP__
+			entry.m_call->Expect(g_renderDevice->m_numFrames);	// port
+#endif
 		}
 	}
 }
@@ -67,6 +70,9 @@ void TrackModel::DrawFar(DrawList *lists) const
 		{
 			entry.m_call = *part;
 			lists[entry.m_call->m_layer].Add(entry);
+#ifdef __PSP__
+			entry.m_call->Expect(g_renderDevice->m_numFrames);	// port
+#endif
 		}
 	}
 }

@@ -44,6 +44,15 @@ inline void PutKeptVertex(void *vertices, int index, DWORD format, const float *
 // Puts them into the buffer and returns where they are. They stay there. NULL: that does not work with this buffer
 void *KeepVertices(IDirect3DVertexBuffer9 *buffer, DWORD format, UINT offset, const void *vertices, UINT size);
 void KeptVerticesChanged(const void *vertices, UINT size);
+// Lets a thread read what the draw needs, before the picture gets to it
+struct AheadDraw
+{
+	IDirect3DVertexBuffer9 *m_vertices;
+	IDirect3DIndexBuffer9 *m_indices;
+	D3DPRIMITIVETYPE m_type;
+	unsigned int m_firstVertex, m_leastVertex, m_numVertices, m_firstIndex, m_numPrimitives;
+};
+void PortReadAhead(const AheadDraw &draw);
 // The strips and lists of several draws as one strip in the buffer target, for port/game/CarBatches.cpp. The matrix leads from the part to where all of them are, 16
 // numbers. All sources are the same buffer. Returns the number of vertices, 0 when it cannot be done
 struct JoinedPart
