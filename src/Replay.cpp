@@ -42,8 +42,21 @@ template <class T, int BLOCK> FrameFile<T, BLOCK>::~FrameFile()
 	m_writes[1].Finish();
 	for (int i = 0; i < m_numBlocks; i++)
 		if (m_places[i] != TempFile::NOWHERE)
-			GetDataFile().Remove(m_places[i], sizeof(m_blocks[0]));
+			GetDataFile().Remove(m_places[i] & ~EMPTY, sizeof(m_blocks[0]));
 	delete[] m_places;
+}
+template <class T, int BLOCK> void FrameFile<T, BLOCK>::ReservePlaces(FrameFile *const *files, int numFiles)
+{
+	if (numFiles <= 0)
+		return;
+	const unsigned int size = (sizeof(files[0]->m_blocks[0]) + 63) & ~63;
+	const int numBlocks = files[0]->m_numBlocks;
+	const unsigned int start = GetDataFile().ReserveWritten(size * numBlocks * numFiles);
+	if (start == TempFile::NOWHERE)
+		return;		// each block gets its place when it is written
+	for (int i = 0; i < numBlocks; i++)
+		for (int j = 0; j < numFiles; j++)
+			files[j]->m_places[i] = (start + (i * numFiles + j) * size) | EMPTY;
 }
 template <class T, int BLOCK> void FrameFile<T, BLOCK>::StartWrite(int slot)
 {
@@ -53,6 +66,7 @@ template <class T, int BLOCK> void FrameFile<T, BLOCK>::StartWrite(int slot)
 		place = GetDataFile().Reserve(sizeof(m_blocks[slot]));
 	if (place == TempFile::NOWHERE)
 		return;
+	place &= ~EMPTY;
 	GetDataFile().WriteLater(m_writes[slot], place, m_blocks[slot], sizeof(m_blocks[slot]));
 	m_isChanged[slot] = false;
 }
@@ -70,7 +84,7 @@ template <class T, int BLOCK> T *FrameFile<T, BLOCK>::Get(int index)
 				return NULL;
 		}
 		m_loaded[slot] = number;
-		if (m_places[number] != TempFile::NOWHERE && !GetDataFile().Read(m_places[number], m_blocks[slot], sizeof(m_blocks[slot])))
+		if (m_places[number] != TempFile::NOWHERE && !(m_places[number] & EMPTY) && !GetDataFile().Read(m_places[number], m_blocks[slot], sizeof(m_blocks[slot])))
 		{
 			m_loaded[slot] = -1;
 			return NULL;
@@ -91,6 +105,9 @@ void AllocateReplayBuffers(int numControlBuffers, int controlSeconds, int numMot
 	int motionFrames = motionSeconds * 10;
 	MotionTrack::s_maxFrames = motionFrames;
 	MotionTrack::s_usedBuffers = 0;
+#ifdef __PSP__
+	const int oldControl = ControlTrack::s_buffers.GetCount(), oldMotion = MotionTrack::s_buffers.GetCount();
+#endif
 	for (i = ControlTrack::s_buffers.GetCount(); i < numControlBuffers; i++)
 #ifdef __PSP__
 		ControlTrack::s_buffers.Add(new ControlFrames(controlFrames));	// port
@@ -102,6 +119,12 @@ void AllocateReplayBuffers(int numControlBuffers, int controlSeconds, int numMot
 		MotionTrack::s_buffers.Add(new MotionFrames(motionFrames));	// port
 #else
 		MotionTrack::s_buffers.Add((MotionFrame *)malloc(motionFrames * sizeof(MotionFrame)));
+#endif
+#ifdef __PSP__
+	if (ControlTrack::s_buffers.GetCount() > oldControl)
+		ControlFrames::ReservePlaces(&ControlTrack::s_buffers[oldControl], ControlTrack::s_buffers.GetCount() - oldControl);
+	if (MotionTrack::s_buffers.GetCount() > oldMotion)
+		MotionFrames::ReservePlaces(&MotionTrack::s_buffers[oldMotion], MotionTrack::s_buffers.GetCount() - oldMotion);
 #endif
 }
 

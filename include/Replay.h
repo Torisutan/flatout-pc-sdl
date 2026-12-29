@@ -49,9 +49,13 @@ public:
 			StartWrite(slot);
 	}
 
+	// The blocks of several cars for the same time lie beside each other, and the file has its whole length before the race
+	static void ReservePlaces(FrameFile *const *files, int numFiles);
+
 private:
 	void StartWrite(int slot);
 
+	enum { EMPTY = 1 };			// with a place that was reserved, nothing is there yet
 	T m_blocks[2][BLOCK];
 	FileWrite m_writes[2];
 	int m_loaded[2];			// number of the block, -1 for none

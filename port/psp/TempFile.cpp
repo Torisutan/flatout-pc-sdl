@@ -94,6 +94,38 @@ unsigned int TempFile::Reserve(unsigned int length)
 	return place;
 }
 
+unsigned int TempFile::ReserveWritten(unsigned int length)
+{
+	enum { SECTOR = 4096, BLOCK = 16384 };
+	length = (length + 63) & ~63;
+	const unsigned int start = Reserve(length + SECTOR);
+	if (start == NOWHERE)
+		return NOWHERE;
+	const unsigned int place = (start + SECTOR - 1) & ~(SECTOR - 1);
+	if (place > start)
+		Remove(start, place - start);
+	Remove(place + length, start + SECTOR - place);
+	bool isWritten = false;
+	if (void *zeros = calloc(1, BLOCK))
+	{
+		Turn turn(*m_state);
+		isWritten = !m_state->m_isBroken && m_state->Open(!m_state->m_wasOpen);
+		if (isWritten)
+			m_state->m_wasOpen = true;
+		isWritten = isWritten && sceIoLseek32(m_state->m_file, place, PSP_SEEK_SET) == (int)place;
+		for (unsigned int done = 0; isWritten && done < length; done += BLOCK)
+		{
+			const unsigned int size = length - done < BLOCK ? length - done : BLOCK;
+			isWritten = sceIoWrite(m_state->m_file, zeros, size) == (int)size;
+		}
+		free(zeros);
+	}
+	if (isWritten)
+		return place;
+	Remove(place, length);
+	return NOWHERE;
+}
+
 unsigned int g_longestRead;		// in millionths of a second, for the times of a replay
 bool TempFile::Read(unsigned int place, void *data, unsigned int size)
 {
@@ -127,10 +159,45 @@ static int WriteAll(unsigned int, void *)
 	for (;;)
 	{
 		sceKernelWaitSema(s_news, 1, NULL);
-		FileWrite &write = *s_waiting[s_numWritten % NUM_WAITING];
-		const bool isWritten = write.m_file->WriteAt(write.m_place, write.m_data, write.m_size);
-		s_numWritten = s_numWritten + 1;
-		write.m_state = isWritten ? FileWrite::WRITTEN : FileWrite::FAILED;		// the last access, it may be gone after that
+		// All that belong beside each other go in one piece: the replay blocks of eight cars. They come one after the other, and there is time enough
+		sceKernelDelayThread(30000);
+		static char __attribute__((aligned(64))) s_together[12288];
+		const unsigned int first = s_numWritten, count = s_numPut - first;
+		FileWrite *writes[NUM_WAITING];
+		for (unsigned int i = 0; i < count; i++)
+		{
+			FileWrite *write = s_waiting[(first + i) % NUM_WAITING];
+			unsigned int k = i;
+			for (; k > 0 && writes[k - 1]->m_place > write->m_place; k--)
+				writes[k] = writes[k - 1];
+			writes[k] = write;
+		}
+		if (count > 1)
+			sceKernelWaitSema(s_news, count - 1, NULL);
+		int states[NUM_WAITING];
+		for (unsigned int i = 0, end; i < count; i = end)
+		{
+			const FileWrite &write = *writes[i];
+			unsigned int size = write.m_size;
+			for (end = i + 1; end < count; end++)
+			{
+				const FileWrite &next = *writes[end];
+				const unsigned int start = (size + 63) & ~63;
+				if (next.m_file != write.m_file || next.m_place != write.m_place + start || start + next.m_size > sizeof(s_together))
+					break;
+				if (end == i + 1)
+					memcpy(s_together, write.m_data, write.m_size);
+				memset(s_together + size, 0, start - size);
+				memcpy(s_together + start, next.m_data, next.m_size);
+				size = start + next.m_size;
+			}
+			const bool isWritten = write.m_file->WriteAt(write.m_place, end > i + 1 ? s_together : write.m_data, size);
+			for (unsigned int k = i; k < end; k++)
+				states[k] = isWritten ? FileWrite::WRITTEN : FileWrite::FAILED;
+		}
+		s_numWritten = first + count;
+		for (unsigned int i = 0; i < count; i++)
+			writes[i]->m_state = states[i];		// the last access, it may be gone after that
 	}
 	return 0;
 }
