@@ -28,6 +28,17 @@
 
 namespace
 {
+
+// As lrintf, which newlib does without the instruction for it
+inline long ToNearest(float value)
+{
+	float bits;
+	int result;
+	__asm__("cvt.w.s %0, %1" : "=f"(bits) : "f"(value));
+	__asm__("mfc1 %0, %1" : "=r"(result) : "f"(bits));
+	return result;
+}
+
 enum { WIDTH = 480, HEIGHT = 272, ROW = 512, SCREEN_SIZE = ROW * HEIGHT * 2, LIST_SIZE = 256 << 10 };
 unsigned int __attribute__((aligned(16))) s_list[LIST_SIZE / 4];
 
@@ -1460,11 +1471,11 @@ void PackVertex(const VertexBuffer &buffer, const Layout &layout, const char *so
 		number[k] = (unsigned short)max(0.0f, min(65535.0f, (coordinates[k] - buffer.m_coordinateStart[k]) / buffer.m_coordinateScale * 32768.0f));
 	short place[3];
 	for (int k = 0; k < 3; k++)
-		place[k] = (short)max(-32767L, min(32767L, lrintf((position[k] - buffer.m_start[k]) / buffer.m_scale * 32768.0f)));
+		place[k] = (short)max(-32767L, min(32767L, ToNearest((position[k] - buffer.m_start[k]) / buffer.m_scale * 32768.0f)));
 	if (layout.m_second >= 0)
 	{
 		const float *second = (const float *)(from + layout.m_second);
-		*(ShortLitVertex *)out = { number[0], number[1], { (short)lrintf(second[0] / buffer.m_secondScale * 32767.0f), (short)lrintf(second[1] / buffer.m_secondScale * 32767.0f), 0 }, { place[0], place[1], place[2] } };
+		*(ShortLitVertex *)out = { number[0], number[1], { (short)ToNearest(second[0] / buffer.m_secondScale * 32767.0f), (short)ToNearest(second[1] / buffer.m_secondScale * 32767.0f), 0 }, { place[0], place[1], place[2] } };
 		return;
 	}
 	unsigned int color = layout.m_color >= 0 ? SwapColor(*(const unsigned int *)(from + layout.m_color)) : 0;
@@ -3562,7 +3573,7 @@ unsigned int JoinStill(IDirect3DVertexBuffer9 *to, const JoinedPart *parts, cons
 			out.m_u = vertex.m_u;
 			out.m_v = vertex.m_v;
 			for (int k = 0; k < 3; k++)
-				out.m_position[k] = (short)max(-32767L, min(32767L, lrintf((place[0] * m[k] + place[1] * m[4 + k] + place[2] * m[8 + k] + m[12 + k] - middle[k]) * scale)));
+				out.m_position[k] = (short)max(-32767L, min(32767L, ToNearest((place[0] * m[k] + place[1] * m[4 + k] + place[2] * m[8 + k] + m[12 + k] - middle[k]) * scale)));
 			out.m_position[3] = 0;
 			const float up = max(0.0f, normal[1]), straight = max(0.0f, normal[0] * sun[0] + normal[1] * sun[1] + normal[2] * sun[2]);
 			out.m_color = 0xFF000000;
@@ -3662,7 +3673,7 @@ unsigned int JoinVertices(IDirect3DVertexBuffer9 *to, DWORD format, const Joined
 		const float *m = part.m_matrix;
 		const float scale = 32768.0f / KEPT_SCALE;
 		const bool isTurned = fabsf(m[0] - 1.0f) + fabsf(m[5] - 1.0f) + fabsf(m[10] - 1.0f) > 0.0001f;
-		const int move[3] = { (int)lrintf(m[12] * scale), (int)lrintf(m[13] * scale), (int)lrintf(m[14] * scale) };
+		const int move[3] = { (int)ToNearest(m[12] * scale), (int)ToNearest(m[13] * scale), (int)ToNearest(m[14] * scale) };
 		static const bool isOld = getenv("FLATOUT_SLOWJOIN") != NULL;
 		if (size == sizeof(PlainHalves) && place == 8 && !isOld)
 		{
@@ -3712,8 +3723,8 @@ unsigned int JoinVertices(IDirect3DVertexBuffer9 *to, DWORD format, const Joined
 				signed char *newNormal = (signed char *)(out + normalPlace);
 				for (int k = 0; k < 3; k++)
 				{
-					newPosition[k] = (short)lrintf(position[0] * m[k] + position[1] * m[4 + k] + position[2] * m[8 + k]) + move[k];
-					newNormal[k] = (signed char)max(-127L, min(127L, lrintf(normal[0] * m[k] + normal[1] * m[4 + k] + normal[2] * m[8 + k])));
+					newPosition[k] = (short)ToNearest(position[0] * m[k] + position[1] * m[4 + k] + position[2] * m[8 + k]) + move[k];
+					newNormal[k] = (signed char)max(-127L, min(127L, ToNearest(normal[0] * m[k] + normal[1] * m[4 + k] + normal[2] * m[8 + k])));
 				}
 			}
 			out += size;

@@ -24,7 +24,7 @@ inline int GetKeptSize(DWORD format) { return format & D3DFVF_DIFFUSE ? sizeof(K
 inline int ToKept(float value, float scale, int most)
 {
 	float number = value * scale;
-	return number >= most ? most : number <= -most ? -most : (int)lrintf(number);
+	return number >= most ? most : number <= -most ? -most : (int)(Rounded)(number);
 }
 inline void PutKeptVertex(void *vertices, int index, DWORD format, const float *position, const float *normal, unsigned int color)
 {
