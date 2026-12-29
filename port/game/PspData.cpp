@@ -72,6 +72,20 @@ struct RawPart
 	char m_bounds[24];
 	std::vector<std::pair<int, int> > m_used;	// buffer and place in it
 };
+// A curve that goes through all places of a square, so that what is close on it is close there, too
+static unsigned int GetPlaceOnCurve(const RawPart &part)
+{
+	float bounds[3];
+	memcpy(bounds, part.m_bounds, sizeof(bounds));
+	unsigned int place = 0;
+	for (int axis = 0; axis < 2; axis++)
+	{
+		const unsigned int number = (unsigned int)min(max((bounds[axis * 2] + 8192.0f) * 4.0f, 0.0f), 65535.0f);
+		for (int bit = 0; bit < 16; bit++)
+			place |= (number >> bit & 1) << (bit * 2 + axis);
+	}
+	return place;
+}
 // For a car: its models and nodes, which stand behind the parts. LodSet chooses between up to three models of a node by their distance, and no car of the original has more than one
 struct RawModel
 {
@@ -259,8 +273,14 @@ static bool SimplifyParts(ByteReader &in, Bytes &out, const std::set<int> &keptM
 
 	std::map<std::vector<int>, std::pair<RawPart, int> > done;	// several parts can have the same triangles
 	const size_t numParts = parts.size();
+	// The PSP reads parts of a track while it drives. What is seen together lies together, so that it is one read
+	std::vector<std::pair<unsigned int, size_t> > order;
 	for (size_t i = 0; i < numParts; i++)
+		order.push_back(std::make_pair(car ? 0 : GetPlaceOnCurve(parts[i]), i));
+	std::sort(order.begin(), order.end());
+	for (size_t place = 0; place < numParts; place++)
 	{
+		const size_t i = order[place].second;
 		RawPart &part = parts[i];
 		RawBuffer *vertices = NULL, *indices = NULL;
 		int *vertexPlace = NULL, *indexPlace = NULL;
@@ -358,7 +378,7 @@ static bool SimplifyParts(ByteReader &in, Bytes &out, const std::set<int> &keptM
 			extent = max(extent, most[k] - least[k]);
 		for (int k = 0; k < 2 && indices && hasDistances[i] && (type == D3DPT_TRIANGLELIST || type == D3DPT_TRIANGLESTRIP); k++)
 			SimplifyMesh(from, numVertices, (int)size, part.m_header[3], own.empty() ? NULL : &own[0], numIndices, type == D3DPT_TRIANGLESTRIP, NULL, NULL, 0, min(FAR_ERRORS[keptMaterials.count(part.m_header[1]) ? 0 : k], extent * FAR_PART * (k + 1)), normalWeight * 0.5f, k && !keptMaterials.count(part.m_header[1]), far[k]);		// the first one is the player's car: its skin must not slip
-		// Everything moves to a new place, in the order of the parts
+		// Everything moves to a new place, in the order of this loop
 		*vertexPlace = (int)vertices->m_new.size();
 		if (isNew && keepsVertices)
 		{

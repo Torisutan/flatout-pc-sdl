@@ -176,22 +176,62 @@ struct WaitingRead
 	FileRead *m_read;
 	void *m_data;
 	unsigned int m_place, m_size;
+	bool m_isDone, m_isTaken;
 };
 static WaitingRead s_reads[MOST_READS];
 static volatile unsigned int s_numWanted, s_numRead;
 static SceUID s_readNews = -1;
 
+// A read keeps the processor busy for 0.3 ms and takes a millisecond, 512 bytes as well as 2 KB. So what waits and lies close to the oldest one is read with it
 static int ReadAll(unsigned int, void *)
 {
+	enum { MOST_AT_ONCE = 32 << 10, LARGEST_GAP = 4 << 10 };
+	static char s_together[MOST_AT_ONCE] __attribute__((aligned(64)));
+	static const bool isAlone = getenv("FLATOUT_NOJOIN") != NULL;
 	for (;;)
 	{
 		sceKernelWaitSema(s_readNews, 1, NULL);
-		const WaitingRead read = s_reads[s_numRead % MOST_READS];
-		const bool isRead = read.m_file->Read(read.m_place, read.m_data, read.m_size);
-		if (isRead)
-			sceKernelDcacheWritebackRange(read.m_data, read.m_size);
-		s_numRead = s_numRead + 1;
-		read.m_read->m_state = isRead ? FileRead::READ : FileRead::FAILED;		// the last access
+		const unsigned int first = s_numRead, end = s_numWanted;
+		if (first == end)
+			continue;		// was read with another one
+		WaitingRead &oldest = s_reads[first % MOST_READS];
+		TempFile *file = oldest.m_file;
+		unsigned int from = oldest.m_place, to = from + oldest.m_size, number = 1;
+		oldest.m_isTaken = true;
+		for (bool isMore = !isAlone; isMore; )
+		{
+			isMore = false;
+			for (unsigned int i = first + 1; i != end; i++)
+			{
+				WaitingRead &read = s_reads[i % MOST_READS];
+				if (read.m_isTaken || read.m_file != file || read.m_place > to + LARGEST_GAP || read.m_place + read.m_size + LARGEST_GAP < from)
+					continue;
+				const unsigned int newFrom = read.m_place < from ? read.m_place : from, newTo = read.m_place + read.m_size > to ? read.m_place + read.m_size : to;
+				if (newTo - newFrom > MOST_AT_ONCE)
+					continue;
+				from = newFrom;
+				to = newTo;
+				read.m_isTaken = true;
+				isMore = true;
+				number++;
+			}
+		}
+		const bool isTogether = number > 1 && file->Read(from, s_together, to - from);
+		for (unsigned int i = first; i != end; i++)
+		{
+			WaitingRead &read = s_reads[i % MOST_READS];
+			if (!read.m_isTaken || read.m_isDone)
+				continue;
+			if (isTogether)
+				memcpy(read.m_data, s_together + (read.m_place - from), read.m_size);
+			const bool isRead = isTogether || file->Read(read.m_place, read.m_data, read.m_size);
+			if (isRead)
+				sceKernelDcacheWritebackRange(read.m_data, read.m_size);
+			read.m_isDone = true;
+			read.m_read->m_state = isRead ? FileRead::READ : FileRead::FAILED;		// the last access
+		}
+		while (s_numRead != end && s_reads[s_numRead % MOST_READS].m_isDone)
+			s_numRead = s_numRead + 1;
 	}
 	return 0;
 }
@@ -214,6 +254,7 @@ bool TempFile::ReadLater(FileRead &read, unsigned int place, void *data, unsigne
 	waiting.m_data = data;
 	waiting.m_place = place;
 	waiting.m_size = size;
+	waiting.m_isDone = waiting.m_isTaken = false;
 	read.m_state = FileRead::WAITING;
 	s_numWanted = s_numWanted + 1;
 	sceKernelSignalSema(s_readNews, 1);
