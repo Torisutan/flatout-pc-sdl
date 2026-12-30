@@ -10,6 +10,7 @@
 #include <winsock2.h>
 #include <string.h>
 #include "CommandLine.h"
+#include "JoinAddress.h"	// port
 #include "Memory.h"
 #include "Network.h"
 #include "Random.h"
@@ -38,10 +39,10 @@ void Socket::Startup()
 					g_machineId = Crc32("DEFAULT");
 			}
 			else
-				g_machineId = GetRandom();
+				g_machineId = PortMixNumber(GetRandom());	// port: RETAIL BUG 20
 		}
 		else
-			g_machineId = GetRandom();
+			g_machineId = PortMixNumber(GetRandom());	// port
 	}
 	s_numSockets++;
 }

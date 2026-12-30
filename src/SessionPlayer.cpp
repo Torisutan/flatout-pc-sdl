@@ -1,5 +1,6 @@
 // Script functions of the players in a network game.
 // File name: string - class name "SessionPlayer" 0x659ec8.
+#include "JoinAddress.h"	// port
 #include "Game.h"
 #include "LuaTable.h"
 #include "Random.h"
@@ -153,7 +154,7 @@ void SessionPlayer::ReadMessage(const PlayerMessage &message)
 // name: inferred - only called by the script function of this name
 void SessionPlayer::SetRandomUserId()
 {
-	m_userId = NetworkId(GetRandom());
+	m_userId = NetworkId(PortMixNumber(GetRandom()));	// port: RETAIL BUG 20
 }
 
 // FUNCTION: FLATOUT 0x0049d090

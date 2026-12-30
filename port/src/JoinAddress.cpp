@@ -34,6 +34,16 @@ void PortTypeAddress(bool typing)
 
 bool PortIsTypingAddress() { return s_typing; }
 
+int PortMixNumber(int number)
+{
+	SDL_Time now = 0;
+	SDL_GetCurrentTime(&now);		// in nanoseconds
+	uint64_t mixed = (uint64_t)now ^ SDL_GetPerformanceCounter() << 20;
+	mixed = (mixed ^ mixed >> 30) * 0xBF58476D1CE4E5B9ull;
+	mixed = (mixed ^ mixed >> 27) * 0x94D049BB133111EBull;
+	return number ^ (int)(mixed >> 32);
+}
+
 static bool IsOfAddress(int character) { return character < 128 && (isalnum(character) || character == '.' || character == '-' || character == ':'); }
 
 bool PortTypeKey(int key)

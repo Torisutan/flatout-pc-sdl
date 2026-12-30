@@ -136,7 +136,8 @@ Games in the local network work, also together with the original version 1.1 (te
 - **Without access to the router**, a virtual network such as Tailscale or ZeroTier works as well: everybody joins it, and the players type the address that the host has there.
 - Many internet connections share one address with other customers (CGNAT, DS-Lite). Nobody can reach a host there, so another player has to be the host, or use a virtual network.
 - Give your address only to people you trust, and close the ports when you are done: the code for network games is from 2004. Known holes are fixed, but nobody has checked all of it for the open internet.
-- Tried with two players through a simulated router on one PC, not over the real internet yet. Long distances may make cars jump.
+- Tried with simulated lines on one PC, with up to eight players, not over the real internet yet. With 300 ms there and back and 5 % lost packets, cars were nearly always less than half a metre from their
+  true place. In a gap of the line the cars of the others go on as they were and then jump to their place. After about 10 seconds without an answer a player is out of the game.
 
 "Create game" has two choices that the original hides: the game type "Double Smash", where the one who fills the bar of the nitro first by smashing things wins, or has the fuller one when the time is over, and
 "Damage". For Double Smash all players need a version of this port that has it.
@@ -148,7 +149,7 @@ Up to version 0.4.1 the player who joined last never finished a race or derby in
 - Path tracing is very noisy: the picture grains and flickers while driving. For playing choose "Automatic" as the renderer. A larger "Drawn size" may help a little if the graphics card has time left.
 - The effects since version 0.2.2, and path tracing, were made and measured with one AMD card on Linux. If something looks wrong, choose OpenGL 3.3 as the renderer or the original value of the effect, and please report it.
 - The version for Windows is new. All recorded races are the same there, but sound, gamepads and network games were only tried with Wine or not at all.
-- Not tested yet: several real gamepads in splitscreen, more than two players in a network game, more than one screen, a real steering wheel.
+- Not tested yet: several real gamepads in splitscreen, more than two computers in a network game, more than one screen, a real steering wheel.
 - On a Raspberry Pi 4 a race has about 30 pictures per second at 1280 x 720. At 640 x 480 it is about 40, and 55 with Vulkan.
 
 If something goes wrong, start the program in a terminal and add what it writes to the bug report.

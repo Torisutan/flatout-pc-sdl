@@ -1,5 +1,6 @@
 // Sessions in the local network.
 // File name: string - "StartSystemLink" 0x663410 is the script function that creates the objects.
+#include "JoinAddress.h"	// port
 #include "CommandLine.h"
 #include "Random.h"
 #include "StringStream.h"
@@ -13,7 +14,7 @@ bool SystemLinkSession::CreateSession()
 	g_network->m_unkF = true;
 
 	SessionInfo info = m_info;
-	info.m_sessionId = NetworkId(GetRandom());
+	info.m_sessionId = NetworkId(PortMixNumber(GetRandom()));	// port: RETAIL BUG 20
 	if (m_useNewSessionId && g_commandLine)
 	{
 		int option = g_commandLine->Find("-oldsessionid");

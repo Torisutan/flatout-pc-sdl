@@ -19,6 +19,8 @@ const char *PortGetSavedAddress();		// the last one that was typed
 
 // Whether a search from outside may be answered: only a few each second, as anybody can send one in the name of somebody else
 bool PortMayAnswerSearch();
+// For the numbers of machines, players and games: the random numbers of the game begin with the second in which it was started. RETAIL BUG 20
+int PortMixNumber(int number);
 const char *PortTranslate(const char *text);	// into the language of the game
 
 #endif

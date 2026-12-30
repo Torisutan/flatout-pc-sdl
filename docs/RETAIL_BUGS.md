@@ -29,6 +29,8 @@ Bugs of the retail game (v1.1) that came up while porting. Each one gets an entr
 | 17 | fixed | Messages of a network race are sorted by the wrong bytes |
 | 18 | fixed | With four players the displays of the left views are at the wrong edge |
 | 19 | fixed | Double Smash, an event for network games, has no end and wrong results |
+| 20 | fixed | Two computers can have the same number in a network game |
+| 21 | fixed | Two seconds without an answer end a network game |
 
 ## 1. Crash at the start without a sound device
 
@@ -183,3 +185,20 @@ Bugs of the retail game (v1.1) that came up while porting. Each one gets an entr
   only when everybody has filled the bar. The comparison of two drivers compares the value of the first with itself, the value is not set at the start, and the time in the results is always 0.
 - **Seen:** in the code, and in the port with two players.
 - **Fix:** as the derby does it: the drivers of the session, and an end when the time is over. Then the fuller bar wins. The menu entry is in [HIDDEN_FEATURES.md](HIDDEN_FEATURES.md).
+
+## 20. Two computers can have the same number in a network game
+
+- **Where:** `Socket::Startup` 0x4a0980, `SessionPlayer::SetRandomUserId` 0x49d040, `SystemLinkSession` for the number of the game.
+- **What happens:** the numbers of machines, players and games are random ones, but the random numbers begin with the time in whole seconds. Two games started in the same second can get the same
+  numbers. The host then takes both for one machine, and joining fails.
+- **Seen:** with several copies that began with the same number on purpose.
+- **Fix:** the precise time is mixed into these three numbers.
+
+## 21. Two seconds without an answer end a network game
+
+- **Where:** `NetworkConnection::GetPacketToSend` 0x4a3200.
+- **What happens:** a packet that must arrive is sent every half second, and right after the sixth time the other machine counts as gone. The answer to the last one has no time to arrive. A short gap in the
+  line or many lost packets throw players out. Copies that do not fit into the next packet are put into a queue, which grows in a longer gap and holds up the answers when the line works again.
+- **Seen:** with a simulated line: a gap of 2 seconds, or 20 % lost packets, ended the race for both players.
+- **Fix:** 10 seconds, after the first tries only once a second, and no more copies than the next packets can take. The packets are the same as before. A computer with the original game still gives up
+  after 2 seconds.

@@ -15,6 +15,13 @@
 MemoryPool g_connectionPool(sizeof(NetworkConnection), 12, POOL_FIXED);
 MemoryPool g_packetPool(sizeof(NetworkPacket), 512, POOL_FIXED, true);
 LockedObject g_packetLock;
+// port: a packet without an answer is sent again for 10 seconds. The original gives up after 2 seconds, with 5 tries. RETAIL BUG 21
+enum
+{
+	MAX_TRIES = 12,
+	NUM_FAST_TRIES = 5,			// from then on every second instead of twice a second
+	MAX_WAITING_PACKETS = 8		// copies that do not fit into the next packet would hold up the answers when the line works again
+};
 const int g_sendIntervals[4] = { 100, 70, 50, 30 };
 
 // FUNCTION: FLATOUT 0x004a10e0
@@ -510,17 +517,17 @@ NetworkPacket *NetworkConnection::GetPacketToSend(int time)
 	FixedArray<NetworkPacket *, 512> packets;
 	for (SentPacket *sent = m_sent.m_begin; sent != m_sent.m_end; sent++)
 	{
-		if (sent->m_numTries > 5)
+		if (sent->m_numTries > MAX_TRIES && sent->m_time <= 0)	// port
 		{
 			m_disconnect = true;
 			return NULL;
 		}
-		if (sent->m_time <= 0)
+		if (sent->m_time <= 0 && packets.GetCount() + m_unreliable.GetCount() < MAX_WAITING_PACKETS)	// port
 		{
 			NetworkPacket *packet = sent->m_packet;
 			packet->AddReference();
 			sent->m_numTries++;
-			sent->m_time = 500;
+			sent->m_time = sent->m_numTries > NUM_FAST_TRIES ? 1000 : 500;	// port
 			packets.Add(packet);
 		}
 	}
