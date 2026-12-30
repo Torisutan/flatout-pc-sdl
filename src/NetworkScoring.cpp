@@ -20,7 +20,8 @@ static int __cdecl CompareDoubleSmashResults(const void *first, const void *seco
 static bool HasDriver(const NetworkMessage *message, int numDrivers)
 {
 	bool names = (message->m_type >= 0x83 && message->m_type <= 0x87) || message->m_type == 0x89 || message->m_type == 0x8A;
-	return !names || ((const RaceMessage *)message)->m_player < numDrivers;
+	int player = ((const RaceMessage *)message)->m_player;	// counted from 1, as in GetResult
+	return !names || (player >= 1 && player <= numDrivers);
 }
 
 // FUNCTION: FLATOUT 0x00492110
