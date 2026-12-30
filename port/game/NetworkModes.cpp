@@ -10,6 +10,7 @@
 #include "JoinAddress.h"
 #include "LuaScript.h"
 #include "ScriptHost.h"
+#include "Session.h"
 #include "Window.h"
 
 bool PortIsLevel(int level)
@@ -102,6 +103,21 @@ static const Change s_multiplayer[] =
 	{ NULL, NULL }
 };
 
+// Computer drivers, with a car that the game allows
+static const Change s_lobby[] =
+{
+	// a row may still wait to be drawn when its player is gone
+	{ "local player=Session:GetPlayer(RowNr)", "if RowNr>Session:GetNumPlayers() then return end local player=Session:GetPlayer(RowNr)" },
+	{ "{LINKLOBBY_CHANGE_TRACK, noimage(), changeTrack},",
+		"{LINKLOBBY_CHANGE_TRACK, noimage(), changeTrack}, "
+		"{PortAddBotTitle(), noimage(), function() local class=Session:GetSessionInfo().CarClass local cars={} "
+		"for i,v in ipairs(cardealer_data.car_data) do if class==SessionInfo.CarClass.Any or class==v.car or (class==SessionInfo.CarClass.ClassA and v.class==3) "
+		"or (class==SessionInfo.CarClass.ClassB and v.class==2) or (class==SessionInfo.CarClass.ClassC and v.class==1) then table.insert(cars, v.car) end end "
+		"if table.getn(cars)>0 then PortAddBot(cars[PortRandom(table.getn(cars))]-1, PortRandom(5)) end end}, "
+		"{PortRemoveBotTitle(), noimage(), function() if PortRemoveBot() then SetNumRows(Session:GetNumPlayers()) end end}," },
+	{ NULL, NULL }
+};
+
 // The texts of the port are in UTF-8
 static int PushTranslated(lua_State *L, const char *english, bool capitals)
 {
@@ -178,6 +194,29 @@ static int PortOpenToInternetScript(lua_State *L)
 	return 0;
 }
 
+static int PortAddBotTitle(lua_State *L) { return PushTranslated(L, "Add bot", true); }
+static int PortRemoveBotTitle(lua_State *L) { return PushTranslated(L, "Remove bot", true); }
+
+static int PortAddBot(lua_State *L)
+{
+	int car = (int)lua_tonumber(L, 1), skin = (int)lua_tonumber(L, 2);
+	lua_pushboolean(L, g_session && PortIsCar(car, 1) && g_session->AddBot(car, PortIsCar(car, skin) ? skin : 1));
+	return 1;
+}
+
+static int PortRemoveBot(lua_State *L)
+{
+	lua_pushboolean(L, g_session && g_session->RemoveBot());
+	return 1;
+}
+
+// From 1 to the argument
+static int PortRandom(lua_State *L)
+{
+	lua_pushnumber(L, 1 + (unsigned int)PortMixNumber(0) % (unsigned int)lua_tonumber(L, 1));
+	return 1;
+}
+
 static bool ChangeText(std::string &text, const Change *changes)
 {
 	std::string result = text;
@@ -201,12 +240,17 @@ int LoadChangedScript(lua_State *L, const char *fileName, File &file, const char
 			name = c + 1;
 	}
 	const Change *changes = strcasecmp(name, "lancreategame.bed") == 0 ? s_createGame : strcasecmp(name, "changetrack.bed") == 0 ? s_changeTrack
-		: strcasecmp(name, "multiplayer.bed") == 0 ? s_multiplayer : NULL;
+		: strcasecmp(name, "multiplayer.bed") == 0 ? s_multiplayer : strcasecmp(name, "lanlobby.bed") == 0 ? s_lobby : NULL;
 	if (!changes)
 		return -1;
 	lua_register(L, "PortHasServer", PortHasServerScript);
 	lua_register(L, "PortInternetTitle", PortInternetTitle);
 	lua_register(L, "PortOpenToInternet", PortOpenToInternetScript);
+	lua_register(L, "PortAddBotTitle", PortAddBotTitle);
+	lua_register(L, "PortRemoveBotTitle", PortRemoveBotTitle);
+	lua_register(L, "PortAddBot", PortAddBot);
+	lua_register(L, "PortRemoveBot", PortRemoveBot);
+	lua_register(L, "PortRandom", PortRandom);
 	if (changes == s_multiplayer)
 	{
 		lua_register(L, "PortInternetGamesTitle", PortInternetGamesTitle);

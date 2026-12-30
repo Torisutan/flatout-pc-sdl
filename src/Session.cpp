@@ -7,6 +7,7 @@
 #include "Settings.h"
 #include "StringStream.h"
 #include "Game.h"
+#include "Random.h"	// port
 
 Session *g_session;
 
@@ -518,13 +519,21 @@ int Session::CreateSession(lua_State *L)
 void Session::RemovePlayerAt(int index, int connection)
 {
 	NetworkId user = m_players[index]->m_userId;
+	if (m_players[index]->m_bot)
+	{
+		// port: the others end the connection of a player who is removed, which is that of the host here. So the bot gets one that does not exist before
+		PlayerMessage message = m_players[index]->GetPlayerMessage(PLAYERMESSAGE_UPDATE);
+		message.m_connection = 99;
+		NetworkLock transport(g_network->m_transport);
+		transport->SendToAll(g_noConnections, &message, 1);
+	}
 	bool privateSlot = m_players[index]->m_privateSlot;	// port: the original reads it after the player is deleted. RETAIL BUG 25
 	if (m_voiceManager)
 		m_voiceManager->RemovePlayer(m_players[index]->m_voiceManagerPlayer);
 	m_players[index]->Disconnect();
 	if (m_raceStarted)
 		m_leftPlayers.Add(m_players[index]);
-	else if (!m_players[index]->m_local)
+	else if (!m_players[index]->m_local || m_players[index]->m_bot)	// port: bots
 		delete m_players[index];
 	m_players.Remove(&m_players[index]);
 
@@ -563,6 +572,60 @@ void Session::RemovePlayer(SessionPlayer *player)
 			break;
 		}
 	}
+}
+
+// port: computer drivers in a network game. To the others they look like further players on the machine of the host, so every version can take part
+bool Session::AddBot(int car, int skin)
+{
+	if (!m_isHost || m_raceStarted || m_progress == SESSION_STARTING || m_players.GetCount() >= 8)
+		return false;
+	int number = 1;
+	for (unsigned int i = 0; i < m_players.GetCount(); i++)
+	{
+		if (m_players[i]->m_bot == number)
+		{
+			number++;
+			i = -1;
+		}
+	}
+	if (number > 7)
+		return false;
+	NetworkId user(PortMixNumber(GetRandom()));
+	SessionPlayer *player = AddPlayer(&user, true, 0);
+	player->m_bot = number;
+	player->m_unk3D = false;	// the machine sends its cars once
+	player->m_unk38 = number >= 2 && number <= 4;	// as their names
+	player->m_carNum = car;
+	player->m_carSkin = skin;
+	player->m_ready = true;
+	player->SetName(g_driverNames[number - 1]);
+	player->SetConnection(0);
+	m_players.Add(player);
+	player->OnAdd();
+	{
+		PlayerMessage message = player->GetPlayerMessage(PLAYERMESSAGE_ADD);
+		NetworkLock transport(g_network->m_transport);
+		transport->SendToAll(g_noConnections, &message, 1);
+	}
+	SessionInfo info = m_info;
+	info.m_filledPublicSlots++;
+	SetSessionInfo(info);
+	return true;
+}
+
+bool Session::RemoveBot()
+{
+	if (!m_isHost || m_raceStarted || m_progress == SESSION_STARTING)
+		return false;
+	for (int i = (int)m_players.GetCount() - 1; i >= 0; i--)
+	{
+		if (m_players[i]->m_bot)
+		{
+			RemovePlayerAt(i, -1);
+			return true;
+		}
+	}
+	return false;
 }
 
 // FUNCTION: FLATOUT 0x004984e0
@@ -985,6 +1048,8 @@ void Session::OnJoin(MessagePointer<JoinMessage> message, const MessageSender &s
 		players.Add(player);
 	}
 
+	while (m_players.GetCount() + players.GetCount() > 8 && RemoveBot())	// port: bots make room
+		;
 	if (m_info.m_maxPublicSlots - m_info.m_filledPublicSlots >= numPublic && m_info.m_maxPrivateSlots - m_info.m_filledPrivateSlots >= numPrivate
 		&& m_players.GetCount() + players.GetCount() <= 8)	// port: there is no room for more
 	{

@@ -530,7 +530,7 @@ void RaceMessageFrame::Clear()
 	for (int i = 0; i < m_count; i++)
 		g_raceMessageHeap.Free(m_messages[i], m_messages[i]->GetSize());
 	if (m_messages)
-		g_raceMessageHeap.Free(m_messages, (m_count / 8 + 1) * 8 * sizeof(NetworkMessage *));
+		g_raceMessageHeap.Free(m_messages, (m_count + 7) / 8 * 8 * sizeof(NetworkMessage *));	// port: the original gives back 8 too many when the list is full. RETAIL BUG 27
 	m_count = 0;
 	m_position = 0;
 	m_sendPosition = 0;

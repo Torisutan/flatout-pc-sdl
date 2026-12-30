@@ -509,12 +509,20 @@ NetworkPacket *NetworkConnection::GetPacketToSend(int time)
 			return NULL;
 	}
 	unsigned int i;
-	for (i = 0; i < m_carMessages.GetCount(); i++)
+	// port: a packet has room for four cars. The host can have more with bots: its own car goes into every packet, the others take turns, and there are twice as many packets
+	const unsigned int MAX_CARS = 4;
+	unsigned int numCars = m_carMessages.GetCount();
+	if (numCars > MAX_CARS)
+		m_sendRate.m_nextTime -= g_settings.m_frameSendInterval / 2;
+	for (i = 0; i < numCars && i < MAX_CARS; i++)
 	{
-		const NetworkMessage *message = m_carMessages[i]->Lock();
-		if (m_carMessages[i]->m_isNew)
+		if (numCars > MAX_CARS && m_unreliable.m_count >= 2)
+			break;
+		unsigned int car = numCars > MAX_CARS && i > 0 ? 1 + ((unsigned char)m_nextNumber * (MAX_CARS - 1) + i - 1) % (numCars - 1) : i;
+		const NetworkMessage *message = m_carMessages[car]->Lock();
+		if (m_carMessages[car]->m_isNew)
 			Send(message, 0);
-		LeaveCriticalSection(&m_carMessages[i]->m_lock);
+		LeaveCriticalSection(&m_carMessages[car]->m_lock);
 	}
 	FixedArray<NetworkPacket *, 512> packets;
 	for (SentPacket *sent = m_sent.m_begin; sent != m_sent.m_end; sent++)

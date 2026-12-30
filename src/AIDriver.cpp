@@ -6,6 +6,7 @@
 #include "LuaTable.h"
 #include "Race.h"
 #include "Random.h"
+#include "Session.h"	// port
 #include <math.h>
 #include <stdio.h>
 
@@ -78,6 +79,8 @@ void AIDriver::LoadParameters()
 // name: inferred - slot 4 of the vtable, prepares the car for an update
 void AIDriver::Unk10(int a, int timeStep)
 {
+	m_unk36C = a;	// port: the time of the messages about a bot in a network game
+	m_unk370 = timeStep;
 	if (m_car)
 		m_car->Unk418120(a, timeStep);
 }
@@ -124,7 +127,9 @@ void AIDriver::Unk20(PhysicsWorld *world, int b)
 // name: inferred - slot 10 of the vtable, passes the call on to the car
 void AIDriver::Unk28()
 {
-	if (m_car)
+	if (m_sessionPlayer && m_sessionPlayer->m_bot && g_game->m_subEventType == SUBEVENTTYPE_RACE_DOUBLESMASH && !m_unk33C)
+		Player::Unk28();	// port: a bot collects points as the players do
+	else if (m_car)
 		m_car->Unk418290();
 }
 

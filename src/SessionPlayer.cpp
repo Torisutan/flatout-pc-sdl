@@ -55,6 +55,7 @@ SessionPlayer::SessionPlayer(const NetworkId *user, bool local, int controller, 
 	m_autoTransmission = true;
 	m_unk52 = false;
 	m_voiceManagerPlayer = NULL;
+	m_bot = 0;	// port
 	if (user)
 		m_userId = *user;
 	if (m_local)
@@ -88,6 +89,8 @@ void SessionPlayer::Register()
 void SessionPlayer::Disconnect()
 {
 	m_disconnected = true;
+	if (m_bot)	// port
+		return;
 	if (m_local)
 	{
 		g_network->Disconnect();

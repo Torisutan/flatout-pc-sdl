@@ -234,6 +234,7 @@ public:
 	bool m_autoTransmission;	// +0x51
 	bool m_unk52;			// +0x52
 	VoiceManagerPlayer *m_voiceManagerPlayer;	// +0x54
+	int m_bot;	// port: 0, or the number of the computer driver from 1 to 7. Only on the host, which drives it
 };
 
 // name: string - the texts that GetProgress 0x499090 returns
@@ -332,6 +333,8 @@ public:
 	static SessionInfoMessage GetInfoMessage(void *session);	// 0x00498280
 	void RemovePlayerAt(int index, int connection);	// 0x00498300
 	void RemovePlayer(SessionPlayer *player);	// 0x004984a0
+	bool AddBot(int car, int skin);	// port: a computer driver, the car counted from 0
+	bool RemoveBot();				// port: the last one
 	bool HostIsConnected() const { return g_network->HostIsConnected(); }
 	__int64 GetAveragePoints() const;	// 0x004989d0
 	int FindPlayer(const NetworkId &user) const;	// 0x00499fd0

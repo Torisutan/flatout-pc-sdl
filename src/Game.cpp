@@ -649,7 +649,21 @@ int Game::LoadLevel()
 		{
 			SessionPlayer *sessionPlayer = session->m_players[i];
 			Player *player;
-			if (sessionPlayer->m_local && !m_localPlayerIsAI)
+			if (sessionPlayer->m_bot)	// port: as in a race alone, with the car of the session
+			{
+				player = new AIDriver((i + 1) & numberMask, sessionPlayer->m_bot, m_playerClass > 2 ? 0 : m_playerClass);
+				player->m_unk2B4 = 1;
+				player->m_unk2C4 = sessionPlayer->m_carNum & carMask;
+				player->m_unk2C8 = sessionPlayer->m_carSkin;
+				player->m_unk2D0 = sessionPlayer->m_unk38;
+				player->m_unk2D4 = 1;
+				player->m_unk2BC = session->GetInfo().m_simulationLevel == 1;
+				player->m_unk2CC = session->GetInfo().m_damageLevel == 1;
+				player->m_unk2CD = session->GetInfo().m_ragdollRelease == 1;
+				g_playerInventory->LoadEquipment(player);
+				m_unk290C.Add(player);
+			}
+			else if (sessionPlayer->m_local && !m_localPlayerIsAI)
 			{
 				player = new Player((i + 1) & numberMask);
 				player->m_unk2C4 = sessionPlayer->m_carNum & carMask;

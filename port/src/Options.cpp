@@ -101,6 +101,8 @@ static const char *const s_texts[][8] =
 	{ "Join by address", "Rejoindre par adresse", "Über Adresse beitreten", "Entra con indirizzo", "Unirse por dirección", "Pripojit k adrese", "Dolacz po adresie", "Csatlakozás címmel" },
 	{ "This is not a valid address.", "Cette adresse n'est pas valide.", "Das ist keine gültige Adresse.", "Indirizzo non valido.", "La dirección no es válida.", "Neplatná adresa.", "Nieprawidlowy adres.", "Érvénytelen cím." },
 	{ "Internet games", "Parties sur Internet", "Internetspiele", "Partite su Internet", "Partidas en Internet", "Hry na internetu", "Gry w internecie", "Internetes játékok" },
+	{ "Add bot", "Ajouter un bot", "Bot dazu", "Aggiungi bot", "Añadir bot", "Pridat bota", "Dodaj bota", "Bot hozzáadása" },
+	{ "Remove bot", "Enlever un bot", "Bot entfernen", "Togli bot", "Quitar bot", "Odebrat bota", "Usun bota", "Bot elvétele" },
 	{ "Internet", "Internet", "Internet", "Internet", "Internet", "Internet", "Internet", "Internet" },
 };
 const char *TranslateOption(const char *text, int language)

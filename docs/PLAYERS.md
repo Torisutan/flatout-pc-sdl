@@ -129,6 +129,9 @@ Textures from the folder `Textures`, next to the saved games, take the place of 
 
 Games in the local network work, also together with the original version 1.1 (tested with Wine). The original never had a list of games on the internet on the PC. This version can have one, but there is no public server for it.
 
+**Bots**: in the lobby the host has "Add bot" and "Remove bot". Up to seven computer drivers take part in races, derbies and Double Smash, each with a random car that the game allows. When a player wants to join a
+full game, a bot makes room. The computer of the host drives them, so only the host needs this version. Every bot costs the host some upload, about as much as another player.
+
 **A list of internet games** needs somebody who runs `flatout-server [PORT]` on a computer that can be reached from the internet (one UDP port, 23760 without a number). It is in the package for Linux.
 
 - All players write `server = name.example.net` into `Savegame/port.cfg` while the game is closed, or start it with `--server name.example.net`, both also with `:PORT`. Then "Multiplayer" has the entry "Internet games", and

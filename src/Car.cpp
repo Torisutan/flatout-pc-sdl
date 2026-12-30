@@ -888,7 +888,7 @@ void CountCarContact(RigidBody *body, void *object)
 {
 	Car *car = (Car *)object;
 	unsigned int type = body->m_bonusType;
-	if (type < 10 && car->m_player->m_unk328 == 1)
+	if (type < 10 && (car->m_player->m_unk328 == 1 || car->m_player->m_sessionPlayer))	// port: also bots
 		car->m_unk0[type]++;
 }
 
@@ -2030,7 +2030,7 @@ void Car::LoadTextures(const String &directory)
 	TextureManager *textures = GetTextureManager();
 	TextureManager::SetDirectory("data/cars/shared/");
 	TextureManager::SetSharedDirectory(directory.c_str());
-	if (m_player->m_unk328 == 4)
+	if (m_player->m_unk328 == 4 && !m_player->m_sessionPlayer)	// port: bots of a network game have the skins of players, which the others see
 		sprintf(name, "skinai%i_damaged.tga", m_player->m_unk2C8);
 	else
 		sprintf(name, "skin%i_damaged.tga", m_player->m_unk2C8);
@@ -2731,7 +2731,7 @@ void Car::Load(LoadingScreen *screen)
 	m_body.SetFlags(0x400);
 	m_body.m_collisionSound = 1;
 	m_body.m_unk1A0 = CollideCarBumpers;
-	if (m_player->m_unk328 == 1)
+	if (m_player->m_unk328 == 1 || m_player->m_unk328 == 4 && m_player->m_sessionPlayer)	// port: also bots
 	{
 		memset(m_unk0, 0, sizeof(m_unk0));
 		m_body.m_cause = &m_body;
@@ -2970,7 +2970,7 @@ Material *Car::AddMaterial(const MaterialRecord *record)
 		else
 		{
 			char name[16];
-			if (m_player->m_unk328 == 4)
+			if (m_player->m_unk328 == 4 && !m_player->m_sessionPlayer)	// port: bots of a network game have the skins of players, which the others see
 				sprintf(name, "skinai%d.tga", m_player->m_unk2C8);
 			else
 				sprintf(name, "skin%d.tga", m_player->m_unk2C8);

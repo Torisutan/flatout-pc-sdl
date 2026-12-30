@@ -520,7 +520,7 @@ void Race::Update(int timeStep)
 		int kind = 0;
 		const HandicapSettings *settings = &m_handicapRacing;
 		float playerDistance = GetLocalPlayer(0)->m_unk3E8;
-		if (GetLocalPlayer(0)->m_unk33C)
+		if (GetLocalPlayer(0)->m_unk33C && !g_game->IsNetworkGame())	// port
 		{
 			m_airborneTime = m_airborneDelay;
 			kind = 2;
@@ -529,8 +529,8 @@ void Race::Update(int timeStep)
 		if (m_airborneTime <= 0)
 		{
 			m_airborneTime = 0;
-			if (!GetLocalPlayer(0)->m_trackPosition.m_section
-				|| m_unk1E24C > 10000 && GetLocalPlayer(0)->m_car->m_body.m_speed.LengthSquared() < 3.0f)
+			if (!g_game->IsNetworkGame() && (!GetLocalPlayer(0)->m_trackPosition.m_section	// port
+				|| m_unk1E24C > 10000 && GetLocalPlayer(0)->m_car->m_body.m_speed.LengthSquared() < 3.0f))
 			{
 				settings = &m_handicapOffTrack;
 				kind = 1;
@@ -560,6 +560,17 @@ void Race::Update(int timeStep)
 				ahead = driver->m_unk500[driver->m_unk66C].m_unk24[0];
 				behind = driver->m_unk500[driver->m_unk66C].m_unk30[0];
 				break;
+			}
+			// port: with other machines the nearest player counts for each of them, and not the host alone
+			if (g_game->IsNetworkGame())
+			{
+				float nearest = 1e30f;
+				for (int j = 0; j < GetNumPlayers(); j++)
+				{
+					if (GetPlayer(j)->m_unk328 != 4 && fabsf(driver->m_unk3E8 - GetPlayer(j)->m_unk3E8) < fabsf(nearest))
+						nearest = driver->m_unk3E8 - GetPlayer(j)->m_unk3E8;
+				}
+				playerDistance = driver->m_unk3E8 - nearest;
 			}
 			float distance = driver->m_unk3E8 - playerDistance;
 			int isFar = 0;

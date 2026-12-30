@@ -38,6 +38,11 @@ void NetworkRace::Unk10(int a)
 	{
 		for (int i = 0; i < GetNumLocalPlayers(); i++)
 			GetLocalPlayer(i)->m_car->Unk42c400(1);
+		for (int bot = 0; bot < GetNumPlayers(); bot++)	// port
+		{
+			if (GetPlayer(bot)->m_unk328 == 4)
+				GetPlayer(bot)->m_car->Unk42c400(1);
+		}
 		for (int k = 0; k < GetNumPlayers(); k++)
 		{
 			Player *player = GetPlayer(k);
@@ -48,6 +53,11 @@ void NetworkRace::Unk10(int a)
 				{
 					for (int j = 0; j < GetNumLocalPlayers(); j++)
 						g_network->AddCarMessage(player->m_unk4BC, GetLocalPlayer(j)->m_carMessage);
+					for (int bot = 0; bot < GetNumPlayers(); bot++)	// port
+					{
+						if (GetPlayer(bot)->m_unk328 == 4)
+							g_network->AddCarMessage(player->m_unk4BC, GetPlayer(bot)->m_carMessage);
+					}
 				}
 			}
 		}
@@ -94,6 +104,11 @@ void NetworkRace::Unk14()
 			{
 				for (int j = 0; j < GetNumLocalPlayers(); j++)
 					g_network->RemoveCarMessage(player->m_unk4BC, GetLocalPlayer(j)->m_carMessage);
+				for (int bot = 0; bot < GetNumPlayers(); bot++)	// port
+				{
+					if (GetPlayer(bot)->m_unk328 == 4)
+						g_network->RemoveCarMessage(player->m_unk4BC, GetPlayer(bot)->m_carMessage);
+				}
 			}
 		}
 	}
@@ -130,19 +145,23 @@ void NetworkRace::UpdateNetwork()
 	{
 		if (m_unk1E24C > 0)
 			m_network->UpdateRace(m_unk1E24C);
+		bool sendDamage = m_unk1E24C >= m_damageTime + g_settings.m_damageSendInterval;	// port: only the first machine got it. RETAIL BUG 26
+		if (sendDamage)
+			m_damageTime = m_unk1E24C;
 		for (int i = 0; i < GetNumPlayers(); i++)
 		{
 			Player *player = GetPlayer(i);
 			if (player->m_unk328 == 2 && player->m_sessionPlayer->m_unk3D)
 			{
 				int connection = player->m_unk4BC;
-				for (int j = 0; j < GetNumLocalPlayers(); j++)
+				for (int j = 0; j < GetNumPlayers(); j++)
 				{
-					Player *localPlayer = GetLocalPlayer(j);
+					Player *localPlayer = GetPlayer(j);
+					if (localPlayer->m_unk328 == 2)	// port: also the bots
+						continue;
 					localPlayer->WriteCarMessage();
-					if (m_unk1E24C >= m_damageTime + g_settings.m_damageSendInterval)
+					if (sendDamage)
 					{
-						m_damageTime = m_unk1E24C;
 						CarDamageMessage message(localPlayer->m_index - 1);
 						localPlayer->m_car->GetDamage(&message.m_damage);
 						m_network->Send(connection, &message, 0);

@@ -240,3 +240,19 @@ Bugs of the retail game (v1.1) that came up while porting. Each one gets an entr
   entries made for the question are never deleted, and after 12 of them the game ends.
 - **Seen:** in the code.
 - **Fix:** the slot is read before, the entries are deleted.
+
+## 26. Only one machine is told about damage
+
+- **Where:** `NetworkRace::UpdateNetwork` 0x490430.
+- **What happens:** twice a second each machine sends the damage of its cars. The time of the last message is stored after the first one, so in a game of three or more the other machines never get it, and
+  with several cars on one machine only the first is sent. They see the damage that they work out themselves.
+- **Seen:** in the code, while adding bots.
+- **Fix:** the time is compared once, then all machines get the message for all cars.
+
+## 27. A full list of race messages gives back memory that is not its own
+
+- **Where:** `RaceMessageFrame::Clear` 0x4a5290.
+- **What happens:** the list of the messages of half a second grows by 8. With exactly 8, 16 .. messages in it the game gives back room for 8 more than it has, and the heap is damaged. It can happen to a
+  machine that reports 8 things in half a second; with seven bots on the host it did within a minute.
+- **Seen:** a crash with seven bots under AddressSanitizer.
+- **Fix:** the size is rounded up correctly.
