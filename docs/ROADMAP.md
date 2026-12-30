@@ -23,7 +23,7 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
         writes a log for bug reports and says with its exit code when the game is not complete
   - [x] Tried with RecompLauncher 0.95.0-beta.2 on Linux, without its server and on a virtual screen: its developer check has no error, the AppImage is unpacked, a folder of version 1.0 is turned away,
         saved games of the original are taken over, changed settings arrive, Play goes straight into the game and Close Game ends it. Not tried: the launcher on Windows and macOS
-  - [ ] Listed there. Needs the account of the owner
+  - [x] Listed there
 - **Widescreen**
   - [x] Sizes such as 1920 x 1080 and 3440 x 1440 in the settings, the first start takes the shape of the desktop. The view gets wider and is not stretched, for one player and with
         splitscreen, in the menus and the garage. Times, position, map and gauges are at the edges. Films, loading pictures and the background of "Select race" stay 4 to 3.
