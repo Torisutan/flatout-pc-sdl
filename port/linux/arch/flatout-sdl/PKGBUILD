@@ -1,6 +1,6 @@
 # FlatOut SDL, the newest release: makepkg -si
 pkgname=flatout-sdl
-pkgver=0.4.2
+pkgver=0.4.3
 pkgrel=1
 pkgdesc="FlatOut (2004) as a native program, the newest release. Needs the files of the game"
 arch=('x86_64' 'aarch64')
@@ -11,7 +11,7 @@ makedepends=('cmake' 'ninja')
 optdepends=('vulkan-icd-loader: Vulkan and path tracing')
 options=('!lto')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('f64513b35996381fc2e4b5a1a2ef69dc245785da255cbb817824976b72f94ef5')
+sha256sums=('3e4991b0b8f4e8f996e1e67fb842e0e6fbea9218155fc879d5c58a523c1dd74f')
 
 build() {
 	# The simulation has to be equal to the bit everywhere, so the compiler gets the flags of the project and not those of makepkg.conf
@@ -30,6 +30,7 @@ package() {
 	install -Dm644 LICENSE THIRD_PARTY.md -t "$licenses"
 	install -Dm644 third_party/lua-5.0.2/COPYRIGHT "$licenses/Lua.txt"
 	install -Dm644 third_party/zlib-1.1.4/README "$licenses/zlib.txt"
+	install -Dm644 third_party/monocypher/LICENCE.md "$licenses/Monocypher.txt"
 	install -Dm644 third_party/vulkan/LICENSE "$licenses/Vulkan-Headers.txt"
 	install -Dm644 third_party/theora/COPYING "$licenses/theora.txt"
 	install -Dm644 third_party/theora/LICENSE "$licenses/theora-patents.txt"
