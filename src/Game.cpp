@@ -499,7 +499,8 @@ int Game::LoadLevel()
 	}
 	else
 	{
-		if ((m_gameMode == GAMEMODE_HOST || m_gameMode == GAMEMODE_JOIN) && m_subEventType == SUBEVENTTYPE_DERBY_LASTMANSTANDING)
+		if ((m_gameMode == GAMEMODE_HOST || m_gameMode == GAMEMODE_JOIN) && (m_subEventType == SUBEVENTTYPE_DERBY_LASTMANSTANDING
+			|| m_subEventType == SUBEVENTTYPE_RACE_DOUBLESMASH))	// port: RETAIL BUG 19
 			numPlayers = g_session->m_players.GetCount();
 		m_unk24 = GetNumLaps();
 	}

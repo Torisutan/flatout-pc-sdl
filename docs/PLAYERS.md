@@ -129,6 +129,11 @@ Textures from the folder `Textures`, next to the saved games, take the place of 
 
 Games in the local network work, also together with the original version 1.1 (tested with Wine). The search for games on the internet does not, because its service was switched off.
 
+"Create game" has two choices that the original hides: the game type "Double Smash", where the one who fills the bar of the nitro first by smashing things wins, or has the fuller one when the time is over, and
+"Damage". For Double Smash all players need a version of this port that has it.
+
+Up to version 0.4.1 the player who joined last never finished a race or derby in a network game. All players should use a newer version.
+
 ## Known problems
 
 - Path tracing is very noisy: the picture grains and flickers while driving. For playing choose "Automatic" as the renderer. A larger "Drawn size" may help a little if the graphics card has time left.

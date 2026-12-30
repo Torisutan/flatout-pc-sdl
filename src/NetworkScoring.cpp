@@ -839,11 +839,18 @@ void NetworkDoubleSmashResult::Update(Player *player, RaceTrack *track, int time
 	if (m_finished || !player->m_unk320)
 		return;
 	float value = player->m_unk310;
-	if (value != m_sentValue)
+	if (value != m_sentValue && (!m_timeLimit || time <= m_timeLimit))	// port: the limit
 	{
 		RaceValueMessage message(0x8A, player->m_index, time, value);
 		g_network->SendRaceMessage(&message);
 		m_sentValue = value;
+	}
+	// port: RETAIL BUG 19, as NetworkDerbyResult::Update
+	if (m_timeLimit && time > m_timeLimit && !m_timeLimitSent)
+	{
+		m_timeLimitSent = true;
+		RaceMessage message(0x86, 5, player->m_index, time);
+		g_network->SendRaceMessage(&message);
 	}
 }
 
@@ -855,11 +862,13 @@ void NetworkDoubleSmashResult::Reset()
 	m_out = false;
 	m_endTime = 0;
 	m_sentValue = 0.0f;
+	m_value = 0.0f;				// port: RETAIL BUG 19
+	m_timeLimitSent = false;	// port
 }
 
 // FUNCTION: FLATOUT 0x00493f30
-// name: inferred - comparison for qsort, -1 when the first result is better. It compares the value of the first result with itself where the
-// one of the second was meant
+// name: inferred - comparison for qsort, -1 when the first result is better. The original compares the value of the first result with itself where
+// the one of the second was meant
 static int __cdecl CompareDoubleSmashResults(const void *first, const void *second)
 {
 	const NetworkDoubleSmashResult *a = *(const NetworkDoubleSmashResult *const *)first;
@@ -875,24 +884,21 @@ static int __cdecl CompareDoubleSmashResults(const void *first, const void *seco
 				result = 1;
 			else
 			{
-				if (a->m_value > a->m_value)
+				if (a->m_value > b->m_value)	// port: RETAIL BUG 19
 					result = -1;
 				if (a->m_value < b->m_value)
 					result = 1;
 			}
 		}
-		else if (a->m_value > a->m_value)
+		else if (a->m_finished != b->m_finished)	// port: who has filled the bar may have used some of it since
+			result = a->m_finished ? -1 : 1;
+		else if (a->m_value > b->m_value)	// port: RETAIL BUG 19
 			result = -1;
 		else if (a->m_value < b->m_value)
 			result = 1;
 	}
-	else
-	{
-		if (a->m_out)
-			result = 1;
-		if (b->m_out)
-			result = -1;
-	}
+	else if (a->m_out != b->m_out)	// port: RETAIL BUG 19, two that are out are equal
+		result = a->m_out ? 1 : -1;
 	return result;
 }
 
@@ -909,7 +915,18 @@ void NetworkDoubleSmashScoring::Start(int numResults, int numRounds, int takeTur
 	m_unk18 = 0;
 	m_results = new DriverResult *[numResults];
 	for (int i = 0; i < m_numResults; i++)
-		m_results[i] = new NetworkDoubleSmashResult(i);
+	// port: RETAIL BUG 19, in the braces, as NetworkDerbyScoring::Start
+	{
+		NetworkDoubleSmashResult *result = new NetworkDoubleSmashResult(i);
+		result->Reset();
+		result->m_timeLimit = g_session->GetSessionInfo().m_lapsOrTimeLimit * 60000;
+		if (i < (int)g_session->m_players.GetCount() && g_session->m_players[i]->IsDisconnected())
+		{
+			result->m_out = true;
+			result->m_finished = true;
+		}
+		m_results[i] = result;
+	}
 }
 
 // FUNCTION: FLATOUT 0x00494070
@@ -933,6 +950,15 @@ void NetworkDoubleSmashScoring::Update(int time)
 			if (value - 0.99f >= 0.0f)
 				result->m_finished = true;
 			result->m_endTime = valueTime;
+		}
+		else if (message->m_type == 0x86)	// port: RETAIL BUG 19, the time is over
+		{
+			NetworkDoubleSmashResult *result = (NetworkDoubleSmashResult *)GetResult(((RaceMessage *)message)->m_player);
+			if (!result->m_finished)
+			{
+				result->m_finished = true;
+				result->m_endTime = result->m_timeLimit;
+			}
 		}
 		else if (message->m_type == 0x88)
 		{

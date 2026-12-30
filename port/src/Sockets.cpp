@@ -218,6 +218,8 @@ ULONG inet_addr(const char *text)
 // "1.2.3.4" or "1.2.3.4:5"
 int WSAStringToAddressA(LPSTR text, int, void *, sockaddr *address, int *)
 {
+	if (!text)		// "-join" without "=ADDRESS"
+		return SOCKET_ERROR;
 	std::string host = text;
 	size_t colon = host.find(':');
 	int port = colon == std::string::npos ? 0 : atoi(host.c_str() + colon + 1);

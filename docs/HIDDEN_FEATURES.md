@@ -30,6 +30,16 @@ Found by reading the scripts of the menus (entries that are comments or belong t
 - The menu only offers as many players as there are devices for: two at the keyboard and one for each gamepad.
 - **The cross of a gamepad** works as the arrow keys, for the menus. While players share the screen it steers only the car of its own player.
 
+## Double Smash and damage in network games: work
+
+- **In the game:** the event `RACE_DOUBLESMASH` with its own results, messages and display (`NetworkDoubleSmashScoring`), its name in the lobby and in the texts of all languages, a limit of time in the menu
+  for everything that is no normal race, and the option "Damage" with its texts, as a comment in `lancreategame.bed`.
+- **Missing were** the entries in the menu "Create game", and the event had no end ([RETAIL_BUGS.md](RETAIL_BUGS.md), number 19).
+- **The port** (`port/game/NetworkModes.cpp`) puts both into the scripts when they are loaded, no file of the game is changed. The one who fills the bar of the nitro first by smashing things and cars wins. When
+  the time is over, the fuller bar does, so using nitro costs points. On all tracks for races.
+- **Damage off:** collisions no longer wear the car down. Dents and loose parts are still there. Not in a derby, which would have no loser. The lobby does not show the choice.
+- **Tried** with two players on Linux. All players need a port with this event: the original has the mistakes of number 19, and has not been tried. Not tried: more than two players.
+
 ## Button symbols of consoles: later
 
 - **In the game:** `data/menu/common.bed` has the places of all symbols of PlayStation 2 and Xbox, the scripts choose them with `getplatform()`, and the menu of the race loads them
@@ -46,7 +56,11 @@ Found by reading the scripts of the menus (entries that are comments or belong t
 | Games over the internet | GameSpy, `-host`, `-join`, `-password` | The options work as in the original, the service behind the search is gone |
 | Editor for tracks and cameras | `editor.bed`, `CameraScript::Save` | Only a frame without modules is left; the camera part of the program has nothing that calls it |
 | Older menus: painting, repair, handicap, purchase | `paintmenu.bed`, `repairmenu.bed`, `handicap.bed`, `purchase.bed` | Never loaded, written for an older set of script functions that the program no longer has |
-| Damage on or off in a network game | a comment in `lancreategame.bed` | Both sides would have to agree on it. Left out to stay compatible with the original |
+| Smashy Smash, five minutes for one player | `SUBEVENTTYPE_RACE_SMASHYSMASH` in `Scoring.cpp` | The clock and the end are there, but no menu and no results of its own. Not done yet |
+| Tag, an event for network games | `RACE_TAG`, texts and a comment in `lancreategame.bed` | Only the name, no rules |
+| A 17th car, "Skull" | `data/equipmnt/car17` | Only its values for driving, no model and no textures |
+| Pictures for a "mayhem" gauge, a dial in mph and a sign for the wrong way | `data/global/overlay` | Nothing in the program names them |
+| Time until a car is put back, as an option of network games | `SessionInfo.ResetTimer` | It is sent to the others, but nothing reads it |
 | Key P that throws the car up | `RaceLoop.cpp`, a flag of the settings without a name | Nothing in the game can set the flag. It would change a race, so it stays off |
 | Names of a profile that unlock classes, money or a jump | `PlayerProfile.cpp` | Work as in the original |
 | F12 for a picture, `-setup` for the settings dialog | `RaceLoop.cpp`, `Startup.cpp` | Work as in the original |

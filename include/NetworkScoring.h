@@ -82,7 +82,7 @@ public:
 	virtual void Reset();				// 0x00493f20
 	virtual bool IsFinished() { return m_finished; }
 	virtual bool IsOut() { return m_out; }
-	virtual int GetEndTime() { return 0; }
+	virtual int GetEndTime() { return m_endTime; }	// port: RETAIL BUG 19, 0 in the original
 	virtual float GetDistance() { return 0.0f; }
 	virtual int GetNumLaps() { return 0; }
 	virtual bool IsBetterThan(DriverResult *other);	// 0x004921f0
@@ -93,6 +93,8 @@ public:
 	int m_endTime;				// +0x10
 	float m_sentValue;			// +0x14
 	float m_value;				// +0x18, 0.99 of 1 is enough to finish, 0x494070
+	int m_timeLimit;			// port: milliseconds, 0 for none
+	bool m_timeLimitSent;		// port
 };
 
 // name: inferred - results of a network game, 0x492ae0 frees the table

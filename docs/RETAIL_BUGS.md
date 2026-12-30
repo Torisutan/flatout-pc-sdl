@@ -19,6 +19,16 @@ Bugs of the retail game (v1.1) that came up while porting. Each one gets an entr
 | 7 | fixed | Joining a network game passes addresses through floats |
 | 8 | fixed | Packed values touch bytes behind their memory |
 | 9 | fixed | More than four network addresses overwrite memory |
+| 10 | fixed | No word when a game cannot be saved |
+| 11 | fixed | Two sound names are too long |
+| 12 | fixed | Packets from the network are not checked |
+| 13 | fixed | A slow answer of the host stops the game for ever |
+| 14 | fixed | A damaged device.cfg ends the game at the start |
+| 15 | fixed | Two threads use the heap for texts at the same time |
+| 16 | fixed | A damaged saved game ends the game in the menu |
+| 17 | fixed | Messages of a network race are sorted by the wrong bytes |
+| 18 | fixed | With four players the displays of the left views are at the wrong edge |
+| 19 | fixed | Double Smash, an event for network games, has no end and wrong results |
 
 ## 1. Crash at the start without a sound device
 
@@ -165,3 +175,11 @@ Bugs of the retail game (v1.1) that came up while porting. Each one gets an entr
   displays of the left views are in the middle of the screen, where the map covers them. Nobody sees it in the version for the PC, which has no entry for four players.
 - **Seen:** in the port with four views at 4:3.
 - **Fix:** a view that starts at 0 counts as a left one.
+
+## 19. Double Smash, an event for network games, has no end and wrong results
+
+- **Where:** `NetworkDoubleSmashResult` 0x493ea0 and 0x493f20, the comparison 0x493f30, `NetworkDoubleSmashScoring` 0x493ff0 and 0x494070, `Game` where it counts the drivers of a network game.
+- **What happens:** nobody sees it, because no menu offers the event. The number of drivers is not taken from the session, the limit of time that the menu and the lobby show is never read, so the race ends
+  only when everybody has filled the bar. The comparison of two drivers compares the value of the first with itself, the value is not set at the start, and the time in the results is always 0.
+- **Seen:** in the code, and in the port with two players.
+- **Fix:** as the derby does it: the drivers of the session, and an end when the time is over. Then the fuller bar wins. The menu entry is in [HIDDEN_FEATURES.md](HIDDEN_FEATURES.md).

@@ -6,6 +6,7 @@
 #include "File.h"
 #include "FloatToInt.h"
 #include "Memory.h"
+#include "NetworkModes.h"
 #include "ScriptError.h"
 #include "ScriptHost.h"
 #include "SplitScreen.h"
@@ -55,7 +56,9 @@ int LuaState::LoadFile(const char *name, int flags)
 		file.Open(name, flags | STREAM_READ | FILE_UNK8 | STREAM_SHORT_READ);
 		ScriptReader reader;
 		reader.m_file = &file;
-		int result = lua_load(m_state, ReadScript, &reader, chunkName);
+		int result = LoadChangedScript(m_state, name, file, chunkName);	// port
+		if (result < 0)
+			result = lua_load(m_state, ReadScript, &reader, chunkName);
 		file.Close();
 		switch (result)
 		{
