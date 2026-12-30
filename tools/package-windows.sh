@@ -49,4 +49,4 @@ xz -T0 -c "$NAME.debug" > "$OUTPUT/$NAME.debug.xz"
 
 echo "== libraries the program needs"
 x86_64-w64-mingw32-objdump -p "$NAME/flatout-sdl.exe" | grep 'DLL Name'
-if x86_64-w64-mingw32-objdump -p "$NAME/flatout-sdl.exe" | grep 'DLL Name' | grep -viE 'advapi32|iphlpapi|kernel32|msvcrt|ws2_32|SDL3'; then echo "unexpected library"; exit 1; fi
+if x86_64-w64-mingw32-objdump -p "$NAME/flatout-sdl.exe" | grep 'DLL Name' | grep -viE 'advapi32|bcrypt|iphlpapi|kernel32|msvcrt|ws2_32|SDL3'; then echo "unexpected library"; exit 1; fi
