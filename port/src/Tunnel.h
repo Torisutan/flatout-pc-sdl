@@ -30,10 +30,13 @@ std::string GetTunnelCode();		// "K7QM-2XPA-9RTD-4HWE"
 std::string WriteCode(const uint8_t *code);
 bool ReadCode(const std::string &text, uint8_t *code);	// small letters and other places of the "-" are right too
 
-// For the guest: returns the address for the game. All addresses are tried, the first one that answers is taken. Without a code any key is right
-uint32_t OpenTunnel(const std::vector<UdpAddress> &addresses, const uint8_t *code);
+// For the guest: returns the address for the game. All addresses are tried, the first one that answers is taken. Without a code any key is right.
+// Behind routers each address can have a port of its own, else it is the one that the game sends to
+uint32_t OpenTunnel(const std::vector<UdpAddress> &addresses, const uint8_t *code, const std::vector<uint16_t> &ports = {});
 TunnelState GetTunnelState(uint32_t address);
 bool IsTunnel(uint32_t address);
+// For the list of internet games, which is not encrypted: what the game has to use for an address. For IPv6 it is one of those above, and only packets of ListServer.h go there and come from there
+uint32_t GetListAddress(const UdpAddress &address);
 
 // As those of Udp.h, for a socket of the game. Its companion has the same port for IPv6
 void BindTunnel(int file, uint16_t port, bool share);

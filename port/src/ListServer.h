@@ -2,24 +2,27 @@
 //   "FOLS", version, type, two bytes that are 0, key, cookie
 // The key is a random number of the game, which the server sends back, so that nobody else can speak for the server. The cookie is a number of the server for one address. Without
 // the right one the server only answers with it, so nobody can use it against others by writing a wrong sender. Numbers have their lowest byte first, addresses are as in the network.
+//
+// A game speaks to the server over IPv4 and over IPv6, each with a cookie of its own, as far as it has both. The key says that both are the same game.
+// The code of a host is that of Tunnel.h: whoever joins only gets connected to the owner of it.
 #ifndef PORT_LISTSERVER_H
 #define PORT_LISTSERVER_H
 #include <stdint.h>
 #include <string.h>
 
-const int LIST_PORT = 23760, LIST_VERSION = 1;
-const int LIST_HEAD = 24, LIST_MAX_INFO = 160, LIST_MAX_PACKET = LIST_HEAD + 10 + LIST_MAX_INFO;
+const int LIST_PORT = 23760, LIST_VERSION = 2;
+const int LIST_HEAD = 24, LIST_MAX_INFO = 160, LIST_CODE = 10, LIST_GAME_HEAD = LIST_HEAD + 4 + LIST_CODE + 6 + 18, LIST_MAX_PACKET = LIST_GAME_HEAD + LIST_MAX_INFO;
 const int LIST_MAX_GAMES = 40;		// that one question gets
 enum ListPacketType : uint8_t
 {
-	LIST_HOST = 1,		// kind (4), information about the game: comes every 10 seconds, after 30 seconds without it the game is gone
+	LIST_HOST = 1,		// kind (4), code of the host (10), information about the game: comes every 10 seconds, after 30 seconds without it the game is gone
 	LIST_CLOSE,			// the game is over or begins
 	LIST_ASK,			// kind (4): which games are there of the same kind
-	LIST_JOIN,			// number of the game (4): its host shall open the way
+	LIST_JOIN,			// number of the game (4): its host shall open the way, for the address that this comes from
 	LIST_PUNCH,			// from the host to the visitor. Only the routers need it, it says nothing
 	LIST_COOKIE = 0x81,
-	LIST_GAME,			// number (4), address (4), port (2), information
-	LIST_VISITOR		// address (4), port (2): somebody wants to join
+	LIST_GAME,			// number (4), code (10), IPv4 address (4), port (2), IPv6 address (16), port (2), information. Port 0: it does not have this one
+	LIST_VISITOR		// address (16, IPv4 as ::ffff:), port (2): somebody wants to join
 };
 
 struct ListPacket

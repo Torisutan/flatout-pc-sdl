@@ -44,6 +44,7 @@ struct Link
 struct Peer
 {
 	std::vector<UdpAddress> m_addresses;
+	std::vector<uint16_t> m_ports;		// empty: that of the game
 	bool m_hasCode = false, m_hasKey = false, m_wrongCode = false;
 	uint8_t m_code[CODE_SIZE], m_key[KEY_SIZE], m_question[8];
 	int64_t m_usedTime;
@@ -54,6 +55,7 @@ static std::mutex s_lock;
 static std::map<int, int> s_companions;
 static std::list<Link> s_links;
 static std::map<uint32_t, Peer> s_peers;		// by alias
+static std::list<std::pair<uint32_t, UdpAddress>> s_listAddresses;	// the last used first
 static bool s_hasKey, s_isHost;
 static uint8_t s_secretKey[KEY_SIZE], s_publicKey[KEY_SIZE];
 
@@ -143,6 +145,8 @@ static uint32_t MakeAlias()
 		FillRandom(bytes, 4);
 		bytes[0] = 240 + bytes[0] % 15;
 		bool isKnown = s_peers.count(alias) != 0;
+		for (const auto &entry : s_listAddresses)
+			isKnown |= entry.first == alias;
 		for (const Link &link : s_links)
 			isKnown |= link.m_alias == alias;
 		if (!isKnown)
@@ -150,13 +154,32 @@ static uint32_t MakeAlias()
 	}
 }
 
-uint32_t OpenTunnel(const std::vector<UdpAddress> &addresses, const uint8_t *code)
+uint32_t GetListAddress(const UdpAddress &address)
+{
+	if (address.IsIPv4())
+		return address.GetIPv4();
+	std::lock_guard<std::mutex> lock(s_lock);
+	for (auto entry = s_listAddresses.begin(); entry != s_listAddresses.end(); ++entry)
+	{
+		if (entry->second.IsSameHost(address))
+		{
+			s_listAddresses.splice(s_listAddresses.begin(), s_listAddresses, entry);
+			return entry->first;
+		}
+	}
+	s_listAddresses.emplace_front(MakeAlias(), address);
+	if (s_listAddresses.size() > 64)
+		s_listAddresses.pop_back();
+	return s_listAddresses.front().first;
+}
+
+uint32_t OpenTunnel(const std::vector<UdpAddress> &addresses, const uint8_t *code, const std::vector<uint16_t> &ports)
 {
 	std::lock_guard<std::mutex> lock(s_lock);
 	const int64_t now = GetNow();
 	for (auto peer = s_peers.begin(); peer != s_peers.end(); )		// those of earlier attempts
 	{
-		if (now - peer->second.m_usedTime <= 60000)
+		if (now - peer->second.m_usedTime <= 600000)
 		{
 			++peer;
 			continue;
@@ -167,6 +190,8 @@ uint32_t OpenTunnel(const std::vector<UdpAddress> &addresses, const uint8_t *cod
 	const uint32_t alias = MakeAlias();
 	Peer &peer = s_peers[alias];
 	peer.m_addresses = addresses;
+	if (ports.size() == addresses.size())
+		peer.m_ports = ports;
 	peer.m_usedTime = now;
 	FillRandom(peer.m_question, sizeof(peer.m_question));
 	if (code)
@@ -288,8 +313,8 @@ static void GoOn(Link &link, Peer &peer, int64_t now)
 		data = link.m_open;
 	}
 	static_assert(ASK_SIZE == OPEN_SIZE, "both are sent below");
-	for (const UdpAddress &address : peer.m_addresses)
-		SendRaw(link.m_file, data, ASK_SIZE, address, link.m_gamePort);
+	for (size_t i = 0; i < peer.m_addresses.size(); i++)
+		SendRaw(link.m_file, data, ASK_SIZE, peer.m_addresses[i], peer.m_ports.empty() ? link.m_gamePort : peer.m_ports[i]);
 }
 
 bool SendTunnel(int file, const void *data, int size, uint32_t address, uint16_t port)
@@ -300,6 +325,11 @@ bool SendTunnel(int file, const void *data, int size, uint32_t address, uint16_t
 	if (!IsTunnel(address))
 		return SendUdp(file, data, size, address, port);
 	std::lock_guard<std::mutex> lock(s_lock);
+	for (const auto &entry : s_listAddresses)
+	{
+		if (entry.first == address)
+			return size < 4 || memcmp(data, "FOLS", 4) || SendRaw(file, data, size, entry.second, port);
+	}
 	const int64_t now = GetNow();
 	Link *link = NULL;
 	for (Link &other : s_links)
@@ -474,7 +504,20 @@ int ReceiveTunnel(int file, void *data, int size, uint32_t &address, uint16_t &p
 			continue;
 		if (received < HEAD || memcmp(packet, "FOTU", 4))
 		{
-			if (isIPv6 || received > size || IsTunnel(from))		// only comes through a tunnel
+			if (isIPv6)		// only comes through a tunnel, or from the server with the list
+			{
+				from = 0;
+				for (const auto &entry : s_listAddresses)
+				{
+					if (received >= 4 && !memcmp(packet, "FOLS", 4) && entry.second.IsSameHost(way.m_address))
+						from = entry.first;
+				}
+				if (!from)
+					continue;
+			}
+			else if (IsTunnel(from))
+				continue;
+			if (received > size)
 				continue;
 			memcpy(data, packet, received);
 			address = from;

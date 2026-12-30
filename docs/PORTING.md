@@ -121,6 +121,7 @@ Between them is `Tunnel.cpp`: encrypted connections, over IPv4 and IPv6. `Tunnel
   `unsigned char : 0` in the struct does it for all. Nearly every message has its length in the constructor, compare it with `sizeof` minus 2.
 - The game only knows IPv4. A machine behind a tunnel gets a made-up address in 240.0.0.0/4 (`PortIsTunnel`), and what is sent there is sealed. These addresses mean nothing to others: the host gives them `PORT_NOWHERE`
   instead, so they never reach each other and the relay of the original goes over the host.
+- `port/src/ListServer.h` describes what the game and `flatout-server` say to each other. These packets go through the socket of the race, over IPv4 and IPv6, and are not encrypted. The server gives the code of the host to the others.
 - The encryption is the Noise handshake `NK_25519_ChaChaPoly_BLAKE2b` (`Cipher.cpp`). `ninja tunneltest` builds a test with published values, repeated, damaged and forged packets.
 - The port and the original can play together. A test on one machine needs two network namespaces, with a default route each, because the original sends to 255.255.255.255.
 

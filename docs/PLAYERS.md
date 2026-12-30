@@ -132,13 +132,14 @@ Games in the local network work, also together with the original version 1.1 (te
 **Bots**: in the lobby the host has "Add bot" and "Remove bot". Up to seven computer drivers take part in races, derbies and Double Smash, each with a random car that the game allows. When a player wants to join a
 full game, a bot makes room. The computer of the host drives them, so only the host needs this version. Every bot costs the host some upload, about as much as another player.
 
-**A list of internet games** needs somebody who runs `flatout-server [PORT]` on a computer that can be reached from the internet (one UDP port, 23760 without a number). It is in the package for Linux.
+**A list of internet games** needs somebody who runs `flatout-server [PORT]` on a computer that can be reached from the internet (one UDP port, 23760 without a number; IPv4, better IPv6 as well). It is in the package for Linux. The list has changed after version 0.4.3: server and players need the same one.
 
 - All players write `server = name.example.net` into `Savegame/port.cfg` while the game is closed, or start it with `--server name.example.net`, both also with `:PORT`. Then "Multiplayer" has the entry "Internet games", and
   "Create game" the line "Internet". It is off, so a game is only listed when the host wants it. Without a server the game sends nothing to the internet.
 - Nobody has to change their router: the server tells both sides the address of the other, both send at once, and the routers let the answers in. This fails with routers that use another port for every
-  destination (many mobile networks, some CGNAT). The list then shows the game, but joining fails.
-- The race itself does not go over the server. Players in one game know each other's address, and everybody who asks the server gets the addresses of the hosts and the names of their games. The server stores nothing.
+  destination (many mobile networks, some CGNAT), unless the host and the player both have IPv6. The list then shows the game, but joining fails.
+- The race itself does not go over the server. It is encrypted, and the lobby says so. The players only know the address of the host, whose computer passes everything on. But everybody who asks the server gets the addresses of the hosts and the names of
+  their games, and has to trust the server that it names the right host. The server stores nothing on its disk.
 - Only games with the same car files are listed, because the new version on Steam has changed two cars. "No games found" can also mean that the server does not answer.
 
 **"Join by address"** in the menu "Multiplayer" finds a game outside of the local network. Type the address of the host, such as `203.0.113.5`, `name.example.net` or `2001:db8::5` (IPv6), with the keyboard, Ctrl+V or a gamepad. A
@@ -147,7 +148,7 @@ full game, a bot makes room. The computer of the host drives them, so only the h
 - **The code**: the lobby of the host shows one, such as `K7QM-2XPA-9RTD-4HWE`. Send it to the others together with the address, and they type both: `203.0.113.5#K7QM-2XPA-9RTD-4HWE`. With it nobody else can pretend to be the
   host. It stays the same, because it belongs to the file `Savegame/network.key`. Do not give that file away; without it the next start makes a new one with another code.
 - **Encryption**: what goes through an address that was typed is always encrypted, and the lobby then says "Encrypted". Without the code it is encrypted too, but the game cannot tell whether it really is the host who answers.
-  Players who came in this way do not learn the addresses of each other, the computer of the host passes everything on. The local network and the list of internet games are not encrypted.
+  Players who came in this way do not learn the addresses of each other, the computer of the host passes everything on. The local network is not encrypted.
 
 - **The host** needs this version of the port too, and has to let UDP on the ports 23756 and 23757 through: in the firewall, and in the router as a forwarding to this PC. With IPv6 the router needs no forwarding, but nearly always a
   permission for these ports. Players who only join need nothing.

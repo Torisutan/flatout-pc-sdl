@@ -113,11 +113,10 @@ std::shared_ptr<AddressLookup> LookUpAddress(const std::string &host, int port)
 	lookup->m_port = htons(port);
 	if (host.find_first_not_of("0123456789.") == std::string::npos)
 	{
-		lookup->m_address = inet_addr(host.c_str());
-		if (lookup->m_address == INADDR_NONE || lookup->m_address == 0)
+		const uint32_t address = inet_addr(host.c_str());
+		if (address == INADDR_NONE || address == 0)
 			return NULL;
-		lookup->m_all.push_back(UdpAddress::FromIPv4(lookup->m_address));
-		lookup->m_known = true;
+		lookup->m_all.push_back(UdpAddress::FromIPv4(address));
 	}
 	else
 		std::thread([lookup, host]() {
@@ -125,14 +124,6 @@ std::shared_ptr<AddressLookup> LookUpAddress(const std::string &host, int port)
 			int count = FindUdpAddresses(host.c_str(), addresses, 8);
 			std::lock_guard<std::mutex> lock(lookup->m_lock);
 			lookup->m_all.assign(addresses, addresses + count);
-			for (int i = count - 1; i >= 0; i--)
-			{
-				if (addresses[i].IsIPv4())
-				{
-					lookup->m_address = addresses[i].GetIPv4();
-					lookup->m_known = true;
-				}
-			}
 		}).detach();
 	return lookup;
 }
