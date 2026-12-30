@@ -6,6 +6,7 @@
 #include "File.h"
 #include "LuaTable.h"
 #include "NetworkModes.h"
+#include "Internet.h"
 #include "JoinAddress.h"
 #include "LuaScript.h"
 #include "ScriptHost.h"
@@ -26,6 +27,27 @@ bool PortIsCar(int car, int skin)
 	return FileExists(name, 0);
 }
 
+unsigned int PortGetCarNumber()
+{
+	static unsigned int number;
+	if (number)
+		return number;
+	number = 2166136261u;
+	for (int car = 1; car <= 60; car++)
+	{
+		static const char *const files[] = { "body.bgm", "crash.dat" };
+		for (int i = 0; i < 2; i++)
+		{
+			char name[64];
+			sprintf(name, "data/cars/car_%i/%s", car, files[i]);
+			File file;
+			unsigned int size = FileExists(name, 0) && file.Open(name, 1) ? file.GetSize() : 0;
+			number = (number ^ size) * 16777619u;
+		}
+	}
+	return number;
+}
+
 struct Change
 {
 	const char *m_old;		// has to be in the file exactly once
@@ -38,8 +60,10 @@ static const Change s_createGame[] =
 	{ "{LINK_GAME_QUICK, LINK_GAME_DERBY,}", "{LINK_GAME_QUICK, LINK_GAME_DERBY, GAME_TYPE_DOUBLE}" },
 	{ "{\"DERBY\", \"DERBY_LASTMANSTANDING\"}}", "{\"DERBY\", \"DERBY_LASTMANSTANDING\"}, {\"RACE\", \"RACE_DOUBLESMASH\"}}" },
 	{ "local RagdollRelease=8",
-		"local DamageLevel=8 local RagdollRelease=9 table.insert(OptionItems, DamageLevel, { LINK_DAMAGE, {LINK_ON, LINK_OFF}, "
-		"{SessionInfo.DamageLevel.On, SessionInfo.DamageLevel.Off}, 1, true })" },
+		"local DamageLevel=8 local RagdollRelease=9 local Internet=10 table.insert(OptionItems, DamageLevel, { LINK_DAMAGE, {LINK_ON, LINK_OFF}, "
+		"{SessionInfo.DamageLevel.On, SessionInfo.DamageLevel.Off}, 1, true }) "
+		"if PortHasServer() then table.insert(OptionItems, Internet, { PortInternetTitle(), {LINK_OFF, LINK_ON}, {false, true}, 1, true }) end" },
+	{ "\tSession:CreateSession()", "\tPortOpenToInternet(OptionItems[Internet]~=nil and GetSelectedItemValue(Internet)) Session:CreateSession()" },
 	{ "\tinfo.DamageLevel=SessionInfo.DamageLevel.On", "\tinfo.DamageLevel=GetSelectedItemValue(DamageLevel)" },
 	{ "SetEnabled(RagdollRelease, true)", "SetEnabled(RagdollRelease, true) SetEnabled(DamageLevel, true)" },
 	// Double Smash is a race too. A derby without damage would have no loser
@@ -60,16 +84,18 @@ static const Change s_changeTrack[] =
 static const Change s_multiplayer[] =
 {
 	{ "{ MULTIPLAYER_JOIN, noimage(),entermenu(\"menu_lan_results\") },",
-		"{ MULTIPLAYER_JOIN, noimage(), function() PortUseAddress(false) EnterMenu(\"menu_lan_results\") end }, "
+		"{ MULTIPLAYER_JOIN, noimage(), function() PortSearchInternet(false) PortUseAddress(false) EnterMenu(\"menu_lan_results\") end }, "
 		"{ PortJoinTitle(), noimage(), entermenu(\"menu_join_address\") }," },
 	{ "menu_multiplayer = {",
+		"if PortHasServer() then table.insert(menu_multiplayer_modeselect.items, 2, { PortInternetGamesTitle(), noimage(), "
+		"function() PortUseAddress(false) PortSearchInternet(true) EnterMenu(\"menu_lan_results\") end }) end "
 		"menu_join_address = { options = { title = nil, background = noimage(), orientation = MENU_HORIZONTAL, position = DEFAULTBUTTONPOS(), padding = { 6,0 }, "
 		"button = { image = image(\"button.tga\"), }, back_action = entermenu(\"menu_multiplayer_modeselect\"), }, "
 		"init_function = function() windows_reset() StandardUpperBalk() StandardLowerBalk() PortTypeAddress(true) "
 		"addparent(StaticText{ Position=POS(120,140), Size=SIZE(16,300), Font=font12(), Title=PortJoinTitle(), ShowBorders=FALSE }) "
 		"local kb=addparent(VirtualKeyboard{ Name=\"virtualkeyboard\", Position=POS(80,170), Size=SIZE(32,32) }) kb:AttachResource(font12()) activateparents() kb:SetFocus() "
 		"kb.onEscape = function(self) menu_join_address.options.back_action() end "
-		"kb.onAction = function(self) if PortUseAddress(true) then EnterMenu(\"menu_lan_results\") else ShowMessageBox(SAFEPOS(154, 70), PortBadAddress(), LINKRESULTS_TRY, function() end) end end "
+		"kb.onAction = function(self) PortSearchInternet(false) if PortUseAddress(true) then EnterMenu(\"menu_lan_results\") else ShowMessageBox(SAFEPOS(154, 70), PortBadAddress(), LINKRESULTS_TRY, function() end) end end "
 		"Menu:DisableButtons() end, "
 		"deinit_function = function() PortTypeAddress(false) windows_reset() Menu:EnableButtons() end, items = {}, } "
 		"menu_multiplayer = {" },
@@ -96,6 +122,8 @@ static int PushTranslated(lua_State *L, const char *english, bool capitals)
 }
 
 static int PortJoinTitle(lua_State *L) { return PushTranslated(L, "Join by address", true); }
+static int PortInternetGamesTitle(lua_State *L) { return PushTranslated(L, "Internet games", true); }
+static int PortInternetTitle(lua_State *L) { return PushTranslated(L, "Internet", true); }
 static int PortBadAddress(lua_State *L) { return PushTranslated(L, "This is not a valid address.", false); }
 
 // PortTypeAddress(BOOLEAN): starts with the last address
@@ -132,6 +160,24 @@ static int PortUseAddress(lua_State *L)
 	return 1;
 }
 
+static int PortHasServerScript(lua_State *L)
+{
+	lua_pushboolean(L, PortHasServer());
+	return 1;
+}
+
+static int PortSearchInternetScript(lua_State *L)
+{
+	PortSetInternetSearch(lua_toboolean(L, 1) != 0);
+	return 0;
+}
+
+static int PortOpenToInternetScript(lua_State *L)
+{
+	PortOpenToInternet(lua_toboolean(L, 1) != 0);
+	return 0;
+}
+
 static bool ChangeText(std::string &text, const Change *changes)
 {
 	std::string result = text;
@@ -158,8 +204,13 @@ int LoadChangedScript(lua_State *L, const char *fileName, File &file, const char
 		: strcasecmp(name, "multiplayer.bed") == 0 ? s_multiplayer : NULL;
 	if (!changes)
 		return -1;
+	lua_register(L, "PortHasServer", PortHasServerScript);
+	lua_register(L, "PortInternetTitle", PortInternetTitle);
+	lua_register(L, "PortOpenToInternet", PortOpenToInternetScript);
 	if (changes == s_multiplayer)
 	{
+		lua_register(L, "PortInternetGamesTitle", PortInternetGamesTitle);
+		lua_register(L, "PortSearchInternet", PortSearchInternetScript);
 		lua_register(L, "PortJoinTitle", PortJoinTitle);
 		lua_register(L, "PortBadAddress", PortBadAddress);
 		lua_register(L, "PortTypeAddress", PortTypeAddressScript);

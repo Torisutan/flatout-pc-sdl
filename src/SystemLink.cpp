@@ -1,5 +1,6 @@
 // Sessions in the local network.
 // File name: string - "StartSystemLink" 0x663410 is the script function that creates the objects.
+#include "Internet.h"	// port
 #include "JoinAddress.h"	// port
 #include "CommandLine.h"
 #include "Random.h"
@@ -170,8 +171,13 @@ void SystemLinkSessionList::OnSessionFound(void *list, const SessionInfoMessage 
 	int index = sessionList->FindSession(sessionId);
 	if (!PortIsLevel(message->m_info.m_stageNr))	// port: the menu asks for its name. RETAIL BUG 23
 		return;
+	// port: the way in the local network or to a typed address is the better one, and nobody on the internet can take the place of another game
+	NetId netId = message->m_info.m_netId;
+	if (index != -1 && !sessionList->m_sessions[index].m_old && PortIsInternetGame(netId.m_addresses[0], netId.m_ports[0]))
+		return;
 	SystemLinkSessionEntry entry;
 	entry.m_message = *message;
+	entry.m_message.m_info.m_sessionName[15] = 0;	// port
 	entry.m_old = false;
 	if (index == -1)
 		sessionList->m_sessions.Add(entry);

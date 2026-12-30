@@ -24,5 +24,7 @@ const char *TranslateOption(const char *text, int language);	// with the number 
 void SaveOptions(const float *values);
 const char *GetSavedAddress();	// the line "address = " of the file: the last game that was joined by its address
 void SaveAddress(const char *text);
+const char *GetServer();	// "server = " of the file or --server: where the list of internet games comes from, empty: from nowhere
+void SetServer(const char *text);	// for this start
 
 #endif

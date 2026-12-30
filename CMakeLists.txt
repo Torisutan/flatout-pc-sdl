@@ -91,6 +91,11 @@ target_compile_options(flatout PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-std=gnu++17 -W
 if(ORIGINAL_LAYOUT)
 	target_compile_definitions(flatout PRIVATE PORT_ORIGINAL_LAYOUT)
 endif()
+if(NOT WIN32)
+	# The list of internet games. Needs neither the game nor SDL
+	add_executable(flatout-server port/server/Server.cpp port/src/Udp.cpp)
+	target_compile_options(flatout-server PRIVATE -std=gnu++17 -Wall)
+endif()
 find_package(Threads REQUIRED)
 target_link_libraries(flatout PRIVATE Threads::Threads)
 option(STATIC_SDL "Put SDL3 and the C++ library into the program, for packages" OFF)
@@ -104,6 +109,7 @@ elseif(STATIC_SDL)
 	if(NOT APPLE)
 		# There the C++ library is a part of the system
 		target_link_options(flatout PRIVATE -static-libgcc -static-libstdc++)
+		target_link_options(flatout-server PRIVATE -static-libgcc -static-libstdc++)
 	endif()
 else()
 	# The package of a system with 64 bits does not name its library for 32 bits, the linker finds it

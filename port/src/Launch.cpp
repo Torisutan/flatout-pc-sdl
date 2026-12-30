@@ -5,6 +5,7 @@
 #include <cstring>
 #include <sys/stat.h>
 #include <SDL3/SDL.h>
+#include "OptionList.h"
 #include "Port.h"
 #include "System.h"
 
@@ -37,6 +38,11 @@ int TakeArgument(const char *argument, const char *next)
 			fprintf(stderr, "--size needs a size from 640x480 to 8192x8192, or desktop\n");
 			s_width = s_height = 0;
 		}
+		return 2;
+	}
+	else if (!strcmp(argument, "--server") && next)
+	{
+		SetServer(next);
 		return 2;
 	}
 	else if (!strcmp(argument, "--antialiasing") && next)

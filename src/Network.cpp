@@ -9,6 +9,7 @@
 #include <windows.h>
 #include <winsock2.h>
 #include "Network.h"
+#include "Internet.h"	// port
 #include "JoinAddress.h"	// port
 #include "CommandLine.h"
 #include "Random.h"
@@ -245,10 +246,25 @@ NetworkManager::NetworkManager()
 	}
 }
 
+// port: for the list of internet games
+static void SendInternetPackets(Socket &socket)
+{
+	const void *data;
+	sockaddr_in address = GetBroadcastAddress(0);
+	unsigned int to;
+	while (int size = PortGetInternetPacket(&data, &to, &address.sin_port))
+	{
+		address.sin_addr.s_addr = to;
+		socket.SendTo(data, size, address);
+	}
+}
+
 // FUNCTION: FLATOUT 0x00495080
 // name: inferred - destructor
 NetworkManager::~NetworkManager()
 {
+	PortTellInternet(NULL, 0);	// port
+	SendInternetPackets(m_socket);
 	if (m_thread)
 	{
 		SetEvent(m_stopEvent);
@@ -318,6 +334,7 @@ void NetworkManager::SearchSessions()
 		typed.sin_addr.s_addr = typedAddress;
 		m_broadcastSocket.SendTo(&message, sizeof(message), typed);
 	}
+	PortAskInternet();
 }
 
 // FUNCTION: FLATOUT 0x00495370
@@ -350,8 +367,44 @@ void NetworkManager::SendJoin()
 	}
 	NetworkTransport *transport = m_transport;
 	EnterCriticalSection(&transport->m_lock);
+	int host = transport->FindConnection(m_hostConnection);	// port
+	if (host != -1)
+		PortJoinInternetGame(transport->m_connections[host]->m_netId.m_addresses[0], transport->m_connections[host]->m_netId.m_ports[0]);
 	transport->Send(m_hostConnection, &m_joinMessage, 0);
 	LeaveCriticalSection(&m_transport->m_lock);
+}
+
+// port: tells the server about the game of this machine, and hands on the games that the server knows. The addresses that the host has in its own network are nobody's business
+void NetworkManager::UpdateInternet()
+{
+	SessionInfoMessage info;
+	unsigned int address;
+	unsigned short port;
+	if (m_isHost && m_unkF && m_getSessionInfo && m_getSessionInfoObject)
+	{
+		info = m_getSessionInfo(m_getSessionInfoObject);
+		NetId netId = GetOwnNetId();
+		memset(netId.m_addresses, 0, sizeof(netId.m_addresses));
+		memset(netId.m_ports, 0, sizeof(netId.m_ports));
+		info.m_info.m_netId = netId;
+		PortTellInternet(&info, sizeof(info));
+	}
+	else
+		PortTellInternet(NULL, 0);
+	while (PortTakeInternetGame(&info, sizeof(info), &address, &port))
+	{
+		if (m_isHost || !m_searching || info.m_type != 0x66)
+			continue;
+		NetId netId = info.m_info.m_netId;
+		memset(netId.m_addresses, 0, sizeof(netId.m_addresses));
+		memset(netId.m_ports, 0, sizeof(netId.m_ports));
+		netId.m_addresses[0] = address;
+		netId.m_ports[0] = port;
+		info.m_info.m_netId = netId;
+		if (m_sessionFoundObject && m_sessionFound)
+			m_sessionFound(m_sessionFoundObject, &info);
+	}
+	SendInternetPackets(m_socket);
 }
 
 // FUNCTION: FLATOUT 0x00495460
@@ -451,6 +504,7 @@ void NetworkManager::Update(int time)
 			Disconnect();
 	}
 	ReceiveSearch();
+	UpdateInternet();	// port
 	EnterCriticalSection(&m_transport->m_lock);
 	MessageSender sender;
 	NetworkMessage *message = GetNextMessage(&sender);
@@ -777,6 +831,12 @@ int NetworkManager::AddClient(const NetId &netId, const NetId &sender)
 				allAddresses.m_ports[count] = sender.m_ports[i];
 				count++;
 			}
+		}
+		// port: a machine with four addresses of its own has no place left for the one that works from outside
+		if (count == 4 && sender.m_addresses[0] && !allAddresses.Contains(sender.m_addresses[0], sender.m_ports[0]))
+		{
+			allAddresses.m_addresses[3] = sender.m_addresses[0];
+			allAddresses.m_ports[3] = sender.m_ports[0];
 		}
 		clientId = allAddresses;
 		connection = transport->AddConnection(clientId, -1, false);

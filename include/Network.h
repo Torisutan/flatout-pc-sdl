@@ -1420,6 +1420,7 @@ public:
 	void SearchSessions();	// 0x00495290, name: inferred - sends a broadcast, called by SystemLinkSessionList::Refresh 0x49ca00
 	void SendJoin();		// 0x00495400
 	void ReceiveSearch();	// 0x00495460
+	void UpdateInternet();						// port
 	void Update(int time);	// 0x00495690
 	void UpdateRace(int time);	// 0x00495b40
 	NetworkMessage *GetNextMessage(MessageSender *sender);	// 0x00495b70

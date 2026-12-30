@@ -127,7 +127,16 @@ Textures from the folder `Textures`, next to the saved games, take the place of 
 
 ## Network games
 
-Games in the local network work, also together with the original version 1.1 (tested with Wine). There is no list of games on the internet, because the original never had one on the PC.
+Games in the local network work, also together with the original version 1.1 (tested with Wine). The original never had a list of games on the internet on the PC. This version can have one, but there is no public server for it.
+
+**A list of internet games** needs somebody who runs `flatout-server [PORT]` on a computer that can be reached from the internet (one UDP port, 23760 without a number). It is in the package for Linux.
+
+- All players write `server = name.example.net` into `Savegame/port.cfg` while the game is closed, or start it with `--server name.example.net`, both also with `:PORT`. Then "Multiplayer" has the entry "Internet games", and
+  "Create game" the line "Internet". It is off, so a game is only listed when the host wants it. Without a server the game sends nothing to the internet.
+- Nobody has to change their router: the server tells both sides the address of the other, both send at once, and the routers let the answers in. This fails with routers that use another port for every
+  destination (many mobile networks, some CGNAT). The list then shows the game, but joining fails.
+- The race itself does not go over the server. Players in one game know each other's address, and everybody who asks the server gets the addresses of the hosts and the names of their games. The server stores nothing.
+- Only games with the same car files are listed, because the new version on Steam has changed two cars. "No games found" can also mean that the server does not answer.
 
 **"Join by address"** in the menu "Multiplayer" finds a game outside of the local network. Type the address of the host, such as `203.0.113.5` or `name.example.net`, with the keyboard, Ctrl+V or a gamepad. A
 `:PORT` behind it is only needed when the host has changed `Network.Port` in `Savegame/options.cfg`. The game then appears in the list as usual. The last address is remembered.

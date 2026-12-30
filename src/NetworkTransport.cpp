@@ -1,5 +1,6 @@
 // The connections to other machines.
 // File name: inferred (0x4a1160..0x4a1cc0 are neighbours and share the class).
+#include "Internet.h"	// port
 #include "Network.h"
 #include "Session.h"
 #include <algorithm>
@@ -449,6 +450,11 @@ void NetworkTransport::SendPackets()
 		ReceivedData &received = m_received[i];
 		NetworkPacket *packet = received.m_packet;
 		address = received.m_address;
+		if (PortReceiveInternet(&packet->m_header, received.m_size, address.sin_addr.s_addr, address.sin_port))	// port
+		{
+			packet->Release();
+			continue;
+		}
 		if (received.m_size < sizeof(PacketHeader) || received.m_size > sizeof(PacketHeader) + PACKET_DATA_SIZE)	// port: RETAIL BUG 12
 		{
 			packet->Release();

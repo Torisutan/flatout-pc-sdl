@@ -100,6 +100,8 @@ static const char *const s_texts[][8] =
 	{ "No limit", "Sans limite", "Unbegrenzt", "Senza limite", "Sin límite", "Bez omezení", "Bez limitu", "Korlátlan" },
 	{ "Join by address", "Rejoindre par adresse", "Über Adresse beitreten", "Entra con indirizzo", "Unirse por dirección", "Pripojit k adrese", "Dolacz po adresie", "Csatlakozás címmel" },
 	{ "This is not a valid address.", "Cette adresse n'est pas valide.", "Das ist keine gültige Adresse.", "Indirizzo non valido.", "La dirección no es válida.", "Neplatná adresa.", "Nieprawidlowy adres.", "Érvénytelen cím." },
+	{ "Internet games", "Parties sur Internet", "Internetspiele", "Partite su Internet", "Partidas en Internet", "Hry na internetu", "Gry w internecie", "Internetes játékok" },
+	{ "Internet", "Internet", "Internet", "Internet", "Internet", "Internet", "Internet", "Internet" },
 };
 const char *TranslateOption(const char *text, int language)
 {
@@ -113,7 +115,8 @@ const char *TranslateOption(const char *text, int language)
 }
 
 static float s_values[NUM_PORT_OPTIONS];
-static char s_address[64];
+static char s_address[64], s_server[64], s_startServer[64];
+static bool s_hasStartServer;
 static bool s_read;
 
 static std::string GetFileName() { return FindPath((GetFolderOf("Savegame") + "Savegame/port.cfg").c_str()); }
@@ -142,6 +145,8 @@ static void ReadChosen(FILE *file, bool *isChosen)
 	while (fgets(line, sizeof(line), file))
 	{
 		if (sscanf(line, " address = %63[0-9A-Za-z.:-]", s_address) == 1)
+			continue;
+		if (sscanf(line, " server = %63[0-9A-Za-z.:-]", s_server) == 1)
 			continue;
 		if (sscanf(line, " %31[a-z] = %f", name, &value) != 2 || !(value >= -1.0f && value <= 100000.0f))
 			continue;
@@ -208,6 +213,18 @@ const char *GetSavedAddress()
 	return s_address;
 }
 
+const char *GetServer()
+{
+	ReadOptions();
+	return IsReplay() ? "" : s_hasStartServer ? s_startServer : s_server;
+}
+
+void SetServer(const char *text)
+{
+	snprintf(s_startServer, sizeof(s_startServer), "%s", text);
+	s_hasStartServer = true;
+}
+
 void SaveAddress(const char *text)
 {
 	ReadOptions();
@@ -226,6 +243,8 @@ static void WriteOptions()
 		written &= fprintf(file, "%s = %g\n", g_portOptions[i].m_name, s_values[i]) > 0;
 	if (file && s_address[0])
 		written &= fprintf(file, "address = %s\n", s_address) > 0;
+	if (file)
+		written &= fprintf(file, "server = %s\n", s_server) > 0;
 	if (file)
 		written &= fclose(file) == 0;
 	if (!written)

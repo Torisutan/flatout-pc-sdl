@@ -2,14 +2,12 @@
 #include <ctype.h>
 #include <string.h>
 #include <deque>
-#include <memory>
-#include <mutex>
-#include <string>
 #include <thread>
 #include <windows.h>
 #include <SDL3/SDL.h>
 #include "../../include/JoinAddress.h"
 #include "../../include/Settings.h"
+#include "AddressLookup.h"
 #include "OptionList.h"
 #include "Port.h"
 #include "Udp.h"
@@ -17,14 +15,7 @@
 static bool s_typing;
 static std::deque<char> s_typed;
 
-struct SearchAddress
-{
-	std::mutex m_lock;
-	bool m_known = false;
-	uint32_t m_address = 0;
-	uint16_t m_port = 0;
-};
-static std::shared_ptr<SearchAddress> s_search;		// the thread that looks up a name keeps its own, a newer one replaces it here
+static std::shared_ptr<AddressLookup> s_search;		// the thread that looks up a name keeps its own, a newer one replaces it here
 
 void PortTypeAddress(bool typing)
 {
@@ -83,13 +74,9 @@ int PortGetTypedCharacter()
 	return character;
 }
 
-bool PortSetSearchAddress(const char *text)
+bool SplitAddress(const std::string &text, std::string &host, int &port)
 {
-	s_search.reset();
-	std::string host = text;
-	if (host.empty())
-		return true;
-	int port = g_settings.m_port;
+	host = text;
 	size_t colon = host.find(':');
 	if (colon != std::string::npos)
 	{
@@ -99,42 +86,53 @@ bool PortSetSearchAddress(const char *text)
 		port = atoi(number.c_str());
 		host.resize(colon);
 	}
-	// The search has the port behind it
-	int searchPort = port + g_settings.m_broadcastPort - g_settings.m_port;
-	if (host.empty() || port < 1 || port > 65535 || searchPort < 1 || searchPort > 65535)
-		return false;
-	auto search = std::make_shared<SearchAddress>();
-	search->m_port = htons(port);
+	return !host.empty() && port >= 1 && port <= 65535;
+}
+
+std::shared_ptr<AddressLookup> LookUpAddress(const std::string &host, int port)
+{
+	auto lookup = std::make_shared<AddressLookup>();
+	lookup->m_port = htons(port);
 	if (host.find_first_not_of("0123456789.") == std::string::npos)
 	{
-		search->m_address = inet_addr(host.c_str());
-		if (search->m_address == INADDR_NONE || search->m_address == 0)
-			return false;
-		search->m_known = true;
+		lookup->m_address = inet_addr(host.c_str());
+		if (lookup->m_address == INADDR_NONE || lookup->m_address == 0)
+			return NULL;
+		lookup->m_known = true;
 	}
 	else
-		std::thread([search, host]() {
+		std::thread([lookup, host]() {
 			uint32_t address;
 			if (!FindUdpAddress(host.c_str(), address))
 				return;
-			std::lock_guard<std::mutex> lock(search->m_lock);
-			search->m_address = address;
-			search->m_known = true;
+			std::lock_guard<std::mutex> lock(lookup->m_lock);
+			lookup->m_address = address;
+			lookup->m_known = true;
 		}).detach();
-	s_search = search;
+	return lookup;
+}
+
+bool PortSetSearchAddress(const char *text)
+{
+	s_search.reset();
+	if (!text[0])
+		return true;
+	std::string host;
+	int port = g_settings.m_port;
+	if (!SplitAddress(text, host, port))
+		return false;
+	// The search has the port behind it
+	int searchPort = port + g_settings.m_broadcastPort - g_settings.m_port;
+	if (searchPort < 1 || searchPort > 65535)
+		return false;
+	s_search = LookUpAddress(host, port);
+	if (!s_search)
+		return false;
 	SaveAddress(text);
 	return true;
 }
 
-bool PortGetSearchAddress(unsigned int *address, unsigned short *port)
-{
-	if (!s_search)
-		return false;
-	std::lock_guard<std::mutex> lock(s_search->m_lock);
-	*address = s_search->m_address;
-	*port = s_search->m_port;
-	return s_search->m_known;
-}
+bool PortGetSearchAddress(unsigned int *address, unsigned short *port) { return s_search && s_search->Get(*address, *port); }
 
 const char *PortGetSavedAddress() { return GetSavedAddress(); }
 
