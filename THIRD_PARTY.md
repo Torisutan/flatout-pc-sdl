@@ -107,6 +107,8 @@ The music is decoded by `stb_vorbis.c` by Sean Barrett and others (`third_party/
 The films are decoded by libtheora (`third_party/theora`), Copyright (C) 2002-2009 Xiph.Org Foundation and contributors, under a BSD licence: `third_party/theora/COPYING`. `LICENSE`
 beside it is the patent grant of On2 for VP3.
 
+The encryption of network games is calculated by Monocypher (`third_party/monocypher`), Copyright (c) 2017-2023 Loup Vaillant and others, under the 2-clause BSD licence or CC0: `third_party/monocypher/LICENCE.md`.
+
 The headers of Vulkan (`third_party/vulkan`), Copyright 2015-2026 The Khronos Group Inc., are used under the MIT licence: `third_party/vulkan/LICENSE`.
 
 Path tracing makes its picture larger with the shaders of FidelityFX Super Resolution 3.1 (`third_party/fsr3`), Copyright (C) 2024 Advanced Micro Devices, Inc., under the MIT licence: `third_party/fsr3/LICENSE.txt`.

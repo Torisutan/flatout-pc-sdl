@@ -1,8 +1,11 @@
 // UDP with the real Winsock, the same functions as port/src/Udp.cpp has for POSIX.
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#include <mswsock.h>
 #include <iphlpapi.h>
+#include <bcrypt.h>
 #include <mstcpip.h>
+#include <stdlib.h>
 #include <vector>
 #include "../src/Udp.h"
 
@@ -162,4 +165,134 @@ bool FindUdpAddress(const char *name, uint32_t &address)
 		address = ((const sockaddr_in *)first->ai_addr)->sin_addr.s_addr;
 	freeaddrinfo(first);
 	return found;
+}
+
+static UdpAddress FromSystem(const sockaddr_in6 &name)
+{
+	UdpAddress address;
+	memcpy(address.m_host, &name.sin6_addr, 16);
+	if (address.m_host[0] == 0xFE && (address.m_host[1] & 0xC0) == 0x80)
+		address.m_network = name.sin6_scope_id;
+	return address;
+}
+
+static sockaddr_in6 ToSystem(const UdpAddress &address, uint16_t port)
+{
+	sockaddr_in6 name;
+	memset(&name, 0, sizeof(name));
+	name.sin6_family = AF_INET6;
+	name.sin6_port = port;
+	name.sin6_scope_id = address.m_network;
+	memcpy(&name.sin6_addr, address.m_host, 16);
+	return name;
+}
+
+static bool HasOwn(const UdpAddress &address)
+{
+	static const uint8_t NONE[16] = {};
+	return memcmp(address.m_own, NONE, 16) != 0;
+}
+
+int FindUdpAddresses(const char *name, UdpAddress *addresses, int count)
+{
+	addrinfo hints = {}, *first = NULL;
+	hints.ai_family = AF_UNSPEC;
+	hints.ai_socktype = SOCK_DGRAM;
+	if (getaddrinfo(name, NULL, &hints, &first) != 0)
+		return 0;
+	int found = 0;
+	for (const addrinfo *entry = first; entry && found < count; entry = entry->ai_next)
+	{
+		if (entry->ai_family == AF_INET)
+			addresses[found++] = UdpAddress::FromIPv4(((const sockaddr_in *)entry->ai_addr)->sin_addr.s_addr);
+		else if (entry->ai_family == AF_INET6)
+			addresses[found++] = FromSystem(*(const sockaddr_in6 *)entry->ai_addr);
+	}
+	freeaddrinfo(first);
+	return found;
+}
+
+// Beside a packet: the address of this machine
+union OwnAddress
+{
+	WSACMSGHDR m_header;
+	char m_data[WSA_CMSG_SPACE(sizeof(in6_pktinfo))];
+};
+
+static LPFN_WSARECVMSG s_receiveMessage;
+
+int OpenUdp6(uint16_t port, bool share)
+{
+	SOCKET file = socket(AF_INET6, SOCK_DGRAM, 0);
+	if (file == INVALID_SOCKET)
+		return -1;
+	u_long isFree = 1;
+	ioctlsocket(file, FIONBIO, &isFree);
+	DWORD yes = 1, size = 0;
+	bool isGood = setsockopt(file, IPPROTO_IPV6, IPV6_V6ONLY, (const char *)&yes, sizeof(yes)) == 0;
+	setsockopt(file, IPPROTO_IPV6, IPV6_PKTINFO, (const char *)&yes, sizeof(yes));
+	if (share)
+		setsockopt(file, SOL_SOCKET, SO_REUSEADDR, (const char *)&yes, sizeof(yes));
+	BOOL report = FALSE;
+	WSAIoctl(file, _WSAIOW(IOC_VENDOR, 12), &report, sizeof(report), NULL, 0, &size, NULL, NULL);
+	GUID name = WSAID_WSARECVMSG;
+	isGood &= WSAIoctl(file, SIO_GET_EXTENSION_FUNCTION_POINTER, &name, sizeof(name), &s_receiveMessage, sizeof(s_receiveMessage), &size, NULL, NULL) == 0;
+	sockaddr_in6 own = ToSystem(UdpAddress(), port);
+	if (isGood && bind(file, (const sockaddr *)&own, sizeof(own)) == 0)
+		return (int)file;
+	closesocket(file);
+	return -1;
+}
+
+bool SendUdp6(int file, const void *data, int size, const UdpAddress &address, uint16_t port)
+{
+	sockaddr_in6 name = ToSystem(address, port);
+	if (HasOwn(address))
+	{
+		OwnAddress own;
+		memset(&own, 0, sizeof(own));
+		WSABUF part = { (ULONG)size, (char *)data };
+		WSAMSG message = { (sockaddr *)&name, sizeof(name), &part, 1, { sizeof(own.m_data), own.m_data }, 0 };
+		WSACMSGHDR *header = WSA_CMSG_FIRSTHDR(&message);
+		header->cmsg_level = IPPROTO_IPV6;
+		header->cmsg_type = IPV6_PKTINFO;
+		header->cmsg_len = WSA_CMSG_LEN(sizeof(in6_pktinfo));
+		in6_pktinfo info;
+		memset(&info, 0, sizeof(info));
+		memcpy(&info.ipi6_addr, address.m_own, 16);
+		memcpy(WSA_CMSG_DATA(header), &info, sizeof(info));
+		DWORD sent = 0;
+		if (WSASendMsg(file, &message, 0, &sent, NULL, NULL) == 0 && sent == (DWORD)size)
+			return true;		// else the address may be gone, some only last for hours
+	}
+	return sendto(file, (const char *)data, size, 0, (const sockaddr *)&name, sizeof(name)) == size;
+}
+
+int ReceiveUdp6(int file, void *data, int size, UdpAddress &address, uint16_t &port)
+{
+	sockaddr_in6 name;
+	OwnAddress own;
+	WSABUF part = { (ULONG)size, (char *)data };
+	WSAMSG message = { (sockaddr *)&name, sizeof(name), &part, 1, { sizeof(own.m_data), own.m_data }, 0 };
+	DWORD received = 0;
+	if (s_receiveMessage(file, &message, &received, NULL, NULL) != 0)
+		return -1;
+	address = FromSystem(name);
+	port = name.sin6_port;
+	for (WSACMSGHDR *header = WSA_CMSG_FIRSTHDR(&message); header; header = WSA_CMSG_NXTHDR(&message, header))
+	{
+		if (header->cmsg_level == IPPROTO_IPV6 && header->cmsg_type == IPV6_PKTINFO)
+		{
+			in6_pktinfo info;
+			memcpy(&info, WSA_CMSG_DATA(header), sizeof(info));
+			memcpy(address.m_own, &info.ipi6_addr, 16);
+		}
+	}
+	return (int)received;
+}
+
+void FillRandom(void *data, int size)
+{
+	if (BCryptGenRandom(NULL, (PUCHAR)data, size, BCRYPT_USE_SYSTEM_PREFERRED_RNG) != 0)
+		abort();
 }

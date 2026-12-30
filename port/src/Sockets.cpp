@@ -3,10 +3,13 @@
 // The game starts to receive up to five packets ahead and then waits for one of their events ("overlapped"). Here such an operation is only noted;
 // WSAWaitForMultipleEvents fills it when a packet has come, and sets its event. Sending never waits.
 #include <mutex>
+#include <set>
 #include <string>
 #include <vector>
 #include <windows.h>
-#include "Udp.h"
+#include "../../include/Settings.h"
+#include "AddressLookup.h"
+#include "Tunnel.h"
 
 void SetLastError(DWORD error);		// Threads.cpp. Handles.h has names of unistd.h that are taken by those of Winsock
 
@@ -19,7 +22,8 @@ struct Operation
 	sockaddr *m_from;
 	LPWSAOVERLAPPED m_overlapped;
 };
-std::mutex s_lock;
+std::mutex s_lock, s_sharedLock;
+std::set<int> s_shared;						// other programs may have their port too
 std::vector<Operation> s_operations;		// the oldest first
 const int MAX_ADDRESSES = 4;				// The game has room for four and does not check it, see docs/RETAIL_BUGS.md
 
@@ -27,7 +31,7 @@ int Receive(int file, void *data, int size, sockaddr *from)
 {
 	uint32_t address;
 	uint16_t port;
-	int received = ReceiveUdp(file, data, size, address, port);
+	int received = ReceiveTunnel(file, data, size, address, port);
 	if (received >= 0 && from)
 	{
 		sockaddr_in *name = (sockaddr_in *)from;
@@ -82,18 +86,29 @@ int closesocket(SOCKET s)
 {
 	std::lock_guard<std::mutex> lock(s_lock);
 	Forget([s](const Operation &operation) { return operation.m_socket == (int)s; });
+	CloseTunnel((int)s);
 	CloseUdp((int)s);
+	std::lock_guard<std::mutex> sharedLock(s_sharedLock);
+	s_shared.erase((int)s);
 	return 0;
 }
 int bind(SOCKET s, const sockaddr *address, int)
 {
 	const sockaddr_in *name = (const sockaddr_in *)address;
-	return BindUdp((int)s, name->sin_addr.s_addr, name->sin_port) ? 0 : SOCKET_ERROR;
+	if (!BindUdp((int)s, name->sin_addr.s_addr, name->sin_port))
+		return SOCKET_ERROR;
+	std::lock_guard<std::mutex> lock(s_sharedLock);
+	BindTunnel((int)s, name->sin_port, s_shared.count((int)s) != 0);
+	return 0;
 }
 int setsockopt(SOCKET s, int level, int option, const char *, int)
 {
 	if (level == SOL_SOCKET && option == SO_REUSEADDR)
+	{
+		std::lock_guard<std::mutex> lock(s_sharedLock);
+		s_shared.insert((int)s);
 		return ShareUdp((int)s) ? 0 : SOCKET_ERROR;
+	}
 	return level == SOL_SOCKET && option == SO_BROADCAST ? 0 : SOCKET_ERROR;	// always allowed
 }
 // The game only asks whether there is a packet
@@ -107,7 +122,8 @@ int select(int, fd_set *read, fd_set *write, fd_set *error, const timeval *time)
 	for (UINT i = 0; i < read->fd_count; i++)
 	{
 		int file = (int)read->fd_array[i];
-		if (WaitUdp(&file, 1, time ? time->tv_sec * 1000 + time->tv_usec / 1000 : -1))
+		int files[2] = { file, GetTunnelFile(file) };
+		if (WaitUdp(files, files[1] >= 0 ? 2 : 1, time ? time->tv_sec * 1000 + time->tv_usec / 1000 : -1))
 			read->fd_array[count++] = read->fd_array[i];
 	}
 	read->fd_count = count;
@@ -116,7 +132,7 @@ int select(int, fd_set *read, fd_set *write, fd_set *error, const timeval *time)
 int sendto(SOCKET s, const char *data, int size, int, const sockaddr *to, int)
 {
 	const sockaddr_in *name = (const sockaddr_in *)to;
-	return SendUdp((int)s, data, size, name->sin_addr.s_addr, name->sin_port) ? size : SOCKET_ERROR;
+	return SendTunnel((int)s, data, size, name->sin_addr.s_addr, name->sin_port) ? size : SOCKET_ERROR;
 }
 int recvfrom(SOCKET s, char *data, int size, int, sockaddr *from, int *)
 {
@@ -180,8 +196,12 @@ DWORD WSAWaitForMultipleEvents(DWORD count, const WSAEVENT *events, BOOL, DWORD 
 				bool isKnown = numFiles == 64;
 				for (int i = 0; i < numFiles; i++)
 					isKnown |= files[i] == operation.m_socket;
-				if (!isKnown)
-					files[numFiles++] = operation.m_socket;
+				if (isKnown)
+					continue;
+				files[numFiles++] = operation.m_socket;
+				const int companion = GetTunnelFile(operation.m_socket);
+				if (companion >= 0 && numFiles < 64)
+					files[numFiles++] = companion;
 			}
 		}
 		for (DWORD i = 0; i < count; i++)
@@ -215,7 +235,7 @@ ULONG inet_addr(const char *text)
 		return INADDR_NONE;
 	return htonl(part[0] << 24 | part[1] << 16 | part[2] << 8 | part[3]);
 }
-// "1.2.3.4" or "1.2.3.4:5"
+// "1.2.3.4" or "1.2.3.4:5". Everything else goes through a tunnel: names, IPv6, and what has the code of the host behind it
 int WSAStringToAddressA(LPSTR text, int, void *, sockaddr *address, int *)
 {
 	if (!text)		// "-join" without "=ADDRESS"
@@ -224,7 +244,14 @@ int WSAStringToAddressA(LPSTR text, int, void *, sockaddr *address, int *)
 	size_t colon = host.find(':');
 	int port = colon == std::string::npos ? 0 : atoi(host.c_str() + colon + 1);
 	ULONG number = inet_addr(host.substr(0, colon).c_str());
-	if (number == INADDR_NONE || port < 0 || port > 65535)
+	if (number == INADDR_NONE || host.find('#') != std::string::npos)
+	{
+		port = g_settings.m_port;
+		number = OpenTunnelTo(text, port);
+		if (!number)
+			return SOCKET_ERROR;
+	}
+	if (port < 0 || port > 65535)
 		return SOCKET_ERROR;
 	sockaddr_in *name = (sockaddr_in *)address;
 	name->sin_family = AF_INET;

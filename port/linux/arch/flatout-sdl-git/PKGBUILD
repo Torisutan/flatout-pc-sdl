@@ -36,6 +36,7 @@ package() {
 	install -Dm644 LICENSE THIRD_PARTY.md -t "$licenses"
 	install -Dm644 third_party/lua-5.0.2/COPYRIGHT "$licenses/Lua.txt"
 	install -Dm644 third_party/zlib-1.1.4/README "$licenses/zlib.txt"
+	install -Dm644 third_party/monocypher/LICENCE.md "$licenses/Monocypher.txt"
 	install -Dm644 third_party/vulkan/LICENSE "$licenses/Vulkan-Headers.txt"
 	install -Dm644 third_party/theora/COPYING "$licenses/theora.txt"
 	install -Dm644 third_party/theora/LICENSE "$licenses/theora-patents.txt"

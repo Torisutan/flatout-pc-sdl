@@ -10,6 +10,8 @@ The versions that are in `flatout.exe`, because scripts, archives and rounding d
 
 `vulkan` has the headers `vulkan_core.h`, `vk_platform.h` and those that they include of the Vulkan-Headers 1.4.370 by the Khronos Group (Apache 2.0 or MIT licence, used here under the second), unchanged. No library is linked: the functions are looked up at the start.
 
+`monocypher` has `monocypher.c` and `monocypher.h` of Monocypher 4.0.3 (https://monocypher.org, sha256 of the archive a7cbae546fbdc489bca632c3747e1ceb8ca3d4bd39e2706a0916f28ccd280e50, 2-clause BSD licence or CC0), unchanged.
+
 `theora` is the decoder of libtheora 1.2.0 (https://downloads.xiph.org/releases/theora/, sha256 of the archive 279327339903b544c28a92aeada7d0dcfd0397b59c2f368cc698ac56f515906e):
 the files of `lib` that decoding needs, unchanged and without the code for single processors. `include/ogg/ogg.h` is ours and only has the types that it takes from libogg.
 

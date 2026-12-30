@@ -1,6 +1,7 @@
 // The connections to other machines.
 // File name: inferred (0x4a1160..0x4a1cc0 are neighbours and share the class).
 #include "Internet.h"	// port
+#include "JoinAddress.h"	// port
 #include "Network.h"
 #include "Session.h"
 #include <algorithm>
@@ -207,6 +208,8 @@ void NetworkTransport::AddTime(int elapsed)
 static bool IsAddressOf(const NetworkConnection *connection, const sockaddr_in *address)
 {
 	unsigned int from = address->sin_addr.s_addr;
+	if (PortIsTunnel(connection->m_netId.m_addresses[0]))
+		return connection->m_netId.m_addresses[0] == from;
 	if (!connection->m_unk38FE || connection->m_address.m_address == from)
 		return true;
 	for (int i = 0; i < 4; i++)

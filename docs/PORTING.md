@@ -8,7 +8,7 @@
 | `port/include` | Headers with the names of Windows, Direct3D 9, DirectInput 8 and Winsock, only what the game uses. `compat.h` comes in front of every file of the game |
 | `port/src` | What stands behind those names. A renderer is a class behind the interfaces of `d3d9.h` |
 | `port/game` | Parts of the port that know the classes of the game: `Replay.cpp`, `SplitScreen.cpp`, `Missing.cpp` |
-| `third_party` | Lua and zlib in the versions of the exe |
+| `third_party` | Lua and zlib in the versions of the exe, and the libraries of the port |
 | `port/windows` | For the build for Windows: what needs its real headers, the manifest and the settings for MinGW |
 
 Two scripts of the game are in `flatout.exe` and not in the archives. The port reads them from the exe of the player.
@@ -114,10 +114,14 @@ usual: that is how two instances finish a race in the network. In splitscreen it
 ## Network
 
 The game talks UDP through Winsock 2. `port/src/Sockets.cpp` has the functions that it calls, `Udp.cpp` below it is all that knows the sockets of the system.
+Between them is `Tunnel.cpp`: encrypted connections, over IPv4 and IPv6. `Tunnel.h` describes the packets.
 
 - Games are found with broadcasts on port 23757, the race runs on port 23756. A broadcast goes to every network of the machine; Windows takes one of them.
 - Messages are structs, sent as they are in memory. Visual C++ starts a new byte when a bit field does not fit into the rest of the last one, gcc and clang do not:
   `unsigned char : 0` in the struct does it for all. Nearly every message has its length in the constructor, compare it with `sizeof` minus 2.
+- The game only knows IPv4. A machine behind a tunnel gets a made-up address in 240.0.0.0/4 (`PortIsTunnel`), and what is sent there is sealed. These addresses mean nothing to others: the host gives them `PORT_NOWHERE`
+  instead, so they never reach each other and the relay of the original goes over the host.
+- The encryption is the Noise handshake `NK_25519_ChaChaPoly_BLAKE2b` (`Cipher.cpp`). `ninja tunneltest` builds a test with published values, repeated, damaged and forged packets.
 - The port and the original can play together. A test on one machine needs two network namespaces, with a default route each, because the original sends to 255.255.255.255.
 
 ## Compilers

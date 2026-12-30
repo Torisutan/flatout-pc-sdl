@@ -103,11 +103,20 @@ static const Change s_multiplayer[] =
 	{ NULL, NULL }
 };
 
+static const Change s_results[] =
+{
+	{ "LINKRESULTS_NOGAMES,", "PortHasWrongCode() and PortWrongCode() or LINKRESULTS_NOGAMES," },
+	{ NULL, NULL }
+};
+
 // Computer drivers, with a car that the game allows
 static const Change s_lobby[] =
 {
 	// a row may still wait to be drawn when its player is gone
 	{ "local player=Session:GetPlayer(RowNr)", "if RowNr>Session:GetNumPlayers() then return end local player=Session:GetPlayer(RowNr)" },
+	{ "infoMes:SetColor(Layout.InfoMessageFontColor)", "infoMes:SetColor(Layout.InfoMessageFontColor) "
+		"local codeMes=addparent(StaticText{ Name=\"portcode\", Position=MakeSafePos(POS(305, 345)), Size=SIZE(300, 16), Font=Layout.InfoMessageFont, ShowBorders=FALSE, TitleCentering=TITLE_CENTER_NONE }) "
+		"codeMes:SetColor(Layout.InfoMessageFontColor) codeMes:SetTitle(PortLobbyText())" },
 	{ "{LINKLOBBY_CHANGE_TRACK, noimage(), changeTrack},",
 		"{LINKLOBBY_CHANGE_TRACK, noimage(), changeTrack}, "
 		"{PortAddBotTitle(), noimage(), function() local class=Session:GetSessionInfo().CarClass local cars={} "
@@ -121,9 +130,9 @@ static const Change s_lobby[] =
 // The texts of the port are in UTF-8
 static int PushTranslated(lua_State *L, const char *english, bool capitals)
 {
-	wchar_t text[64];
+	wchar_t text[128];
 	int length = 0;
-	for (const unsigned char *c = (const unsigned char *)PortTranslate(english); *c && length < 63; c++)
+	for (const unsigned char *c = (const unsigned char *)PortTranslate(english); *c && length < 127; c++)
 	{
 		int character = *c;
 		if (character >= 0xC0 && c[1])
@@ -140,6 +149,12 @@ static int PushTranslated(lua_State *L, const char *english, bool capitals)
 static int PortJoinTitle(lua_State *L) { return PushTranslated(L, "Join by address", true); }
 static int PortInternetGamesTitle(lua_State *L) { return PushTranslated(L, "Internet games", true); }
 static int PortInternetTitle(lua_State *L) { return PushTranslated(L, "Internet", true); }
+static int PortHasWrongCode(lua_State *L)
+{
+	lua_pushboolean(L, PortHasWrongCode());
+	return 1;
+}
+static int PortWrongCode(lua_State *L) { return PushTranslated(L, "The code does not belong to the game at this address.", false); }
 static int PortBadAddress(lua_State *L) { return PushTranslated(L, "This is not a valid address.", false); }
 
 // PortTypeAddress(BOOLEAN): starts with the last address
@@ -197,6 +212,27 @@ static int PortOpenToInternetScript(lua_State *L)
 static int PortAddBotTitle(lua_State *L) { return PushTranslated(L, "Add bot", true); }
 static int PortRemoveBotTitle(lua_State *L) { return PushTranslated(L, "Remove bot", true); }
 
+// The host sees its code for "Join by address", the others whether the connection is encrypted
+static int PortLobbyText(lua_State *L)
+{
+	wchar_t text[64];
+	const char *line = "";
+	if (g_network && g_network->m_isHost)
+	{
+		swprintf(text, L"%S: %S", PortTranslate("Code"), PortGetHostCode());
+		PushWideString(L, text);
+		return 1;
+	}
+	if (g_network && g_network->m_transport)
+	{
+		NetworkLock transport(g_network->m_transport);
+		int host = transport->FindConnection(g_network->m_hostConnection);
+		if (host != -1 && PortIsTunnel(transport->m_connections[host]->m_netId.m_addresses[0]))
+			line = "Encrypted";
+	}
+	return PushTranslated(L, line, false);
+}
+
 static int PortAddBot(lua_State *L)
 {
 	int car = (int)lua_tonumber(L, 1), skin = (int)lua_tonumber(L, 2);
@@ -240,7 +276,8 @@ int LoadChangedScript(lua_State *L, const char *fileName, File &file, const char
 			name = c + 1;
 	}
 	const Change *changes = strcasecmp(name, "lancreategame.bed") == 0 ? s_createGame : strcasecmp(name, "changetrack.bed") == 0 ? s_changeTrack
-		: strcasecmp(name, "multiplayer.bed") == 0 ? s_multiplayer : strcasecmp(name, "lanlobby.bed") == 0 ? s_lobby : NULL;
+		: strcasecmp(name, "multiplayer.bed") == 0 ? s_multiplayer : strcasecmp(name, "lanlobby.bed") == 0 ? s_lobby
+		: strcasecmp(name, "lanresults.bed") == 0 ? s_results : NULL;
 	if (!changes)
 		return -1;
 	lua_register(L, "PortHasServer", PortHasServerScript);
@@ -249,6 +286,9 @@ int LoadChangedScript(lua_State *L, const char *fileName, File &file, const char
 	lua_register(L, "PortAddBotTitle", PortAddBotTitle);
 	lua_register(L, "PortRemoveBotTitle", PortRemoveBotTitle);
 	lua_register(L, "PortAddBot", PortAddBot);
+	lua_register(L, "PortLobbyText", PortLobbyText);
+	lua_register(L, "PortHasWrongCode", PortHasWrongCode);
+	lua_register(L, "PortWrongCode", PortWrongCode);
 	lua_register(L, "PortRemoveBot", PortRemoveBot);
 	lua_register(L, "PortRandom", PortRandom);
 	if (changes == s_multiplayer)

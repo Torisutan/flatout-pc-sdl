@@ -101,6 +101,9 @@ static const char *const s_texts[][8] =
 	{ "Join by address", "Rejoindre par adresse", "Über Adresse beitreten", "Entra con indirizzo", "Unirse por dirección", "Pripojit k adrese", "Dolacz po adresie", "Csatlakozás címmel" },
 	{ "This is not a valid address.", "Cette adresse n'est pas valide.", "Das ist keine gültige Adresse.", "Indirizzo non valido.", "La dirección no es válida.", "Neplatná adresa.", "Nieprawidlowy adres.", "Érvénytelen cím." },
 	{ "Internet games", "Parties sur Internet", "Internetspiele", "Partite su Internet", "Partidas en Internet", "Hry na internetu", "Gry w internecie", "Internetes játékok" },
+	{ "The code does not belong to the game at this address.", "Le code ne correspond pas à la partie à cette adresse.", "Der Code gehört nicht zum Spiel an dieser Adresse.", "Il codice non appartiene alla partita a questo indirizzo.",
+		"El código no corresponde a la partida de esta dirección.", "Kód nepatri ke hre na této adrese.", "Kod nie nalezy do gry pod tym adresem.", "A kód nem az ezen a címen lévo játékhoz tartozik." },
+	{ "Encrypted", "Chiffré", "Verschlüsselt", "Cifrato", "Cifrado", "Sifrováno", "Szyfrowane", "Titkosított" },
 	{ "Add bot", "Ajouter un bot", "Bot dazu", "Aggiungi bot", "Añadir bot", "Pridat bota", "Dodaj bota", "Bot hozzáadása" },
 	{ "Remove bot", "Enlever un bot", "Bot entfernen", "Togli bot", "Quitar bot", "Odebrat bota", "Usun bota", "Bot elvétele" },
 	{ "Internet", "Internet", "Internet", "Internet", "Internet", "Internet", "Internet", "Internet" },
@@ -117,7 +120,7 @@ const char *TranslateOption(const char *text, int language)
 }
 
 static float s_values[NUM_PORT_OPTIONS];
-static char s_address[64], s_server[64], s_startServer[64];
+static char s_address[80], s_server[64], s_startServer[64];
 static bool s_hasStartServer;
 static bool s_read;
 
@@ -146,7 +149,7 @@ static void ReadChosen(FILE *file, bool *isChosen)
 	float value;
 	while (fgets(line, sizeof(line), file))
 	{
-		if (sscanf(line, " address = %63[0-9A-Za-z.:-]", s_address) == 1)
+		if (sscanf(line, " address = %79[]0-9A-Za-z.:[%#-]", s_address) == 1)
 			continue;
 		if (sscanf(line, " server = %63[0-9A-Za-z.:-]", s_server) == 1)
 			continue;

@@ -272,7 +272,18 @@ void VirtualKeyboard::DrawKeys()
 	area.m_size.x = PortIsTypingAddress() ? 320.0f : m_nameImage->GetWidth();	// port: was always the second
 	area.m_size.y = m_nameImage->GetHeight();
 	m_nameImage->Draw(area, NULL, 1.0f, 1.0f);
-	font->Draw((position.x + 9.0f) * g_textScaleX, (position.y + 2.0f) * g_textScaleY, 0, 0, m_text.c_str());
+	// port: of a long address the end is seen, where the next letter goes
+	const wchar_t *seen = m_text.c_str();
+	while (PortIsTypingAddress())
+	{
+		float seenWidth = 0.0f;
+		float seenHeight = 0.0f;
+		font->GetTextSize(seen, &seenWidth, &seenHeight, 0);
+		if (!*seen || seenWidth / g_textScaleX <= 240.0f)
+			break;
+		seen++;
+	}
+	font->Draw((position.x + 9.0f) * g_textScaleX, (position.y + 2.0f) * g_textScaleY, 0, 0, seen);
 
 	area.m_position.y = m_nameImage->GetHeight() + g_textScaleY * 4.0f + origin.y;
 	int previous = 0;
@@ -334,6 +345,8 @@ void VirtualKeyboard::DrawKeys()
 		wchar_t text[MAX_ADDRESS_TEXT + 1];	// port: was 10
 		m_text.copy(text, m_length);
 		text[m_length] = 0;
+		if (PortIsTypingAddress())
+			wcscpy(text, seen);
 		float width = 0.0f;
 		float height = 0.0f;
 		font->GetTextSize(text, &width, &height, 0);
@@ -459,6 +472,9 @@ void VirtualKeyboard::SetLetters()
 		m_row = 2;
 		m_column = 10;
 		SetKey(KEY_NONE, NULL, 1);
+		m_row = 3;
+		m_column = 9;
+		SetKey('#', L"#", 1);
 	}
 
 	m_row = row;

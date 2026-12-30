@@ -308,7 +308,7 @@ void NetworkManager::SearchSessions()
 {
 	if (m_numSearches == 0)
 	{
-		m_numSearches = 5;
+		m_numSearches = PortStartSearch() ? 12 : 5;	// port: was always 5, until a typed address has answered
 		m_searchEvent.m_active = true;
 		m_searching = true;
 	}
@@ -324,7 +324,8 @@ void NetworkManager::SearchSessions()
 	message.m_version = *(const int *)g_networkVersion;
 	message.m_searchId[0] = m_searchId[0];
 	message.m_searchId[1] = m_searchId[1];
-	m_broadcastSocket.SendTo(&message, sizeof(message), GetBroadcastAddress(htons((unsigned short)g_settings.m_broadcastPort)));
+	if (!PortNeedsCode())	// port
+		m_broadcastSocket.SendTo(&message, sizeof(message), GetBroadcastAddress(htons((unsigned short)g_settings.m_broadcastPort)));
 	// port: and the address that the player has typed
 	unsigned int typedAddress;
 	unsigned short typedPort;
@@ -334,7 +335,8 @@ void NetworkManager::SearchSessions()
 		typed.sin_addr.s_addr = typedAddress;
 		m_broadcastSocket.SendTo(&message, sizeof(message), typed);
 	}
-	PortAskInternet();
+	if (!PortNeedsCode())
+		PortAskInternet();
 }
 
 // FUNCTION: FLATOUT 0x00495370
@@ -380,6 +382,7 @@ void NetworkManager::UpdateInternet()
 	SessionInfoMessage info;
 	unsigned int address;
 	unsigned short port;
+	PortHostTunnels(m_isHost);
 	if (m_isHost && m_unkF && m_getSessionInfo && m_getSessionInfoObject)
 	{
 		info = m_getSessionInfo(m_getSessionInfoObject);
@@ -435,6 +438,8 @@ void NetworkManager::ReceiveSearch()
 					return;
 				if (g_commandLine->Find("-host") == -1)
 					m_broadcastSocket.SendTo(&answer, sizeof(answer), address);
+				if (PortIsTunnel(address.sin_addr.s_addr))
+					return;
 				if (g_commandLine->Find("-host") == -1)
 					address = GetBroadcastAddress(htons((unsigned short)g_settings.m_broadcastPort));
 				m_broadcastSocket.SendTo(&answer, sizeof(answer), address);
@@ -450,7 +455,10 @@ void NetworkManager::ReceiveSearch()
 			// port: the host only knows its addresses in its own network, the one that has answered is the one that works
 			unsigned int typedAddress;
 			unsigned short typedPort;
-			if (PortGetSearchAddress(&typedAddress, &typedPort) && address.sin_addr.s_addr == typedAddress)
+			bool isTyped = PortGetSearchAddress(&typedAddress, &typedPort) && address.sin_addr.s_addr == typedAddress;
+			if (!isTyped && PortNeedsCode())
+				return;
+			if (isTyped)
 			{
 				NetId netId = answer->m_info.m_info.m_netId;
 				memset(netId.m_addresses, 0, sizeof(netId.m_addresses));
@@ -458,6 +466,8 @@ void NetworkManager::ReceiveSearch()
 				netId.m_addresses[0] = typedAddress;
 				netId.m_ports[0] = typedPort;
 				answer->m_info.m_info.m_netId = netId;
+				if (m_numSearches > 1)
+					m_numSearches = 1;
 			}
 			if (m_sessionFoundObject && m_sessionFound)
 				m_sessionFound(m_sessionFoundObject, &answer->m_info);
@@ -799,6 +809,19 @@ void NetworkManager::OnEndRace(MessagePointer<NetworkMessage> message)
 	LeaveCriticalSection(&m_transport->m_lock);
 }
 
+// port: the address of a tunnel only means something to this machine, and who comes through one shall not send to others without it. The host relays between them
+static NetId GetNetIdFor(const NetId &netId, const NetId &receiver)
+{
+	if (!PortIsTunnel(netId.m_addresses[0]) && !PortIsTunnel(receiver.m_addresses[0]))
+		return netId;
+	NetId result = netId;
+	memset(result.m_addresses, 0, sizeof(result.m_addresses));
+	memset(result.m_ports, 0, sizeof(result.m_ports));
+	result.m_addresses[0] = htonl(PORT_NOWHERE);
+	result.m_ports[0] = htons(9);
+	return result;
+}
+
 // FUNCTION: FLATOUT 0x00496130
 // name: inferred - the host makes a connection to a client and tells everybody. Takes the addresses that the client has given and the one that
 // its message came from
@@ -838,6 +861,13 @@ int NetworkManager::AddClient(const NetId &netId, const NetId &sender)
 			allAddresses.m_addresses[3] = sender.m_addresses[0];
 			allAddresses.m_ports[3] = sender.m_ports[0];
 		}
+		if (PortIsTunnel(sender.m_addresses[0]))	// port: nothing for this machine goes past the tunnel
+		{
+			memset(allAddresses.m_addresses, 0, sizeof(allAddresses.m_addresses));
+			memset(allAddresses.m_ports, 0, sizeof(allAddresses.m_ports));
+			allAddresses.m_addresses[0] = sender.m_addresses[0];
+			allAddresses.m_ports[0] = sender.m_ports[0];
+		}
 		clientId = allAddresses;
 		connection = transport->AddConnection(clientId, -1, false);
 		if (connection != -1)
@@ -848,14 +878,17 @@ int NetworkManager::AddClient(const NetId &netId, const NetId &sender)
 			LeaveCriticalSection(&transport->m_lock);
 			NetIdMessage message;
 			message.m_connection = connection;
-			message.m_netId = clientId;
 			EnterCriticalSection(&transport->m_lock);
-			transport->SendToAll(g_noConnections, &message, 1);
+			for (i = 0; i < (int)transport->m_connections.GetCount(); i++)	// port: each gets the addresses that it can use
+			{
+				message.m_netId = GetNetIdFor(clientId, transport->m_connections[i]->m_netId);
+				transport->Send(transport->m_connections[i]->m_id, &message, 1);
+			}
 			LeaveCriticalSection(&transport->m_lock);
 			for (i = 0; i < (int)transport->m_connections.GetCount(); i++)
 			{
 				message.m_connection = transport->m_connections[i]->m_id;
-				message.m_netId = transport->m_connections[i]->m_netId;
+				message.m_netId = GetNetIdFor(transport->m_connections[i]->m_netId, clientId);	// port
 				EnterCriticalSection(&transport->m_lock);
 				transport->Send(connection, &message, 1);
 				LeaveCriticalSection(&transport->m_lock);

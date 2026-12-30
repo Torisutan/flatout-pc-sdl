@@ -141,13 +141,19 @@ full game, a bot makes room. The computer of the host drives them, so only the h
 - The race itself does not go over the server. Players in one game know each other's address, and everybody who asks the server gets the addresses of the hosts and the names of their games. The server stores nothing.
 - Only games with the same car files are listed, because the new version on Steam has changed two cars. "No games found" can also mean that the server does not answer.
 
-**"Join by address"** in the menu "Multiplayer" finds a game outside of the local network. Type the address of the host, such as `203.0.113.5` or `name.example.net`, with the keyboard, Ctrl+V or a gamepad. A
-`:PORT` behind it is only needed when the host has changed `Network.Port` in `Savegame/options.cfg`. The game then appears in the list as usual. The last address is remembered.
+**"Join by address"** in the menu "Multiplayer" finds a game outside of the local network. Type the address of the host, such as `203.0.113.5`, `name.example.net` or `2001:db8::5` (IPv6), with the keyboard, Ctrl+V or a gamepad. A
+`:PORT` behind it is only needed when the host has changed `Network.Port` in `Savegame/options.cfg`, with IPv6 as `[2001:db8::5]:PORT`. The game then appears in the list as usual. The last address is remembered.
 
-- **The host** needs this version of the port too, and has to let UDP on the ports 23756 and 23757 through: in the firewall, and in the router as a forwarding to this PC. Players who only join need nothing.
+- **The code**: the lobby of the host shows one, such as `K7QM-2XPA-9RTD-4HWE`. Send it to the others together with the address, and they type both: `203.0.113.5#K7QM-2XPA-9RTD-4HWE`. With it nobody else can pretend to be the
+  host. It stays the same, because it belongs to the file `Savegame/network.key`. Do not give that file away; without it the next start makes a new one with another code.
+- **Encryption**: what goes through an address that was typed is always encrypted, and the lobby then says "Encrypted". Without the code it is encrypted too, but the game cannot tell whether it really is the host who answers.
+  Players who came in this way do not learn the addresses of each other, the computer of the host passes everything on. The local network and the list of internet games are not encrypted.
+
+- **The host** needs this version of the port too, and has to let UDP on the ports 23756 and 23757 through: in the firewall, and in the router as a forwarding to this PC. With IPv6 the router needs no forwarding, but nearly always a
+  permission for these ports. Players who only join need nothing.
 - **Without access to the router**, a virtual network such as Tailscale or ZeroTier works as well: everybody joins it, and the players type the address that the host has there.
-- Many internet connections share one address with other customers (CGNAT, DS-Lite). Nobody can reach a host there, so another player has to be the host, or use a virtual network.
-- Give your address only to people you trust, and close the ports when you are done: the code for network games is from 2004. It has been checked and tried with forged and damaged packets, and what was found is fixed, but that is no proof that nothing is left. Nothing is encrypted.
+- Many internet connections share one IPv4 address with other customers (CGNAT, DS-Lite). Nobody can reach a host there with IPv4. Often IPv6 works, when the other players have it too. Else another player has to be the host, or use a virtual network.
+- Give your address only to people you trust, and close the ports when you are done: the code for network games is from 2004. It has been checked and tried with forged and damaged packets, and what was found is fixed, but that is no proof that nothing is left. The code only protects the players who join: the host lets in everybody who knows the address.
 - Tried with simulated lines on one PC, with up to eight players, not over the real internet yet. With 300 ms there and back and 5 % lost packets, cars were nearly always less than half a metre from their
   true place. In a gap of the line the cars of the others go on as they were and then jump to their place. After about 10 seconds without an answer a player is out of the game.
 
