@@ -112,6 +112,19 @@ static bool Take(int file, Packet &packet)
 }
 static void Wait() { poll(NULL, 0, WAIT); }
 
+// Until nothing has come for a while: some systems deliver late, even on one machine
+static void Drain(const std::function<void()> &between = []() {})
+{
+	Packet packet;
+	for (int quiet = 0; quiet < 6; quiet++)
+	{
+		poll(NULL, 0, 10);
+		between();
+		while (Take(s_host, packet) || Take(s_guest, packet))
+			quiet = 0;
+	}
+}
+
 // Sends until the host has got it. True: it arrived, and the answer too
 static bool Talk(uint32_t alias, int port, const std::function<void()> &between = []() {})
 {
@@ -131,11 +144,12 @@ static bool Talk(uint32_t alias, int port, const std::function<void()> &between 
 			if (Take(s_guest, answer))
 			{
 				CHECK(answer.m_text == "answer" && answer.m_address == alias && answer.m_port == htons(port));
-				while (Take(s_host, packet) || Take(s_guest, answer)) {}
+				Drain(between);
 				return true;
 			}
 		}
 	}
+	Drain(between);
 	return false;
 }
 
@@ -182,7 +196,7 @@ static void TestTunnel()
 
 	// The old way stays, but cannot look like a tunnel
 	CHECK(SendTunnel(s_guest, "plain", 5, inet_addr("127.0.0.1"), htons(HOST)));
-	Wait();
+	poll(NULL, 0, 100);
 	CHECK(Take(s_host, packet) && packet.m_text == "plain" && packet.m_address == inet_addr("127.0.0.1") && packet.m_port == htons(GUEST));
 	if (hasIPv6)
 	{
@@ -218,16 +232,15 @@ static void TestTunnel()
 		std::string text(bytes.begin(), bytes.end());
 		CHECK(text.find("question") == std::string::npos && text.find("answer") == std::string::npos);
 	}
-	while (Take(s_host, packet) || Take(s_guest, packet)) {}
 	// All again, and to both
-	for (const Bytes &bytes : seen)
+	const std::vector<Bytes> known = seen;		// all of them were delivered
+	for (const Bytes &bytes : known)
 	{
 		SendUdp(middle, bytes.data(), (int)bytes.size(), inet_addr("127.0.0.1"), htons(HOST));
 		SendUdp(middle, bytes.data(), (int)bytes.size(), inet_addr("127.0.0.1"), guestPort);
 	}
-	Wait();
+	poll(NULL, 0, 100);
 	CHECK(!Take(s_host, packet) && !Take(s_guest, packet));
-	const std::vector<Bytes> known = seen;		// all of them were delivered
 	// Damaged ones never arrive, and spoil nothing
 	for (int i = 0; i < 100; i++)
 	{
@@ -235,7 +248,9 @@ static void TestTunnel()
 		poll(NULL, 0, 1);
 		pass(true);
 	}
-	Wait();
+	poll(NULL, 0, 100);
+	pass(true);
+	poll(NULL, 0, 100);
 	CHECK(!Take(s_host, packet) && !Take(s_guest, packet));
 	CHECK(Talk(alias, MIDDLE, [&]() { pass(false); }));
 	CHECK(!Talk(OpenTunnel(Find({ "127.0.0.1" }), code), MIDDLE, [&]() { pass(true); }));
@@ -258,7 +273,7 @@ static void TestTunnel()
 			while (ReceiveUdp(middle, data, sizeof(data), from, port) >= 0) {}
 		}
 	}
-	while (Take(s_host, packet) || Take(s_guest, packet)) {}
+	Drain();
 	poll(NULL, 0, 1100);
 	CHECK(Talk(alias, MIDDLE, [&]() { pass(false); }));		// who is in stays in
 	CHECK(Talk(OpenTunnel(Find({ "127.0.0.1" }), code), HOST));	// and a new one gets in
