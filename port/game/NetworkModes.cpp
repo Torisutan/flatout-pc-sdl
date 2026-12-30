@@ -105,7 +105,7 @@ static const Change s_multiplayer[] =
 
 static const Change s_results[] =
 {
-	{ "LINKRESULTS_NOGAMES,", "PortHasWrongCode() and PortWrongCode() or LINKRESULTS_NOGAMES," },
+	{ "LINKRESULTS_NOGAMES,", "PortHasWrongCode() and PortWrongCode() or PortIsServerSilent() and PortServerSilent() or LINKRESULTS_NOGAMES," },
 	{ NULL, NULL }
 };
 
@@ -154,6 +154,12 @@ static int PortHasWrongCode(lua_State *L)
 	lua_pushboolean(L, PortHasWrongCode());
 	return 1;
 }
+static int PortIsServerSilent(lua_State *L)
+{
+	lua_pushboolean(L, PortIsServerSilent());
+	return 1;
+}
+static int PortServerSilent(lua_State *L) { return PushTranslated(L, "The server with the list of internet games does not answer.", false); }
 static int PortWrongCode(lua_State *L) { return PushTranslated(L, "The code does not belong to the game at this address.", false); }
 static int PortBadAddress(lua_State *L) { return PushTranslated(L, "This is not a valid address.", false); }
 
@@ -289,6 +295,8 @@ int LoadChangedScript(lua_State *L, const char *fileName, File &file, const char
 	lua_register(L, "PortLobbyText", PortLobbyText);
 	lua_register(L, "PortHasWrongCode", PortHasWrongCode);
 	lua_register(L, "PortWrongCode", PortWrongCode);
+	lua_register(L, "PortIsServerSilent", PortIsServerSilent);
+	lua_register(L, "PortServerSilent", PortServerSilent);
 	lua_register(L, "PortRemoveBot", PortRemoveBot);
 	lua_register(L, "PortRandom", PortRandom);
 	if (changes == s_multiplayer)

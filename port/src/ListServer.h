@@ -22,6 +22,7 @@ enum ListPacketType : uint8_t
 	LIST_PUNCH,			// from the host to the visitor. Only the routers need it, it says nothing
 	LIST_COOKIE = 0x81,
 	LIST_GAME,			// number (4), code (10), IPv4 address (4), port (2), IPv6 address (16), port (2), information. Port 0: it does not have this one
+	LIST_END,			// after the games: that was the list, it can be empty
 	LIST_VISITOR		// address (16, IPv4 as ::ffff:), port (2): somebody wants to join
 };
 

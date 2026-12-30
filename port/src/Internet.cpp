@@ -38,7 +38,7 @@ static std::shared_ptr<AddressLookup> s_server;
 static uint32_t s_lookupTime;
 static ServerWay s_ways[2];
 static uint64_t s_key;
-static bool s_open, s_search, s_told;
+static bool s_open, s_search, s_told, s_heard;
 static std::vector<uint8_t> s_info;		// as it was sent last
 static uint32_t s_tellTime, s_askTime, s_punchTime;
 static int s_numPunches;
@@ -112,8 +112,18 @@ static bool PushToServer(ListPacketType type, uint32_t number = 0, const std::ve
 void PortAskInternet()
 {
 	std::lock_guard<std::mutex> lock(s_lock);
-	if (s_search && PushToServer(LIST_ASK, PortGetCarNumber()))
-		s_askTime = GetClock() | 1;
+	if (!s_search)
+		return;
+	if (GetClock() - s_askTime > 1500)		// a new search, it asks several times
+		s_heard = false;
+	PushToServer(LIST_ASK, PortGetCarNumber());
+	s_askTime = GetClock() | 1;
+}
+
+bool PortIsServerSilent()
+{
+	std::lock_guard<std::mutex> lock(s_lock);
+	return s_search && !s_heard;
 }
 
 void PortTellInternet(const void *info, int size)
@@ -242,6 +252,7 @@ bool PortReceiveInternet(const void *data, int size, unsigned int address, unsig
 	}
 	if (!packet.IsValid() || !s_server || !way || port != s_server->m_port || packet.GetKey() != s_key)
 		return true;		// a host that opens the way for us, or a stranger
+	s_heard = true;
 	const uint32_t now = GetClock();
 	const uint8_t *rest = packet.m_data + LIST_HEAD;
 	switch (packet.GetType())

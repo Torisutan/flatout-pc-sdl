@@ -185,6 +185,7 @@ static void Answer(const ListPacket &packet, const UdpAddress &address, uint16_t
 			if (++count == LIST_MAX_GAMES)
 				break;
 		}
+		Send(ListPacket(LIST_END, packet.GetKey(), cookie), address, port);
 		break;
 	}
 	case LIST_JOIN:

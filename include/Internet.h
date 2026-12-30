@@ -5,6 +5,7 @@
 
 bool PortHasServer();
 void PortSetInternetSearch(bool on);	// the menu shows the games of the server too
+bool PortIsServerSilent();				// the server has not answered this search
 void PortAskInternet();					// asks the server, if that was chosen
 void PortOpenToInternet(bool open);		// whether the next game that this machine hosts shall be in the list
 

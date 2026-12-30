@@ -103,6 +103,8 @@ static const char *const s_texts[][8] =
 	{ "Internet games", "Parties sur Internet", "Internetspiele", "Partite su Internet", "Partidas en Internet", "Hry na internetu", "Gry w internecie", "Internetes játékok" },
 	{ "The code does not belong to the game at this address.", "Le code ne correspond pas à la partie à cette adresse.", "Der Code gehört nicht zum Spiel an dieser Adresse.", "Il codice non appartiene alla partita a questo indirizzo.",
 		"El código no corresponde a la partida de esta dirección.", "Kód nepatri ke hre na této adrese.", "Kod nie nalezy do gry pod tym adresem.", "A kód nem az ezen a címen lévo játékhoz tartozik." },
+	{ "The server with the list of internet games does not answer.", "Le serveur de la liste des parties sur Internet ne répond pas.", "Der Server mit der Liste der Internetspiele antwortet nicht.",
+		"Il server con la lista delle partite su Internet non risponde.", "El servidor con la lista de partidas en Internet no responde.", "Server se seznamem her na internetu neodpovídá.", "Serwer z lista gier w internecie nie odpowiada.", "Az internetes játékok szervere nem válaszol." },
 	{ "Encrypted", "Chiffré", "Verschlüsselt", "Cifrato", "Cifrado", "Sifrováno", "Szyfrowane", "Titkosított" },
 	{ "Add bot", "Ajouter un bot", "Bot dazu", "Aggiungi bot", "Añadir bot", "Pridat bota", "Dodaj bota", "Bot hozzáadása" },
 	{ "Remove bot", "Enlever un bot", "Bot entfernen", "Togli bot", "Quitar bot", "Odebrat bota", "Usun bota", "Bot elvétele" },

@@ -140,7 +140,8 @@ full game, a bot makes room. The computer of the host drives them, so only the h
   destination (many mobile networks, some CGNAT), unless the host and the player both have IPv6. The list then shows the game, but joining fails.
 - The race itself does not go over the server. It is encrypted, and the lobby says so. The players only know the address of the host, whose computer passes everything on. But everybody who asks the server gets the addresses of the hosts and the names of
   their games, and has to trust the server that it names the right host. The server stores nothing on its disk.
-- Only games with the same car files are listed, because the new version on Steam has changed two cars. "No games found" can also mean that the server does not answer.
+- Only games with the same car files are listed, because the new version on Steam has changed two cars. When the server does not answer, the game says so.
+- The server runs on Linux, needs no rights and hardly any power or memory, a Raspberry Pi is enough. `flatout-server.service` beside it starts it with systemd.
 
 **"Join by address"** in the menu "Multiplayer" finds a game outside of the local network. Type the address of the host, such as `203.0.113.5`, `name.example.net` or `2001:db8::5` (IPv6), with the keyboard, Ctrl+V or a gamepad. A
 `:PORT` behind it is only needed when the host has changed `Network.Port` in `Savegame/options.cfg`, with IPv6 as `[2001:db8::5]:PORT`. The game then appears in the list as usual. The last address is remembered.
