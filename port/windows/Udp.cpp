@@ -149,3 +149,17 @@ int GetUdpAddresses(uint32_t *addresses, int count)
 	}
 	return found;
 }
+
+bool FindUdpAddress(const char *name, uint32_t &address)
+{
+	addrinfo hints = {}, *first = NULL;
+	hints.ai_family = AF_INET;
+	hints.ai_socktype = SOCK_DGRAM;
+	if (getaddrinfo(name, NULL, &hints, &first) != 0)
+		return false;
+	bool found = first != NULL;
+	if (found)
+		address = ((const sockaddr_in *)first->ai_addr)->sin_addr.s_addr;
+	freeaddrinfo(first);
+	return found;
+}

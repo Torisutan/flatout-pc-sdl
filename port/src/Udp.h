@@ -14,5 +14,6 @@ bool SendUdp(int file, const void *data, int size, uint32_t address, uint16_t po
 int ReceiveUdp(int file, void *data, int size, uint32_t &address, uint16_t &port);	// returns the size, -1: there is no packet
 bool WaitUdp(const int *files, int count, int milliseconds);	// until one of them has a packet
 int GetUdpAddresses(uint32_t *addresses, int count);	// of this machine
+bool FindUdpAddress(const char *name, uint32_t &address);	// asks the name server, which can take seconds
 
 #endif

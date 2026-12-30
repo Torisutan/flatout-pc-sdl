@@ -9,6 +9,7 @@
 #include <windows.h>
 #include <winsock2.h>
 #include "Network.h"
+#include "JoinAddress.h"	// port
 #include "CommandLine.h"
 #include "Random.h"
 #include "Settings.h"
@@ -308,6 +309,15 @@ void NetworkManager::SearchSessions()
 	message.m_searchId[0] = m_searchId[0];
 	message.m_searchId[1] = m_searchId[1];
 	m_broadcastSocket.SendTo(&message, sizeof(message), GetBroadcastAddress(htons((unsigned short)g_settings.m_broadcastPort)));
+	// port: and the address that the player has typed
+	unsigned int typedAddress;
+	unsigned short typedPort;
+	if (PortGetSearchAddress(&typedAddress, &typedPort))
+	{
+		sockaddr_in typed = GetBroadcastAddress(htons((unsigned short)(ntohs(typedPort) + g_settings.m_broadcastPort - g_settings.m_port)));
+		typed.sin_addr.s_addr = typedAddress;
+		m_broadcastSocket.SendTo(&message, sizeof(message), typed);
+	}
 }
 
 // FUNCTION: FLATOUT 0x00495370
@@ -367,6 +377,9 @@ void NetworkManager::ReceiveSearch()
 				answer.m_info.m_info.m_netId = GetOwnNetId();
 				answer.m_searchId[0] = search->m_searchId[0];
 				answer.m_searchId[1] = search->m_searchId[1];
+				// port: the answer to everybody does not get out of the local network, so the one who asks gets one too
+				if (g_commandLine->Find("-host") == -1 && PortMayAnswerSearch())
+					m_broadcastSocket.SendTo(&answer, sizeof(answer), address);
 				if (g_commandLine->Find("-host") == -1)
 					address = GetBroadcastAddress(htons((unsigned short)g_settings.m_broadcastPort));
 				m_broadcastSocket.SendTo(&answer, sizeof(answer), address);
@@ -379,6 +392,18 @@ void NetworkManager::ReceiveSearch()
 		if (answer->m_type == 0x13 && !m_isHost && m_searching && memcmp(&answer->m_version, g_networkVersion, sizeof(answer->m_version)) == 0
 			&& answer->m_searchId[0] == m_searchId[0] && answer->m_searchId[1] == m_searchId[1])
 		{
+			// port: the host only knows its addresses in its own network, the one that has answered is the one that works
+			unsigned int typedAddress;
+			unsigned short typedPort;
+			if (PortGetSearchAddress(&typedAddress, &typedPort) && address.sin_addr.s_addr == typedAddress)
+			{
+				NetId netId = answer->m_info.m_info.m_netId;
+				memset(netId.m_addresses, 0, sizeof(netId.m_addresses));
+				memset(netId.m_ports, 0, sizeof(netId.m_ports));
+				netId.m_addresses[0] = typedAddress;
+				netId.m_ports[0] = typedPort;
+				answer->m_info.m_info.m_netId = netId;
+			}
 			if (m_sessionFoundObject && m_sessionFound)
 				m_sessionFound(m_sessionFoundObject, &answer->m_info);
 		}

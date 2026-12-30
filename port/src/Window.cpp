@@ -6,6 +6,7 @@
 #include <SDL3/SDL.h>
 #include <dinput.h>
 #include <windows.h>
+#include "../../include/JoinAddress.h"
 #include "Port.h"
 #include "Resources.h"
 #include "Window.h"
@@ -200,6 +201,8 @@ static void FetchEvents()
 void SendKey(int virtualKey, bool down, bool repeated)
 {
 	NoteKey(virtualKey, down);
+	if (down && PortTypeKey(virtualKey))
+		return;
 	if (s_keyboardHook)
 		s_keyboardHook(HC_ACTION, virtualKey, down ? (repeated ? 0x40000001 : 1) : (LPARAM)0xC0000001);
 }

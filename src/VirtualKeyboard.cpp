@@ -2,10 +2,14 @@
 // File name: string - "VirtualKeyboard" 0x665208 is the class name of the scripts.
 #include "VirtualKeyboard.h"
 #include "InputHandler.h"
+#include "JoinAddress.h"	// port
 #include "PlayerProfile.h"
 #include "Sound.h"
 #include <math.h>
 #include <string.h>
+
+// port: an address is longer than a name
+static int GetMaxLength() { return PortIsTypingAddress() ? MAX_ADDRESS_TEXT : MAX_KEYBOARD_TEXT; }
 
 const luaL_reg g_virtualKeyboardFunctions[] = { { NULL, NULL } };
 const char *VirtualKeyboard::s_className;
@@ -72,7 +76,7 @@ void VirtualKeyboard::OnInit()
 	m_unk40C = 0;
 	m_unk404 = 0;
 	SetLetters();
-	m_row = 0;
+	m_row = PortIsTypingAddress() ? 1 : 0;	// port: on "DONE"
 	m_column = 10;
 	m_time = 1.0f;
 	Window::OnInit();
@@ -113,6 +117,18 @@ void VirtualKeyboard::Draw(unsigned int layer)
 	{
 		Window::Draw(layer);
 		return;
+	}
+	// port: letters from the real keyboard
+	while (int character = PortIsTypingAddress() ? PortGetTypedCharacter() : 0)
+	{
+		wchar_t text[2] = { (wchar_t)character, 0 };
+		if (character == '\b' && m_length > 0)
+			m_text.erase(--m_length, 1);
+		else if (character != '\b' && m_length < GetMaxLength())
+			m_text.insert(m_length++, text);
+		SetLetters();
+		m_row = 1;
+		m_column = 10;
 	}
 	DrawKeys();
 	Window::Draw(layer);
@@ -189,7 +205,7 @@ void VirtualKeyboard::PressKey(int column, int row)
 		}
 		break;
 	case KEY_SPACE:
-		if (m_length < MAX_KEYBOARD_TEXT)
+		if (m_length < GetMaxLength())
 		{
 			m_text.insert(m_length, L" ");
 			m_length++;
@@ -200,12 +216,13 @@ void VirtualKeyboard::PressKey(int column, int row)
 		WindowManager::Get()->PostEvent(this, MakeEvent(EVENT_CALL_SCRIPT, "onAction", 0));
 		break;
 	default:
-		if (m_length < MAX_KEYBOARD_TEXT)
+		if (m_length < GetMaxLength())
 		{
 			if (key.m_text)
 				m_text.insert(m_length, key.m_text);
 			m_length++;
-			CheckCheatCodes();
+			if (!PortIsTypingAddress())	// port
+				CheckCheatCodes();
 		}
 		break;
 	}
@@ -248,9 +265,11 @@ void VirtualKeyboard::DrawKeys()
 	Vector2 position = GetScreenPosition();
 	position.x = 215.0f - position.x + origin.x;
 	position.y = 170.0f - position.y + origin.y;
+	if (PortIsTypingAddress())	// port
+		position.x -= 95.0f;
 	area.m_position.x = position.x;
 	area.m_position.y = position.y;
-	area.m_size.x = m_nameImage->GetWidth();
+	area.m_size.x = PortIsTypingAddress() ? 320.0f : m_nameImage->GetWidth();	// port: was always the second
 	area.m_size.y = m_nameImage->GetHeight();
 	m_nameImage->Draw(area, NULL, 1.0f, 1.0f);
 	font->Draw((position.x + 9.0f) * g_textScaleX, (position.y + 2.0f) * g_textScaleY, 0, 0, m_text.c_str());
@@ -312,7 +331,7 @@ void VirtualKeyboard::DrawKeys()
 
 	if (fmodf(m_time, 2.0f) < 1.0f)
 	{
-		wchar_t text[10];
+		wchar_t text[MAX_ADDRESS_TEXT + 1];	// port: was 10
 		m_text.copy(text, m_length);
 		text[m_length] = 0;
 		float width = 0.0f;
@@ -429,6 +448,18 @@ void VirtualKeyboard::SetLetters()
 	SetKey(KEY_NONE, NULL, 1);
 	m_column++;
 	SetKey(KEY_NONE, NULL, 1);
+	if (PortIsTypingAddress())	// port: instead of the accents
+	{
+		m_column = 6;
+		SetKey('.', L".", 1);
+		m_column++;
+		SetKey('-', L"-", 1);
+		m_column++;
+		SetKey(':', L":", 1);
+		m_row = 2;
+		m_column = 10;
+		SetKey(KEY_NONE, NULL, 1);
+	}
 
 	m_row = row;
 	m_column = column;

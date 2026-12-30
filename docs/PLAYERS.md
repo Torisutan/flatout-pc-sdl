@@ -127,7 +127,16 @@ Textures from the folder `Textures`, next to the saved games, take the place of 
 
 ## Network games
 
-Games in the local network work, also together with the original version 1.1 (tested with Wine). The search for games on the internet does not, because its service was switched off.
+Games in the local network work, also together with the original version 1.1 (tested with Wine). There is no list of games on the internet, because the original never had one on the PC.
+
+**"Join by address"** in the menu "Multiplayer" finds a game outside of the local network. Type the address of the host, such as `203.0.113.5` or `name.example.net`, with the keyboard, Ctrl+V or a gamepad. A
+`:PORT` behind it is only needed when the host has changed `Network.Port` in `Savegame/options.cfg`. The game then appears in the list as usual. The last address is remembered.
+
+- **The host** needs this version of the port too, and has to let UDP on the ports 23756 and 23757 through: in the firewall, and in the router as a forwarding to this PC. Players who only join need nothing.
+- **Without access to the router**, a virtual network such as Tailscale or ZeroTier works as well: everybody joins it, and the players type the address that the host has there.
+- Many internet connections share one address with other customers (CGNAT, DS-Lite). Nobody can reach a host there, so another player has to be the host, or use a virtual network.
+- Give your address only to people you trust, and close the ports when you are done: the code for network games is from 2004. Known holes are fixed, but nobody has checked all of it for the open internet.
+- Tried with two players through a simulated router on one PC, not over the real internet yet. Long distances may make cars jump.
 
 "Create game" has two choices that the original hides: the game type "Double Smash", where the one who fills the bar of the nitro first by smashing things wins, or has the fuller one when the time is over, and
 "Damage". For Double Smash all players need a version of this port that has it.

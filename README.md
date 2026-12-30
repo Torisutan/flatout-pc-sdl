@@ -64,7 +64,7 @@ Each option can be switched off, and none of them changes the physics. More pict
 - [x] 64-bit Windows
 - [ ] macOS: builds, starts and has a package, a race on a Mac was not tried yet
 - [x] Multiplayer in the local network
-- [ ] Multiplayer over the internet
+- [ ] Multiplayer over the internet: joining by address works through a simulated router, a list of games is missing
 - [x] Packages for Linux, Windows and macOS, and files for Arch Linux (`port/linux/arch`)
 - [x] Vulkan
 - [x] Better graphics, each one an option

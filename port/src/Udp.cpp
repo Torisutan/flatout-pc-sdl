@@ -4,6 +4,7 @@
 #include <fcntl.h>
 #include <ifaddrs.h>
 #include <net/if.h>
+#include <netdb.h>
 #include <poll.h>
 #include <string.h>
 #include <sys/socket.h>
@@ -119,5 +120,19 @@ int GetUdpAddresses(uint32_t *addresses, int count)
 		}
 	}
 	freeifaddrs(first);
+	return found;
+}
+
+bool FindUdpAddress(const char *name, uint32_t &address)
+{
+	addrinfo hints = {}, *first = NULL;
+	hints.ai_family = AF_INET;
+	hints.ai_socktype = SOCK_DGRAM;
+	if (getaddrinfo(name, NULL, &hints, &first) != 0)
+		return false;
+	bool found = first != NULL;
+	if (found)
+		address = ((const sockaddr_in *)first->ai_addr)->sin_addr.s_addr;
+	freeaddrinfo(first);
 	return found;
 }

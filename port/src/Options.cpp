@@ -98,6 +98,8 @@ static const char *const s_texts[][8] =
 	{ "Changes each race", "Change à chaque course", "Jedes Rennen anders", "Cambia ogni gara", "Cambia cada carrera", "Kazdý závod jiná", "Inna co wyscig", "Futamonként más" },
 	{ "Dirty cars", "Voitures sales", "Schmutzige Autos", "Auto sporche", "Coches sucios", "Spinavá auta", "Brudne auta", "Koszos autók" },
 	{ "No limit", "Sans limite", "Unbegrenzt", "Senza limite", "Sin límite", "Bez omezení", "Bez limitu", "Korlátlan" },
+	{ "Join by address", "Rejoindre par adresse", "Über Adresse beitreten", "Entra con indirizzo", "Unirse por dirección", "Pripojit k adrese", "Dolacz po adresie", "Csatlakozás címmel" },
+	{ "This is not a valid address.", "Cette adresse n'est pas valide.", "Das ist keine gültige Adresse.", "Indirizzo non valido.", "La dirección no es válida.", "Neplatná adresa.", "Nieprawidlowy adres.", "Érvénytelen cím." },
 };
 const char *TranslateOption(const char *text, int language)
 {
@@ -111,6 +113,7 @@ const char *TranslateOption(const char *text, int language)
 }
 
 static float s_values[NUM_PORT_OPTIONS];
+static char s_address[64];
 static bool s_read;
 
 static std::string GetFileName() { return FindPath((GetFolderOf("Savegame") + "Savegame/port.cfg").c_str()); }
@@ -138,6 +141,8 @@ static void ReadChosen(FILE *file, bool *isChosen)
 	float value;
 	while (fgets(line, sizeof(line), file))
 	{
+		if (sscanf(line, " address = %63[0-9A-Za-z.:-]", s_address) == 1)
+			continue;
 		if (sscanf(line, " %31[a-z] = %f", name, &value) != 2 || !(value >= -1.0f && value <= 100000.0f))
 			continue;
 		for (int i = 0; i < NUM_PORT_OPTIONS; i++)
@@ -186,17 +191,41 @@ float GetPortOption(int option)
 	return text && *text ? (float)atof(text) : GetSavedOption(option);
 }
 
+static void WriteOptions();
+
 void SaveOptions(const float *values)
 {
 	ReadOptions();
 	if (std::equal(values, values + NUM_PORT_OPTIONS, s_values))
 		return;
 	std::copy(values, values + NUM_PORT_OPTIONS, s_values);
+	WriteOptions();
+}
+
+const char *GetSavedAddress()
+{
+	ReadOptions();
+	return s_address;
+}
+
+void SaveAddress(const char *text)
+{
+	ReadOptions();
+	if (!strcmp(text, s_address))
+		return;
+	snprintf(s_address, sizeof(s_address), "%s", text);
+	WriteOptions();
+}
+
+static void WriteOptions()
+{
 	std::string name = GetFileName();
 	FILE *file = fopen(name.c_str(), "w");
 	bool written = file != NULL;
 	for (int i = 0; i < NUM_PORT_OPTIONS && file; i++)
 		written &= fprintf(file, "%s = %g\n", g_portOptions[i].m_name, s_values[i]) > 0;
+	if (file && s_address[0])
+		written &= fprintf(file, "address = %s\n", s_address) > 0;
 	if (file)
 		written &= fclose(file) == 0;
 	if (!written)

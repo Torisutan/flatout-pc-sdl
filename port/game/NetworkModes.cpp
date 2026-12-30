@@ -6,6 +6,9 @@
 #include "File.h"
 #include "LuaTable.h"
 #include "NetworkModes.h"
+#include "JoinAddress.h"
+#include "LuaScript.h"
+#include "Window.h"
 
 struct Change
 {
@@ -37,6 +40,82 @@ static const Change s_changeTrack[] =
 	{ NULL, NULL }
 };
 
+// "Join by address": the keyboard of the menu, then the usual list of games, whose search also asks that address
+static const Change s_multiplayer[] =
+{
+	{ "{ MULTIPLAYER_JOIN, noimage(),entermenu(\"menu_lan_results\") },",
+		"{ MULTIPLAYER_JOIN, noimage(), function() PortUseAddress(false) EnterMenu(\"menu_lan_results\") end }, "
+		"{ PortJoinTitle(), noimage(), entermenu(\"menu_join_address\") }," },
+	{ "menu_multiplayer = {",
+		"menu_join_address = { options = { title = nil, background = noimage(), orientation = MENU_HORIZONTAL, position = DEFAULTBUTTONPOS(), padding = { 6,0 }, "
+		"button = { image = image(\"button.tga\"), }, back_action = entermenu(\"menu_multiplayer_modeselect\"), }, "
+		"init_function = function() windows_reset() StandardUpperBalk() StandardLowerBalk() PortTypeAddress(true) "
+		"addparent(StaticText{ Position=POS(120,140), Size=SIZE(16,300), Font=font12(), Title=PortJoinTitle(), ShowBorders=FALSE }) "
+		"local kb=addparent(VirtualKeyboard{ Name=\"virtualkeyboard\", Position=POS(80,170), Size=SIZE(32,32) }) kb:AttachResource(font12()) activateparents() kb:SetFocus() "
+		"kb.onEscape = function(self) menu_join_address.options.back_action() end "
+		"kb.onAction = function(self) if PortUseAddress(true) then EnterMenu(\"menu_lan_results\") else ShowMessageBox(SAFEPOS(154, 70), PortBadAddress(), LINKRESULTS_TRY, function() end) end end "
+		"Menu:DisableButtons() end, "
+		"deinit_function = function() PortTypeAddress(false) windows_reset() Menu:EnableButtons() end, items = {}, } "
+		"menu_multiplayer = {" },
+	{ NULL, NULL }
+};
+
+// The texts of the port are in UTF-8
+static int PushTranslated(lua_State *L, const char *english, bool capitals)
+{
+	wchar_t text[64];
+	int length = 0;
+	for (const unsigned char *c = (const unsigned char *)PortTranslate(english); *c && length < 63; c++)
+	{
+		int character = *c;
+		if (character >= 0xC0 && c[1])
+			character = (character & 0x1F) << 6 | (*++c & 0x3F);
+		if (capitals && ((character >= 'a' && character <= 'z') || (character >= 0xE0 && character <= 0xFE)))
+			character -= 0x20;
+		text[length++] = (wchar_t)character;
+	}
+	text[length] = 0;
+	PushWideString(L, text);
+	return 1;
+}
+
+static int PortJoinTitle(lua_State *L) { return PushTranslated(L, "Join by address", true); }
+static int PortBadAddress(lua_State *L) { return PushTranslated(L, "This is not a valid address.", false); }
+
+// PortTypeAddress(BOOLEAN): starts with the last address
+static int PortTypeAddressScript(lua_State *L)
+{
+	bool typing = lua_toboolean(L, 1) != 0;
+	PortTypeAddress(typing);
+	if (typing)
+	{
+		wchar_t text[MAX_ADDRESS_TEXT + 1];
+		const char *saved = PortGetSavedAddress();
+		int i = 0;
+		for (; saved[i] && i < MAX_ADDRESS_TEXT; i++)
+			text[i] = saved[i];
+		text[i] = 0;
+		g_windowManager->SetTextInput(text);
+	}
+	return 0;
+}
+
+// PortUseAddress(BOOLEAN): the search asks what was typed, or only the local network again. Returns false when it can be no address
+static int PortUseAddress(lua_State *L)
+{
+	char text[MAX_ADDRESS_TEXT + 1] = "";
+	if (lua_toboolean(L, 1))
+	{
+		const wchar_t *typed = g_windowManager->m_textInput.c_str();
+		int i = 0;
+		for (; typed[i] && i < MAX_ADDRESS_TEXT; i++)
+			text[i] = (char)typed[i];
+		text[i] = 0;
+	}
+	lua_pushboolean(L, PortSetSearchAddress(text) && (text[0] || !lua_toboolean(L, 1)));
+	return 1;
+}
+
 static bool ChangeText(std::string &text, const Change *changes)
 {
 	std::string result = text;
@@ -59,9 +138,17 @@ int LoadChangedScript(lua_State *L, const char *fileName, File &file, const char
 		if (*c == '/' || *c == '\\')
 			name = c + 1;
 	}
-	const Change *changes = strcasecmp(name, "lancreategame.bed") == 0 ? s_createGame : strcasecmp(name, "changetrack.bed") == 0 ? s_changeTrack : NULL;
+	const Change *changes = strcasecmp(name, "lancreategame.bed") == 0 ? s_createGame : strcasecmp(name, "changetrack.bed") == 0 ? s_changeTrack
+		: strcasecmp(name, "multiplayer.bed") == 0 ? s_multiplayer : NULL;
 	if (!changes)
 		return -1;
+	if (changes == s_multiplayer)
+	{
+		lua_register(L, "PortJoinTitle", PortJoinTitle);
+		lua_register(L, "PortBadAddress", PortBadAddress);
+		lua_register(L, "PortTypeAddress", PortTypeAddressScript);
+		lua_register(L, "PortUseAddress", PortUseAddress);
+	}
 	std::string text;
 	char buffer[512];
 	int size;

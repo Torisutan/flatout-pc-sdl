@@ -22,5 +22,7 @@ extern const PortOption g_portOptions[];
 float GetSavedOption(int option);	// without the environment
 const char *TranslateOption(const char *text, int language);	// with the number that the game has for the language
 void SaveOptions(const float *values);
+const char *GetSavedAddress();	// the line "address = " of the file: the last game that was joined by its address
+void SaveAddress(const char *text);
 
 #endif
