@@ -1,6 +1,6 @@
 # FlatOut SDL as it is right now on the branch main, a nightly build: makepkg -si. Each call takes the newest state
 pkgname=flatout-sdl-git
-pkgver=0.4.2.r0.g0000000
+pkgver=0.4.3.r0.g0000000
 pkgrel=1
 pkgdesc="FlatOut (2004) as a native program, the newest state of the development. Needs the files of the game"
 arch=('x86_64' 'aarch64')
