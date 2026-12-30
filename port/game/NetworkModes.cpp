@@ -8,7 +8,23 @@
 #include "NetworkModes.h"
 #include "JoinAddress.h"
 #include "LuaScript.h"
+#include "ScriptHost.h"
 #include "Window.h"
+
+bool PortIsLevel(int level)
+{
+	lua_State *L = g_scriptHost->m_lua->m_state;
+	LuaStackGuard guard(L);
+	LuaValue levels = (*g_scriptHost->m_lua)["Levels"];
+	return levels.IsNil() || !levels[level].IsNil();	// the list is not read yet: another place finds out
+}
+
+bool PortIsCar(int car, int skin)
+{
+	char name[64];
+	sprintf(name, "data/cars/car_%i/skin%i.dds", car + 1, skin);
+	return FileExists(name, 0);
+}
 
 struct Change
 {

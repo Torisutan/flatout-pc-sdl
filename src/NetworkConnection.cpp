@@ -497,6 +497,8 @@ void NetworkConnection::Receive(NetworkPacket *packet, const sockaddr_in *addres
 // name: inferred - puts everything that must be sent now in one packet, the rest stays in the queue
 NetworkPacket *NetworkConnection::GetPacketToSend(int time)
 {
+	if (!m_unk38FD && m_unk3904 > 10000 && g_network && g_network->m_isHost)	// port: asked to join and was never heard again. RETAIL BUG 23
+		m_disconnect = true;
 	if (m_disconnect || !m_sendRate.TakeReady())
 		return NULL;
 	UseNextAddress();

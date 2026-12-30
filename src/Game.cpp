@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
+#include "JoinAddress.h"	// port
 #include "AIDriver.h"
 #include "Application.h"
 #include "GUI.h"
@@ -681,8 +682,8 @@ int Game::LoadLevel()
 			{
 				player = new NetworkPlayer((i + 1) & numberMask);
 				player->m_unk2B4 = 1;
-				player->m_unk2C4 = sessionPlayer->m_carNum & carMask;
-				player->m_unk2C8 = sessionPlayer->m_carSkin;
+				player->m_unk2C4 = PortIsCar(sessionPlayer->m_carNum & carMask, 1) ? sessionPlayer->m_carNum & carMask : 0;	// port: RETAIL BUG 23
+				player->m_unk2C8 = PortIsCar(player->m_unk2C4, sessionPlayer->m_carSkin) ? sessionPlayer->m_carSkin : 1;
 				player->m_unk2D0 = sessionPlayer->m_unk38;
 				player->m_unk2D4 = 1;
 				player->m_unk2BC = session->GetInfo().m_simulationLevel == 1;

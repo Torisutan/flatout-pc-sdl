@@ -213,6 +213,9 @@ void NetworkRace::OnMessage(const NetworkMessage *message, const MessageSender &
 		return;
 	if ((message->m_type == 0x6B || message->m_type == 0x6C || message->m_type == 0x70) && ((const CarMessage *)message)->m_player >= GetNumPlayers())
 		return;	// port: RETAIL BUG 12
+	if ((message->m_type == 0x6B || message->m_type == 0x6C || message->m_type == 0x70)
+		&& (GetPlayer(((const CarMessage *)message)->m_player)->m_unk328 != 2 || GetPlayer(((const CarMessage *)message)->m_player)->m_unk4BC != sender.m_connection))
+		return;	// port: only for its own cars. RETAIL BUG 23
 	switch (message->m_type)
 	{
 	case 0x6B:
@@ -251,8 +254,11 @@ void NetworkRace::OnCarDamage(const CarDamageMessage *message)
 // name: inferred - the host has started the countdown
 void NetworkRace::OnCountdown(const CountdownMessage *message)
 {
+	if (m_unk1E258)	// port: it runs already. RETAIL BUG 23
+		return;
 	g_networkClock.Update();
 	int time = g_networkClock.GetTotalTime() - message->m_time;
+	time = max(-1000, min(10000, time));	// port: a wrong time let the race wait for ever. RETAIL BUG 23
 	m_unk1E24C = (time / 10 - 300) * 10;
 	Race::Unk30();
 }

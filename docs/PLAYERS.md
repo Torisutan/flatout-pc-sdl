@@ -135,7 +135,7 @@ Games in the local network work, also together with the original version 1.1 (te
 - **The host** needs this version of the port too, and has to let UDP on the ports 23756 and 23757 through: in the firewall, and in the router as a forwarding to this PC. Players who only join need nothing.
 - **Without access to the router**, a virtual network such as Tailscale or ZeroTier works as well: everybody joins it, and the players type the address that the host has there.
 - Many internet connections share one address with other customers (CGNAT, DS-Lite). Nobody can reach a host there, so another player has to be the host, or use a virtual network.
-- Give your address only to people you trust, and close the ports when you are done: the code for network games is from 2004. Known holes are fixed, but nobody has checked all of it for the open internet.
+- Give your address only to people you trust, and close the ports when you are done: the code for network games is from 2004. It has been checked and tried with forged and damaged packets, and what was found is fixed, but that is no proof that nothing is left. Nothing is encrypted.
 - Tried with simulated lines on one PC, with up to eight players, not over the real internet yet. With 300 ms there and back and 5 % lost packets, cars were nearly always less than half a metre from their
   true place. In a gap of the line the cars of the others go on as they were and then jump to their place. After about 10 seconds without an answer a player is out of the game.
 

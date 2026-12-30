@@ -21,6 +21,9 @@ const char *PortGetSavedAddress();		// the last one that was typed
 bool PortMayAnswerSearch();
 // For the numbers of machines, players and games: the random numbers of the game begin with the second in which it was started. RETAIL BUG 20
 int PortMixNumber(int number);
+// Whether the files of the game have it, for numbers from the network
+bool PortIsLevel(int level);
+bool PortIsCar(int car, int skin);		// the car counted from 0
 const char *PortTranslate(const char *text);	// into the language of the game
 
 #endif

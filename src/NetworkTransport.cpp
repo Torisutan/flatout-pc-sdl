@@ -65,6 +65,8 @@ int NetworkTransport::AddConnection(const NetId &netId, int id, bool disconnect)
 	int connection = FindNetId(netId);
 	if (connection == -1)
 	{
+		if (m_connections.GetCount() >= 11)	// port: the lists for the race have room for this machine and 11 others
+			return -1;
 		void *memory = g_connectionPool.Alloc();
 		if (memory)
 		{
@@ -200,6 +202,50 @@ void NetworkTransport::AddTime(int elapsed)
 		m_connections[i]->AddTime(elapsed);
 }
 
+// port: whether a packet comes from the machine whose number it has. The number is no secret, every answer to a search tells that of the host. RETAIL BUG 23
+static bool IsAddressOf(const NetworkConnection *connection, const sockaddr_in *address)
+{
+	unsigned int from = address->sin_addr.s_addr;
+	if (!connection->m_unk38FE || connection->m_address.m_address == from)
+		return true;
+	for (int i = 0; i < 4; i++)
+	{
+		if (connection->m_netId.m_addresses[i] == from)
+			return true;
+	}
+	return false;
+}
+
+// port: strangers can only ask the host to join, and not too often: all packets share one block of memory
+static bool MayComeFromStranger(NetworkPacket *packet)
+{
+	if (!g_network || !g_network->m_isHost)
+		return false;
+	bool asks = false;
+	packet->Rewind();
+	for (NetworkMessage *message = packet->GetNextMessage(); message; message = packet->GetNextMessage())
+	{
+		if (message->m_type == 3)
+			asks = true;
+		else if (message->m_type == 2)		// two of them in one packet
+		{
+			const char *data = ((const PacketMessage *)message)->m_data + sizeof(PacketHeader);
+			asks |= ((const PacketMessage *)message)->m_size > sizeof(PacketHeader) && ((const NetworkMessage *)data)->m_type == 3;
+		}
+	}
+	packet->Rewind();
+	if (!asks)
+		return false;
+	static int start, count;
+	int now = g_networkClock.GetTime();
+	if (now - start >= 500 || now < start)
+	{
+		start = now;
+		count = 0;
+	}
+	return count++ < 16;
+}
+
 // FUNCTION: FLATOUT 0x004a1540
 // name: inferred - finds the connection a packet belongs to, a stranger gets one without a number
 void NetworkTransport::Receive(NetworkPacket *packet, const sockaddr_in *address)
@@ -213,7 +259,12 @@ void NetworkTransport::Receive(NetworkPacket *packet, const sockaddr_in *address
 	}
 	netId.m_address = packet->m_header.m_machine;
 	NetworkConnection **position = FindMachine(netId);
-	if (packet->m_header.m_relayed)
+	if (position == m_connections.GetEnd() ? !MayComeFromStranger(packet) : !IsAddressOf(*position, address))	// port
+	{
+		packet->Release();
+		return;
+	}
+	if (packet->m_header.m_relayed && position != m_connections.GetEnd())	// port: from anybody, who could speak for everyone with it
 	{
 		int index = FindConnection(packet->m_header.m_connection);
 		if (index != -1)

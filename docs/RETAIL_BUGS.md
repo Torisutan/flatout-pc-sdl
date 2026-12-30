@@ -31,6 +31,10 @@ Bugs of the retail game (v1.1) that came up while porting. Each one gets an entr
 | 19 | fixed | Double Smash, an event for network games, has no end and wrong results |
 | 20 | fixed | Two computers can have the same number in a network game |
 | 21 | fixed | Two seconds without an answer end a network game |
+| 22 | fixed | The name of a player is used as a format in the results of a network game |
+| 23 | fixed | A network game obeys everybody |
+| 24 | fixed | Messages that are passed on begin with the second one and end behind the last |
+| 25 | fixed | The host reads players that it has deleted, and forgets others |
 
 ## 1. Crash at the start without a sound device
 
@@ -202,3 +206,37 @@ Bugs of the retail game (v1.1) that came up while porting. Each one gets an entr
 - **Seen:** with a simulated line: a gap of 2 seconds, or 20 % lost packets, ended the race for both players.
 - **Fix:** 10 seconds, after the first tries only once a second, and no more copies than the next packets can take. The packets are the same as before. A computer with the original game still gives up
   after 2 seconds.
+
+## 22. The name of a player is used as a format in the results of a network game
+
+- **Where:** the table of the results in `IngameMenu`.
+- **What happens:** the name goes to the function that draws formatted text, as the format itself. A name with `%s` or `%n` makes the game read or write memory it should not, on the computers of all others.
+- **Seen:** in the code.
+- **Fix:** the name is only text.
+
+## 23. A network game obeys everybody
+
+- **Where:** `NetworkManager::GetNextMessage` 0x495b70, `NetworkTransport::Receive` 0x4a1540, `Session::OnMessage` 0x4985b0, `NetworkRace::OnMessage` 0x490a10.
+- **What happens:** the game does not ask who has sent a message. Without taking part, anybody who can send packets to a player can end the game for all, start it, change the track or move cars. The number that tells
+  the machines apart comes with every answer to a search, and one bit in the header is enough to speak for any other player. Tracks and cars that do not exist, a start hours ago, or a race in which this
+  machine has no driver are accepted as well. Someone who asks to join and never answers can keep a place for ever.
+- **Seen:** with a program that sends forged packets to two copies in a closed test network: both players lost each other, and the clock of the race was wrong by weeks.
+- **Fix:** strangers can only ask to join, a few times each second. What only the host may say is taken from the host alone, players speak for themselves, and packets have to come from the address of their
+  machine. Numbers that do not exist are not used. After 10 seconds a place without an answer is free again. Players in the same game still have to trust each other to some degree, and who can read and change the
+  packets on their way can disturb the game: nothing is encrypted.
+
+## 24. Messages that are passed on begin with the second one and end behind the last
+
+- **Where:** `RaceMessageFrame::GetNextToSend`, inside of `RaceMessageQueue::GetNextToSend` 0x4a5210.
+- **What happens:** when two machines cannot reach each other, a third one passes on the messages about the race. The position is moved before it is used, so the first message is left out and what lies behind the
+  list is taken for the address of one.
+- **Seen:** in the code.
+- **Fix:** the position is moved afterwards.
+
+## 25. The host reads players that it has deleted, and forgets others
+
+- **Where:** `Session::RemovePlayerAt` 0x498300 and `Session::OnJoin` 0x499390.
+- **What happens:** after a player is deleted, the host looks at its place in the list to see what kind of slot it had, and finds the next player or old memory. When a known player asks to join again, the new
+  entries made for the question are never deleted, and after 12 of them the game ends.
+- **Seen:** in the code.
+- **Fix:** the slot is read before, the entries are deleted.

@@ -168,6 +168,8 @@ void SystemLinkSessionList::OnSessionFound(void *list, const SessionInfoMessage 
 	SystemLinkSessionList *sessionList = (SystemLinkSessionList *)list;
 	NetworkId sessionId(message->m_info.m_sessionId);
 	int index = sessionList->FindSession(sessionId);
+	if (!PortIsLevel(message->m_info.m_stageNr))	// port: the menu asks for its name. RETAIL BUG 23
+		return;
 	SystemLinkSessionEntry entry;
 	entry.m_message = *message;
 	entry.m_old = false;

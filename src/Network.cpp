@@ -378,7 +378,9 @@ void NetworkManager::ReceiveSearch()
 				answer.m_searchId[0] = search->m_searchId[0];
 				answer.m_searchId[1] = search->m_searchId[1];
 				// port: the answer to everybody does not get out of the local network, so the one who asks gets one too
-				if (g_commandLine->Find("-host") == -1 && PortMayAnswerSearch())
+				if (!PortMayAnswerSearch())
+					return;
+				if (g_commandLine->Find("-host") == -1)
 					m_broadcastSocket.SendTo(&answer, sizeof(answer), address);
 				if (g_commandLine->Find("-host") == -1)
 					address = GetBroadcastAddress(htons((unsigned short)g_settings.m_broadcastPort));
@@ -506,6 +508,28 @@ void NetworkManager::UpdateRace(int time)
 	LeaveCriticalSection(&transport->m_lock);
 }
 
+// port: whether a message may come from this machine. The original takes everything from everybody. RETAIL BUG 23
+static bool MaySend(const NetworkMessage *message, const MessageSender &sender, bool isHost, int hostConnection)
+{
+	if (sender.m_connection == -1)
+		return isHost && message->m_type == 3;		// a stranger can only ask to join
+	switch (message->m_type)
+	{
+	case 3:
+		return isHost;
+	case 4: case 8: case 13: case 0x66: case 0x67: case 0x69: case 0x6F:
+		return !isHost && sender.m_connection == hostConnection;
+	case 0x65:
+		if (isHost)
+		{
+			const PlayerMessage *player = (const PlayerMessage *)message;
+			return player->m_action == PLAYERMESSAGE_UPDATE && player->m_connection == sender.m_connection;
+		}
+		return sender.m_connection == hostConnection;
+	}
+	return true;
+}
+
 // FUNCTION: FLATOUT 0x00495b70
 // name: inferred - handles the messages between the machines itself, every message also goes to the caller
 NetworkMessage *NetworkManager::GetNextMessage(MessageSender *sender)
@@ -513,6 +537,8 @@ NetworkMessage *NetworkManager::GetNextMessage(MessageSender *sender)
 	NetworkTransport *transport = m_transport;
 	EnterCriticalSection(&transport->m_lock);
 	NetworkMessage *message = transport->GetNextMessage(sender);
+	while (message && !MaySend(message, *sender, m_isHost, m_hostConnection))	// port
+		message = transport->GetNextMessage(sender);
 	if (message)
 	{
 		if (!m_isHost)

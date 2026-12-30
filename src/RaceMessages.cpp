@@ -128,8 +128,11 @@ void RaceMessages::Update(int time)
 		if (m_nodes[i]->m_relay != -1)
 		{
 			int relay = FindNode(m_nodes[i]->m_relay);
-			const RaceNodeState &state = m_nodes[relay]->m_states[i];
-			if ((state.m_disconnected && state.m_frame <= m_frame) || m_nodes[relay]->IsDisconnected())
+			RaceNodeState state;	// port: the machine may be gone
+			state.m_disconnected = true;
+			if (relay != -1)
+				state = m_nodes[relay]->m_states[i];
+			if (relay == -1 || (state.m_disconnected && state.m_frame <= m_frame) || m_nodes[relay]->IsDisconnected())
 				m_nodes[i]->SetRelay(-1);
 		}
 		if (m_nodes[i]->IsDisconnected() && !m_nodes[i]->m_lost && m_nodes[i]->m_relay == -1)
@@ -279,7 +282,8 @@ RaceMessageNode::RaceMessageNode()
 RaceMessageNode::RaceMessageNode(RaceMessages *messages, NetworkConnection *connection)
 	: m_connection(connection), m_messages(messages), m_active(false), m_unk490(true), m_numFrames(0), m_unk52C(true), m_unk52D(true)
 {
-	m_messages->m_nodes.Add(this);
+	if (connection->m_id != -1)	// port: strangers have no part in the race and changed the size of the list. RETAIL BUG 23
+		m_messages->m_nodes.Add(this);
 }
 
 // FUNCTION: FLATOUT 0x004a49c0

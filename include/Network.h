@@ -780,7 +780,7 @@ public:
 	NetworkMessage *GetNextToSend()
 	{
 		if (m_sendPosition < m_count)
-			return m_messages[++m_sendPosition];
+			return m_messages[m_sendPosition++];	// port: the original adds before, reads behind the list and leaves out the first. RETAIL BUG 24
 		return NULL;
 	}
 

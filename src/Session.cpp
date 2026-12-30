@@ -1,5 +1,6 @@
 // Script functions of a network game.
 // File name: string - class name "SessionClass" 0x659d70.
+#include "JoinAddress.h"	// port
 #include "LuaTable.h"
 #include "ScriptHost.h"
 #include "Session.h"
@@ -517,6 +518,7 @@ int Session::CreateSession(lua_State *L)
 void Session::RemovePlayerAt(int index, int connection)
 {
 	NetworkId user = m_players[index]->m_userId;
+	bool privateSlot = m_players[index]->m_privateSlot;	// port: the original reads it after the player is deleted. RETAIL BUG 25
 	if (m_voiceManager)
 		m_voiceManager->RemovePlayer(m_players[index]->m_voiceManagerPlayer);
 	m_players[index]->Disconnect();
@@ -540,7 +542,7 @@ void Session::RemovePlayerAt(int index, int connection)
 		}
 
 		SessionInfo info = m_info;
-		if (m_players[index]->m_privateSlot)
+		if (privateSlot)
 			info.m_filledPrivateSlots--;
 		else
 			info.m_filledPublicSlots--;
@@ -630,7 +632,7 @@ void Session::OnMessage(const NetworkMessage *message, const MessageSender &send
 			const PlayerReadyMessage *ready = (const PlayerReadyMessage *)message;
 			NetworkId user(ready->m_userId.m_id);	// port: a copy, the address is not even
 			int index = FindPlayer(user);
-			if (index != -1 && m_progress != SESSION_STARTING)
+			if (index != -1 && m_progress != SESSION_STARTING && m_players[index]->m_connection == sender.m_connection)	// port: only for itself
 			{
 				m_players[index]->ChangeReady(ready->m_ready != 0);
 				PlayerReadyAnswerMessage answer(user, ready->m_ready);
@@ -942,11 +944,20 @@ void Session::OnJoin(MessagePointer<JoinMessage> message, const MessageSender &s
 	for (int j = 0; j < message->m_numPlayers; j++)
 	{
 		int index = FindPlayer(message->GetUserId(j));
+		bool twice = false;	// port
+		for (i = 0; i < players.GetCount(); i++)
+			twice |= players[i]->GetUserId() == message->GetUserId(j);
+		if (twice)
+			continue;
 		if (index != -1)
 		{
 			int connection = g_network->AddClient(clientId, sender.m_netId);
-			if (m_players[index]->m_connection == connection)
+			if (m_players[index]->m_connection == connection || m_players[index]->m_local)
+			{
+				for (i = 0; i < players.GetCount(); i++)	// port: were lost, after 12 of them the game ended. RETAIL BUG 25
+					delete players[i];
 				return;
+			}
 			RemovePlayerAt(index, connection);
 		}
 		NetworkId user(message->GetUserId(j));
@@ -1091,7 +1102,8 @@ void Session::OnPlayer(MessagePointer<PlayerMessage> message)
 		}
 		break;
 	case PLAYERMESSAGE_UPDATE:
-		if (!IsLocalPlayer(message->GetUserId()) && FindPlayer(message->GetUserId()) != -1)	// port: RETAIL BUG 12
+		if (!IsLocalPlayer(message->GetUserId()) && FindPlayer(message->GetUserId()) != -1	// port: RETAIL BUG 12, and only for itself
+			&& (!m_isHost || m_players[FindPlayer(message->GetUserId())]->m_connection == message->m_connection))
 			m_players[FindPlayer(message->GetUserId())]->ReadMessage(*message);
 		break;
 	}
@@ -1153,6 +1165,14 @@ void Session::OnDisconnect(MessagePointer<NetworkMessage> message, const Message
 // name: inferred - message 0x67, the host has started the race
 void Session::OnStartRace(MessagePointer<StartRaceMessage> message, const MessageSender &sender)
 {
+	bool takesPart = false;
+	for (unsigned int i = 0; i < m_players.GetCount(); i++)
+		takesPart |= m_players[i]->m_local;
+	if (!takesPart || !PortIsLevel(m_info.m_stageNr))	// port: a race without a driver on this machine, or on no track. RETAIL BUG 23
+	{
+		g_network->Disconnect();
+		return;
+	}
 	{
 		NetworkLock transport(g_network->m_transport);
 		transport->m_raceMessages.Start();
