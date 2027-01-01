@@ -120,6 +120,9 @@ const int SAMPLES = 4;
 const int BOUNCES = 2;
 const float FAR = 100000.0, PI = 3.14159265;
 const vec3 BRIGHTNESS = vec3(0.2126, 0.7152, 0.0722);
+// The old light has both in one number of 16 bits: how many pictures are in it, and behind the point how much of the sun got there
+float PackPictures(float count, float lit) { return count < 1.0 ? 0.0 : count + clamp(lit, 0.0, 1.0) * 0.9; }
+float UnpackLit(float packed) { return clamp(fract(packed) / 0.9, 0.0, 1.0); }
 const float SKY_COLOR = 0.5;		// how much of its colour the light of the sky keeps, as the eye gets used to it
 const float THROUGH = 1.7;			// leaves let nearly as much light through as their picture says that they give back
 float GetSunSize() { return values.sky.rain > 0.0 ? 0.03 : 0.0012; }		// half of it as an angle, for the edges of shadows. The real one has 0.0047, but then the shadows of leaves are only spots. Clouds make it wide
@@ -1333,11 +1336,13 @@ vec3 GetBefore(Hit hit, vec3 place)
 	return thing.placeBefore * vec4(before, 1.0);
 }
 // Light of the last picture where the motion leads: from the four pixels around it that saw the same thing. a: how many pictures are in it, 0: none
-void GetLightBefore(View view, vec2 at, float far, float most, vec3 normal, float kind, out vec4 matte, out vec4 mirrored)
+// lit: how much of the sun got there (PackPictures)
+void GetLightBefore(View view, vec2 at, float far, float most, vec3 normal, float kind, out vec4 matte, out vec4 mirrored, out float lit)
 {
 	vec2 first = floor(at), part = at - first;
 	float sum = 0.0;
 	matte = mirrored = vec4(0.0);
+	lit = 0.0;
 	for (int i = 0; i < 4; i++)
 	{
 		ivec2 corner = ivec2(i & 1, i >> 1), pixel = ivec2(first) + corner;
@@ -1349,14 +1354,18 @@ void GetLightBefore(View view, vec2 at, float far, float most, vec3 normal, floa
 			continue;
 		vec2 near = mix(1.0 - part, part, vec2(corner));
 		float weight = near.x * near.y + 0.001;
-		matte += imageLoad(matteLightBefore, pixel) * weight;
+		vec4 light = imageLoad(matteLightBefore, pixel);
+		matte += vec4(light.rgb, floor(light.a)) * weight;
+		lit += UnpackLit(light.a) * weight;
 		mirrored += imageLoad(mirroredLightBefore, pixel) * weight;
 		sum += weight;
 	}
 	if (sum > 0.01)
 	{
 		matte /= sum;
+		matte.a = floor(matte.a + 0.5);		// PackPictures needs whole ones
 		mirrored /= sum;
+		lit /= sum;
 	}
 	else
 		matte = mirrored = vec4(0.0);
@@ -1439,13 +1448,13 @@ void main()
 	bool isInside = values.hasBefore != 0u && parts.z > 0.0 && all(greaterThan(atBefore, vec2(-0.5))) && all(lessThan(atBefore, vec2(last.AREA.zw) - 0.5));
 	bool isBehindPane = nearestPane.distance < (isSky ? FAR : hit.distance);
 	vec4 matteAll = vec4(0.0), mirroredAll = vec4(0.0);
-	float now = 0.0;
+	float now = 0.0, litBefore = 0.0;
 	bool noMatte = false, noMirrored = false;		// water: other pixels ask for that
 	if (isInside && (!isSky || isBehindPane))		// the sky has no noise
 	{
 		// On what lies flat a pixel reaches far, up to that much is no difference
 		float most = kind == 2.0 ? 0.05 : max(0.01, spread / max(abs(dot(on.normal, direction)), 0.001));
-		GetLightBefore(last, atBefore - values.jitterBefore, farBefore, most, on.normal, kind, matteAll, mirroredAll);
+		GetLightBefore(last, atBefore - values.jitterBefore, farBefore, most, on.normal, kind, matteAll, mirroredAll, litBefore);
 	}
 	vec3 color = on.color, share = vec3(0.0), direct = vec3(0.0);
 	float rough = on.rough, shadow = 0.0;
@@ -1519,7 +1528,7 @@ void main()
 	imageStore(collected, pixel, vec4(direct, direct == vec3(0.0) ? -1.0 : shadow));		// for FILTER
 	imageStore(seenFar, pixel, vec4(far));
 	imageStore(seenNormal, pixel, vec4(PackNormal(on.normal), rough, kind));
-	imageStore(matteLight, pixel, matteAll);
+	imageStore(matteLight, pixel, vec4(matteAll.rgb, PackPictures(matteAll.a, litBefore)));
 	imageStore(mirroredLight, pixel, mirroredAll);
 	imageStore(nowLight, pixel, vec4(now));
 	imageStore(seenMotion, pixel, isInside ? vec4(atBefore * (vec2(view.AREA.zw) / vec2(last.AREA.zw)) - at, farBefore, 1.0) : vec4(0.0));
@@ -1546,9 +1555,10 @@ void main()
 // Neighbours that see the same thing share their light, each pass twice as far away as the one before (a trous, as in Schied and others, "Spatiotemporal Variance-Guided Filtering").
 // The first one also makes the edges of shadows soft, by how far away is what throws them. The last one puts the picture together
 const uint FILTERS = 5u;			// NUM_FILTERS in PathRenderer.cpp
-const float UNSURE = 0.5;
+const float UNSURE = 0.5, SUN_PICTURES = 12.0;
 
-vec4 LoadMatte(ivec2 pixel) { return pass == 0u ? imageLoad(matteLight, pixel) : (pass & 1u) != 0u ? imageLoad(matteOne, pixel) : imageLoad(matteOther, pixel); }
+vec4 LoadOld(ivec2 pixel) { vec4 light = imageLoad(matteLight, pixel); return vec4(light.rgb, floor(light.a)); }
+vec4 LoadMatte(ivec2 pixel) { return pass == 0u ? LoadOld(pixel) : (pass & 1u) != 0u ? imageLoad(matteOne, pixel) : imageLoad(matteOther, pixel); }
 vec4 LoadMirrored(ivec2 pixel) { return pass == 0u ? imageLoad(mirroredLight, pixel) : (pass & 1u) != 0u ? imageLoad(mirroredOne, pixel) : imageLoad(mirroredOther, pixel); }
 
 struct Seen { vec3 place, normal; float far, rough, kind, spread; };		// place: from the camera
@@ -1622,7 +1632,7 @@ void main()
 	vec4 matte = LoadMatte(pixel), mirrored = LoadMirrored(pixel);
 	if (pass == 1u)			// the next picture begins with this
 	{
-		imageStore(matteLight, pixel, vec4(matte.rgb, imageLoad(matteLight, pixel).a));
+		imageStore(matteLight, pixel, vec4(matte.rgb, PackPictures(floor(imageLoad(matteLight, pixel).a), mirrored.a)));		// mirrored.a: how much sun there is, from the first pass
 		imageStore(mirroredLight, pixel, vec4(mirrored.rgb, imageLoad(mirroredLight, pixel).a));
 	}
 	if (viewNumber < values.numViews)
@@ -1647,13 +1657,13 @@ void main()
 			const float NEAR[3] = float[3](0.375, 0.25, 0.0625);
 			float bright = dot(matte.rgb, BRIGHTNESS), mirroredBright = dot(mirrored.rgb, BRIGHTNESS), sum = 0.0, squares = 0.0, sumMirrored = 0.0, first = 0.0, second = 0.0, count = 0.0;
 			// With the light of few pictures the few bright pixels are as right as the many dark ones
-			float tolerance = 1.0 / (max(4.0, 32.0 / max(imageLoad(matteLight, pixel).a, 1.0)) * sqrt(max(matte.a, 0.0)) + 0.02 * bright + 1.0e-4);
+			float tolerance = 1.0 / (max(4.0, 32.0 / max(floor(imageLoad(matteLight, pixel).a), 1.0)) * sqrt(max(matte.a, 0.0)) + 0.02 * bright + 1.0e-4);
 			// What is mirrored as in a mirror is sharp. Not in the first pictures of something that has just come into view, they would be nothing but noise
 			float pictures = imageLoad(mirroredLight, pixel).a, reach = max(1.0 + 24.0 * here.rough * here.rough, pictures > 0.0 ? 16.0 / (pictures * pictures) : 1.0), farMirrored = float(step) > reach ? 0.0 : 1.0;
 			// Far away a pixel has many waves in it, and without old light they are nothing but noise. From the side they are lines, so there the light is spread along them. The size of a pixel on the water, in meters, says how far
 			bool isWater = isMirrored && here.rough < WATER_ROUGH + 0.005, isAlong = isWater && float(step) < here.far * here.far * here.spread / max(abs(here.place.y), 0.01) * 25.0;
 			vec3 all = vec3(0.0), allMirrored = vec3(0.0);
-			float jumps = 0.0, lit = 0.0, sumLit = 0.0;
+			float jumps = 0.0, lit = 0.0, sumLit = 0.0, own = mirrored.a, litAround = 0.0, numAround = 0.0;
 			for (int i = 0; i < 25; i++)
 			{
 				ivec2 way = ivec2(i % 5, i / 5) - 2, other = pixel + way * step;
@@ -1669,9 +1679,11 @@ void main()
 				first += otherBright * same;
 				second += otherBright * otherBright * same;
 				count += same;
-				if (isEdge)
+				if (isEdge || (pass == 0u && own >= 0.0))
 				{
 					float otherLit = LoadLit(other);
+					litAround += otherLit < 0.0 ? 0.0 : otherLit * same;
+					numAround += otherLit < 0.0 ? 0.0 : same;
 					lit += otherLit < 0.0 ? 0.0 : otherLit * weight;
 					sumLit += otherLit < 0.0 ? 0.0 : weight;
 				}
@@ -1699,6 +1711,14 @@ void main()
 			}
 			if (isEdge)
 				mirrored.a = lit / sumLit;
+			if (pass == 0u && own >= 0.0)
+			{
+				// Far away many leaves and gaps lie in one pixel, and one ray says only yes or no. So the last pictures count too, but never more than the neighbours show just now:
+				// where all of them are in the sun or all in the shadow nothing stays, so that the shadow of a car should not lag
+				float old = imageLoad(matteLight, pixel).a, pictures = min(floor(old), SUN_PICTURES), middle = litAround / max(numAround, 1.0e-6), wide = sqrt(max(middle - middle * middle, 0.0));
+				if (pictures > 1.0)
+					mirrored.a = mix(clamp(UnpackLit(old), middle - wide, middle + wide), mirrored.a, 1.0 / pictures);
+			}
 			if (pass == 0u)
 				matte.a = max(second / count - first * first / (count * count), 0.0) * squares / (sum * sum);
 			else
