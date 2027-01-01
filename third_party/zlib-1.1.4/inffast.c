@@ -20,6 +20,152 @@ struct inflate_codes_state {int dummy;}; /* for buggy compilers */
 #define GRABBITS(j) {while(k<(j)){b|=((uLong)NEXTBYTE)<<k;k+=8;}}
 #define UNGRAB {c=z->avail_in-n;c=(k>>3)<c?k>>3:c;n+=c;p-=c;k-=c<<3;}
 
+/* FlatOut SDL: the same with a bit buffer of 64 bits that is filled once for each
+   symbol, and copies of 8 bytes at a time. Nothing behind the end of a copy is
+   written: there lies the oldest part of the window, which may still be needed. */
+#if defined(__GNUC__) && defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__ && __SIZEOF_POINTER__ == 8
+#define WIDE_BUFFER
+#define TAKE(j) {b>>=(j);k-=(j);}
+
+static Bytef *copy_match(Bytef *q, const Bytef *r, uInt c)
+{
+  if ((uLong)(q - r) >= 8 || r > q)       /* what is read does not overlap what is written */
+  {
+    while (c >= 8)
+    {
+      unsigned long long eight;
+      __builtin_memcpy(&eight, r, 8);
+      __builtin_memcpy(q, &eight, 8);
+      q += 8;
+      r += 8;
+      c -= 8;
+    }
+  }
+  while (c--)
+    *q++ = *r++;
+  return q;
+}
+
+int inflate_fast(bl, bd, tl, td, s, z)
+uInt bl, bd;
+inflate_huft *tl;
+inflate_huft *td;
+inflate_blocks_statef *s;
+z_streamp z;
+{
+  const inflate_huft *t;
+  unsigned long long b, more;
+  uInt e, k, n, m, c, d, ml, md;
+  Bytef *p, *q, *r;
+  int result = Z_OK;
+
+  LOAD
+  b &= k < 64 ? (1ull << k) - 1 : ~0ull;
+  ml = inflate_mask[bl];
+  md = inflate_mask[bd];
+  do {                          /* m >= 258 && n >= 10 */
+    /* at least 56 bits: 15 and 5 more for a length, 15 and 13 more for a distance */
+    __builtin_memcpy(&more, p, 8);
+    b |= more << k;
+    e = (63 - k) >> 3;
+    p += e;
+    n -= e;
+    k += e << 3;
+    b &= ~0ull >> (64 - k);     /* k is 56 to 63 */
+    t = tl + ((uInt)b & ml);
+    e = t->exop;
+    if (e == 0)
+    {
+      TAKE(t->bits)
+      *q++ = (Byte)t->base;
+      m--;
+      t = tl + ((uInt)b & ml);  /* there are enough bits for one more */
+      e = t->exop;
+      if (e == 0)
+      {
+        TAKE(t->bits)
+        *q++ = (Byte)t->base;
+        m--;
+        continue;
+      }
+      if (k < 48 || m < 258)
+        continue;
+    }
+    while ((e & 112) == 0 && e) /* a further table */
+    {
+      TAKE(t->bits)
+      t += t->base;
+      t += (uInt)b & inflate_mask[e];
+      e = t->exop;
+    }
+    TAKE(t->bits)
+    if (e == 0)
+    {
+      *q++ = (Byte)t->base;
+      m--;
+      continue;
+    }
+    if (e & 16)
+    {
+      e &= 15;
+      c = t->base + ((uInt)b & inflate_mask[e]);
+      TAKE(e)
+      t = td + ((uInt)b & md);
+      e = t->exop;
+      while ((e & 16) == 0 && (e & 64) == 0)
+      {
+        TAKE(t->bits)
+        t += t->base;
+        t += (uInt)b & inflate_mask[e];
+        e = t->exop;
+      }
+      TAKE(t->bits)
+      if ((e & 16) == 0)
+      {
+        z->msg = (char*)"invalid distance code";
+        result = Z_DATA_ERROR;
+        break;
+      }
+      e &= 15;
+      d = t->base + ((uInt)b & inflate_mask[e]);
+      TAKE(e)
+      m -= c;
+      r = q - d;
+      if (r < s->window)        /* wrap if needed */
+      {
+        do {
+          r += s->end - s->window;
+        } while (r < s->window);        /* covers invalid distances */
+        e = (uInt)(s->end - r);
+        if (c > e)
+        {
+          q = copy_match(q, r, e);
+          c -= e;
+          r = s->window;
+        }
+      }
+      q = copy_match(q, r, c);
+    }
+    else if (e & 32)
+    {
+      result = Z_STREAM_END;
+      break;
+    }
+    else
+    {
+      z->msg = (char*)"invalid literal/length code";
+      result = Z_DATA_ERROR;
+      break;
+    }
+  } while (m >= 258 && n >= 10);
+
+  UNGRAB
+  b &= (1ull << k) - 1;
+  UPDATE
+  return result;
+}
+#else
+
 /* Called with number of bytes left to write in window at least 258
    (the maximum string length) and number of input bytes available
    at least ten.  The ten bytes are six bytes for the longest length/
@@ -181,3 +327,4 @@ z_streamp z;
   UPDATE
   return Z_OK;
 }
+#endif

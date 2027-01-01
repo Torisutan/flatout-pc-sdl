@@ -3,13 +3,13 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
-#include <map>
 #include <vector>
 #include "Camera.h"
 #include "Car.h"
 #include "CarShadow.h"
 #include "DynamicObject.h"
 #include "Smooth.h"
+#include "pointermap.h"
 #include "TrackNodes.h"
 #include "../src/Port.h"
 
@@ -48,7 +48,7 @@ struct ViewMovement
 };
 
 // never freed: nodes of the game may end after them
-std::map<SceneNode *, Movement> &s_nodes = *new std::map<SceneNode *, Movement>;
+PointerMap<SceneNode, Movement> &s_nodes = *new PointerMap<SceneNode, Movement>;
 std::vector<SceneNode *> &s_moved = *new std::vector<SceneNode *>;	// in the last step
 ViewMovement s_views[4];
 int s_numViews;
@@ -183,11 +183,11 @@ void SmoothNodeGone(SceneNode *node)
 
 void SmoothNodeJumps(SceneNode *node)
 {
-	std::map<SceneNode *, Movement>::iterator found = s_nodes.find(node);
-	if (found == s_nodes.end())
+	Movement *found = s_nodes.Find(node);
+	if (!found)
 		return;
-	found->second.m_hasBefore = false;
-	found->second.m_bonesNow.clear();
+	found->m_hasBefore = false;
+	found->m_bonesNow.clear();
 }
 
 void SmoothViewJumps(const CameraView *view)

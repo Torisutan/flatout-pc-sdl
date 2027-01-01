@@ -9,6 +9,7 @@
 #include <vector>
 #include "../include/probes.h"
 #include "Port.h"
+#include "WideTree.h"
 
 namespace
 {
@@ -80,59 +81,95 @@ public:
 		}
 		m_boxes = {};
 		m_order = {};
+		m_wideNodes.clear();
+		m_wideLeaves.clear();
+		if (count)
+			MakeWide(0);
+		m_nodes = {};
 	}
-	const Triangle *Trace(Vec from, Vec to, float &distance, uint32_t ray, bool any) const
+	const Triangle *Trace(Vec from, Vec to, float &distance, uint32_t number, bool any) const
 	{
-		const Vec inverse = { 1.0f / Avoid0(to.x), 1.0f / Avoid0(to.y), 1.0f / Avoid0(to.z) };
-		const Triangle *found = nullptr;
-		int stack[128], size = 0;
-		stack[size++] = 0;
-		while (size && size < 126)
-		{
-			const Node &node = m_nodes[stack[--size]];
-			if (Enter(node.m_box, from, inverse, distance) > distance)
-				continue;
-			if (!node.m_count)
-			{
-				const Node *next = &m_nodes[node.m_first];
-				const float first = Enter(next[0].m_box, from, inverse, distance), second = Enter(next[1].m_box, from, inverse, distance);
-				const int nearer = second < first;
-				if (std::max(first, second) <= distance)
-					stack[size++] = node.m_first + 1 - nearer;
-				if (std::min(first, second) <= distance)
-					stack[size++] = node.m_first + nearer;
-				continue;
-			}
-			for (int i = node.m_first; i < node.m_first + node.m_count; i++)
-			{
-				const Triangle &triangle = m_triangles[i];
-				const Vec p = Cross(to, triangle.m_b);
-				const float size = Dot(triangle.m_a, p);
-				if (std::fabs(size) < 1.0e-9f)
-					continue;
-				const Vec t = from - triangle.m_start, q = Cross(t, triangle.m_a);
-				const float u = Dot(t, p) / size, v = Dot(to, q) / size, at = Dot(triangle.m_b, q) / size;
-				if (u < 0.0f || v < 0.0f || u + v > 1.0f || at < 0.001f || at >= distance)
-					continue;
-				if (triangle.m_density < 1.0f && ((ray * 2654435761u ^ (uint32_t)i * 2246822519u) >> 8) % 1024 >= triangle.m_density * 1024.0f)
-					continue;
-				distance = at;
-				found = &triangle;
-				if (any)
-					return found;
-			}
-		}
-		return found;
+#ifdef WIDE_TREES
+		static const TraceFunction trace = __builtin_cpu_supports("avx2") ? TraceWideAvx2 : TraceWide;
+#else
+		const TraceFunction trace = TraceWide;
+#endif
+		WideRay ray = { { from.x, from.y, from.z }, { to.x, to.y, to.z }, distance, number, any };
+		const int found = m_wideNodes.empty() ? -1 : trace(m_wideNodes.data(), m_wideLeaves.data(), ray);
+		distance = ray.m_distance;
+		return found < 0 ? nullptr : &m_triangles[found];
 	}
 	const std::vector<Triangle> &GetTriangles() const { return m_triangles; }
 
 private:
-	static float Avoid0(float a) { return std::fabs(a) < 1.0e-8f ? 1.0e-8f : a; }
-	static float Enter(const Box &box, Vec from, Vec inverse, float distance)
+	enum { WIDE = 8 };
+	// How many triangles are below a node. They follow each other
+	int Count(int number, int &first) const
 	{
-		const Vec a = (box.m_low - from) * inverse, b = (box.m_high - from) * inverse, low = Least(a, b), high = Most(a, b);
-		const float start = std::max(std::max(low.x, low.y), std::max(low.z, 0.0f)), end = std::min(std::min(high.x, high.y), std::min(high.z, distance));
-		return start <= end ? start : 1.0e30f;
+		const Node &node = m_nodes[number];
+		if (node.m_count)
+		{
+			first = node.m_first;
+			return node.m_count;
+		}
+		int ignored;
+		const int left = Count(node.m_first, first);
+		return left + Count(node.m_first + 1, ignored);
+	}
+	int MakeLeaf(int first, int count)
+	{
+		WideLeaf leaf = {};
+		leaf.m_first = first;
+		for (int i = 0; i < count; i++)
+		{
+			const Triangle &triangle = m_triangles[first + i];
+			for (int axis = 0; axis < 3; axis++)
+			{
+				leaf.m_start[axis][i] = triangle.m_start[axis];
+				leaf.m_a[axis][i] = triangle.m_a[axis];
+				leaf.m_b[axis][i] = triangle.m_b[axis];
+			}
+			leaf.m_density[i] = triangle.m_density < 1.0f ? triangle.m_density * 1024.0f : 2048.0f;
+			leaf.m_chance[i] = (uint32_t)(first + i) * 2246822519u;
+			leaf.m_hasHoles |= triangle.m_density < 1.0f;
+		}
+		m_wideLeaves.push_back(leaf);
+		return ~((int)m_wideLeaves.size() - 1);
+	}
+	// Takes the nodes below one apart, the largest first, until there are eight
+	int MakeWide(int number)
+	{
+		int below[WIDE] = { number }, size = 1;
+		while (size < WIDE)
+		{
+			int largest = -1;
+			for (int i = 0; i < size; i++)
+			{
+				if (!m_nodes[below[i]].m_count && (largest < 0 || m_nodes[below[i]].m_box.GetArea() > m_nodes[below[largest]].m_box.GetArea()))
+					largest = i;
+			}
+			if (largest < 0)
+				break;
+			const int first = m_nodes[below[largest]].m_first;
+			below[largest] = first;
+			below[size++] = first + 1;
+		}
+		const int made = (int)m_wideNodes.size();
+		m_wideNodes.push_back({});
+		for (int i = 0; i < WIDE; i++)
+		{
+			const Box box = i < size ? m_nodes[below[i]].m_box : Box();
+			int first = 0;
+			const int count = i < size ? Count(below[i], first) : 0, next = i >= size ? 0 : count <= WIDE ? MakeLeaf(first, count) : MakeWide(below[i]);
+			WideNode &node = m_wideNodes[made];
+			for (int axis = 0; axis < 3; axis++)
+			{
+				node.m_low[axis][i] = i < size ? box.m_low[axis] : NAN;		// every comparison with it is wrong
+				node.m_high[axis][i] = i < size ? box.m_high[axis] : NAN;
+			}
+			node.m_next[i] = next;
+		}
+		return made;
 	}
 	Vec GetMiddle(int i) const { return (m_boxes[i].m_low + m_boxes[i].m_high) * 0.5f; }
 	void Split(size_t number)
@@ -192,7 +229,9 @@ private:
 		m_nodes.push_back({ {}, half, first + count - half });
 	}
 
-	std::vector<Node> m_nodes;
+	std::vector<Node> m_nodes;		// while it is built
+	std::vector<WideNode> m_wideNodes;
+	std::vector<WideLeaf> m_wideLeaves;
 	std::vector<Triangle> m_triangles;
 	std::vector<Box> m_boxes;
 	std::vector<int> m_order;

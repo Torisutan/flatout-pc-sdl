@@ -182,8 +182,16 @@ PathGlow GetParticleGlow(const Vector3 &place, DWORD color, float light, int tex
 	PathGlow glow;
 	memset(&glow, 0, sizeof(glow));
 	memcpy(glow.m_place, &place, sizeof(glow.m_place));
+	static Extended lights[256];
+	static bool isReady;
+	if (!isReady)
+	{
+		for (int j = 0; j < 256; j++)
+			lights[j] = powf(j / 255.0f, 2.2f);
+		isReady = true;
+	}
 	for (int i = 0; i < 3; i++)
-		glow.m_color[i] = powf((color >> (16 - i * 8) & 255) / 255.0f, 2.2f) * light;
+		glow.m_color[i] = lights[color >> (16 - i * 8) & 255] * light;
 	glow.m_uv[0] = g_particleTexturePlaces[textureAt & 31];
 	glow.m_uv[1] = g_particleTexturePlaces[(textureAt >> 24) & 31];
 	glow.m_uv[2] = g_particleTexturePlaces[(textureAt >> 16) & 31];

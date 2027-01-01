@@ -194,13 +194,29 @@ float GetSavedOption(int option)
 	return s_values[option];
 }
 
+// What the environment says instead, such as FLATOUT_GLOW=0. Read once: options are asked for thousands of times in each picture
+struct GivenOptions
+{
+	GivenOptions()
+	{
+		for (int i = 0; i < NUM_PORT_OPTIONS; i++)
+		{
+			std::string name = "FLATOUT_";
+			for (const char *c = g_portOptions[i].m_name; *c; c++)
+				name += (char)toupper(*c);
+			const char *text = getenv(name.c_str());
+			m_isGiven[i] = text && *text;
+			m_values[i] = m_isGiven[i] ? (float)atof(text) : 0.0f;
+		}
+	}
+	bool m_isGiven[NUM_PORT_OPTIONS];
+	float m_values[NUM_PORT_OPTIONS];
+};
+
 float GetPortOption(int option)
 {
-	std::string name = "FLATOUT_";
-	for (const char *c = g_portOptions[option].m_name; *c; c++)
-		name += (char)toupper(*c);
-	const char *text = getenv(name.c_str());
-	return text && *text ? (float)atof(text) : GetSavedOption(option);
+	static const GivenOptions given;
+	return given.m_isGiven[option] ? given.m_values[option] : GetSavedOption(option);
 }
 
 static void WriteOptions();

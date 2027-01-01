@@ -64,7 +64,10 @@ void WriteHighlight(IDirect3DCubeTexture9 *cube, const Scene *scene)
 				Normalize(direction);
 				float shine = max(0.0f, -direction.Dot(sun));
 				pixel[0] = pixel[1] = pixel[2] = 0;
-				pixel[3] = (unsigned char)(powf(min(shine, 1.0f), 8.0f) * 255.0f + 0.5f);
+				shine = min(shine, 1.0f);
+				shine *= shine;
+				shine *= shine;
+				pixel[3] = (unsigned char)(shine * shine * 255.0f + 0.5f);
 			}
 		}
 		cube->UnlockRect((D3DCUBEMAP_FACES)side, 0);

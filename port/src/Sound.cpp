@@ -8,7 +8,11 @@
 #include <mutex>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <vector>
+#ifdef __SSE2__
+#include <emmintrin.h>
+#endif
 #include <FMOD.h>
 #include <windows.h>
 #include "Port.h"
@@ -154,6 +158,59 @@ static double UpdateChannel(Channel &channel)
 	return speed;
 }
 
+#ifdef __SSE2__
+static __m128 ToParts(__m128i times)		// the lower 32 bits of four times as 0 to 1, rounded once as the processor does it with a single one
+{
+	const __m128 high = _mm_cvtepi32_ps(_mm_srli_epi32(times, 16)), low = _mm_cvtepi32_ps(_mm_and_si128(times, _mm_set1_epi32(0xFFFF)));
+	return _mm_mul_ps(_mm_add_ps(_mm_mul_ps(high, _mm_set1_ps(65536.0f)), low), _mm_set1_ps(1.0f / 4294967296.0f));
+}
+static __m128i Load32(const short *samples)
+{
+	int both;
+	memcpy(&both, samples, sizeof(both));
+	return _mm_cvtsi32_si128(both);
+}
+#endif
+// Samples that lie beside each other in memory, with levels that stay as they are. The same numbers as one after the other
+static void MixRun(const short *samples, int stride, unsigned int part, unsigned long long step, const float *levels, float *buffer, int count)
+{
+	unsigned long long time = part;		// from the first of the samples
+	int i = 0;
+#ifdef __SSE2__
+	const __m128 level = _mm_setr_ps(levels[0], levels[1], levels[0], levels[1]);
+	for (; stride == 1 && i + 4 <= count; i += 4)
+	{
+		const unsigned long long times[4] = { time, time + step, time + step * 2, time + step * 3 };
+		// A sample and the one behind it
+		const __m128i both = _mm_unpacklo_epi64(_mm_unpacklo_epi32(Load32(samples + (times[0] >> 32)), Load32(samples + (times[1] >> 32))), _mm_unpacklo_epi32(Load32(samples + (times[2] >> 32)), Load32(samples + (times[3] >> 32))));
+		const __m128i first = _mm_srai_epi32(_mm_slli_epi32(both, 16), 16), next = _mm_srai_epi32(both, 16);
+		const __m128 parts = ToParts(_mm_setr_epi32((int)times[0], (int)times[1], (int)times[2], (int)times[3]));
+		const __m128 value = _mm_add_ps(_mm_cvtepi32_ps(first), _mm_mul_ps(_mm_cvtepi32_ps(_mm_sub_epi32(next, first)), parts));
+		_mm_storeu_ps(buffer + i * 2, _mm_add_ps(_mm_loadu_ps(buffer + i * 2), _mm_mul_ps(_mm_unpacklo_ps(value, value), level)));
+		_mm_storeu_ps(buffer + i * 2 + 4, _mm_add_ps(_mm_loadu_ps(buffer + i * 2 + 4), _mm_mul_ps(_mm_unpackhi_ps(value, value), level)));
+		time += step * 4;
+	}
+	for (; stride == 2 && i + 2 <= count; i += 2)
+	{
+		const unsigned long long other = time + step;
+		const __m128i one = _mm_loadl_epi64((const __m128i *)(samples + (time >> 32) * 2)), two = _mm_loadl_epi64((const __m128i *)(samples + (other >> 32) * 2));
+		const __m128i wideOne = _mm_srai_epi32(_mm_unpacklo_epi16(one, one), 16), wideTwo = _mm_srai_epi32(_mm_unpacklo_epi16(two, two), 16);		// left, right, and both of the next sample
+		const __m128i first = _mm_unpacklo_epi64(wideOne, wideTwo), next = _mm_unpackhi_epi64(wideOne, wideTwo);
+		const __m128 parts = ToParts(_mm_setr_epi32((int)time, (int)time, (int)other, (int)other));
+		const __m128 value = _mm_add_ps(_mm_cvtepi32_ps(first), _mm_mul_ps(_mm_cvtepi32_ps(_mm_sub_epi32(next, first)), parts));
+		_mm_storeu_ps(buffer + i * 2, _mm_add_ps(_mm_loadu_ps(buffer + i * 2), _mm_mul_ps(value, level)));
+		time += step * 2;
+	}
+#endif
+	for (; i < count; i++, time += step)
+	{
+		const short *first = samples + (time >> 32) * stride, *next = first + stride;
+		const float share = (unsigned int)time * (1.0f / 4294967296.0f);
+		buffer[i * 2] += (first[0] + (next[0] - first[0]) * share) * levels[0];
+		buffer[i * 2 + 1] += (first[stride - 1] + (next[stride - 1] - first[stride - 1]) * share) * levels[1];
+	}
+}
+
 static void MixChannel(Channel &channel, float *buffer, int count)
 {
 	SoundSource &source = *channel.m_source;
@@ -181,6 +238,21 @@ static void MixChannel(Channel &channel, float *buffer, int count)
 			}
 			position = source.m_loopStart + (position - end) % (end - source.m_loopStart);
 			channel.m_time = (unsigned long long)position << 32 | (unsigned int)channel.m_time;
+		}
+		const short *run;
+		unsigned int length;
+		int stride;
+		if (channel.m_rampLeft <= 0 && count - i >= 8 && step && position + 1 < end && source.GetRun(position, run, length, stride) && (length = std::min(length, end - position)) > 1)
+		{
+			// All whose next sample lies there too
+			const unsigned int part = (unsigned int)channel.m_time;
+			const int number = (int)std::min<unsigned long long>(count - i, (((unsigned long long)(length - 1) << 32) - 1 - part) / step + 1);
+			for (int side = 0; side < 2; side++)
+				channel.m_level[side] = channel.m_reached[side] / 256.0f;
+			MixRun(run, stride, part, step, channel.m_level, buffer + i * 2, number);
+			channel.m_time += step * number;
+			i += number - 1;
+			continue;
 		}
 		unsigned int next = position + 1 < end ? position + 1 : loop ? source.m_loopStart : position;
 		float part = (unsigned int)channel.m_time * (1.0f / 4294967296.0f);
@@ -220,8 +292,9 @@ static void Mix(float *buffer, int count)
 		if (channel.m_sample && !channel.m_paused && !s_ended)
 			MixChannel(channel, buffer, count);
 	}
+	const float loudness = s_hasFocus ? 1.0f / 32768.0f : 0.0f;
 	for (int i = 0; i < count * 2; i++)
-		buffer[i] = s_hasFocus ? std::max(-1.0f, std::min(1.0f, buffer[i] / 32768.0f)) : 0.0f;
+		buffer[i] = std::max(-1.0f, std::min(1.0f, buffer[i] * loudness));
 }
 
 static void Advance()

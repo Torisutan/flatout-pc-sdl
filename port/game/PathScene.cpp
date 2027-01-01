@@ -1,5 +1,6 @@
 // The world for the path tracer, see pathscene.h
 #include "pathscene.h"
+#include "pointermap.h"
 #include <map>
 #include <set>
 #include <math.h>
@@ -249,7 +250,7 @@ struct KnownModel
 	PathMesh m_shape;				// only of those with bones, before they are bent
 	std::vector<float> m_bones;		// with which the renderer has it
 };
-typedef std::map<const Model *, KnownModel> KnownModels;
+typedef PointerMap<Model, KnownModel> KnownModels;
 KnownModels &GetKnownModels()
 {
 	static KnownModels *models = new KnownModels;
@@ -382,10 +383,10 @@ int GetBentModelNumber(const Model *model, const BoneMatrices &bones)
 int GetModelNumber(const Model *model)
 {
 	const size_t numParts = model->m_parts.GetCount();
-	const KnownModels::iterator found = GetKnownModels().find(model);
-	if (found != GetKnownModels().end())
+	const KnownModel *found = GetKnownModels().Find(model);
+	if (found)
 	{
-		if (found->second.m_numParts == numParts)
+		if (found->m_numParts == numParts)
 		{
 			bool hasChanged = false;
 			for (size_t i = 0; i < numParts && !s_changedShapes.empty() && !hasChanged; i++)
@@ -394,9 +395,9 @@ int GetModelNumber(const Model *model)
 			{
 				PathMesh changed;
 				MakeMesh(changed, model);
-				g_direct3DDevice->ChangeModel(found->second.m_number, &changed);
+				g_direct3DDevice->ChangeModel(found->m_number, &changed);
 			}
-			return found->second.m_number;
+			return found->m_number;
 		}
 		PortForgetModel(model);
 	}
@@ -481,7 +482,7 @@ struct LooseMesh
 	std::vector<PathVertex> m_vertices;		// as the renderer has them
 	std::vector<unsigned int> m_indices;
 
-	void Take(const std::vector<PathVertex> &vertices, const std::vector<unsigned int> &indices, unsigned int flags, const Texture *texture, unsigned int hiddenFrom)
+	void Take(std::vector<PathVertex> &vertices, std::vector<unsigned int> &indices, unsigned int flags, const Texture *texture, unsigned int hiddenFrom)
 	{
 		if (indices.empty() && !m_number)
 			return;
@@ -494,9 +495,9 @@ struct LooseMesh
 			m_vertices = vertices;
 			m_indices = indices;
 			PathMesh mesh;
-			mesh.m_vertices = vertices;
-			mesh.m_indices = indices;
-			mesh.m_triangleMaterials.resize(indices.size() / 3, 0);
+			mesh.m_vertices.swap(vertices);		// nobody needs them afterwards
+			mesh.m_indices.swap(indices);
+			mesh.m_triangleMaterials.resize(m_indices.size() / 3, 0);
 			mesh.m_materials.push_back(material);
 			mesh.m_isBent = true;
 			if (m_number)
@@ -504,7 +505,7 @@ struct LooseMesh
 			else
 				m_number = g_direct3DDevice->AddModel(&mesh);
 		}
-		if (indices.empty())
+		if (m_indices.empty())
 			return;
 		IDirect3DBaseTexture9 *data = texture ? ((const DeviceTexture *)texture)->m_texture : NULL, *damaged = NULL;
 		PathThing thing;
@@ -608,12 +609,12 @@ void PortForgetTrack(const TrackObjects *objects)
 
 void PortForgetModel(const Model *model)
 {
-	const KnownModels::iterator found = GetKnownModels().find(model);
-	if (found == GetKnownModels().end())
+	const KnownModel *found = GetKnownModels().Find(model);
+	if (!found)
 		return;
 	if (g_direct3DDevice)
-		g_direct3DDevice->RemoveModel(found->second.m_number);
-	GetKnownModels().erase(found);
+		g_direct3DDevice->RemoveModel(found->m_number);
+	GetKnownModels().erase(model);
 }
 void PortChangeShape(const DrawCall *shape)
 {
@@ -645,7 +646,11 @@ void PortTakeThings(const ActiveNodes *nodes, Car *const *insideCars, CameraView
 	for (i = 0; list.m_leaves && i < list.m_unk28 * list.m_unk28; i++)
 	{
 		for (const NodePlace *place = (const NodePlace *)(list.m_leaves[i].m_nodes & ~(uintptr_t)3); place; place = place->m_next)
+		{
+			if (place->m_next)
+				__builtin_prefetch(place->m_next->m_node);
 			TakeNode(place->m_node, insideCars, numViews);
+		}
 	}
 	if (insideCars[numViews - 1])		// as SceneRenderer::FindVisible has left it
 		insideCars[numViews - 1]->SetViewMode(2);

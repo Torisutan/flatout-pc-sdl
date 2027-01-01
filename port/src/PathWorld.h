@@ -3,6 +3,7 @@
 #define PORT_PATHWORLD_H
 
 #include <cstddef>
+#include <unordered_map>
 #include "PathMemory.h"
 #include "pathscene.h"
 
@@ -122,7 +123,7 @@ private:
 	RayModel m_track;
 	Buffer m_pictures, m_modelWork, m_sceneWork, m_glowWork, m_glowSceneWork, m_litGlows;
 	RayTree m_leaves, m_scene, m_glowTree, m_glowScene;
-	std::map<int, Model> m_models;
+	std::unordered_map<int, Model> m_models;
 	int m_lastModel = 0;
 	std::vector<Thing> m_things, m_lastThings, m_thingsBefore;		// those of the picture before, last: of the one since which nothing moves
 	std::vector<WorldMaterial> m_materials, m_lastMaterials;

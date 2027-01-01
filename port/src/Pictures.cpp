@@ -10,7 +10,7 @@ typedef unsigned char Byte;
 static unsigned int Read16(const Byte *p) { return p[0] | p[1] << 8; }
 static void Write16(Byte *p, unsigned int value) { p[0] = value; p[1] = value >> 8; }
 // A channel with fewer bits to 8, the highest value becomes 255
-static Byte Widen(unsigned int value, int bits) { unsigned int highest = (1 << bits) - 1; return ((value & highest) * 255 + highest / 2) / highest; }
+static inline __attribute__((always_inline)) Byte Widen(unsigned int value, int bits) { unsigned int highest = (1 << bits) - 1; return ((value & highest) * 255 + highest / 2) / highest; }
 static unsigned int Narrow(Byte value, int bits) { return (value * ((1 << bits) - 1) + 127) / 255; }
 
 static void DecodeColors(const Byte *block, bool fourColors, Byte (&colors)[4][4])
@@ -336,11 +336,30 @@ static void EncodePixel(const Byte *in, D3DFORMAT format, Byte *p)
 	}
 }
 
+// A loop that the compiler turns into one over several pixels at once
+static void SwapRedAndBlue(const Byte *from, Byte *to, UINT count, unsigned int full)
+{
+	for (UINT i = 0; i < count; i++)
+	{
+		unsigned int pixel;
+		memcpy(&pixel, from + i * 4, 4);
+		pixel = (pixel & 0xFF00FF00) | (pixel >> 16 & 0xFF) | (pixel & 0xFF) << 16 | full;
+		memcpy(to + i * 4, &pixel, 4);
+	}
+}
+
 void DecodePicture(const void *source, D3DFORMAT format, int pitch, UINT width, UINT height, const PALETTEENTRY *palette, std::vector<Byte> &pixels)
 {
 	pixels.resize(width * height * 4);
 	const Byte *from = (const Byte *)source;
 	UINT unit = GetPixelSize(format);
+	if (format == D3DFMT_A8R8G8B8 || format == D3DFMT_X8R8G8B8)		// most of them: only red and blue change places
+	{
+		const unsigned int full = format == D3DFMT_X8R8G8B8 ? 0xFF000000 : 0;
+		for (UINT y = 0; y < height; y++)
+			SwapRedAndBlue(from + (int)y * pitch, &pixels[y * width * 4], width, full);
+		return;
+	}
 	if (IsCompressed(format))
 	{
 		for (UINT y = 0; y < height; y += 4)
@@ -381,6 +400,12 @@ static void EncodePicture(const std::vector<Byte> &pixels, UINT width, UINT heig
 				EncodeBlock(block, format, to + y / 4 * pitch + x / 4 * unit);
 			}
 		}
+		return;
+	}
+	if (format == D3DFMT_A8R8G8B8 || format == D3DFMT_X8R8G8B8)
+	{
+		for (UINT y = 0; y < height; y++)
+			SwapRedAndBlue(&pixels[y * width * 4], to + (int)y * pitch, width, format == D3DFMT_X8R8G8B8 ? 0xFF000000 : 0);
 		return;
 	}
 	for (UINT y = 0; y < height; y++)

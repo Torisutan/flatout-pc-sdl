@@ -170,15 +170,26 @@ void FindObjects()
 	int numCars = g_race ? g_race->GetNumPlayers() : 0;
 	if (!objects || !numCars)
 		return;
+	static std::vector<Vector3> cars;
+	cars.clear();
+	for (int i = 0; i < numCars; i++)
+	{
+		if (const Car *car = g_race->GetPlayer(i)->m_car)
+			cars.push_back(*(const Vector3 *)car->m_body.m_matrix.m[3]);
+	}
 	for (TrackObject **next = objects->m_objects.Begin(); next != objects->m_objects.End(); next++)
 	{
+		if (next + 4 < objects->m_objects.End())		// thousands that are spread over the memory
+		{
+			__builtin_prefetch(&next[4]->m_body.m_shape.m_category);
+			__builtin_prefetch(next[4]->m_body.m_matrix.m[3]);
+		}
 		const RigidBody &body = (*next)->m_body;
 		if (!body.m_shape.m_category)
 			continue;
-		for (int i = 0; i < numCars; i++)
+		for (size_t i = 0; i < cars.size(); i++)
 		{
-			const Car *car = g_race->GetPlayer(i)->m_car;
-			if (!car || (*(const Vector3 *)body.m_matrix.m[3] - *(const Vector3 *)car->m_body.m_matrix.m[3]).LengthSquared() > 900.0f)
+			if ((*(const Vector3 *)body.m_matrix.m[3] - cars[i]).LengthSquared() > 900.0f)
 				continue;
 			NearObject object;
 			object.m_body = &body;

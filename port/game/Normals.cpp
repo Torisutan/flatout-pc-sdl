@@ -26,17 +26,29 @@ struct Corner
 	int m_place[3];
 	int m_vertex;		// in all buffers
 	Vector3 m_normal;	// of the triangle, as long as the angle here
-	bool operator<(const Corner &other) const
-	{
-		for (int i = 0; i < 3; i++)
-		{
-			if (m_place[i] != other.m_place[i])
-				return m_place[i] < other.m_place[i];
-		}
-		return m_vertex < other.m_vertex;
-	}
 	bool IsAt(const Corner &other) const { return !memcmp(m_place, other.m_place, sizeof(m_place)); }
 };
+// By place and then by vertex, in two comparisons at most
+struct CornerKey
+{
+	unsigned long long m_first, m_second;
+	unsigned int m_corner;
+	bool operator<(const CornerKey &other) const { return m_first != other.m_first ? m_first < other.m_first : m_second < other.m_second; }
+};
+unsigned long long Join(int high, int low) { return (unsigned long long)((unsigned int)high ^ 0x80000000u) << 32 | ((unsigned int)low ^ 0x80000000u); }
+
+int RoundDown(float number)
+{
+	const int whole = (int)number;
+	return whole - (number < (float)whole);
+}
+// As acosf, wrong by less than 0.0000005: the function of the C library takes ten times as long on Windows
+float GetAngle(float cosine)
+{
+	const float x = fabsf(cosine);
+	const float angle = sqrtf(1.0f - x) * (1.5707963050f + x * (-0.2145988016f + x * (0.0889789874f + x * (-0.0501743046f + x * (0.0308918810f + x * (-0.0170881256f + x * (0.0066700901f - 0.0012624911f * x)))))));
+	return cosine < 0.0f ? 3.14159265f - angle : angle;
+}
 
 float Dot(const Vector3 &a, const Vector3 &b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
 Vector3 Make(float x, float y, float z)
@@ -75,11 +87,11 @@ void AddTriangle(std::vector<Corner> &corners, const char *vertices, int size, i
 		a.SetDifference(at[(i + 1) % 3], at[i]);
 		b.SetDifference(at[(i + 2) % 3], at[i]);
 		float cosine = Dot(a, b) / (GetLength(a) * GetLength(b));
-		float angle = acosf(std::max(-1.0f, std::min(1.0f, cosine)));
+		float angle = GetAngle(std::max(-1.0f, std::min(1.0f, cosine)));
 		Corner corner;
 		const float *place = &at[i].x;
 		for (int j = 0; j < 3; j++)
-			corner.m_place[j] = (int)floorf(place[j] * SAME_PLACE + 0.5f);
+			corner.m_place[j] = RoundDown(place[j] * SAME_PLACE + 0.5f);
 		corner.m_vertex = first + indices[i];
 		corner.m_normal = Make(normal.x / length * angle, normal.y / length * angle, normal.z / length * angle);
 		corners.push_back(corner);
@@ -121,7 +133,20 @@ void SmoothPlace(const std::vector<Corner> &corners, size_t from, size_t to, std
 
 void Smooth(std::vector<Corner> &corners, std::vector<Vector3> &normals)
 {
-	std::sort(corners.begin(), corners.end());
+	{
+		std::vector<CornerKey> keys(corners.size());
+		for (size_t i = 0; i < keys.size(); i++)
+		{
+			keys[i].m_first = Join(corners[i].m_place[0], corners[i].m_place[1]);
+			keys[i].m_second = Join(corners[i].m_place[2], corners[i].m_vertex);
+			keys[i].m_corner = (unsigned int)i;
+		}
+		std::sort(keys.begin(), keys.end());
+		std::vector<Corner> sorted(corners.size());
+		for (size_t i = 0; i < keys.size(); i++)
+			sorted[i] = corners[keys[i].m_corner];
+		corners.swap(sorted);
+	}
 	size_t from, to;
 	for (from = 0; from < corners.size(); from = to)
 	{

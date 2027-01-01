@@ -15,6 +15,13 @@ public:
 		left = m_samples[position * m_channels];
 		right = m_channels == 2 ? m_samples[position * 2 + 1] : left;
 	}
+	bool GetRun(unsigned int position, const short *&samples, unsigned int &count, int &stride) override
+	{
+		samples = &m_samples[position * m_channels];
+		count = m_length - position;
+		stride = m_channels;
+		return true;
+	}
 
 	std::vector<short> m_samples;
 };
@@ -153,6 +160,15 @@ public:
 		const short *sample = m_samples[number & 1] + position % PIECE * 2;
 		left = sample[0];
 		right = sample[1];
+	}
+	bool GetRun(unsigned int position, const short *&samples, unsigned int &count, int &stride) override
+	{
+		int left, right;
+		Get(position, left, right);		// decodes the piece
+		samples = m_samples[position / PIECE & 1] + position % PIECE * 2;
+		count = PIECE - position % PIECE;
+		stride = 2;
+		return true;
 	}
 
 	stb_vorbis *m_file;

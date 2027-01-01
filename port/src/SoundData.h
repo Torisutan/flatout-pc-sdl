@@ -10,6 +10,8 @@ class SoundSource
 public:
 	virtual ~SoundSource() {}
 	virtual void Get(unsigned int position, int &left, int &right) = 0;
+	// Many at once: where the samples from a position on lie in memory, how many there are and how many numbers each one has (the first one is for the left side, the last one for the right). False: only Get knows them
+	virtual bool GetRun(unsigned int position, const short *&samples, unsigned int &count, int &stride) { return false; }
 
 	unsigned int m_length = 0;		// samples
 	unsigned int m_loopStart = 0, m_loopEnd = 0;	// the sample behind the last one

@@ -514,8 +514,12 @@ static void BuildTop(VkCommandBuffer commands, const VkAccelerationStructureInst
 
 VkDeviceAddress PathWorld::BuildScene(VkCommandBuffer commands)
 {
-	std::vector<VkAccelerationStructureInstanceKHR> instances;
-	std::vector<ThingValues> things;
+	static std::vector<VkAccelerationStructureInstanceKHR> instances;		// they keep their memory, it is a megabyte for each picture
+	instances.clear();
+	const Room values = TakeRoom((m_things.size() + 1) * sizeof(ThingValues));
+	if (!values.m_data)
+		return 0;
+	uint32_t numThings = 0;
 	const bool hasGlows = BuildGlows(commands);
 	const float still[4][3] = { { 1.0f, 0.0f, 0.0f }, { 0.0f, 1.0f, 0.0f }, { 0.0f, 0.0f, 1.0f }, { 0.0f, 0.0f, 0.0f } };
 	const auto add = [&](const RayTree &tree, const float (*place)[3], uint32_t seenBy)
@@ -523,7 +527,7 @@ VkDeviceAddress PathWorld::BuildScene(VkCommandBuffer commands)
 		VkAccelerationStructureInstanceKHR instance = {};
 		for (int i = 0; i < 12; i++)
 			instance.transform.matrix[i % 3][i / 3] = place[i / 3][i % 3];
-		instance.instanceCustomIndex = (uint32_t)things.size();
+		instance.instanceCustomIndex = numThings;
 		instance.mask = seenBy;
 		instance.accelerationStructureReference = tree.m_address;
 		instances.push_back(instance);
@@ -535,46 +539,53 @@ VkDeviceAddress PathWorld::BuildScene(VkCommandBuffer commands)
 		glows = instances.back();
 		instances.clear();
 	}
-	const auto addModel = [&](const RayModel &model, const float (*place)[3], const float (*placeBefore)[3], uint32_t seenBy, uint32_t firstMaterial)
+	const auto addModel = [&](const RayModel &model, const float (*place)[3], const float (*placeBefore)[3], uint32_t seenBy, uint32_t firstMaterial, const Thing *thing)
 	{
 		add(model.m_tree, place, seenBy);
-		ThingValues values = { {}, model.m_vertices, model.m_indices, model.m_triangleMaterials, model.m_firstOpen, firstMaterial, {}, model.m_verticesBefore, {} };
-		memcpy(values.m_place, place, sizeof(values.m_place));
-		memcpy(values.m_placeBefore, placeBefore, sizeof(values.m_placeBefore));
-		things.push_back(values);
+		ThingValues added = { {}, model.m_vertices, model.m_indices, model.m_triangleMaterials, model.m_firstOpen, firstMaterial, {}, model.m_verticesBefore, {} };
+		memcpy(added.m_place, place, sizeof(added.m_place));
+		memcpy(added.m_placeBefore, placeBefore, sizeof(added.m_placeBefore));
+		if (thing)
+			memcpy(added.m_dirt, thing->m_dirt, sizeof(added.m_dirt));
+		memcpy((char *)values.m_data + numThings++ * sizeof(added), &added, sizeof(added));		// one after the other: this memory may be slow to read
 	};
 	if (m_leaves.m_tree)
 		add(m_leaves, still, 0xFF);
-	addModel(m_track, still, still, 0xFF, 0);		// always the first one
-	std::map<const void *, const Thing *> before;		// only when they are not in the same order as in the last picture
+	addModel(m_track, still, still, 0xFF, 0, NULL);		// always the first one
+	std::unordered_map<const void *, const Thing *> before;		// only for what is not where the order of the last picture says
+	size_t moved = 0;		// by how many places that is moved, as things come and go
 	const auto findBefore = [&](size_t number) -> const Thing &
 	{
 		const Thing &thing = m_things[number];
-		if (number < m_thingsBefore.size() && m_thingsBefore[number].m_object == thing.m_object && m_thingsBefore[number].m_model == thing.m_model)
-			return m_thingsBefore[number];
+		for (size_t step : { (size_t)0, (size_t)1, ~(size_t)0 })
+		{
+			const size_t other = number + moved + step;		// beyond 0 it is very large
+			if (other < m_thingsBefore.size() && m_thingsBefore[other].m_object == thing.m_object && m_thingsBefore[other].m_model == thing.m_model)
+			{
+				moved += step;
+				return m_thingsBefore[other];
+			}
+		}
 		if (before.empty())
 		{
+			before.reserve(m_thingsBefore.size());
 			for (const Thing &other : m_thingsBefore)
 				before[other.m_object] = &other;
 		}
 		const auto found = before.find(thing.m_object);
-		return found != before.end() && found->second->m_model == thing.m_model ? *found->second : thing;
+		if (found == before.end() || found->second->m_model != thing.m_model)
+			return thing;
+		moved = (size_t)(found->second - m_thingsBefore.data()) - number;
+		return *found->second;
 	};
 	for (size_t i = 0; i < m_things.size(); i++)
 	{
 		const Thing &thing = m_things[i];
 		const auto model = m_models.find(thing.m_model);
 		if (model != m_models.end() && model->second.m_tree.m_tree)
-			addModel(model->second, thing.m_place, findBefore(i).m_place, 0xFF & ~thing.m_hiddenFrom, (uint32_t)m_mesh.m_materials.size() + thing.m_firstMaterial);
-		else
-			continue;
-		memcpy(things.back().m_dirt, thing.m_dirt, sizeof(thing.m_dirt));
+			addModel(model->second, thing.m_place, findBefore(i).m_place, 0xFF & ~thing.m_hiddenFrom, (uint32_t)m_mesh.m_materials.size() + thing.m_firstMaterial, &thing);
 	}
 	m_thingsBefore = m_things;
-	const Room values = TakeRoom(things.size() * sizeof(things[0]));
-	if (!values.m_data)
-		return 0;
-	memcpy(values.m_data, things.data(), things.size() * sizeof(things[0]));
 
 	// The last picture may still follow its rays, or build
 	Wait(commands, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR,

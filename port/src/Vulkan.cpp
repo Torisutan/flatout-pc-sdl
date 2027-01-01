@@ -161,7 +161,13 @@ bool FindCard(SDL_Window *window)
 {
 	g_card = VulkanCard();
 	g_card.m_window = window;
-	const bool shows = SDL_GetWindowFlags(window) & SDL_WINDOW_VULKAN;
+	bool shows = SDL_GetWindowFlags(window) & SDL_WINDOW_VULKAN;
+#ifdef _WIN32
+	// Without a screen, for tests: the drivers there have no surface for that (VK_EXT_headless_surface), and the picture is made without one as well
+	const char *driver = SDL_GetCurrentVideoDriver();
+	if (driver && !strcmp(driver, "offscreen"))
+		shows = false;
+#endif
 	PFN_vkGetInstanceProcAddr get = shows ? (PFN_vkGetInstanceProcAddr)SDL_Vulkan_GetVkGetInstanceProcAddr() : NULL;
 	if (!get)
 	{
