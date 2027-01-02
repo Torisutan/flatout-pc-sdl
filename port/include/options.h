@@ -45,6 +45,7 @@ bool PortWantsBestPicture();	// whether the first start chooses the size of the 
 bool PortGetDesktopSize(int *width, int *height);
 // Launch.cpp: what the command line chooses for one start
 int PortShowsSettings();		// the window with the settings before the game, 0 or 1
+void PortShowNotice(unsigned int time);		// waits as long as the notice at the start is shown, but not after a key or a button
 bool PortHidesSettings();		// a launcher shows them, so the first start needs no window for them
 bool PortGetWantedSize(int *width, int *height);
 int PortGetWantedSamples(int chosen, unsigned int types);	// the most that the bits in types allow

@@ -3,11 +3,13 @@
 #include "DrawnSize.h"
 #include "Vulkan.h"
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <thread>
 #include <vector>
 #include <SDL3/SDL.h>
 #include "NullRenderer.h"
@@ -239,6 +241,7 @@ struct ViewValues
 };
 const uint32_t MAX_VIEWS = 4;
 const uint32_t NUM_FILTERS = 5;			// FILTERS in path.glsl
+const float STRIP_TIME = 12.0f;			// ms of the card for a picture in which nothing moves
 const uint32_t MAX_PASSES = 1024;		// then a picture in which nothing moves is clean
 // What the passes get. In path.glsl it is Values
 struct PathValues
@@ -319,6 +322,7 @@ struct PathDevice : NullDevice
 	}
 	~PathDevice()
 	{
+		WaitForPasses();
 		vk.DeviceWaitIdle(g_card.m_device);
 		m_swapchain.Destroy();
 		m_panels.Close();
@@ -587,6 +591,11 @@ struct PathDevice : NullDevice
 		Begin(frame.m_commands[Frame::PICTURE]);
 		m_timer.BeginFrame(m_frame, frame.m_commands[Frame::PICTURE]);
 		m_drawnSize.Take(m_timer.m_last, m_sizeOfFrame[m_frame]);
+		if (m_rowsOfFrame[m_frame] && m_timer.m_last > 0.0f)
+		{
+			const uint32_t rows = m_rowsOfFrame[m_frame];
+			m_rows = m_timer.m_last < STRIP_TIME ? min(rows + rows / 4 + 1, 4096u) : max((uint32_t)(rows * max(STRIP_TIME / m_timer.m_last, 0.25f)), 2u);
+		}
 		BeginPathFrame(m_frame, frame.m_commands[Frame::COPIES]);
 		CopyTextures();
 		return frame;
@@ -632,6 +641,20 @@ struct PathDevice : NullDevice
 		memcpy(room.m_data, &values, sizeof(values));
 		const uint32_t numGlows = values.m_world.m_numGlows;
 		const bool hasWorld = values.m_world.m_tree != 0;
+		if (!hasWorld && m_numMade < NUM_PASSES)		// the notice at the start
+		{
+			const VkClearColorValue black = { { 0.0f, 0.0f, 0.0f, 1.0f } };
+			ChangeUse(commands, m_picture.m_image, WRITTEN, FILLED);
+			vk.CmdClearColorImage(commands, m_picture.m_image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &WHOLE);
+			ChangeUse(commands, m_picture.m_image, FILLED, DRAWN);
+			m_sizeOfFrame[m_frame] = 0.0f;
+			m_rowsOfFrame[m_frame] = 0;
+			m_timer.Begin("panels");
+			m_panels.Draw(commands, m_picture);
+			m_timer.Begin(NULL);
+			return;
+		}
+		WaitForPasses();
 		// As long as nothing moves, as in a pause, the rays of all pictures are put together. Only the clock goes on
 		values.m_time = m_last.m_time;
 		values.m_world = m_last.m_world;
@@ -648,11 +671,13 @@ struct PathDevice : NullDevice
 		if (isLive)
 		{
 			m_numPasses = 0;
+			m_firstRow = 0;
 			m_numPictures++;
 			m_side = !m_side;
 			std::copy(values.m_jitter, values.m_jitter + 2, m_jitterBefore);
 			m_viewsBefore = m_views;
 		}
+		m_rowsOfFrame[m_frame] = 0;
 		ChangeUse(commands, m_collected.m_image, m_hasSeen && !isLive ? KEPT : LOST, KEPT);
 		// The eyes start anew with a race, and take about a second for a forest
 		const float EYES = 0.7f, time = (GetClock() % 1000000) * 0.001f, passed = time - m_eyesTime;
@@ -714,8 +739,16 @@ struct PathDevice : NullDevice
 		else if (m_numPasses < MAX_PASSES && (!isRepeated || m_isClean))		// else it is without noise, or only wanted once more
 		{
 			vk.CmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, m_passes[TRACE]);
-			vk.CmdDispatch(commands, width, height, 1);
-			m_numPasses++;
+			// In strips, else a pause would have few pictures a second, and the race would go on with the clock of those
+			const uint32_t rows = m_isClean ? height : min(m_rows, height - min(m_firstRow, height - 1)), first = m_isClean ? 0 : min(m_firstRow, height - 1);
+			vk.CmdDispatchBase(commands, 0, first, 0, width, rows, 1);
+			m_firstRow = first + rows;
+			m_rowsOfFrame[m_frame] = rows;
+			if (m_firstRow >= height)
+			{
+				m_firstRow = 0;
+				m_numPasses++;
+			}
 		}
 		m_timer.Begin("develop");
 		WaitForPass(commands);
@@ -750,7 +783,7 @@ struct PathDevice : NullDevice
 
 	void MakePicture()
 	{
-		m_picture.Create(m_parameters.BackBufferWidth, m_parameters.BackBufferHeight, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
+		m_picture.Create(m_parameters.BackBufferWidth, m_parameters.BackBufferHeight, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT);
 		m_collected.Create(m_parameters.BackBufferWidth, m_parameters.BackBufferHeight, VK_FORMAT_R32G32B32A32_SFLOAT, VK_IMAGE_USAGE_STORAGE_BIT);
 		m_numPasses = 0;
 		static const VkFormat formats[NUM_SEEN] = { VK_FORMAT_R32_SFLOAT, VK_FORMAT_R32_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT,
@@ -772,6 +805,16 @@ struct PathDevice : NullDevice
 			write.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
 			write.pImageInfo = pictures;
 			vk.UpdateDescriptorSets(g_card.m_device, 1, &write, 0, NULL);
+		}
+	}
+
+	// The driver translates the passes when a version of the program runs for the first time, which takes seconds. Meanwhile there are only panels
+	void WaitForPasses()
+	{
+		for (std::thread &maker : m_makers)
+		{
+			if (maker.joinable())
+				maker.join();
 		}
 	}
 
@@ -814,19 +857,23 @@ struct PathDevice : NullDevice
 			{ s_measureCode, sizeof(s_measureCode) }, { s_developCode, sizeof(s_developCode) }, { s_showCode, sizeof(s_showCode) } };
 		for (int i = 0; i < NUM_PASSES; i++)
 		{
-			VkShaderModule module = VK_NULL_HANDLE;
-			VkShaderModuleCreateInfo code = { VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO };
-			code.codeSize = codes[i].m_size;
-			code.pCode = codes[i].m_words;
-			CheckVulkan(vk.CreateShaderModule(g_card.m_device, &code, NULL, &module), "vkCreateShaderModule");
-			VkComputePipelineCreateInfo pass = { VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO };
-			pass.stage = { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO };
-			pass.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
-			pass.stage.module = module;
-			pass.stage.pName = "main";
-			pass.layout = m_layout;
-			CheckVulkan(vk.CreateComputePipelines(g_card.m_device, VK_NULL_HANDLE, 1, &pass, NULL, &m_passes[i]), "vkCreateComputePipelines");
-			vk.DestroyShaderModule(g_card.m_device, module, NULL);
+			m_makers[i] = std::thread([this, i] {
+				VkShaderModule module = VK_NULL_HANDLE;
+				VkShaderModuleCreateInfo code = { VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO };
+				code.codeSize = codes[i].m_size;
+				code.pCode = codes[i].m_words;
+				CheckVulkan(vk.CreateShaderModule(g_card.m_device, &code, NULL, &module), "vkCreateShaderModule");
+				VkComputePipelineCreateInfo pass = { VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO };
+				pass.stage = { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO };
+				pass.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+				pass.stage.module = module;
+				pass.stage.pName = "main";
+				pass.flags = VK_PIPELINE_CREATE_DISPATCH_BASE_BIT;		// for the strips of TRACE
+				pass.layout = m_layout;
+				CheckVulkan(vk.CreateComputePipelines(g_card.m_device, VK_NULL_HANDLE, 1, &pass, NULL, &m_passes[i]), "vkCreateComputePipelines");
+				vk.DestroyShaderModule(g_card.m_device, module, NULL);
+				m_numMade++;
+			});
 		}
 		m_eyes.Create(MAX_VIEWS * sizeof(float), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, Buffer::CARD);
 	}
@@ -840,6 +887,7 @@ struct PathDevice : NullDevice
 	std::vector<ViewValues> m_viewsBefore;
 	uint32_t m_show = 0;			// FLATOUT_SEE: what the camera sees as colours, see SHOW in path.glsl
 	uint32_t m_numPasses = 0;		// in m_collected
+	uint32_t m_firstRow = 0, m_rows = 8, m_rowsOfFrame[NUM_FRAMES] = {};		// the next strip for m_collected in groups of 8 lines, how many at once, and how many a picture had
 	uint32_t m_numPictures = 0;		// that were live
 	bool m_isClean = false;			// a picture for a comparison: only from passes of its own
 	PathValues m_last = {};			// of the last picture
@@ -860,6 +908,8 @@ struct PathDevice : NullDevice
 	VkPipelineLayout m_layout = VK_NULL_HANDLE;
 	enum { TRACE, SMOKE, LIVE, AIR, FILTER, SMOOTH, MEASURE, DEVELOP, SHOW, NUM_PASSES };
 	VkPipeline m_passes[NUM_PASSES] = {};
+	std::thread m_makers[NUM_PASSES];
+	std::atomic<int> m_numMade { 0 };
 	Buffer m_eyes;					// a number for each view, that of the last picture
 	uint32_t m_numEyes = 0;
 	float m_eyesTime = 0.0f;

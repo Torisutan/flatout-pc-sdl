@@ -260,7 +260,7 @@ void RunMenu(int level, int playerCar)
 		delete image;
 		int gameMode = g_unk6BD930;	// read before g_game
 		g_game->m_gameMode = gameMode;
-		Sleep(4000);
+		PortShowNotice(4000);	// port: Sleep, but a key ends it
 	}
 	if (!g_application->m_unk2C)
 		g_game->Run(level, playerCar);

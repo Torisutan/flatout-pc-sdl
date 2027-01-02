@@ -219,6 +219,26 @@ unsigned long long GetPreciseClock()
 
 void SetFullScreen(int fullScreen) { s_fullScreen = fullScreen != 0; }
 
+void PortShowNotice(unsigned int time)
+{
+	if (IsReplay() || !s_picture)
+	{
+		SleepClock(time);
+		return;
+	}
+	const Uint64 end = SDL_GetTicks() + time;
+	while (SDL_GetTicks() < end)
+	{
+		SDL_Event event;		// taken out, so that the menu does not get it too. All others stay
+		SDL_PumpEvents();
+		if (SDL_PeepEvents(&event, 1, SDL_GETEVENT, SDL_EVENT_KEY_DOWN, SDL_EVENT_KEY_DOWN) > 0 || SDL_PeepEvents(&event, 1, SDL_GETEVENT, SDL_EVENT_MOUSE_BUTTON_DOWN, SDL_EVENT_MOUSE_BUTTON_DOWN) > 0
+			|| SDL_PeepEvents(&event, 1, SDL_GETEVENT, SDL_EVENT_GAMEPAD_BUTTON_DOWN, SDL_EVENT_GAMEPAD_BUTTON_DOWN) > 0 || SDL_PeepEvents(&event, 1, SDL_GETEVENT, SDL_EVENT_FINGER_DOWN, SDL_EVENT_FINGER_DOWN) > 0
+			|| SDL_HasEvent(SDL_EVENT_QUIT))
+			break;
+		SDL_Delay(10);
+	}
+}
+
 static ScreenSize GetDesktopSize()
 {
 	ScreenSize size = { 0, 0 };
