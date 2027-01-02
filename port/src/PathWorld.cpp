@@ -455,11 +455,19 @@ static Four GetRoot(Four of)
 // The same numbers as rows
 static void Turn(Four &a, Four &b, Four &c, Four &d)
 {
-	const Four ab = __builtin_shufflevector(a, b, 0, 4, 1, 5), cd = __builtin_shufflevector(c, d, 0, 4, 1, 5), abEnd = __builtin_shufflevector(a, b, 2, 6, 3, 7), cdEnd = __builtin_shufflevector(c, d, 2, 6, 3, 7);
-	a = __builtin_shufflevector(ab, cd, 0, 1, 4, 5);
-	b = __builtin_shufflevector(ab, cd, 2, 3, 6, 7);
-	c = __builtin_shufflevector(abEnd, cdEnd, 0, 1, 4, 5);
-	d = __builtin_shufflevector(abEnd, cdEnd, 2, 3, 6, 7);
+#ifdef __SSE2__
+	__m128 rows[4] = { (__m128)a, (__m128)b, (__m128)c, (__m128)d };
+	_MM_TRANSPOSE4_PS(rows[0], rows[1], rows[2], rows[3]);
+	a = (Four)rows[0];
+	b = (Four)rows[1];
+	c = (Four)rows[2];
+	d = (Four)rows[3];
+#else
+	const Four from[4] = { a, b, c, d };
+	Four *const to[4] = { &a, &b, &c, &d };
+	for (int i = 0; i < 16; i++)
+		(*to[i / 4])[i % 4] = from[i % 4][i / 4];
+#endif
 }
 static void WriteLeaves(const PathWorld::Leaves &leaves, const Four *way, float *to)
 {
