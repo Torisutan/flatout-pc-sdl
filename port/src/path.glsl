@@ -1767,8 +1767,8 @@ void main()
 			if (pass == 0u && own >= 0.0)
 			{
 				// Far away many leaves and gaps lie in one pixel, and one ray says only yes or no. So the last pictures count too, but never more than the neighbours show just now:
-				// where all of them are in the sun or all in the shadow nothing stays, so that the shadow of a car should not lag
-				float old = imageLoad(matteLight, pixel).a, pictures = min(floor(old), SUN_PICTURES), middle = litAround / max(numAround, 1.0e-6), wide = sqrt(max(middle - middle * middle, 0.0));
+				// where all of them are in the sun or all in the shadow nothing stays. Near the camera a leaf is larger than a pixel, and there the edge of the shadow of a car would lag
+				float old = imageLoad(matteLight, pixel).a, pictures = min(floor(old), mix(1.0, SUN_PICTURES, smoothstep(20.0, 60.0, here.far))), middle = litAround / max(numAround, 1.0e-6), wide = sqrt(max(middle - middle * middle, 0.0));
 				if (pictures > 1.0)
 					mirrored.a = mix(clamp(UnpackLit(old), middle - wide, middle + wide), mirrored.a, 1.0 / pictures);
 			}
