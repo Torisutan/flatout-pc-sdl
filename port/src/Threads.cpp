@@ -29,7 +29,7 @@ struct EventState
 		auto isSet = [this] { return m_set; };
 		if (time == INFINITE)
 			m_condition.wait(lock, isSet);
-		else if (!m_condition.wait_for(lock, std::chrono::milliseconds(time), isSet))
+		else if (time == 0 ? !m_set : !m_condition.wait_for(lock, std::chrono::milliseconds(time), isSet))		// on Windows even no time at all would be a whole tick of 15 ms
 			return false;
 		if (!m_manual)
 			m_set = false;

@@ -493,6 +493,19 @@ void NetworkConnection::Receive(NetworkPacket *packet, const sockaddr_in *addres
 	}
 }
 
+// port: the time between two packets of a race. The original sends 20 in a second, which was a lot for the lines of 2004. What a driver does is seen by the others sooner with more of them,
+// so there are 50 in a small race and 30 in a large one, unless the player has chosen another number in options.cfg
+static int GetCarInterval(unsigned int numCars, unsigned int numConnections)
+{
+	const int ORIGINAL = 50;
+	int interval = g_settings.m_frameSendInterval;
+	if (numCars > 4)
+		return interval - interval / 2;
+	if (numCars == 0 || interval != ORIGINAL)
+		return interval;
+	return numConnections <= 3 ? 20 : 33;
+}
+
 // FUNCTION: FLATOUT 0x004a3200
 // name: inferred - puts everything that must be sent now in one packet, the rest stays in the queue
 NetworkPacket *NetworkConnection::GetPacketToSend(int time)
@@ -512,8 +525,7 @@ NetworkPacket *NetworkConnection::GetPacketToSend(int time)
 	// port: a packet has room for four cars. The host can have more with bots: its own car goes into every packet, the others take turns, and there are twice as many packets
 	const unsigned int MAX_CARS = 4;
 	unsigned int numCars = m_carMessages.GetCount();
-	if (numCars > MAX_CARS)
-		m_sendRate.m_nextTime -= g_settings.m_frameSendInterval / 2;
+	m_sendRate.m_nextTime -= g_settings.m_frameSendInterval - GetCarInterval(numCars, m_sendRate.m_list ? m_sendRate.m_list->m_rates.GetCount() : 0);
 	for (i = 0; i < numCars && i < MAX_CARS; i++)
 	{
 		if (numCars > MAX_CARS && m_unreliable.m_count >= 2)
