@@ -143,7 +143,14 @@ void PathWorld::Clear()
 	m_isNew = false;
 	m_pictures.Destroy();
 	m_track.Destroy();
-	m_leaves.Destroy();
+	m_leafPlaces.clear();
+	m_leafIndices.Destroy();
+	for (RayTree &tree : m_leaves)
+		tree.Destroy();
+	for (RayTree &tree : m_cameraLeaves)
+		tree.Destroy();
+	for (Buffer &work : m_cameraLeavesWork)
+		work.Destroy();
 }
 void PathWorld::Close()
 {
@@ -330,6 +337,32 @@ bool RayModel::Copy(VkCommandBuffer commands, const PathMesh &mesh)
 	return true;
 }
 
+static VkAccelerationStructureGeometryKHR DescribeGeometry(VkDeviceAddress vertices, uint32_t size, uint32_t numVertices, VkDeviceAddress indices, bool isOpen)
+{
+	VkAccelerationStructureGeometryKHR geometry = { VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR };
+	geometry.geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR;
+	// Each one is asked for once, as a mixed one is there by chance
+	geometry.flags = isOpen ? VK_GEOMETRY_NO_DUPLICATE_ANY_HIT_INVOCATION_BIT_KHR : VK_GEOMETRY_OPAQUE_BIT_KHR;
+	VkAccelerationStructureGeometryTrianglesDataKHR &triangles = geometry.geometry.triangles;
+	triangles = { VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR };
+	triangles.vertexFormat = VK_FORMAT_R32G32B32_SFLOAT;
+	triangles.vertexData.deviceAddress = vertices;
+	triangles.vertexStride = size;
+	triangles.maxVertex = numVertices - 1;
+	triangles.indexType = VK_INDEX_TYPE_UINT32;
+	triangles.indexData.deviceAddress = indices;
+	return geometry;
+}
+static void DescribeTriangles(const RayModel &model, VkAccelerationStructureGeometryKHR *geometries, VkAccelerationStructureBuildRangeInfoKHR *ranges)
+{
+	const uint32_t counts[2] = { model.m_firstOpen, model.m_numTriangles - model.m_firstOpen };
+	for (int i = 0; i < 2; i++)
+	{
+		geometries[i] = DescribeGeometry(model.m_vertices, sizeof(PathVertex), model.m_numVertices, model.m_indices, i != 0);
+		ranges[i] = { counts[i], i * model.m_firstOpen * 3 * (uint32_t)sizeof(uint32_t), 0, 0 };
+	}
+}
+
 // Many at once, side by side: with a wait after each one the drivers and wipers of eight cars take 2.4 ms instead of 0.5
 static void BuildTrees(VkCommandBuffer commands, const std::vector<RayModel *> &models, bool isFast, Buffer &work)
 {
@@ -371,23 +404,7 @@ static void BuildTrees(VkCommandBuffer commands, const std::vector<RayModel *> &
 		RayModel &model = *models[n];
 		Shape &shape = shapes[n];
 		const uint32_t counts[2] = { model.m_firstOpen, model.m_numTriangles - model.m_firstOpen };
-		for (int i = 0; i < 2; i++)
-		{
-			VkAccelerationStructureGeometryKHR &geometry = shape.m_geometries[i];
-			geometry = { VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR };
-			geometry.geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR;
-			// Each one is asked for once, as a mixed one is there by chance
-			geometry.flags = i ? VK_GEOMETRY_NO_DUPLICATE_ANY_HIT_INVOCATION_BIT_KHR : VK_GEOMETRY_OPAQUE_BIT_KHR;
-			VkAccelerationStructureGeometryTrianglesDataKHR &triangles = geometry.geometry.triangles;
-			triangles = { VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR };
-			triangles.vertexFormat = VK_FORMAT_R32G32B32_SFLOAT;
-			triangles.vertexData.deviceAddress = model.m_vertices;
-			triangles.vertexStride = sizeof(PathVertex);
-			triangles.maxVertex = model.m_numVertices - 1;
-			triangles.indexType = VK_INDEX_TYPE_UINT32;
-			triangles.indexData.deviceAddress = model.m_indices;
-			shape.m_ranges[i] = { counts[i], i * model.m_firstOpen * 3 * (uint32_t)sizeof(uint32_t), 0, 0 };
-		}
+		DescribeTriangles(model, shape.m_geometries, shape.m_ranges);
 		VkAccelerationStructureBuildGeometryInfoKHR build = { VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR };
 		build.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
 		build.flags = isFast ? VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_BUILD_BIT_KHR : VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR;
@@ -417,44 +434,123 @@ static void WaitForCopies(VkCommandBuffer commands)
 	Wait(commands, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT);
 }
 
-// Triangles stand still, so these are boxes in which the picture can turn. The shader looks whether a ray hits it
-bool PathWorld::BuildPictures(VkCommandBuffer commands)
+// The leaves of trees turn to whoever looks. Triangles stand still, but boxes, in which the shader can turn them, cost up to a third of the time of all rays.
+// So there are some sets of them. Three turn to the sun and to both sides of it, and a ray takes the one that turns to it most: for shadows that is the right one. The fourth turns to the camera, in each picture
+static void WriteLeaf(const PathWorld::Leaf &leaf, const float *way, float (*to)[3])		// way: from the eye
 {
-	const uint32_t count = (uint32_t)m_mesh.m_pictures.size();
-	if (!count)
-		return true;
-	std::vector<VkAabbPositionsKHR> boxes(count);
-	for (uint32_t i = 0; i < count; i++)
+	float wide = sqrtf(way[0] * way[0] + way[2] * way[2]), side[2] = { 1.0f, 0.0f };		// x and z
+	if (wide > 1.0e-4f)
 	{
-		const PathPicture &picture = m_mesh.m_pictures[i];
-		const float radius = sqrtf(picture.m_halfWidth * picture.m_halfWidth + picture.m_halfHeight * picture.m_halfHeight), *place = picture.m_place;
-		boxes[i] = { place[0] - radius, place[1] - radius, place[2] - radius, place[0] + radius, place[1] + radius, place[2] + radius };
+		side[0] = way[2] / wide;
+		side[1] = -way[0] / wide;
 	}
-	Buffer source, work;
-	if (!CopyToCard(commands, m_mesh.m_pictures, 0, m_pictures) || !CopyToCard(commands, boxes, VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR, source))
-		return false;
-	Wait(commands, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT);
-	VkAccelerationStructureGeometryKHR geometry = { VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR };
-	geometry.geometryType = VK_GEOMETRY_TYPE_AABBS_KHR;
-	geometry.flags = VK_GEOMETRY_NO_DUPLICATE_ANY_HIT_INVOCATION_BIT_KHR;
-	geometry.geometry.aabbs = { VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_AABBS_DATA_KHR };
-	geometry.geometry.aabbs.data.deviceAddress = source.m_address;
-	geometry.geometry.aabbs.stride = sizeof(boxes[0]);
+	const float up[3] = { way[1] * side[1], way[2] * side[0] - way[0] * side[1], -way[1] * side[0] };
+	for (int i = 0; i < 4; i++)
+	{
+		const float x = i == 1 || i == 2 ? leaf.m_halfWidth : -leaf.m_halfWidth, y = i < 2 ? leaf.m_halfHeight : -leaf.m_halfHeight;
+		to[i][0] = leaf.m_place[0] + side[0] * x + up[0] * y;
+		to[i][1] = leaf.m_place[1] + up[1] * y;
+		to[i][2] = leaf.m_place[2] + side[1] * x + up[2] * y;
+	}
+}
+// For a camera only the corners are others than the last time, when the tree is there already. Else the whole track is in it too
+bool PathWorld::BuildLeaves(VkCommandBuffer commands, VkDeviceAddress corners, bool isForCamera, RayTree &tree, Buffer &work)
+{
+	VkAccelerationStructureGeometryKHR geometries[3];
+	VkAccelerationStructureBuildRangeInfoKHR ranges[3];
+	DescribeTriangles(m_track, geometries, ranges);
+	const uint32_t numCorners = (uint32_t)m_leafPlaces.size() * 4;
+	geometries[2] = DescribeGeometry(corners, 3 * sizeof(float), numCorners, m_leafIndices.m_address, true);		// PICTURES in path.glsl
+	ranges[2] = { numCorners / 2, 0, 0, 0 };
+	if (isForCamera)
+		ranges[0].primitiveCount = ranges[1].primitiveCount = 0;
+	const uint32_t counts[3] = { ranges[0].primitiveCount, ranges[1].primitiveCount, ranges[2].primitiveCount };
 	VkAccelerationStructureBuildGeometryInfoKHR build = { VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR };
 	build.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
-	build.flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR;
-	build.geometryCount = 1;
-	build.pGeometries = &geometry;
-	const VkAccelerationStructureBuildRangeInfoKHR range = { count, 0, 0, 0 };
-	const bool isBuilt = BuildTree(commands, build, &count, &range, m_leaves, work);
-	source.Destroy();
-	work.Destroy();
+	build.flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR | (isForCamera ? VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_UPDATE_BIT_KHR : 0);
+	build.geometryCount = 3;
+	build.pGeometries = geometries;
+	if (!isForCamera || !tree.m_tree)
+		return BuildTree(commands, build, counts, ranges, tree, work);
+	build.mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_UPDATE_KHR;
+	build.srcAccelerationStructure = build.dstAccelerationStructure = tree.m_tree;
+	build.scratchData.deviceAddress = (work.m_address + WORK_ALIGNMENT - 1) / WORK_ALIGNMENT * WORK_ALIGNMENT;		// less than the first time
+	const VkAccelerationStructureBuildRangeInfoKHR *all = ranges;
+	vk.CmdBuildAccelerationStructuresKHR(commands, 1, &build, &all);
+	return true;
+}
+// Those that stand still
+bool PathWorld::BuildPictures(VkCommandBuffer commands)
+{
+	const size_t count = m_leafPlaces.size();
+	memcpy(m_leafSun, m_sky.m_toSun, sizeof(m_leafSun));
+	const float *sun = m_leafSun, wide = sqrtf(sun[0] * sun[0] + sun[2] * sun[2]);
+	float ways[NUM_LEAF_SETS][3] = { { sun[0], sun[1], sun[2] }, { 1.0f, 0.0f, 0.0f } };		// GetLeafSet in path.glsl
+	if (wide > 1.0e-4f)
+	{
+		ways[1][0] = sun[2] / wide;
+		ways[1][2] = -sun[0] / wide;
+	}
+	ways[2][0] = sun[1] * ways[1][2];
+	ways[2][1] = sun[2] * ways[1][0] - sun[0] * ways[1][2];
+	ways[2][2] = -sun[1] * ways[1][0];
+	std::vector<uint32_t> indices(count * 6);
+	for (size_t i = 0; i < indices.size(); i++)
+		indices[i] = (uint32_t)(i / 6 * 4 + "\0\1\2\0\2\3"[i % 6]);
+	Buffer corners[NUM_LEAF_SETS], work[NUM_LEAF_SETS];
+	m_leafIndices.Destroy();
+	bool isGood = CopyToCard(commands, indices, VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR, m_leafIndices);
+	std::vector<float> places(count * 12);
+	for (int set = 0; set < NUM_LEAF_SETS && isGood; set++)
+	{
+		for (size_t i = 0; i < count; i++)
+			WriteLeaf(m_leafPlaces[i], ways[set], (float (*)[3])&places[i * 12]);
+		isGood = CopyToCard(commands, places, VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR, corners[set]);
+	}
+	Wait(commands, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT);
+	VkDeviceSize size = 0;
+	for (int set = 0; set < NUM_LEAF_SETS; set++)
+	{
+		isGood = isGood && BuildLeaves(commands, corners[set].m_address, false, m_leaves[set], work[set]);
+		size += m_leaves[set].m_buffer.m_size;
+		corners[set].Destroy();
+		work[set].Destroy();
+	}
 	Wait(commands, VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR,
 		VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR);
 	if (getenv("FLATOUT_STATS"))
-		fprintf(stderr, "leaves: %u pictures, a tree of %.1f MB\n", (unsigned)count, m_leaves.m_buffer.m_size / 1048576.0);
-	m_mesh.m_pictures = {};
-	return isBuilt;
+		fprintf(stderr, "leaves: %u pictures, trees of %.1f MB\n", (unsigned)count, size / 1048576.0);
+	return isGood;
+}
+// Those that turn to the cameras. BuildScene waits for them
+void PathWorld::TurnLeaves(VkCommandBuffer commands)
+{
+	const size_t count = m_leafPlaces.size();
+	if (!count)
+		return;
+	Wait(commands, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR,
+		VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR | VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR);
+	for (size_t camera = 0; camera < m_cameras.size(); camera++)
+	{
+		const Room room = TakeRoom(count * 12 * sizeof(float));
+		if (!room.m_data)
+			return;
+		for (size_t i = 0; i < count; i++)
+		{
+			const Leaf &leaf = m_leafPlaces[i];
+			float way[3], length = 0.0f;
+			for (int j = 0; j < 3; j++)
+			{
+				way[j] = leaf.m_place[j] - m_cameras[camera][j];
+				length += way[j] * way[j];
+			}
+			length = 1.0f / std::max(sqrtf(length), 1.0e-6f);
+			for (float &part : way)
+				part *= length;
+			WriteLeaf(leaf, way, (float (*)[3])room.m_data + i * 4);
+		}
+		BuildLeaves(commands, room.m_address, true, m_cameraLeaves[camera], m_cameraLeavesWork[camera]);
+	}
 }
 
 // They move with each picture, so their tree is built each time. False: there are none
@@ -523,6 +619,7 @@ VkDeviceAddress PathWorld::BuildScene(VkCommandBuffer commands)
 		return 0;
 	uint32_t numThings = 0;
 	const bool hasGlows = BuildGlows(commands);
+	TurnLeaves(commands);
 	const float still[4][3] = { { 1.0f, 0.0f, 0.0f }, { 0.0f, 1.0f, 0.0f }, { 0.0f, 0.0f, 1.0f }, { 0.0f, 0.0f, 0.0f } };
 	const auto add = [&](const RayTree &tree, const float (*place)[3], uint32_t seenBy)
 	{
@@ -551,9 +648,12 @@ VkDeviceAddress PathWorld::BuildScene(VkCommandBuffer commands)
 			memcpy(added.m_dirt, thing->m_dirt, sizeof(added.m_dirt));
 		memcpy((char *)values.m_data + numThings++ * sizeof(added), &added, sizeof(added));		// one after the other: this memory may be slow to read
 	};
-	if (m_leaves.m_tree)
-		add(m_leaves, still, 0xFF);
-	addModel(m_track, still, still, 0xFF, 0, NULL);		// always the first one
+	// They belong to the track, which is the first thing. All but cameras see one of the sets
+	for (int i = 0; i < NUM_LEAF_SETS && !m_leafPlaces.empty(); i++)
+		add(m_leaves[i], still, 0x10 << i);
+	for (size_t i = 0; i < m_cameras.size() && !m_leafPlaces.empty(); i++)
+		add(m_cameraLeaves[i], still, 1 << i);
+	addModel(m_track, still, still, m_leafPlaces.empty() ? 0x8F : 0x0F, 0, NULL);		// always the first one
 	std::unordered_map<const void *, const Thing *> before;		// only for what is not where the order of the last picture says
 	size_t moved = 0;		// by how many places that is moved, as things come and go
 	const auto findBefore = [&](size_t number) -> const Thing &
@@ -585,7 +685,7 @@ VkDeviceAddress PathWorld::BuildScene(VkCommandBuffer commands)
 		const Thing &thing = m_things[i];
 		const auto model = m_models.find(thing.m_model);
 		if (model != m_models.end() && model->second.m_tree.m_tree)
-			addModel(model->second, thing.m_place, findBefore(i).m_place, 0xFF & ~thing.m_hiddenFrom, (uint32_t)m_mesh.m_materials.size() + thing.m_firstMaterial, &thing);
+			addModel(model->second, thing.m_place, findBefore(i).m_place, 0x8F & ~thing.m_hiddenFrom, (uint32_t)m_mesh.m_materials.size() + thing.m_firstMaterial, &thing);
 	}
 	m_thingsBefore = m_things;
 
@@ -615,7 +715,12 @@ WorldValues PathWorld::Update(VkCommandBuffer commands, bool &hasChanged)
 			BuildTrees(commands, std::vector<RayModel *>(1, &m_track), false, work);
 		}
 		work.Destroy();
-		if (!m_track.m_tree.m_tree || !BuildPictures(commands))
+		for (const PathPicture &picture : m_mesh.m_pictures)
+			m_leafPlaces.push_back({ { picture.m_place[0], picture.m_place[1], picture.m_place[2] }, picture.m_halfWidth, picture.m_halfHeight });
+		if (!m_mesh.m_pictures.empty())
+			CopyToCard(commands, m_mesh.m_pictures, 0, m_pictures);		// BuildPictures waits for it
+		m_mesh.m_pictures = {};
+		if (!m_track.m_tree.m_tree || (!m_leafPlaces.empty() && !BuildPictures(commands)))
 			Clear();
 		else if (getenv("FLATOUT_STATS"))
 			fprintf(stderr, "track: %u triangles, %u of them open, %u vertices, %u materials, a tree of %.1f MB\n", (unsigned)m_mesh.m_triangleMaterials.size(), (unsigned)m_mesh.m_triangleMaterials.size() - m_track.m_firstOpen,
@@ -624,6 +729,11 @@ WorldValues PathWorld::Update(VkCommandBuffer commands, bool &hasChanged)
 	}
 	if (!m_track.m_tree.m_tree)
 		return values;
+	if (!m_leafPlaces.empty() && memcmp(m_leafSun, m_sky.m_toSun, sizeof(m_leafSun)))
+	{
+		WaitForLastPicture(commands);
+		BuildPictures(commands);
+	}
 	std::vector<RayModel *> shapes[2];		// the second ones are bent
 	size_t numTriangles = 0;
 	for (auto &found : m_models)

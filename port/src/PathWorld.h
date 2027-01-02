@@ -2,6 +2,7 @@
 #ifndef PORT_PATHWORLD_H
 #define PORT_PATHWORLD_H
 
+#include <array>
 #include <cstddef>
 #include <unordered_map>
 #include "PathMemory.h"
@@ -87,9 +88,15 @@ struct PathWorld
 	void ClearThings();
 	void SetGlows(const PathGlow *glows, int count);
 	void SetLamps(const PathLamp *lamps, int count) { m_lamps.assign(lamps, lamps + count); }
+	void SetCameras(std::vector<std::array<float, 3>> &&places) { m_cameras = std::move(places); }		// at most 4
 	// Between pictures. Copies and builds what is new. hasChanged: it is not the same world as the last time
 	WorldValues Update(VkCommandBuffer commands, bool &hasChanged);
 	void Close();
+
+	struct Leaf
+	{
+		float m_place[3], m_halfWidth, m_halfHeight;
+	};
 
 private:
 	struct Model : RayModel
@@ -108,6 +115,8 @@ private:
 	};
 	void Clear();
 	bool BuildPictures(VkCommandBuffer commands);
+	bool BuildLeaves(VkCommandBuffer commands, VkDeviceAddress corners, bool isForCamera, RayTree &tree, Buffer &work);
+	void TurnLeaves(VkCommandBuffer commands);
 	bool BuildGlows(VkCommandBuffer commands);
 	VkDeviceAddress BuildScene(VkCommandBuffer commands);		// the values of the things
 
@@ -122,7 +131,13 @@ private:
 	bool m_isNew = false;
 	RayModel m_track;
 	Buffer m_pictures, m_modelWork, m_sceneWork, m_glowWork, m_glowSceneWork, m_litGlows;
-	RayTree m_leaves, m_scene, m_glowTree, m_glowScene;
+	enum { NUM_LEAF_SETS = 3 };
+	std::vector<Leaf> m_leafPlaces;
+	std::vector<std::array<float, 3>> m_cameras;
+	float m_leafSun[3];				// for which the sets were made
+	Buffer m_leafIndices, m_cameraLeavesWork[4];
+	RayTree m_leaves[NUM_LEAF_SETS], m_cameraLeaves[4];		// the first ones with all of the track: several large trees in the same place cost rays more than one
+	RayTree m_scene, m_glowTree, m_glowScene;
 	std::unordered_map<int, Model> m_models;
 	int m_lastModel = 0;
 	std::vector<Thing> m_things, m_lastThings, m_thingsBefore;		// those of the picture before, last: of the one since which nothing moves

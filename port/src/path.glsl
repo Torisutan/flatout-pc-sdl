@@ -38,7 +38,7 @@ layout(set = 1, binding = 21, rgba32ui) uniform uimage2D seenWires;		// for FENC
 
 struct Vertex { vec3 place; vec2 uv; uint normal, color; };
 struct Material { uint slot, damagedSlot, flags; float cut; uint mapSlot; float roughness, reflectance, metal; };		// WorldMaterial in PathWorld.h
-const uint TWO_SIDES = 1u, MIXED = 2u, LEAVES = 16u, GROUND = 32u, MAP_NORMALS = 64u, MAP_ROUGHNESS = 128u, PAINT = 256u, GLASS = 512u, SHINES = 1024u, WATER = 2048u, COLORED = 4096u, MARK = 8192u, ICE = 16384u, WIRES = 32768u;		// PathMaterial in pathscene.h, and 4 and 8 for clamped u and v. MAP: PathWorld.cpp
+const uint TWO_SIDES = 1u, MIXED = 2u, LEAVES = 16u, GROUND = 32u, MAP_NORMALS = 64u, MAP_ROUGHNESS = 128u, PAINT = 256u, GLASS = 512u, SHINES = 1024u, WATER = 2048u, COLORED = 4096u, MARK = 8192u, ICE = 16384u, WIRES = 262144u;		// PathMaterial in pathscene.h, and 4 and 8 for clamped u and v. MAP: PathWorld.cpp
 layout(buffer_reference, scalar) readonly buffer Vertices { Vertex v[]; };
 layout(buffer_reference, scalar) readonly buffer Numbers { uint n[]; };
 layout(buffer_reference, scalar) readonly buffer Materials { Material m[]; };
@@ -196,16 +196,15 @@ vec4 ReadTexture(Triangle on, vec2 at, vec3 direction, float width, uint slot)
 	return textureGrad(sampler2D(textures[nonuniformEXT(slot)], samplers[nonuniformEXT(4u + (on.material.flags >> 2 & 3u))]), uv, GetSlope(on, along * width / max(abs(facing), 0.01)), GetSlope(on, cross(normal, along) * width));
 }
 
-// Where a ray goes through a picture, which turns to it. False: it goes past
-bool FindPicture(Picture picture, vec3 from, vec3 direction, out float distance, out vec2 uv)
+// A picture is two triangles, and its sets turn in other ways: WriteLeaf and BuildPictures in PathWorld.cpp
+const uint PICTURES = 2u;		// of the geometries in a tree, after what has no holes and what has some
+vec2 GetPictureAt(Picture picture, uint triangle, vec2 at) { return mix(picture.uv.xy, picture.uv.zw, (triangle & 1u) == 0u ? vec2(at.x + at.y, at.y) : vec2(at.x, at.x + at.y)); }
+// The one that turns to a ray most
+uint GetLeafSet(vec3 direction)
 {
-	distance = dot(picture.place - from, direction);
-	vec3 side = cross(vec3(0.0, 1.0, 0.0), direction);
-	side = dot(side, side) > 1.0e-8 ? normalize(side) : vec3(1.0, 0.0, 0.0);
-	vec3 offset = from + direction * distance - picture.place;
-	vec2 at = vec2(dot(offset, side), -dot(offset, cross(direction, side))) / picture.halfSize;		// -1 to 1
-	uv = mix(picture.uv.xy, picture.uv.zw, at * 0.5 + 0.5);
-	return all(lessThan(abs(at), vec2(1.0)));
+	vec3 sun = values.sky.toSun, side = dot(sun.xz, sun.xz) > 1.0e-8 ? normalize(vec3(sun.z, 0.0, -sun.x)) : vec3(1.0, 0.0, 0.0);
+	vec3 parts = abs(vec3(dot(direction, sun), dot(direction, side), dot(direction, cross(sun, side))));
+	return parts.x >= max(parts.y, parts.z) ? 0x10u : parts.y >= parts.z ? 0x20u : 0x40u;
 }
 vec4 ReadPicture(Picture picture, vec2 uv, float width, uint slot)
 {
@@ -253,35 +252,26 @@ bool keepsWater = false;		// for cameras: rays go through water too, and nearest
 Hit nearestWater;
 Hit nearestMark;				// of tyres on the ground, for cameras too, only they find them
 const uint NO_PICTURE = ~0u;
+const float SHARP_HOLES = 0.05;		// of the holes in leaves for cameras: chance decides whether a ray goes through, so the mean is right without soft edges
 #ifdef FOLLOWS
 rayQueryEXT query;				// one for all: on an RX 9060 XT a second one in the shader costs 1 to 1.6 ms
 // flags: gl_RayFlagsNoOpaqueEXT asks for each triangle, also for those that stop every ray. leftOut: the picture that the ray comes from
 bool Follow(vec3 from, vec3 direction, float nearest, float spread, uint seenBy, uint flags, uint leftOut, out Hit hit)
 {
 	bool isCamera = seenBy != OTHERS;
-	rayQueryInitializeEXT(query, accelerationStructureEXT(values.world.tree), flags, seenBy, from, nearest, direction, farthest);
-	uint pictureNumber = 0u;
-	vec2 pictureAt = vec2(0.0);
+	rayQueryInitializeEXT(query, accelerationStructureEXT(values.world.tree), flags, isCamera ? seenBy : seenBy | GetLeafSet(direction), from, nearest, direction, farthest);
 	while (rayQueryProceedEXT(query))
 	{
-		if (rayQueryGetIntersectionTypeEXT(query, false) == gl_RayQueryCandidateIntersectionAABBEXT)
+		if (rayQueryGetIntersectionGeometryIndexEXT(query, false) == PICTURES)
 		{
-			uint number = rayQueryGetIntersectionPrimitiveIndexEXT(query, false);
+			uint triangle = rayQueryGetIntersectionPrimitiveIndexEXT(query, false), number = triangle >> 1;
 			if (number == leftOut)
 				continue;
 			Picture picture = values.world.pictures.p[number];
-			float distance;
-			vec2 uv;
-			if (!FindPicture(picture, from, direction, distance, uv) || distance <= nearest || (rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionNoneEXT && distance >= rayQueryGetIntersectionTEXT(query, true)))
-				continue;
 			Material material = values.world.materials.m[picture.material];
-			float alpha = ReadPicture(picture, uv, distance * spread, material.slot).a;
+			float alpha = ReadPicture(picture, GetPictureAt(picture, triangle, rayQueryGetIntersectionBarycentricsEXT(query, false)), rayQueryGetIntersectionTEXT(query, false) * (isCamera ? spread * SHARP_HOLES : spread), material.slot).a;
 			if (alpha > material.cut && alpha > GetRandomOf(number + 0x80000000u))
-			{
-				rayQueryGenerateIntersectionEXT(query, distance);
-				pictureNumber = number;
-				pictureAt = uv;
-			}
+				rayQueryConfirmIntersectionEXT(query);
 			continue;
 		}
 		uint thing = rayQueryGetIntersectionInstanceCustomIndexEXT(query, false), number = GetNumber(thing, rayQueryGetIntersectionGeometryIndexEXT(query, false), rayQueryGetIntersectionPrimitiveIndexEXT(query, false));
@@ -311,7 +301,7 @@ bool Follow(vec3 from, vec3 direction, float nearest, float spread, uint seenBy,
 			rayQueryConfirmIntersectionEXT(query);
 			continue;
 		}
-		float alpha = (on.material.flags & COLORED) != 0u ? SHARD_ALPHA : ReadTexture(on, rayQueryGetIntersectionBarycentricsEXT(query, false), direction, rayQueryGetIntersectionTEXT(query, false) * spread, on.material.slot).a;
+		float alpha = (on.material.flags & COLORED) != 0u ? SHARD_ALPHA : ReadTexture(on, rayQueryGetIntersectionBarycentricsEXT(query, false), direction, rayQueryGetIntersectionTEXT(query, false) * (isCamera ? spread * SHARP_HOLES : spread), on.material.slot).a;
 		if (keepsPanes && (on.material.flags & WIRES) != 0u)
 		{
 			if (rayQueryGetIntersectionTEXT(query, false) < nearestWires.distance)
@@ -342,12 +332,13 @@ bool Follow(vec3 from, vec3 direction, float nearest, float spread, uint seenBy,
 	}
 	if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT)
 		return false;
-	if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionGeneratedEXT)
+	uint thing = rayQueryGetIntersectionInstanceCustomIndexEXT(query, true);
+	if (rayQueryGetIntersectionGeometryIndexEXT(query, true) == PICTURES)
 	{
-		hit = Hit(true, 0u, pictureNumber, pictureAt, rayQueryGetIntersectionTEXT(query, true));
+		uint triangle = rayQueryGetIntersectionPrimitiveIndexEXT(query, true);
+		hit = Hit(true, 0u, triangle >> 1, GetPictureAt(values.world.pictures.p[triangle >> 1], triangle, rayQueryGetIntersectionBarycentricsEXT(query, true)), rayQueryGetIntersectionTEXT(query, true));
 		return true;
 	}
-	uint thing = rayQueryGetIntersectionInstanceCustomIndexEXT(query, true);
 	hit = Hit(false, thing, GetNumber(thing, rayQueryGetIntersectionGeometryIndexEXT(query, true), rayQueryGetIntersectionPrimitiveIndexEXT(query, true)), rayQueryGetIntersectionBarycentricsEXT(query, true),
 		rayQueryGetIntersectionTEXT(query, true));
 	return true;

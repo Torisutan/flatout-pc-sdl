@@ -610,6 +610,10 @@ struct PathDevice : NullDevice
 		m_timer.Begin("trees");
 		const bool isRepeated = m_isShown && m_hasSeen;		// the same once more, as for a screenshot: what was before it stays
 		bool hasChanged;
+		std::vector<std::array<float, 3>> cameras;
+		for (const ViewValues &view : m_views)
+			cameras.push_back({ view.m_view.m_place[0], view.m_view.m_place[1], view.m_view.m_place[2] });
+		m_world.SetCameras(std::move(cameras));
 		PathValues values = { m_world.Update(commands, hasChanged), m_world.GetSky(), { m_picture.m_width, m_picture.m_height }, {}, (GetClock() % 1000000) * 0.001f, (uint32_t)m_views.size(), {}, {}, 0, {}, {} };
 		// OPTION_SCALE: fewer rays, and m_upscaler makes the whole size of several pictures
 		const float size = GetPortOption(OPTION_SCALE), drawn = size > 0.0f ? std::clamp(size, 0.25f, 1.0f) : m_drawnSize.m_size;
