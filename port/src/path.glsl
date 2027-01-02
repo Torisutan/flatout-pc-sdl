@@ -1596,6 +1596,7 @@ void main()
 	if (values.world.tree == 0ul || viewNumber == values.numViews)
 		return;
 	View view = values.views[viewNumber];
+	StartRandom(uvec2(pixel));		// for the leaves on the way to the sun
 	float size, spread;
 	vec3 direction = GetRay(view, (vec2(uvec2(pixel) - view.AREA.xy) + values.jitter) / vec2(view.AREA.zw), size, spread);
 	// Neighbours ask at places of their way that lie well apart, in each picture at others, and FILTER takes their mean (interleaved gradient noise, Jimenez, "Next Generation Post Processing in Call of Duty"). In a fixed grid one saw its blocks
