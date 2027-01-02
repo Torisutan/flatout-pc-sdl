@@ -133,8 +133,7 @@ static uint32_t s_tunnel;		// 0: not open yet
 static bool s_hasCode;
 static uint8_t s_code[CODE_SIZE];
 
-// Also with "#" and the code of the host
-static bool SplitCode(const std::string &text, std::string &host, int &port, bool &hasCode, uint8_t *code)
+bool SplitCode(const std::string &text, std::string &host, int &port, bool &hasCode, uint8_t *code)
 {
 	const size_t end = text.find('#');
 	hasCode = end != std::string::npos;

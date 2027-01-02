@@ -1,14 +1,20 @@
 // Tests the encryption (port/src/Cipher.cpp) with published values and the tunnel (port/src/Tunnel.cpp) with real sockets on this machine:
 //   ninja -C BUILD tunneltest && BUILD/tunneltest
+#ifdef _WIN32
+#include <winsock2.h>
+#else
 #include <arpa/inet.h>
-#include <poll.h>
+#endif
 #include <stdio.h>
 #include <stdlib.h>
+#include <chrono>
 #include <functional>
+#include <thread>
 #include "../port/src/Cipher.h"
 #include "../port/src/Tunnel.h"
 
 static int s_failed;
+static void Pause(int milliseconds) { std::this_thread::sleep_for(std::chrono::milliseconds(milliseconds)); }
 #define CHECK(condition) do { if (!(condition)) { printf("line %d: %s\n", __LINE__, #condition); s_failed++; } } while (0)
 
 typedef std::vector<uint8_t> Bytes;
@@ -85,7 +91,7 @@ static void TestCode()
 }
 
 const int HOST = 41200, GUEST = 41210, MIDDLE = 41220;
-static int s_host, s_guest;
+static int s_hostFile, s_guestFile;
 static const int WAIT = 20;
 
 static int Open(int port)
@@ -110,7 +116,7 @@ static bool Take(int file, Packet &packet)
 		packet.m_text.assign(data, size);
 	return size >= 0;
 }
-static void Wait() { poll(NULL, 0, WAIT); }
+static void Wait() { Pause(WAIT); }
 
 // Until nothing has come for a while: some systems deliver late, even on one machine
 static void Drain(const std::function<void()> &between = []() {})
@@ -118,9 +124,9 @@ static void Drain(const std::function<void()> &between = []() {})
 	Packet packet;
 	for (int quiet = 0; quiet < 6; quiet++)
 	{
-		poll(NULL, 0, 10);
+		Pause(10);
 		between();
-		while (Take(s_host, packet) || Take(s_guest, packet))
+		while (Take(s_hostFile, packet) || Take(s_guestFile, packet))
 			quiet = 0;
 	}
 }
@@ -131,17 +137,17 @@ static bool Talk(uint32_t alias, int port, const std::function<void()> &between 
 	Packet packet, answer;
 	for (int i = 0; i < 15; i++)
 	{
-		SendTunnel(s_guest, "question", 8, alias, htons(port));
+		SendTunnel(s_guestFile, "question", 8, alias, htons(port));
 		for (int j = 0; j < 3; j++)
 		{
 			Wait();
 			between();
-			if (Take(s_host, packet))
+			if (Take(s_hostFile, packet))
 			{
 				CHECK(packet.m_text == "question" && IsTunnel(packet.m_address) && packet.m_address != alias);
-				CHECK(SendTunnel(s_host, "answer", 6, packet.m_address, packet.m_port));
+				CHECK(SendTunnel(s_hostFile, "answer", 6, packet.m_address, packet.m_port));
 			}
-			if (Take(s_guest, answer))
+			if (Take(s_guestFile, answer))
 			{
 				CHECK(answer.m_text == "answer" && answer.m_address == alias && answer.m_port == htons(port));
 				Drain(between);
@@ -170,9 +176,9 @@ static void TestTunnel()
 {
 	uint8_t secret[KEY_SIZE], code[CODE_SIZE], wrong[CODE_SIZE];
 	Packet packet;
-	s_host = Open(HOST);
-	s_guest = Open(GUEST);
-	const bool hasIPv6 = GetTunnelFile(s_host) >= 0;
+	s_hostFile = Open(HOST);
+	s_guestFile = Open(GUEST);
+	const bool hasIPv6 = GetTunnelFile(s_hostFile) >= 0;
 	FillRandom(secret, KEY_SIZE);
 	SetTunnelKey(secret);
 	CHECK(ReadCode(GetTunnelCode(), code));
@@ -195,15 +201,15 @@ static void TestTunnel()
 	CHECK(!Talk(other, HOST) && GetTunnelState(other) == TUNNEL_WRONG_CODE);
 
 	// The old way stays, but cannot look like a tunnel
-	CHECK(SendTunnel(s_guest, "plain", 5, inet_addr("127.0.0.1"), htons(HOST)));
-	poll(NULL, 0, 100);
-	CHECK(Take(s_host, packet) && packet.m_text == "plain" && packet.m_address == inet_addr("127.0.0.1") && packet.m_port == htons(GUEST));
+	CHECK(SendTunnel(s_guestFile, "plain", 5, inet_addr("127.0.0.1"), htons(HOST)));
+	Pause(100);
+	CHECK(Take(s_hostFile, packet) && packet.m_text == "plain" && packet.m_address == inet_addr("127.0.0.1") && packet.m_port == htons(GUEST));
 	if (hasIPv6)
 	{
 		int plain = OpenUdp6(0, false);
 		CHECK(SendUdp6(plain, "plain", 5, Find({ "::1" })[0], htons(HOST)));
 		Wait();
-		CHECK(!Take(s_host, packet));
+		CHECK(!Take(s_hostFile, packet));
 		CloseUdp(plain);
 	}
 
@@ -239,19 +245,19 @@ static void TestTunnel()
 		SendUdp(middle, bytes.data(), (int)bytes.size(), inet_addr("127.0.0.1"), htons(HOST));
 		SendUdp(middle, bytes.data(), (int)bytes.size(), inet_addr("127.0.0.1"), guestPort);
 	}
-	poll(NULL, 0, 100);
-	CHECK(!Take(s_host, packet) && !Take(s_guest, packet));
+	Pause(100);
+	CHECK(!Take(s_hostFile, packet) && !Take(s_guestFile, packet));
 	// Damaged ones never arrive, and spoil nothing
 	for (int i = 0; i < 100; i++)
 	{
-		SendTunnel(s_guest, "question", 8, alias, htons(MIDDLE));
-		poll(NULL, 0, 1);
+		SendTunnel(s_guestFile, "question", 8, alias, htons(MIDDLE));
+		Pause(1);
 		pass(true);
 	}
-	poll(NULL, 0, 100);
+	Pause(100);
 	pass(true);
-	poll(NULL, 0, 100);
-	CHECK(!Take(s_host, packet) && !Take(s_guest, packet));
+	Pause(100);
+	CHECK(!Take(s_hostFile, packet) && !Take(s_guestFile, packet));
 	CHECK(Talk(alias, MIDDLE, [&]() { pass(false); }));
 	CHECK(!Talk(OpenTunnel(Find({ "127.0.0.1" }), code), MIDDLE, [&]() { pass(true); }));
 
@@ -265,7 +271,7 @@ static void TestTunnel()
 		SendUdp(middle, bytes.data(), (int)bytes.size(), inet_addr("127.0.0.1"), i % 2 ? htons(HOST) : guestPort);
 		if (i % 50 == 0)
 		{
-			while (Take(s_host, packet) || Take(s_guest, packet))
+			while (Take(s_hostFile, packet) || Take(s_guestFile, packet))
 				CHECK(!IsTunnel(packet.m_address));
 			uint8_t data[1500];
 			uint32_t from;
@@ -274,17 +280,17 @@ static void TestTunnel()
 		}
 	}
 	Drain();
-	poll(NULL, 0, 1100);
+	Pause(1100);
 	CHECK(Talk(alias, MIDDLE, [&]() { pass(false); }));		// who is in stays in
 	CHECK(Talk(OpenTunnel(Find({ "127.0.0.1" }), code), HOST));	// and a new one gets in
 
 	// Many guests: those that are gone make room
 	for (int i = 0; i < 80; i++)
 		CHECK(Talk(OpenTunnel(Find({ "127.0.0.1" }), code), HOST) || i >= 50);
-	CloseTunnel(s_host);
-	CloseTunnel(s_guest);
-	CloseUdp(s_host);
-	CloseUdp(s_guest);
+	CloseTunnel(s_hostFile);
+	CloseTunnel(s_guestFile);
+	CloseUdp(s_hostFile);
+	CloseUdp(s_guestFile);
 	CloseUdp(middle);
 }
 

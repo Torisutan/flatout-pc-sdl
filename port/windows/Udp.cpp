@@ -5,6 +5,7 @@
 #include <iphlpapi.h>
 #include <bcrypt.h>
 #include <mstcpip.h>
+#include <mmsystem.h>
 #include <stdlib.h>
 #include <vector>
 #include "../src/Udp.h"
@@ -20,7 +21,11 @@ static sockaddr_in MakeAddress(uint32_t address, uint16_t port)
 
 int OpenUdp()
 {
-	static bool started = []() { WSADATA data; return WSAStartup(MAKEWORD(2, 2), &data) == 0; }();
+	static bool started = []() {
+		WSADATA data;
+		timeBeginPeriod(1);		// else each wait for a packet can take 15 ms longer
+		return WSAStartup(MAKEWORD(2, 2), &data) == 0;
+	}();
 	SOCKET file = started ? socket(AF_INET, SOCK_DGRAM, 0) : INVALID_SOCKET;
 	if (file == INVALID_SOCKET)
 		return -1;

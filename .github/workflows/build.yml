@@ -22,6 +22,16 @@ jobs:
           cc -O2 -c third_party/monocypher/monocypher.c -o /tmp/monocypher.o
           c++ -std=gnu++17 -O1 -g -fsanitize=address,undefined tools/tunneltest.cpp port/src/Tunnel.cpp port/src/Cipher.cpp port/src/Udp.cpp /tmp/monocypher.o -o /tmp/tunneltest
           /tmp/tunneltest
+      - name: The server lists games and passes packets on, and survives nonsense
+        run: |
+          for program in port/server/Server tools/servertest; do
+            c++ -std=gnu++17 -O1 -g -fsanitize=address,undefined $program.cpp port/src/Tunnel.cpp port/src/Cipher.cpp port/src/Udp.cpp /tmp/monocypher.o -o /tmp/$(basename $program)
+          done
+          cp port/server/flatout-server.ini /tmp/
+          /tmp/Server /tmp/flatout-server.ini > /tmp/server.log 2>&1 &
+          sleep 2
+          /tmp/servertest 23760 $(grep -o '#.*' /tmp/server.log | tr -d '#') || { cat /tmp/server.log; exit 1; }
+          kill %1
       - name: Build in Ubuntu 22.04
         run: |
           mkdir -p output
@@ -79,6 +89,13 @@ jobs:
           ninja -C build -k 0 > build.log 2>&1 || { grep -E "error|Undefined|referenced|ld:" build.log | sort | uniq -c | sort -rn | head -80; exit 1; }
       - name: The encryption gives the published values, and bad packets do not get through
         run: ninja -C build tunneltest > /dev/null && build/tunneltest
+      - name: The server lists games and passes packets on
+        run: |
+          ninja -C build servertest > /dev/null
+          build/flatout-server 23999 > server.log 2>&1 &
+          sleep 2
+          build/servertest 23999 $(grep -o '#.*' server.log | tr -d '#') || { cat server.log; exit 1; }
+          kill %1
       - name: The program starts, and says that the game is missing
         run: |
           build/flatout --version | tee version.txt

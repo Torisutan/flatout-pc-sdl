@@ -121,8 +121,13 @@ Between them is `Tunnel.cpp`: encrypted connections, over IPv4 and IPv6. `Tunnel
   `unsigned char : 0` in the struct does it for all. Nearly every message has its length in the constructor, compare it with `sizeof` minus 2.
 - The game only knows IPv4. A machine behind a tunnel gets a made-up address in 240.0.0.0/4 (`PortIsTunnel`), and what is sent there is sealed. These addresses mean nothing to others: the host gives them `PORT_NOWHERE`
   instead, so they never reach each other and the relay of the original goes over the host.
-- `port/src/ListServer.h` describes what the game and `flatout-server` say to each other. These packets go through the socket of the race, over IPv4 and IPv6, and are not encrypted. The server gives the code of the host to the others.
-- The encryption is the Noise handshake `NK_25519_ChaChaPoly_BLAKE2b` (`Cipher.cpp`). `ninja tunneltest` builds a test with published values, repeated, damaged and forged packets.
+- `port/src/ListServer.h` describes what the game and `flatout-server` say to each other. The server is the host of a tunnel too, so all of it is encrypted, and the handshake proves the address of who asks. It goes
+  through the socket of the race, over IPv4 and IPv6, because the routers open the way for that one. Only the empty packet with which a host opens its router for a visitor is outside.
+- When two sides do not find each other within 1.5 seconds, the server passes the packets of their tunnel on, still sealed for the other side: for `Tunnel.cpp` that is one more way to the same host. The direct way
+  is tried on, and taken as soon as it works. When it breaks for 0.7 seconds, the packets go over the server again.
+- Each machine simulates its own car at once and the cars of the others from their last state until now, so nobody waits for the network, and a late packet only shows when a driver does something new. The original sends
+  20 states in a second. Here there are 50 with up to four players, 30 to 40 with more (`GetCarInterval`); `Settings.Network.FrameSendInterval` in `options.cfg` has the last word when it is not the 50 (ms) of the original.
+- The encryption is the Noise handshake `NK_25519_ChaChaPoly_BLAKE2b` (`Cipher.cpp`). `ninja tunneltest` builds a test with published values, repeated, damaged and forged packets, `ninja servertest` one for a running `flatout-server`.
 - The port and the original can play together. A test on one machine needs two network namespaces, with a default route each, because the original sends to 255.255.255.255.
 
 ## Compilers

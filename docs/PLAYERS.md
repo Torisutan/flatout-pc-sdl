@@ -132,16 +132,19 @@ Games in the local network work, also together with the original version 1.1 (te
 **Bots**: in the lobby the host has "Add bot" and "Remove bot". Up to seven computer drivers take part in races, derbies and Double Smash, each with a random car that the game allows. When a player wants to join a
 full game, a bot makes room. The computer of the host drives them, so only the host needs this version. Every bot costs the host some upload, about as much as another player.
 
-**A list of internet games** needs somebody who runs `flatout-server [PORT]` on a computer that can be reached from the internet (one UDP port, 23760 without a number; IPv4, better IPv6 as well). It is in the package for Linux. The list has changed after version 0.4.3: server and players need the same one.
+**A list of games** needs somebody who runs `flatout-server`, which is in the packages for Linux and Windows. It also works for a few computers at home, and that is how it is set up: until you change it, it only answers
+computers in the same network. The list has changed after version 0.4.3: server and players need the same one.
 
-- All players write `server = name.example.net` into `Savegame/port.cfg` while the game is closed, or start it with `--server name.example.net`, both also with `:PORT`. Then "Multiplayer" has the entry "Internet games", and
-  "Create game" the line "Internet". It is off, so a game is only listed when the host wants it. Without a server the game sends nothing to the internet.
-- Nobody has to change their router: the server tells both sides the address of the other, both send at once, and the routers let the answers in. This fails with routers that use another port for every
-  destination (many mobile networks, some CGNAT), unless the host and the player both have IPv6. The list then shows the game, but joining fails.
-- The race itself does not go over the server. It is encrypted, and the lobby says so. The players only know the address of the host, whose computer passes everything on. But everybody who asks the server gets the addresses of the hosts and the names of
-  their games, and has to trust the server that it names the right host. The server stores nothing on its disk.
-- Only games with the same car files are listed, because the new version on Steam has changed two cars. When the server does not answer, the game says so.
-- The server runs on Linux, needs no rights and hardly any power or memory, a Raspberry Pi is enough. `flatout-server.service` beside it starts it with systemd.
+- **The server**: `flatout-server flatout-server.ini`. The file beside it has every setting with an explanation: port (UDP 23760), whether the whole internet may ask (`internet = no`), limits, and how much it may pass on. At the
+  start the server writes the line for the players, such as `server = ADDRESS:23760#K7QM-2XPA-9RTD-4HWE`. The code belongs to its key, which it makes at the first start (`flatout-server.key`, keep it to yourself).
+  On Linux, `flatout-server.service` starts it with systemd. It needs no rights and hardly any power or memory, a Raspberry Pi is enough.
+- **The players** write this line with the address of the server into `Savegame/port.cfg` while the game is closed, or start it with `--server ADDRESS:23760#CODE`. Names and IPv6 (`[fd00::5]:23760#CODE`) work too. Then "Multiplayer"
+  has the entry "Internet games", and "Create game" the line "Internet". It is off, so a game is only listed when the host wants it. Without a server the game sends nothing to the internet.
+- **Everything is encrypted**: what the game and the server say to each other, and the race itself from player to player. Without the code in the line it is too, but then the game cannot tell whether the right server answers.
+- Nobody has to change their router: the server tells both sides the address of the other, both send at once, and the routers let the answers in. Where that fails (many mobile networks, some CGNAT), the server passes the
+  packets on. It cannot read them. As soon as the direct way works, the game goes over to it.
+- Everybody who may ask the server gets the addresses of the hosts and the names of their games. The server writes nothing down but its key.
+- Only games with the same car files are listed, because the new version on Steam has changed two cars. When the server does not answer, or has another code, the game says that it does not answer.
 
 **"Join by address"** in the menu "Multiplayer" finds a game outside of the local network. Type the address of the host, such as `203.0.113.5`, `name.example.net` or `2001:db8::5` (IPv6), with the keyboard, Ctrl+V or a gamepad. A
 `:PORT` behind it is only needed when the host has changed `Network.Port` in `Savegame/options.cfg`, with IPv6 as `[2001:db8::5]:PORT`. The game then appears in the list as usual. The last address is remembered.
@@ -156,6 +159,7 @@ full game, a bot makes room. The computer of the host drives them, so only the h
 - **Without access to the router**, a virtual network such as Tailscale or ZeroTier works as well: everybody joins it, and the players type the address that the host has there.
 - Many internet connections share one IPv4 address with other customers (CGNAT, DS-Lite). Nobody can reach a host there with IPv4. Often IPv6 works, when the other players have it too. Else another player has to be the host, or use a virtual network.
 - Give your address only to people you trust, and close the ports when you are done: the code for network games is from 2004. It has been checked and tried with forged and damaged packets, and what was found is fixed, but that is no proof that nothing is left. The code only protects the players who join: the host lets in everybody who knows the address.
+- Your own car never waits for the others: it is driven on your PC, and the line only decides how soon you see what the others do. The host of a race with eight players sends about 300 KB in a second, with two players 7.
 - Tried with simulated lines on one PC, with up to eight players, not over the real internet yet. With 300 ms there and back and 5 % lost packets, cars were nearly always less than half a metre from their
   true place. In a gap of the line the cars of the others go on as they were and then jump to their place. After about 10 seconds without an answer a player is out of the game.
 

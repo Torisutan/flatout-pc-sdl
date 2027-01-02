@@ -8,6 +8,8 @@
 //   OPEN    number of the connection (4), 4 zeros, first message of the handshake (48). The 16 bytes before that are its prologue
 //   ANSWER  the same number, 4 zeros, second message (48)
 //   DATA    the same number, counter (8), the sealed packet of the game and its tag (16). Empty: only says that the connection stands
+// A tunnel to flatout-server can also carry the packets of another tunnel, when two routers do not let the two sides speak directly. Inside of it such a packet has "FORL" and a number
+// of the server (4) before it. It stays sealed for the other side, so the server passes on what it cannot read.
 // The code of a host is the beginning of a hash of its public key. A guest who has it cannot end up with somebody else.
 #ifndef PORT_TUNNEL_H
 #define PORT_TUNNEL_H
@@ -35,7 +37,16 @@ bool ReadCode(const std::string &text, uint8_t *code);	// small letters and othe
 uint32_t OpenTunnel(const std::vector<UdpAddress> &addresses, const uint8_t *code, const std::vector<uint16_t> &ports = {});
 TunnelState GetTunnelState(uint32_t address);
 bool IsTunnel(uint32_t address);
-// For the list of internet games, which is not encrypted: what the game has to use for an address. For IPv6 it is one of those above, and only packets of ListServer.h go there and come from there
+bool IsTunnelOpen(uint32_t address);
+bool GetTunnelPlace(uint32_t address, UdpAddress &place, uint16_t &port);	// where the other side really is. False: it is not known, or behind the server
+// The tunnel leads to the server, and packets of other tunnels may come out of it
+void SetTunnelServer(uint32_t address);
+// One more way to the host: over this server, which has given the number. The direct ones are still tried, and taken as soon as they work
+void AddTunnelRelay(uint32_t address, uint32_t server, uint32_t number);
+// For the server. mayCome: whose packets are looked at at all
+void SetTunnelLimits(int guests, int questions, bool (*mayCome)(const UdpAddress &address));
+const int RELAY_HEAD = 8;
+// For the empty packets that open the way for a visitor: what the game has to use for an address. For IPv6 it is one of those above, and only packets of ListServer.h go there
 uint32_t GetListAddress(const UdpAddress &address);
 
 // As those of Udp.h, for a socket of the game. Its companion has the same port for IPv6

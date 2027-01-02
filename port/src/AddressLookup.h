@@ -21,6 +21,7 @@ struct AddressLookup
 	}
 };
 bool SplitAddress(const std::string &text, std::string &host, int &port);	// false: it can be no address. The port stays as it is when there is none
+bool SplitCode(const std::string &text, std::string &host, int &port, bool &hasCode, uint8_t *code);	// also with "#" and a code of Tunnel.h behind it
 uint32_t OpenTunnelTo(const char *text, int &port);		// waits for the name, 0: it can be no address
 std::shared_ptr<AddressLookup> LookUpAddress(const std::string &host, int port);	// NULL: it can be no address
 

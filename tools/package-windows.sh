@@ -30,6 +30,8 @@ NAME=flatout-sdl-$VERSION-windows-x64
 rm -rf "$NAME"; mkdir -p "$NAME/licenses"
 x86_64-w64-mingw32-objcopy --only-keep-debug flatout/flatout.exe "$NAME.debug"
 x86_64-w64-mingw32-strip -o "$NAME/flatout-sdl.exe" flatout/flatout.exe
+x86_64-w64-mingw32-strip -o "$NAME/flatout-server.exe" flatout/flatout-server.exe
+cp "$SOURCE/port/server/flatout-server.ini" "$NAME/"
 cp "$SDL/x86_64-w64-mingw32/bin/SDL3.dll" "$SOURCE/LICENSE" "$SOURCE/THIRD_PARTY.md" amd_fidelityfx_loader_vk.dll amd_fidelityfx_upscaler_vk.dll "$NAME/"
 # RecompLauncher wants the exact name of the AppImage in the release, with the version
 sed "s/flatout-sdl-linux-x64\.AppImage/flatout-sdl-$VERSION-linux-x64.AppImage/" "$SOURCE/recomplauncher.json" > "$NAME/recomplauncher.json"

@@ -29,7 +29,7 @@ rm -rf "$NAME"; mkdir "$NAME"
 objcopy --only-keep-debug flatout/flatout "$NAME.debug"
 strip -o "$NAME/flatout-sdl" flatout/flatout
 strip -o "$NAME/flatout-server" flatout/flatout-server
-cp "$SOURCE/port/server/flatout-server.service" "$NAME/"
+cp "$SOURCE/port/server/flatout-server.service" "$SOURCE/port/server/flatout-server.ini" "$NAME/"
 cp "$SOURCE"/LICENSE "$SOURCE"/THIRD_PARTY.md "$NAME/"
 # RecompLauncher wants the exact name of the AppImage in the release, with the version
 sed "s/flatout-sdl-linux-x64\.AppImage/flatout-sdl-$VERSION-linux-$ARCH.AppImage/" "$SOURCE/recomplauncher.json" > "$NAME/recomplauncher.json"

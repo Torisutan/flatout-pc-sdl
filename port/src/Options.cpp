@@ -122,7 +122,7 @@ const char *TranslateOption(const char *text, int language)
 }
 
 static float s_values[NUM_PORT_OPTIONS];
-static char s_address[80], s_server[64], s_startServer[64];
+static char s_address[80], s_server[100], s_startServer[100];
 static bool s_hasStartServer;
 static bool s_read;
 
@@ -153,7 +153,7 @@ static void ReadChosen(FILE *file, bool *isChosen)
 	{
 		if (sscanf(line, " address = %79[]0-9A-Za-z.:[%#-]", s_address) == 1)
 			continue;
-		if (sscanf(line, " server = %63[0-9A-Za-z.:-]", s_server) == 1)
+		if (sscanf(line, " server = %99[][0-9A-Za-z.:%#-]", s_server) == 1)
 			continue;
 		if (sscanf(line, " %31[a-z] = %f", name, &value) != 2 || !(value >= -1.0f && value <= 100000.0f))
 			continue;

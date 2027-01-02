@@ -27,7 +27,7 @@ int main(int count, char **arguments)
 				"  --size SIZE     such as 1920x1080, or desktop. For this start, as the next ones\n"
 				"  --antialiasing N   0, 2, 4 or 8\n"
 				"  --window, --fullscreen\n"
-				"  --server HOST[:PORT]   where the list of internet games comes from, \"\" for none\n");
+				"  --server HOST[:PORT][#CODE]   where the list of internet games comes from, \"\" for none\n");
 			return 0;
 		}
 		else if (int used = TakeArgument(arguments[i], i + 1 < count ? arguments[i + 1] : NULL))

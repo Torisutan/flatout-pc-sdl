@@ -1,4 +1,5 @@
 // The side of the game for the list of internet games, see include/Internet.h and ListServer.h.
+#include <stdio.h>
 #include <deque>
 #include <vector>
 #include <windows.h>
@@ -16,6 +17,7 @@ struct InternetGame
 	uint16_t m_port;
 	uint8_t m_way[LIST_GAME_HEAD - LIST_HEAD];	// code and addresses, as they came
 	std::vector<uint8_t> m_info;
+	uint32_t m_joinTime = 0, m_lastJoinTime = 0;
 };
 struct OutgoingPacket
 {
@@ -24,18 +26,20 @@ struct OutgoingPacket
 	uint16_t m_port;
 };
 
-// The server over IPv4 and over IPv6. The cookie belongs to the address that it sees
+// The server over IPv4 and over IPv6, each with a tunnel of its own
 struct ServerWay
 {
-	bool m_known;
+	bool m_known, m_isOpen;
 	uint32_t m_address;
-	uint64_t m_cookie;
-	uint32_t m_cookieTime;
+	uint32_t m_tryTime;
 };
+const uint32_t RELAY_WAIT = 1500;		// so long only the direct way is tried
 
 static std::mutex s_lock;		// packets arrive in the thread of the network
 static std::shared_ptr<AddressLookup> s_server;
 static uint32_t s_lookupTime;
+static bool s_hasCode;
+static uint8_t s_code[LIST_CODE];
 static ServerWay s_ways[2];
 static uint64_t s_key;
 static bool s_open, s_search, s_told, s_heard;
@@ -61,11 +65,11 @@ void PortOpenToInternet(bool open) { s_open = open && PortHasServer(); }
 static bool FindServer()
 {
 	const uint32_t now = GetClock();
-	if (!s_server || (!s_ways[0].m_cookie && !s_ways[1].m_cookie && now - s_lookupTime > 60000))
+	if (!s_server || (!s_ways[0].m_isOpen && !s_ways[1].m_isOpen && now - s_lookupTime > 60000))
 	{
 		std::string host;
 		int number = LIST_PORT;
-		if (!SplitAddress(GetServer(), host, number) || !(s_server = LookUpAddress(host, number)))
+		if (!SplitCode(GetServer(), host, number, s_hasCode, s_code) || !(s_server = LookUpAddress(host, number)))
 			return false;
 		s_lookupTime = now;
 		s_ways[0] = s_ways[1] = ServerWay();
@@ -74,13 +78,16 @@ static bool FindServer()
 	}
 	if (!s_ways[0].m_known && !s_ways[1].m_known)
 	{
+		std::vector<UdpAddress> addresses[2];
 		for (const UdpAddress &address : s_server->GetAll())
+			addresses[!address.IsIPv4()].push_back(address);
+		for (int i = 0; i < 2; i++)
 		{
-			ServerWay &way = s_ways[!address.IsIPv4()];
-			if (way.m_known)
+			if (addresses[i].empty())
 				continue;
-			way.m_known = true;
-			way.m_address = GetListAddress(address);
+			s_ways[i].m_known = true;
+			s_ways[i].m_address = OpenTunnel(addresses[i], s_hasCode ? s_code : NULL);
+			SetTunnelServer(s_ways[i].m_address);
 		}
 	}
 	return s_ways[0].m_known || s_ways[1].m_known;
@@ -100,13 +107,38 @@ static bool PushToServer(ListPacketType type, uint32_t number = 0, const std::ve
 	{
 		if (!way.m_known || (only && only != &way))
 			continue;
-		ListPacket packet(type, s_key, way.m_cookie);
+		ListPacket packet(type, s_key);
 		if (type != LIST_CLOSE)
 			packet.AddNumber(number, 4);
 		packet.Add(info.data(), (int)info.size());
 		Push(packet, way.m_address, s_server->m_port);
 	}
 	return true;
+}
+
+// The tunnels only open while something is sent, and nothing arrives before they are
+static void OpenServer()
+{
+	const uint32_t now = GetClock();
+	const bool isAsking = s_search && s_askTime && now - s_askTime < 3000;
+	if (!s_told && !isAsking)
+		return;
+	for (ServerWay &way : s_ways)
+	{
+		if (!way.m_known)
+			continue;
+		const bool isOpen = IsTunnelOpen(way.m_address);
+		if (isOpen ? way.m_isOpen : now - way.m_tryTime < 100)
+			continue;
+		if (!isOpen && !way.m_tryTime && GetTunnelState(way.m_address) == TUNNEL_SEARCHING && !s_hasCode)
+			fprintf(stderr, "server: no code behind its name, so nobody can tell whether the right one answers\n");
+		way.m_isOpen = isOpen;
+		way.m_tryTime = now | 1;
+		if (s_told)
+			PushToServer(LIST_HOST, PortGetCarNumber(), s_info, &way);
+		if (isAsking)
+			PushToServer(LIST_ASK, PortGetCarNumber(), {}, &way);
+	}
 }
 
 void PortAskInternet()
@@ -129,6 +161,7 @@ bool PortIsServerSilent()
 void PortTellInternet(const void *info, int size)
 {
 	std::lock_guard<std::mutex> lock(s_lock);
+	OpenServer();
 	if (!s_open || !info || size > LIST_MAX_INFO)
 	{
 		if (s_told)
@@ -142,7 +175,7 @@ void PortTellInternet(const void *info, int size)
 	newInfo.insert(newInfo.end(), (const uint8_t *)info, (const uint8_t *)info + size);
 	const uint32_t past = GetClock() - s_tellTime;
 	const bool isNew = !s_told || s_info != newInfo;
-	if (past < 500 || (!isNew && past < (s_ways[0].m_cookie || s_ways[1].m_cookie ? 10000u : 2000u)))
+	if (past < 500 || (!isNew && past < 10000u))
 		return;
 	if (!PushToServer(LIST_HOST, PortGetCarNumber(), newInfo))
 		return;
@@ -168,9 +201,9 @@ bool PortTakeInternetGame(void *info, int size, unsigned int *address, unsigned 
 	return false;
 }
 
-static const InternetGame *FindGame(uint32_t address, uint16_t port)
+static InternetGame *FindGame(uint32_t address, uint16_t port)
 {
-	for (const InternetGame &game : s_games)
+	for (InternetGame &game : s_games)
 	{
 		if (game.m_address == address && game.m_port == port)
 			return &game;
@@ -187,8 +220,23 @@ bool PortIsInternetGame(unsigned int address, unsigned short port)
 void PortJoinInternetGame(unsigned int address, unsigned short port)
 {
 	std::lock_guard<std::mutex> lock(s_lock);
-	if (const InternetGame *game = FindGame(address, port))
-		PushToServer(LIST_JOIN, game->m_number);
+	InternetGame *game = FindGame(address, port);
+	if (!game || IsTunnelOpen(address))
+		return;
+	const uint32_t now = GetClock();
+	if (now - game->m_lastJoinTime > 5000)
+		game->m_joinTime = now;
+	game->m_lastJoinTime = now;
+	PushToServer(LIST_JOIN, game->m_number);
+	if (now - game->m_joinTime < RELAY_WAIT)
+		return;
+	for (const ServerWay &way : s_ways)
+	{
+		if (!way.m_known || !IsTunnelOpen(way.m_address))
+			continue;
+		PushToServer(LIST_RELAY, game->m_number, {}, &way);
+		break;
+	}
 }
 
 int PortGetInternetPacket(const void **data, unsigned int *address, unsigned short *port)
@@ -252,25 +300,27 @@ bool PortReceiveInternet(const void *data, int size, unsigned int address, unsig
 	}
 	if (!packet.IsValid() || !s_server || !way || port != s_server->m_port || packet.GetKey() != s_key)
 		return true;		// a host that opens the way for us, or a stranger
-	s_heard = true;
 	const uint32_t now = GetClock();
 	const uint8_t *rest = packet.m_data + LIST_HEAD;
 	switch (packet.GetType())
 	{
-	case LIST_COOKIE:
-		if (way->m_cookie && now - way->m_cookieTime < 200)
+	case LIST_END:
+		s_heard = true;
+		break;
+	case LIST_WAY:
+		if (size != LIST_HEAD + 8)
 			break;
-		way->m_cookie = packet.GetCookie();
-		way->m_cookieTime = now;
-		if (s_told)
-			PushToServer(LIST_HOST, PortGetCarNumber(), s_info, way);
-		if (s_search && s_askTime && now - s_askTime < 3000)
-			PushToServer(LIST_ASK, PortGetCarNumber(), {}, way);
+		for (const InternetGame &game : s_games)
+		{
+			if (game.m_number == (uint32_t)packet.GetNumber(LIST_HEAD, 4) && game.m_lastJoinTime && now - game.m_lastJoinTime < 5000)
+				AddTunnelRelay(game.m_address, way->m_address, (uint32_t)packet.GetNumber(LIST_HEAD + 4, 4));
+		}
 		break;
 	case LIST_GAME:
 	{
 		if (!s_search || size <= LIST_GAME_HEAD || s_newGames.size() >= (size_t)LIST_MAX_GAMES)
 			break;
+		s_heard = true;
 		InternetGame game;
 		game.m_number = (uint32_t)packet.GetNumber(LIST_HEAD, 4);
 		memcpy(game.m_way, rest, sizeof(game.m_way));
@@ -282,6 +332,8 @@ bool PortReceiveInternet(const void *data, int size, unsigned int address, unsig
 		{
 			game.m_address = s_games[i].m_address;
 			game.m_port = s_games[i].m_port;
+			game.m_joinTime = s_games[i].m_joinTime;
+			game.m_lastJoinTime = s_games[i].m_lastJoinTime;
 		}
 		else if (!OpenGame(game, rest + 4) || (i == s_games.size() && i >= 200))
 			break;
@@ -307,7 +359,7 @@ bool PortReceiveInternet(const void *data, int size, unsigned int address, unsig
 		uint16_t visitorPort;
 		memcpy(visitor.m_host, rest, 16);
 		memcpy(&visitorPort, rest + 16, 2);
-		Push(ListPacket(LIST_PUNCH, 0, 0), GetListAddress(visitor), visitorPort);
+		Push(ListPacket(LIST_PUNCH, 0), GetListAddress(visitor), visitorPort);
 		break;
 	}
 	}

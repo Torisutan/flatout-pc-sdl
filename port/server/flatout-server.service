@@ -1,14 +1,19 @@
 # The list of internet games as a service of systemd:
 #   sudo install flatout-server /usr/local/bin/
+#   sudo install -m644 flatout-server.ini /etc/
 #   sudo install -m644 flatout-server.service /etc/systemd/system/
 #   sudo systemctl enable --now flatout-server
-# UDP port 23760 has to be open in the firewall and forwarded in the router. Another port: behind the name of the program
+#   journalctl -u flatout-server        shows the line for the players, with the code of the server
+# The port (UDP 23760) and everything else is in /etc/flatout-server.ini. It has to be open in the firewall, and forwarded in the router only if "internet = yes" stands there.
+# The key is in /var/lib/flatout-server
 [Unit]
 Description=List of internet games for FlatOut SDL
 After=network.target
 
 [Service]
-ExecStart=/usr/local/bin/flatout-server
+ExecStart=/usr/local/bin/flatout-server /etc/flatout-server.ini
+StateDirectory=flatout-server
+StateDirectoryMode=0700
 Restart=always
 RestartSec=5
 DynamicUser=yes
