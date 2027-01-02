@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <algorithm>
 #include <chrono>
+#include <deque>
 #include <thread>
 #include "../port/src/Cipher.h"
 #include "../port/src/ListServer.h"
@@ -245,13 +246,16 @@ int main(int count, char **arguments)
 	// Now the direct way works too, and both go over to it
 	uint16_t ports[2] = { guestPort, hostPort };
 	bool isDirect = false;
+	std::deque<std::pair<Clock::time_point, std::pair<Bytes, uint16_t>>> waiting;		// slower than the server, so packets overtake each other
 	auto pass = [&]() {
 		uint8_t data[1500];
 		uint32_t from;
 		uint16_t sender;
 		int size;
 		while ((size = ReceiveUdp(middle, data, sizeof(data), from, sender)) >= 0)
-			SendUdp(middle, data, size, here, sender == ports[0] ? ports[1] : ports[0]);
+			waiting.push_back({ Clock::now(), { Bytes(data, data + size), sender == ports[0] ? ports[1] : ports[0] } });
+		for (; !waiting.empty() && GetMilliseconds(waiting.front().first) >= 35; waiting.pop_front())
+			SendUdp(middle, waiting.front().second.first.data(), (int)waiting.front().second.first.size(), here, waiting.front().second.second);
 	};
 	while (true)		// what has waited there
 	{

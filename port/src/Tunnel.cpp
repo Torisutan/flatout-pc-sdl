@@ -38,7 +38,7 @@ struct Link
 	uint8_t m_open[OPEN_SIZE], m_answer[OPEN_SIZE];
 	Cipher m_sending, m_receiving;
 	uint64_t m_counter = 0, m_highest = 0, m_seen[WINDOW] = {};
-	int64_t m_askTime = -RETRY_TIME, m_heardTime, m_probeTime = 0, m_keepTime = 0;
+	int64_t m_askTime = -RETRY_TIME, m_heardTime, m_probeTime = 0, m_keepTime = 0, m_directTime = 0;
 	int m_numProbes = 0;
 };
 
@@ -375,7 +375,7 @@ static void ChooseWay(Link &link, const Peer &peer, int64_t now)
 		return;
 	if (!IsRelay(link.m_way.m_address))
 	{
-		if (now - link.m_heardTime > LOST_TIME)
+		if (now - link.m_directTime > LOST_TIME)
 		{
 			link.m_way = { *relay, 0 };
 			link.m_numProbes = 0;
@@ -589,7 +589,7 @@ static void OnAnswer(int file, const uint8_t *packet, const Way &way, int64_t no
 		link.m_counter = link.m_highest = 0;
 		memset(link.m_seen, 0, sizeof(link.m_seen));
 		link.m_way = way;
-		link.m_heardTime = now;
+		link.m_heardTime = link.m_directTime = now;
 		SendSealed(link, NULL, 0);
 		return;
 	}
@@ -616,11 +616,17 @@ static int OnData(int file, const uint8_t *packet, int size, const Way &way, int
 		const bool isNew = counter >= link.m_highest, isOverServer = IsRelay(way.m_address), wasOverServer = IsRelay(link.m_way.m_address);
 		if (isNew)
 			link.m_highest = counter;
-		if (contentSize == 0 && isOverServer != wasOverServer)
+		// Others are still on their way over the server then, which changes nothing: back there the guest only goes in ChooseWay
+		if (!isOverServer)
+			link.m_directTime = now;
+		if (isOverServer != wasOverServer && link.m_isGuest)
 		{
-			if (wasOverServer && link.m_isGuest)
+			if (wasOverServer)
 				link.m_way = way;
-			else if (wasOverServer)
+		}
+		else if (isOverServer != wasOverServer && contentSize == 0)
+		{
+			if (wasOverServer)
 				SendSealedTo(link, NULL, 0, way);
 		}
 		else if (isNew)
