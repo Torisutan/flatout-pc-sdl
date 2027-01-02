@@ -9,6 +9,7 @@
 #include <vector>
 #include <windows.h>
 #include <SDL3/SDL.h>
+#include "PackedExe.h"
 #include "Port.h"
 #include "System.h"
 
@@ -53,7 +54,9 @@ static std::string ReadText(const std::string &path);
 
 static bool ReadScripts()
 {
-	const std::string exe = ReadText(FindPath("flatout.exe"));
+	std::string exe = ReadText(FindPath("flatout.exe"));
+	if (IsPackedExe(exe))
+		exe = UnpackExe(exe);
 	return FindScript(exe, 0x259FE0, 0x85b6ebe70e012a02ull, g_hostScript, sizeof(g_hostScript)) && FindScript(exe, 0x25B018, 0x17d338f36421276dull, g_windowFunctionsScript, sizeof(g_windowFunctionsScript));
 }
 
@@ -194,7 +197,7 @@ static std::string FindMissing()
 	if (!IsFile(FindPath("flatout.exe")))
 		missing += "flatout.exe is missing\n";
 	else if (!ReadScripts())
-		missing += "flatout.exe is not that of version 1.1\n";
+		missing += IsPackedExe(ReadText(FindPath("flatout.exe"))) ? "flatout.exe is packed in a way that is not known here\n" : "flatout.exe is not that of version 1.1\n";
 	return missing;
 }
 

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(flatout VERSION 0.4.3 LANGUAGES C CXX)
+project(flatout VERSION 0.5.0 LANGUAGES C CXX)
 
 if(NOT CMAKE_BUILD_TYPE)
 	set(CMAKE_BUILD_TYPE RelWithDebInfo)

@@ -70,7 +70,7 @@ Each option can be switched off, and none of them changes the physics. More pict
 - [x] Better graphics, each one an option
 - [x] Path tracing, a first version
 - [ ] Path tracing without the noise
-- [ ] Path tracing and the other new effects on a real Windows PC, and on cards of NVIDIA and Intel
+- [ ] Path tracing and the other new effects on cards of NVIDIA and Intel
 
 What is done and what comes next in detail is in [docs/ROADMAP.md](docs/ROADMAP.md).
 
