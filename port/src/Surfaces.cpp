@@ -47,7 +47,6 @@ static const struct { const char *m_name; bool m_isWhole; } s_settings[] =
 	{ "DOUBLED", true }, { "LINEAR", true }, { "MAPS", true }, { "GRAIN", false }, { "DEEP", false }, { "RAIN", false }, { "RUTS", false }, { "WET_RUTS", true }, { "DIRT", true }, { "ICE", true }, { "alphaFunction", true }, { "alphaReference", false }
 };
 static const float RELIEF_BUMPS = 0.02f, RELIEF_SHIFT = 0.03f, PAINT_BUMPS = 0.012f;		// meters
-static const float s_deep[1 + NUM_MATERIALS] = { 0.0f, 0.0f, 0.02f, 0.0f, 0.0f, 0.04f, 0.0f, 0.0f, 0.08f, 0.08f };		// meters, by material. The first is without OPTION_MATERIALS
 static const float s_film[1 + NUM_MATERIALS] = { 0.4f, 0.4f, 0.8f, 1.0f, 0.0f, 0.0f, 0.8f, 0.8f, 0.35f, 0.35f };		// of water in the rain, the same
 static const float s_ruts[1 + NUM_MATERIALS] = { 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.09f, 0.0f, 0.0f, 0.13f, 0.15f };		// meters, the same
 static const int NUM_SETTINGS = sizeof(s_settings) / sizeof(s_settings[0]);
@@ -105,7 +104,8 @@ bool FindSurface(const ShaderCode &code, unsigned int cubes, bool alphaTest, int
 	SurfaceSettings &settings = surface.m_settings;
 	settings.m_linear = g_linearLight;
 	settings.m_dirt = g_dirtyCars && receiver == SHADOWS_LIT;
-	settings.m_maps = alphaTest ? 0 : material / MATERIAL_HAS_NORMALS;
+	settings.m_maps = alphaTest ? 0 : material / MATERIAL_HAS_NORMALS & 3;
+	const float deep = alphaTest ? 0.0f : g_reliefs[material / MATERIAL_RELIEF];
 	material %= MATERIAL_HAS_NORMALS;
 	const bool hasNormals = settings.m_maps & 1, hasRoughness = settings.m_maps & 2;
 	if (surface.m_kind == SURFACE_PAINT)
@@ -117,13 +117,13 @@ bool FindSurface(const ShaderCode &code, unsigned int cubes, bool alphaTest, int
 		surface.m_mirrors = mirror && g_linearLight;
 		return true;
 	}
-	if (relief && surface.m_kind != SURFACE_THING)
+	if (relief && g_deepGround)
+		settings.m_deep = deep;
+	if (relief && (surface.m_kind != SURFACE_THING || settings.m_deep != 0.0f))
 	{
 		settings.m_bumps = RELIEF_BUMPS;
 		settings.m_shift = RELIEF_SHIFT;
 		settings.m_grain = surface.m_kind == SURFACE_GROUND;		// a pattern on a wall would come back in small
-		if (g_deepGround && surface.m_kind == SURFACE_GROUND)
-			settings.m_deep = s_deep[material];
 	}
 	if (material && !alphaTest && (hasRoughness || g_materials[material - 1].m_reflectance > 0.0f))
 	{

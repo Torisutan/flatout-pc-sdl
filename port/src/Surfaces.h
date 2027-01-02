@@ -32,7 +32,7 @@ struct Surface
 	SurfaceSettings m_settings;
 };
 extern bool g_linearLight;	// OPTION_LIGHT when the window opened
-extern bool g_deepGround;	// OPTION_RELIEF 2, the same
+extern bool g_deepGround;	// OPTION_RELIEF 2, the same. Also walls and loose things
 extern bool g_dirtyCars;	// OPTION_DIRT, the same
 extern bool g_hasRuts;		// OPTION_RELIEF 3, the same
 extern bool g_wetGround;	// OPTION_WEATHER 2, the same

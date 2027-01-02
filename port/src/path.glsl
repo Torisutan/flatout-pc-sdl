@@ -634,6 +634,58 @@ Surface GetSurface(Hit hit, vec3 from, vec3 direction, float width)
 	return found;
 }
 
+// ---- Relief: what the camera sees is as deep as its texture looks, as GetBumps in surfaces.glsl has it. Only there, on all rays it would cost too much ----
+const float RELIEFS[8] = float[8](0.0, 0.01, 0.02, 0.04, 0.08, -0.02, 0.0, 0.0);		// g_reliefs in Materials.cpp
+const int RELIEF_STEPS = 10;
+const float RELIEF_END = 100.0;
+float GetHeight(Triangle on, vec2 uv, float level) { return dot(textureLod(sampler2D(textures[nonuniformEXT(on.material.slot)], samplers[nonuniformEXT(4u + (on.material.flags >> 2 & 3u))]), uv, level).rgb, vec3(0.299, 0.587, 0.114)); }
+// The surface that a ray of the camera hits. width: of the ray there
+Surface GetDeepSurface(Hit hit, vec3 from, vec3 direction, float width)
+{
+	float deep = 0.0, near = clamp(2.0 - 2.0 * hit.distance / RELIEF_END, 0.0, 1.0);
+	Triangle on;
+	if (!hit.isPicture && near > 0.0)
+	{
+		on = GetTriangle(hit.thing, hit.number);
+		deep = RELIEFS[on.material.flags >> 15 & 7u];
+	}
+	float turned = deep == 0.0 ? 0.0 : on.uvB.x * on.uvC.y - on.uvC.x * on.uvB.y;
+	if (abs(turned) < 1.0e-12)
+		return GetSurface(hit, from, direction, width);
+	vec3 normal = normalize(on.normal);
+	normal *= dot(normal, direction) > 0.0 ? -1.0 : 1.0;
+	float slant = -dot(direction, normal), most = abs(deep), strong = deep < 0.0 ? -3.0 : 3.0;
+	vec2 uv = on.uvA + on.uvB * hit.at.x + on.uvC * hit.at.y, points = vec2(textureSize(sampler2D(textures[nonuniformEXT(on.material.slot)], samplers[0]), 0));
+	vec3 right = normalize(on.b), down = cross(normal, right);
+	vec2 alongRight = GetSlope(on, right), alongDown = GetSlope(on, down), way = GetSlope(on, (-direction - normal * slant) * (most / max(slant, 0.2)));
+	float wide = max(length(alongRight * points), length(alongDown * points)) * width;		// points of the texture in a pixel
+	float level = max(log2(max(wide, 1.0e-6)) + 0.5, log2(points.x) - ((on.material.flags & GROUND) != 0u ? 6.5 : 7.5)), middle = GetHeight(on, uv, level + 5.0);
+	float high = 0.0, last = 1.0, lastOver = 1.0;
+	for (int i = 0; i < RELIEF_STEPS; i++)
+	{
+		float now = 1.0 - (float(i) + 0.5) / float(RELIEF_STEPS), over = now - clamp(0.5 + (GetHeight(on, uv + way * (now - 0.5), level) - middle) * strong, 0.0, 1.0);
+		if (over <= 0.0)
+		{
+			high = mix(now, last, clamp(-over / max(lastOver - over, 1.0e-4), 0.0, 1.0));
+			break;
+		}
+		last = now;
+		lastOver = over;
+	}
+	vec2 moved = way * ((high - 0.5) * near), beside = exp2(level) / points, there = uv + moved;
+	vec2 lumps = vec2(GetHeight(on, there + vec2(beside.x, 0.0), level) - GetHeight(on, there - vec2(beside.x, 0.0), level), GetHeight(on, there + vec2(0.0, beside.y), level) - GetHeight(on, there - vec2(0.0, beside.y), level));
+	lumps *= strong * most * 0.5 * near / beside;
+	// The same place on the triangle, but the picture and the normals from where the ray comes to. The place stays, or the light of the last picture would not be found
+	vec2 shift = vec2(moved.x * on.uvC.y - on.uvC.x * moved.y, on.uvB.x * moved.y - moved.x * on.uvB.y) / turned;
+	hit.at += shift;
+	Surface found = GetSurface(hit, from, direction, width);
+	found.place -= on.b * shift.x + on.c * shift.y;
+	vec3 tilt = (right * (alongRight.x * lumps.x + alongRight.y * lumps.y) + down * (alongDown.x * lumps.x + alongDown.y * lumps.y)) * 0.6;
+	found.normal = normalize(found.normal - tilt);
+	found.color *= deep < 0.0 ? 1.0 : 1.0 + (high - 0.5) * 0.4 * near;
+	return found;
+}
+
 // ---- Ice: that of the game is nearly all frozen lakes. Whoever looks sees into it, but there is nothing under it in the tracks ----
 const int ICE_LAYERS = 5;
 const float ICE_DEEP = 0.45, ICE_CLEAR = 0.3, ICE_BENDS = 1.0 / 1.31;		// meters: the lowest layer, and after how much ice a third of the light is left
@@ -1219,7 +1271,7 @@ vec3 GetLight(uint viewNumber, View view, vec2 at)
 		inAir = GetDeeper(inAir, GetSunInAir(view.place, direction, far, GetRandom()));
 	if (!isFound)
 		return AddAir(GetSkyOrSun(view.place, direction, spread) * glow.a + glow.rgb, direction, far, inAir);
-	Surface on = GetSurface(hit, view.place, direction, hit.distance * spread);
+	Surface on = GetDeepSurface(hit, view.place, direction, hit.distance * spread);
 	AddIce(on, hit, direction, spread);
 	if (nearestMark.distance < hit.distance)
 		AddMark(on, direction, spread);
@@ -1428,7 +1480,7 @@ void main()
 	Surface on = Surface(vec3(0.0), -direction, -direction, vec3(1.0), NO_PICTURE, false, 1.0, vec3(0.0), vec3(0.0));
 	if (!isSky)
 	{
-		on = GetSurface(hit, view.place, direction, hit.distance * fine);
+		on = GetDeepSurface(hit, view.place, direction, hit.distance * fine);
 		AddIce(on, hit, direction, fine);
 		if (nearestMark.distance < hit.distance)
 			AddMark(on, direction, fine);

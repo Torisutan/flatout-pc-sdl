@@ -1,5 +1,6 @@
 #include "PathWorld.h"
 #include "materials.h"
+#include "options.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -10,6 +11,7 @@
 namespace
 {
 const uint32_t MAP_NORMALS = 64;				// in the flags beside those of PathMaterial, then 128 for roughness. 256 and 512 are PathMaterial::PAINT and GLASS
+const uint32_t RELIEF = 32768;				// in the same flags, this many times a SurfaceRelief
 const VkDeviceSize WORK_ALIGNMENT = 256;		// no card may ask for more
 
 // In path.glsl it is Thing
@@ -664,13 +666,16 @@ WorldValues PathWorld::Update(VkCommandBuffer commands, bool &hasChanged)
 	const VkDeviceAddress things = BuildScene(commands);
 	// Each time, as a texture may get its slot later
 	m_materials.clear();
+	const bool isDeep = GetPortOption(OPTION_RELIEF) > 1.0f;
 	const auto add = [&](const PathMaterial &material, IDirect3DBaseTexture9 *texture, IDirect3DBaseTexture9 *damagedTexture)
 	{
 		WorldMaterial added = { GetSlot(texture), GetSlot(damagedTexture), material.m_flags, material.m_cut, 0, 1.0f, 0.0f, 0.0f };
-		const int kind = texture ? texture->m_material % MATERIAL_HAS_NORMALS : MATERIAL_ROUGH, maps = texture ? texture->m_material / MATERIAL_HAS_NORMALS : 0;
+		const int kind = texture ? texture->m_material % MATERIAL_HAS_NORMALS : MATERIAL_ROUGH, maps = texture ? texture->m_material / MATERIAL_HAS_NORMALS & 3 : 0;
 		added.m_mapSlot = maps ? GetSlot(texture->m_maps) : 0;
 		if (added.m_mapSlot)
 			added.m_flags |= maps * MAP_NORMALS;
+		if (texture && isDeep)
+			added.m_flags |= texture->m_material / MATERIAL_RELIEF * RELIEF;
 		if (kind == MATERIAL_ICE)
 			added.m_flags |= PathMaterial::ICE;
 		if (g_materials[kind].m_reflectance > 0.0f || (added.m_mapSlot && maps & 2))

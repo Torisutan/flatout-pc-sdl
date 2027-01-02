@@ -16,7 +16,20 @@ enum SurfaceMaterial
 	NUM_MATERIALS,
 	// Added to it when the player has maps for the texture (textures.h)
 	MATERIAL_HAS_NORMALS = 16,
-	MATERIAL_HAS_ROUGHNESS = 32
+	MATERIAL_HAS_ROUGHNESS = 32,
+	// And a SurfaceRelief, this many times
+	MATERIAL_RELIEF = 64
+};
+// How deep a surface is between the lowest and the highest place of its texture (OPTION_RELIEF 2), told by the name as well
+enum SurfaceRelief
+{
+	RELIEF_FLAT,			// signs, leaves, water, smooth pipes, and all that is not part of a track
+	RELIEF_FINE,
+	RELIEF_LOW,
+	RELIEF_MIDDLE,
+	RELIEF_HIGH,
+	RELIEF_JOINTS,			// bright mortar: here the dark places are the high ones
+	NUM_RELIEFS
 };
 struct MaterialValues
 {
@@ -32,5 +45,7 @@ inline float GetEdgeReflectance(const MaterialValues &values)
 }
 extern const MaterialValues g_materials[NUM_MATERIALS];
 SurfaceMaterial FindMaterial(const char *textureName);
+extern const float g_reliefs[NUM_RELIEFS];		// meters, less than 0 when dark is high. Also in path.glsl
+SurfaceRelief FindRelief(const char *textureName);
 
 #endif

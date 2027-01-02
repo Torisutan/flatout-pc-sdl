@@ -554,7 +554,7 @@ struct GpuPixelShader : Counted<IDirect3DPixelShader9>
 	struct Variant { SDL_GPUShader *m_shader; int m_numSamplers; };
 	const Variant &Get(unsigned int cubes, int function = D3DCMP_ALWAYS, int reference = 0, int receiver = 0, int material = 0, bool mirror = false)
 	{
-		unsigned int key = cubes | (unsigned int)receiver << 4 | (unsigned int)function << 8 | (unsigned int)reference << 16 | (unsigned int)material << 24 | (mirror ? 1u << 31 : 0);
+		Uint64 key = cubes | (unsigned int)receiver << 4 | (unsigned int)function << 8 | (unsigned int)reference << 16 | (Uint64)material << 24 | (mirror ? (Uint64)1 << 40 : 0);
 		auto found = m_variants.find(key);
 		if (found != m_variants.end())
 			return found->second;
@@ -563,7 +563,7 @@ struct GpuPixelShader : Counted<IDirect3DPixelShader9>
 		return m_variants[key] = variant;
 	}
 	ShaderCode m_code;
-	std::map<unsigned int, Variant> m_variants;		// by the textures that are cubes and the alpha test
+	std::map<Uint64, Variant> m_variants;		// by the textures that are cubes and the alpha test
 };
 
 // Everything that Vulkan has in one object. Only numbers, so that it can be compared as memory

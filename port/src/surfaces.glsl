@@ -15,7 +15,7 @@ layout(constant_id = 9) const int DOUBLED = 0;			// the light may be twice as br
 layout(constant_id = 10) const int LINEAR = 0;			// light is added up as light and not as the numbers of a picture, and may be brighter than white
 layout(constant_id = 11) const int MAPS = 0;				// 1: the player has normals for the texture, 2: roughness (TextureMaps in textures.h)
 layout(constant_id = 12) const float GRAIN = 0.0;		// how strong the finer grain is where the texture is stretched
-layout(constant_id = 13) const float DEEP = 0.0;			// meters between the lowest and the highest place of loose ground near the camera, 0 for the single step of SHIFT
+layout(constant_id = 13) const float DEEP = 0.0;			// meters between the lowest and the highest place near the camera, less than 0 when the dark places are the high ones, 0 for the single step of SHIFT
 layout(constant_id = 14) const float RAIN = 0.0;			// how much of a film of water stays on it in the rain
 layout(constant_id = 15) const float RUTS = 0.0;			// how deep the wheels press into it, in meters
 layout(constant_id = 16) const int WET_RUTS = 0;		// and that water stays there
@@ -288,7 +288,12 @@ float GetGrain(sampler2D image, vec2 at, float level)
 	float grain = GetHeight(image, small, level) - GetHeight(image, small, level + 3.0), strong = grain * grain * 20.0;
 	return grain / (1.0 + strong * strong);		// painted lines are not grain
 }
-float GetDeepHeight(sampler2D image, vec2 at, float level, float middle) { return clamp(0.5 + (GetHeight(image, at, level) - middle) * 3.0, 0.0, 1.0); }
+float GetDeepHeight(sampler2D image, vec2 at, float level, float middle) { return clamp(0.5 + (GetHeight(image, at, level) - middle) * (DEEP < 0.0 ? -3.0 : 3.0), 0.0, 1.0); }
+#ifdef GROUND
+const float DEEP_SOFT = 6.5;
+#else
+const float DEEP_SOFT = 7.5;		// joints and gaps of boards are thinner than lumps of earth
+#endif
 // at: the coordinate, is moved to what is seen there. smoothed: the normal between those of the vertices, or 0. mapped: image is the texture that the maps belong to
 Bumps GetBumps(sampler2D image, inout vec2 at, vec3 smoothed, Pixel here, bool mapped)
 {
@@ -308,14 +313,15 @@ Bumps GetBumps(sampler2D image, inout vec2 at, vec3 smoothed, Pixel here, bool m
 	float slant = dot(bumps.m_view, normal), share = clamp(2.0 - 2.0 * here.m_depth / BUMPS_END, 0.0, 1.0);
 	vec3 along = (bumps.m_view - normal * slant) * (SHIFT * share / (slant + 0.4));
 	vec2 before = at;
-	at += vec2(dot(toU, along), dot(toV, along)) * (GetHeight(image, at, level) - 0.5);
-	float near = DEEP > 0.0 ? clamp(2.0 - 2.0 * here.m_depth / DEEP_END, 0.0, 1.0) : 0.0, shade = 0.0, high = 0.5;
+	const float most = abs(DEEP), rise = DEEP < 0.0 ? -1.0 : 1.0;
+	at += vec2(dot(toU, along), dot(toV, along)) * ((GetHeight(image, at, level) - 0.5) * rise);
+	float near = most > 0.0 ? clamp(2.0 - 2.0 * here.m_depth / DEEP_END, 0.0, 1.0) : 0.0, shade = 0.0, high = 0.5;
 	vec2 lumps = vec2(0.0);
 	if (near > 0.0)
 	{
 		// The ray goes down from the highest place until it is in the ground. Heights are a little soft, or each stone would be a needle, and as high as they are brighter than what is around them
-		float soft = max(level, log2(points.x) - 6.5);
-		vec3 aside = (bumps.m_view - normal * slant) * (DEEP / max(slant, 0.2));
+		float soft = max(level, log2(points.x) - DEEP_SOFT);
+		vec3 aside = (bumps.m_view - normal * slant) * (most / max(slant, 0.2));
 		vec2 way = vec2(dot(toU, aside), dot(toV, aside));
 		float middle = GetHeight(image, before, soft + 5.0), last = 1.0, lastOver = 1.0, noise = 0.5;
 		high = 0.0;
@@ -335,7 +341,7 @@ Bumps GetBumps(sampler2D image, inout vec2 at, vec3 smoothed, Pixel here, bool m
 		float up = dot(toSun, normal);
 		if (up > 0.0)
 		{
-			vec3 beside = (toSun - normal * up) * (DEEP / max(up, 0.2));
+			vec3 beside = (toSun - normal * up) * (most / max(up, 0.2));
 			vec2 sunWay = vec2(dot(toU, beside), dot(toV, beside));
 			for (int i = 0; i < DEEP_SHADOW_STEPS; i++)
 			{
@@ -346,7 +352,7 @@ Bumps GetBumps(sampler2D image, inout vec2 at, vec3 smoothed, Pixel here, bool m
 		}
 		vec2 wide = exp2(soft) / points;
 		lumps = vec2(GetDeepHeight(image, deep + vec2(wide.x, 0.0), soft, middle) - GetDeepHeight(image, deep - vec2(wide.x, 0.0), soft, middle),
-			GetDeepHeight(image, deep + vec2(0.0, wide.y), soft, middle) - GetDeepHeight(image, deep - vec2(0.0, wide.y), soft, middle)) / wide * (DEEP * 0.5 * near);
+			GetDeepHeight(image, deep + vec2(0.0, wide.y), soft, middle) - GetDeepHeight(image, deep - vec2(0.0, wide.y), soft, middle)) / wide * (most * 0.5 * near);
 		at = mix(at, deep, near);
 	}
 	float known = length(smoothed);
@@ -363,7 +369,7 @@ Bumps GetBumps(sampler2D image, inout vec2 at, vec3 smoothed, Pixel here, bool m
 	{
 		float slopeU = GetHeight(image, at + vec2(next.x, 0.0), level) - GetHeight(image, at - vec2(next.x, 0.0), level);
 		float slopeV = GetHeight(image, at + vec2(0.0, next.y), level) - GetHeight(image, at - vec2(0.0, next.y), level);
-		bumps.m_rough = normalize(normal - (toU * (slopeU / next.x) + toV * (slopeV / next.y)) * (BUMPS * 0.5 * share * (1.0 - 0.5 * near)) - (toU * lumps.x + toV * lumps.y) * 0.6);
+		bumps.m_rough = normalize(normal - (toU * (slopeU / next.x) + toV * (slopeV / next.y)) * (BUMPS * rise * 0.5 * share * (1.0 - 0.5 * near)) - (toU * lumps.x + toV * lumps.y) * 0.6);
 	}
 	bumps.m_grain = 1.0;
 	if (GRAIN > 0.0)
@@ -386,7 +392,7 @@ Bumps GetBumps(sampler2D image, inout vec2 at, vec3 smoothed, Pixel here, bool m
 	vec3 toSun = GetSunDirection();
 	float facing = dot(normal, toSun);
 	bumps.m_sun = clamp(1.0 + (dot(bumps.m_rough, toSun) - facing) / max(facing, 0.3), 0.0, 2.0) * (1.0 - shade);
-	bumps.m_sky = (0.5 + 0.5 * dot(bumps.m_rough, normal)) * (1.0 + (high - 0.5) * 0.4 * near);
+	bumps.m_sky = (0.5 + 0.5 * dot(bumps.m_rough, normal)) * (DEEP < 0.0 ? 1.0 : 1.0 + (high - 0.5) * 0.4 * near);		// bright mortar would get the colour of the stones
 	return bumps;
 }
 
@@ -666,7 +672,7 @@ void main()
 	vec2 at = c1t.xy;
 	if (HAS_BUMPS != 0)
 		bumps = GetBumps(s1, at, c3t.xyz, here, true);
-	vec4 painted = texture(s0, c0t.xy), seen = (DEEP > 0.0 ? textureGrad(s1, at, dFdx(c1t.xy), dFdy(c1t.xy)) : texture(s1, at)) * vec4(vec3(bumps.m_grain), 1.0);
+	vec4 painted = texture(s0, c0t.xy), seen = (DEEP != 0.0 ? textureGrad(s1, at, dFdx(c1t.xy), dFdy(c1t.xy)) : texture(s1, at)) * vec4(vec3(bumps.m_grain), 1.0);
 	float wet = 0.0, puddle = 0.0, frost = 0.0;
 	if (ICE != 0)
 		frost = AddIce(seen.xyz, bumps, here.m_place);
@@ -728,7 +734,7 @@ void main()
 	vec2 at = c0t.xy;
 	if (HAS_BUMPS != 0)
 		bumps = GetBumps(s0, at, c3t.xyz, here, true);
-	vec4 seen = texture(s0, at), lit = vec4(Limit((seen.xyz * d0.xyz) * 2.0), seen.w * d0.w);
+	vec4 seen = DEEP != 0.0 ? textureGrad(s0, at, dFdx(c0t.xy), dFdy(c0t.xy)) : texture(s0, at), lit = vec4(Limit((seen.xyz * d0.xyz) * 2.0), seen.w * d0.w);
 	float still = GetSun(here.m_place, 0, 3, 1.0), moving = GetSun(here.m_place, 3, 2, 1.0), sunlit = mix(min(still, moving), 1.0, here.m_far);
 	// In the rain what is far away gets darker too, as if half of it was in the sun
 	still = IsRaining() ? mix(still, 0.5, here.m_far) : still * (1.0 - here.m_far);
@@ -948,12 +954,16 @@ void main()
 	vec4 seen = texture(s0, c0t.xy);
 	Pixel here = GetPixel();
 	vec3 normal = normalize(c1t.xyz);
-	if ((MAPS & 1) != 0)
+	const bool isRough = (MAPS & 1) != 0 || DEEP != 0.0;
+	if (isRough)
 	{
 		vec2 at = c0t.xy;
-		normal = GetBumps(s0, at, normal, here, true).m_rough;
+		Bumps bumps = GetBumps(s0, at, normal, here, true);
+		normal = bumps.m_rough;
+		if (DEEP != 0.0)
+			seen = textureGrad(s0, at, dFdx(c0t.xy), dFdy(c0t.xy));
 	}
-	float facing = texture(s1, StayOnSide(s1, (MAPS & 1) != 0 ? normal : c1t.xyz)).w;
+	float facing = texture(s1, StayOnSide(s1, isRough ? normal : c1t.xyz)).w;
 	vec4 dirt = GetDirt(normal, here);
 	seen.xyz = mix(seen.xyz, dirt.xyz, dirt.w);
 #ifdef HOLES

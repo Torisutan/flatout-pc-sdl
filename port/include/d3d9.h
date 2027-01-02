@@ -348,7 +348,7 @@ struct IDirect3DBaseTexture9 : IDirect3DResource9
 		if (m_maps)
 			m_maps->Release();
 	}
-	int m_material;					// not of Direct3D: a SurfaceMaterial, with a bit for each of its maps
+	int m_material;					// not of Direct3D: a SurfaceMaterial, with a bit for each of its maps and a SurfaceRelief
 	IDirect3DBaseTexture9 *m_maps;	// nor this: normals and roughness from the player (textures.h), belongs to this texture
 };
 struct IDirect3DTexture9 : IDirect3DBaseTexture9

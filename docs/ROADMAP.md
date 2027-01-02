@@ -199,9 +199,12 @@ What comes first is [RELEASE_0.1.md](RELEASE_0.1.md). Nothing here may change th
         real built-in graphics:** what to leave out there was chosen by what costs most on a Radeon RX 9060 XT
   - [x] Deep ground ("Rough surfaces: Deep", on by default but on small ARM boards). For loose ground up to 35 m away each pixel follows its ray through the heights in 12 steps, with 5 more towards the sun for the shadows
         of the lumps (`GetBumps` in `port/src/surfaces.glsl`). Heights are the brightness of the texture, a little soft: 8 cm for gravel, mud and sand, 4 for snow, 2 for tarmac, none for ice, grass and
-        all else, told by the names of the textures, so it needs "Materials" (`s_deep` in `port/src/Surfaces.cpp`).
+        all else, told by the names of the textures, so it needs "Materials". The next point has the rest.
         Only seen: wheels and grip stay the same. About 0.1 ms at 1920x1080 on an RX 9060 XT. While driving the pictures change by 15 percent more from one to the next in the pit, as before in the forest. Checked: both renderers,
         splitscreen, half size, without "Light" and the smoothing over time, normal and roughness maps of a player, all tracks, 15 of 15 recordings with it on and off, the other choices look as before, ASan and UBSan clean. Not checked: Windows.
+  - [x] Depth for walls, roofs, things and all ground, not only loose ground (the same choice, no new one). A table of parts of texture names says how deep each is, from 1 to 8 cm, and whether bright mortar lies deeper than
+        the stones (`FindRelief` in `port/src/Materials.cpp`). Parts of buildings that are not in it get 1 cm. The path tracer has it as well, for what the camera sees and not in mirrors or for light thrown back
+        (`GetDeepSurface` in `port/src/path.glsl`). Not there: shadows of the lumps with path tracing, and edges of walls stay straight.
   - [x] Ruts ("Rough surfaces: Deep, with ruts", on by default but on small ARM boards), new as well. Each wheel presses into a height map of the ground (`port/game/Ruts.cpp`), in tiles of 8 m with a point every 6 cm that are kept
         for the whole race. The card has the 128 m around each camera (`GetRut` in `port/src/surfaces.glsl`). About 0.1 ms. Only loose ground: not grass, tarmac or ice. Not there: ruts more than 52 m away, and a bridge shares
         those of the road below it. Checked: both renderers, splitscreen, half size, in the rain, without each of the other effects, all tracks, 15 of 15 recordings with it on and off, "Deep" looks as before, ASan and UBSan

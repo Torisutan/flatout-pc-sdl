@@ -1923,7 +1923,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 			gl.SamplerParameteri(sampler, GL_TEXTURE_MAX_ANISOTROPY_EXT, states[D3DSAMP_MINFILTER] == D3DTEXF_ANISOTROPIC ? min((int)states[D3DSAMP_MAXANISOTROPY], s_maxAnisotropy) : 1);
 	}
 
-	enum { ALPHA_TEST = 1 << NUM_SAMPLERS, RECEIVER = ALPHA_TEST << 1, MATERIAL = RECEIVER << 4, MIRROR = MATERIAL << 6, MOTION = MIRROR << 1, MOTION_HOLES = MOTION << 1, SURROUNDINGS_UNIT = GLOW_UNIT + 1, MAPS_UNIT };
+	enum { ALPHA_TEST = 1 << NUM_SAMPLERS, RECEIVER = ALPHA_TEST << 1, MATERIAL = RECEIVER << 4, MIRROR = MATERIAL << 9, MOTION = MIRROR << 1, MOTION_HOLES = MOTION << 1, SURROUNDINGS_UNIT = GLOW_UNIT + 1, MAPS_UNIT };
 	static int GetReceiver(unsigned int cubes) { return cubes / RECEIVER & 15; }
 	Program &FindProgram(bool onScreen, unsigned int cubes)
 	{
@@ -1931,7 +1931,7 @@ struct GlDevice : Counted<IDirect3DDevice9>
 		Program &program = m_programs[key];
 		if (program.m_program)
 			return program;
-		std::string vertexText = onScreen ? WriteScreenVertexShader() : m_vertexShader->m_text, pixelText = WritePixelShader(m_pixelShader->m_code, cubes, (cubes & ALPHA_TEST) != 0, GetReceiver(cubes), m_relief, cubes / MATERIAL & 63, (cubes & MIRROR) != 0);
+		std::string vertexText = onScreen ? WriteScreenVertexShader() : m_vertexShader->m_text, pixelText = WritePixelShader(m_pixelShader->m_code, cubes, (cubes & ALPHA_TEST) != 0, GetReceiver(cubes), m_relief, cubes / MATERIAL & 511, (cubes & MIRROR) != 0);
 		if (cubes & MOTION)
 			pixelText = GetScreenText(s_temporalText, cubes & MOTION_HOLES ? "HOLES" : "OBJECT");
 		if (s_collector.m_on)
