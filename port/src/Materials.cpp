@@ -43,7 +43,7 @@ SurfaceMaterial FindMaterial(const char *textureName)
 	return MATERIAL_ROUGH;
 }
 
-const float g_reliefs[NUM_RELIEFS] = { 0.0f, 0.01f, 0.02f, 0.04f, 0.08f, -0.02f };
+const float g_reliefs[NUM_RELIEFS] = { 0.0f, 0.01f, 0.02f, 0.04f, 0.08f, -0.02f, 0.015f };
 
 SurfaceRelief FindRelief(const char *textureName)
 {
@@ -58,7 +58,7 @@ SurfaceRelief FindRelief(const char *textureName)
 		{ "bowling", RELIEF_FLAT }, { "cone", RELIEF_FLAT }, { "bucket", RELIEF_FLAT }, { "extinguisher", RELIEF_FLAT }, { "gasbottle", RELIEF_FLAT }, { "vending", RELIEF_FLAT }, { "postbox", RELIEF_FLAT },
 		{ "spot_light", RELIEF_FLAT }, { "street_lamp", RELIEF_FLAT }, { "traffic_light", RELIEF_FLAT }, { "parking_meter", RELIEF_FLAT }, { "tripod", RELIEF_FLAT }, { "winterstart", RELIEF_FLAT }, { "lifering", RELIEF_FLAT },
 		{ "market_fish.", RELIEF_FLAT }, { "market_fruits", RELIEF_FLAT }, { "sunscreen", RELIEF_FLAT }, { "marquee", RELIEF_FLAT }, { "tent", RELIEF_FLAT }, { "mattress", RELIEF_FLAT }, { "garden_gate", RELIEF_FLAT },
-		{ "sporttartan", RELIEF_FLAT }, { "truck_dump_sand", RELIEF_MIDDLE },
+		{ "tires", RELIEF_TREAD }, { "sporttartan", RELIEF_FLAT }, { "truck_dump_sand", RELIEF_MIDDLE },
 		// Vehicles are painted sheet metal
 		{ "car_", RELIEF_FLAT }, { "truck", RELIEF_FLAT }, { "tractor", RELIEF_FLAT }, { "trailer", RELIEF_FLAT }, { "motorhome", RELIEF_FLAT }, { "snowmobile", RELIEF_FLAT }, { "excavator", RELIEF_FLAT },
 		{ "grader", RELIEF_FLAT }, { "harvester", RELIEF_FLAT }, { "lorry", RELIEF_FLAT }, { "fishing_boat_modern", RELIEF_FLAT },
@@ -82,6 +82,8 @@ SurfaceRelief FindRelief(const char *textureName)
 	std::string path(textureName);
 	for (char &c : path)
 		c = c == '\\' ? '/' : (char)tolower((unsigned char)c);
+	if (path.find("cars/shared/tire_") != std::string::npos)
+		return RELIEF_TREAD;
 	if (path.find("tracks/") == std::string::npos || path.find("tracks/menu/") != std::string::npos)
 		return RELIEF_FLAT;
 	const std::string name = GetPlainName(textureName);

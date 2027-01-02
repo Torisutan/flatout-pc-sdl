@@ -29,6 +29,7 @@ enum SurfaceRelief
 	RELIEF_MIDDLE,
 	RELIEF_HIGH,
 	RELIEF_JOINTS,			// bright mortar: here the dark places are the high ones
+	RELIEF_TREAD,			// tyres with their rims, nearly black: small differences count more
 	NUM_RELIEFS
 };
 struct MaterialValues

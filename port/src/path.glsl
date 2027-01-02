@@ -635,7 +635,7 @@ Surface GetSurface(Hit hit, vec3 from, vec3 direction, float width)
 }
 
 // ---- Relief: what the camera sees is as deep as its texture looks, as GetBumps in surfaces.glsl has it. Only there, on all rays it would cost too much ----
-const float RELIEFS[8] = float[8](0.0, 0.01, 0.02, 0.04, 0.08, -0.02, 0.0, 0.0);		// g_reliefs in Materials.cpp
+const float RELIEFS[8] = float[8](0.0, 0.01, 0.02, 0.04, 0.08, -0.02, 0.015, 0.0);		// g_reliefs in Materials.cpp
 const int RELIEF_STEPS = 10;
 const float RELIEF_END = 100.0;
 float GetHeight(Triangle on, vec2 uv, float level) { return dot(textureLod(sampler2D(textures[nonuniformEXT(on.material.slot)], samplers[nonuniformEXT(4u + (on.material.flags >> 2 & 3u))]), uv, level).rgb, vec3(0.299, 0.587, 0.114)); }
@@ -654,7 +654,7 @@ Surface GetDeepSurface(Hit hit, vec3 from, vec3 direction, float width)
 		return GetSurface(hit, from, direction, width);
 	vec3 normal = normalize(on.normal);
 	normal *= dot(normal, direction) > 0.0 ? -1.0 : 1.0;
-	float slant = -dot(direction, normal), most = abs(deep), strong = deep < 0.0 ? -3.0 : 3.0;
+	float slant = -dot(direction, normal), most = abs(deep), strong = deep < 0.0 ? -3.0 : deep == RELIEFS[6] ? 6.0 : 3.0;		// tyres are nearly black
 	vec2 uv = on.uvA + on.uvB * hit.at.x + on.uvC * hit.at.y, points = vec2(textureSize(sampler2D(textures[nonuniformEXT(on.material.slot)], samplers[0]), 0));
 	vec3 right = normalize(on.b), down = cross(normal, right);
 	vec2 alongRight = GetSlope(on, right), alongDown = GetSlope(on, down), way = GetSlope(on, (-direction - normal * slant) * (most / max(slant, 0.2)));
@@ -682,7 +682,7 @@ Surface GetDeepSurface(Hit hit, vec3 from, vec3 direction, float width)
 	found.place -= on.b * shift.x + on.c * shift.y;
 	vec3 tilt = (right * (alongRight.x * lumps.x + alongRight.y * lumps.y) + down * (alongDown.x * lumps.x + alongDown.y * lumps.y)) * 0.6;
 	found.normal = normalize(found.normal - tilt);
-	found.color *= deep < 0.0 ? 1.0 : 1.0 + (high - 0.5) * 0.4 * near;
+	found.color *= deep < 0.0 ? 1.0 : 1.0 + (high - 0.5) * (strong > 3.0 ? 1.0 : 0.4) * near;
 	return found;
 }
 

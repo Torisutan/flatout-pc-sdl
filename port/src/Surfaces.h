@@ -21,6 +21,7 @@ struct SurfaceSettings
 	int m_wetRuts;				// water stays in them, also when it does not rain
 	int m_dirt;					// what belongs to a car gets dirty
 	int m_ice;					// a frozen lake, one sees into it
+	float m_contrast;			// how much height a difference in brightness makes, with m_deep
 	int m_alphaFunction;		// these two only for Vulkan, OpenGL has them as uniforms
 	float m_alphaReference;
 };

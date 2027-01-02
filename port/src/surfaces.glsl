@@ -21,8 +21,9 @@ layout(constant_id = 15) const float RUTS = 0.0;			// how deep the wheels press 
 layout(constant_id = 16) const int WET_RUTS = 0;		// and that water stays there
 layout(constant_id = 17) const int DIRT = 0;			// mud and snow stick to it when it belongs to a car
 layout(constant_id = 18) const int ICE = 0;				// a frozen lake, one sees into it
-layout(constant_id = 19) const int alphaFunction = 8;	// D3DCMPFUNC
-layout(constant_id = 20) const float alphaReference = 0.0;
+layout(constant_id = 19) const float CONTRAST = 3.0;		// how much height a difference in brightness makes, with DEEP
+layout(constant_id = 20) const int alphaFunction = 8;	// D3DCMPFUNC
+layout(constant_id = 21) const float alphaReference = 0.0;
 #define FROM(number) layout(location = number) in
 #define TEXTURE(number) layout(set = 2, binding = number) uniform
 #define BLOCK(number) layout(std140, set = 3, binding = number) uniform
@@ -276,6 +277,7 @@ struct Bumps
 	vec3 m_view;			// to the camera
 	float m_sun;			// how much more or less of the sun a place gets than the flat surface
 	float m_sky;			// the same for the sky
+	float m_shade;			// how much of the sun higher places take away, is in m_sun already
 	float m_grain;			// and for the colour
 };
 // How rough the surface is there
@@ -288,7 +290,7 @@ float GetGrain(sampler2D image, vec2 at, float level)
 	float grain = GetHeight(image, small, level) - GetHeight(image, small, level + 3.0), strong = grain * grain * 20.0;
 	return grain / (1.0 + strong * strong);		// painted lines are not grain
 }
-float GetDeepHeight(sampler2D image, vec2 at, float level, float middle) { return clamp(0.5 + (GetHeight(image, at, level) - middle) * (DEEP < 0.0 ? -3.0 : 3.0), 0.0, 1.0); }
+float GetDeepHeight(sampler2D image, vec2 at, float level, float middle) { return clamp(0.5 + (GetHeight(image, at, level) - middle) * (DEEP < 0.0 ? -CONTRAST : CONTRAST), 0.0, 1.0); }
 #ifdef GROUND
 const float DEEP_SOFT = 6.5;
 #else
@@ -392,7 +394,8 @@ Bumps GetBumps(sampler2D image, inout vec2 at, vec3 smoothed, Pixel here, bool m
 	vec3 toSun = GetSunDirection();
 	float facing = dot(normal, toSun);
 	bumps.m_sun = clamp(1.0 + (dot(bumps.m_rough, toSun) - facing) / max(facing, 0.3), 0.0, 2.0) * (1.0 - shade);
-	bumps.m_sky = (0.5 + 0.5 * dot(bumps.m_rough, normal)) * (DEEP < 0.0 ? 1.0 : 1.0 + (high - 0.5) * 0.4 * near);		// bright mortar would get the colour of the stones
+	bumps.m_sky = (0.5 + 0.5 * dot(bumps.m_rough, normal)) * (DEEP < 0.0 ? 1.0 : 1.0 + (high - 0.5) * (CONTRAST > 3.0 ? 1.0 : 0.4) * near);		// bright mortar would get the colour of the stones
+	bumps.m_shade = shade;
 	return bumps;
 }
 
@@ -490,7 +493,7 @@ vec3 AddShine(vec3 lit, vec3 normal, vec3 flatNormal, vec3 view, float sunlit, f
 }
 
 // Without them the surface is flat, and nothing asks for the directions
-Bumps GetNoBumps() { return Bumps(vec3(0.0), vec3(0.0), vec3(0.0), 1.0, 1.0, 1.0); }
+Bumps GetNoBumps() { return Bumps(vec3(0.0), vec3(0.0), vec3(0.0), 1.0, 1.0, 0.0, 1.0); }
 // A picture of 8 bits a colour does the same by itself, one of 16 does not (glow.h)
 vec4 Finish(vec4 lit) { return vec4(clamp(lit.xyz, 0.0, 16.0), clamp(lit.w, 0.0, 1.0)); }
 
@@ -955,15 +958,20 @@ void main()
 	Pixel here = GetPixel();
 	vec3 normal = normalize(c1t.xyz);
 	const bool isRough = (MAPS & 1) != 0 || DEEP != 0.0;
+	float open = 1.0, shade = 0.0;
 	if (isRough)
 	{
 		vec2 at = c0t.xy;
 		Bumps bumps = GetBumps(s0, at, normal, here, true);
 		normal = bumps.m_rough;
 		if (DEEP != 0.0)
+		{
 			seen = textureGrad(s0, at, dFdx(c0t.xy), dFdy(c0t.xy));
+			open = bumps.m_sky;
+			shade = bumps.m_shade;
+		}
 	}
-	float facing = texture(s1, StayOnSide(s1, isRough ? normal : c1t.xyz)).w;
+	float facing = texture(s1, StayOnSide(s1, isRough ? normal : c1t.xyz)).w * (1.0 - shade);
 	vec4 dirt = GetDirt(normal, here);
 	seen.xyz = mix(seen.xyz, dirt.xyz, dirt.w);
 #ifdef HOLES
@@ -974,7 +982,7 @@ void main()
 		discard;
 #endif
 	float sunlit = GetSunOnThing(here);
-	vec3 all = GetThingLight(d0.xyz * GetSkyColor(normal), facing * light.xyz, sunlit, GetProbe(normal));
+	vec3 all = GetThingLight(d0.xyz * GetSkyColor(normal) * open, facing * light.xyz, sunlit, GetProbe(normal) * open);
 	vec4 lit = vec4(DOUBLED != 0 ? Limit((all * 0.5 * seen.xyz) * 2.0) : Limit(all) * seen.xyz, seen.w);
 	lit.xyz = AddLamps(lit.xyz, seen.xyz, normal, here);
 	if (SHINES != 0)

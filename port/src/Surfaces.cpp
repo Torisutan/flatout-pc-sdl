@@ -44,7 +44,7 @@ static const std::string s_water =
 static const struct { const char *m_name; bool m_isWhole; } s_settings[] =
 {
 	{ "GLARE", true }, { "HAS_BUMPS", true }, { "SHINES", true }, { "BUMPS", false }, { "SHIFT", false }, { "ROUGHNESS", false }, { "REFLECTANCE", false }, { "EDGE", false }, { "MIRROR", false },
-	{ "DOUBLED", true }, { "LINEAR", true }, { "MAPS", true }, { "GRAIN", false }, { "DEEP", false }, { "RAIN", false }, { "RUTS", false }, { "WET_RUTS", true }, { "DIRT", true }, { "ICE", true }, { "alphaFunction", true }, { "alphaReference", false }
+	{ "DOUBLED", true }, { "LINEAR", true }, { "MAPS", true }, { "GRAIN", false }, { "DEEP", false }, { "RAIN", false }, { "RUTS", false }, { "WET_RUTS", true }, { "DIRT", true }, { "ICE", true }, { "CONTRAST", false }, { "alphaFunction", true }, { "alphaReference", false }
 };
 static const float RELIEF_BUMPS = 0.02f, RELIEF_SHIFT = 0.03f, PAINT_BUMPS = 0.012f;		// meters
 static const float s_film[1 + NUM_MATERIALS] = { 0.4f, 0.4f, 0.8f, 1.0f, 0.0f, 0.0f, 0.8f, 0.8f, 0.35f, 0.35f };		// of water in the rain, the same
@@ -105,7 +105,7 @@ bool FindSurface(const ShaderCode &code, unsigned int cubes, bool alphaTest, int
 	settings.m_linear = g_linearLight;
 	settings.m_dirt = g_dirtyCars && receiver == SHADOWS_LIT;
 	settings.m_maps = alphaTest ? 0 : material / MATERIAL_HAS_NORMALS & 3;
-	const float deep = alphaTest ? 0.0f : g_reliefs[material / MATERIAL_RELIEF];
+	const int kind = alphaTest ? RELIEF_FLAT : material / MATERIAL_RELIEF;
 	material %= MATERIAL_HAS_NORMALS;
 	const bool hasNormals = settings.m_maps & 1, hasRoughness = settings.m_maps & 2;
 	if (surface.m_kind == SURFACE_PAINT)
@@ -118,7 +118,10 @@ bool FindSurface(const ShaderCode &code, unsigned int cubes, bool alphaTest, int
 		return true;
 	}
 	if (relief && g_deepGround)
-		settings.m_deep = deep;
+	{
+		settings.m_deep = g_reliefs[kind];
+		settings.m_contrast = kind == RELIEF_TREAD ? 6.0f : 3.0f;
+	}
 	if (relief && (surface.m_kind != SURFACE_THING || settings.m_deep != 0.0f))
 	{
 		settings.m_bumps = RELIEF_BUMPS;
