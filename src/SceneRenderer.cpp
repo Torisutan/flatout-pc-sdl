@@ -275,6 +275,8 @@ void SceneRenderer::DrawRace(CameraView **views, int drawArrows, const float *fo
 		for (CarShadow **shadow = GetFirstShadow(true); shadow != g_carShadows.End(); shadow++)
 			(*shadow)->Draw(view, 63, m_drawLists[i].m_lists);
 	}
+	for (i = 0; i < numViewports && g_direct3DDevice->HasOwnWorld(); i++)	// port: to sort all of it would be for nothing
+		m_drawLists[i].Clear();
 	device->SetState(2, 1);
 	device->SetState(3, 4);
 	PortDrawDepth(this, views, numViewports);	// port
@@ -711,7 +713,7 @@ void SceneRenderer::SetPlants(PlantSettings *plants)
 // name: inferred - draws the plants of the visible sectors, from far to near; they sway and fade with the distance
 void SceneRenderer::DrawPlants(CameraView *view, RenderDevice *device, float nearDistance)
 {
-	if (!g_settings.m_trackDetail)
+	if (!g_settings.m_trackDetail || g_direct3DDevice->HasOwnWorld())	// port: second condition
 		return;
 	m_visible.Clear();
 	m_nodes->FindVisibleInTree(view, (VisibleSector **)&m_visible.m_end, m_plantEnd);

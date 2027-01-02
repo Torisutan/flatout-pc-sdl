@@ -1,6 +1,9 @@
 #include "PathWorld.h"
 #include "materials.h"
 #include "options.h"
+#ifdef __SSE2__
+#include <emmintrin.h>
+#endif
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -436,21 +439,43 @@ static void WaitForCopies(VkCommandBuffer commands)
 
 // The leaves of trees turn to whoever looks. Triangles stand still, but boxes, in which the shader can turn them, cost up to a third of the time of all rays.
 // So there are some sets of them. Three turn to the sun and to both sides of it, and a ray takes the one that turns to it most: for shadows that is the right one. The fourth turns to the camera, in each picture
-static void WriteLeaf(const PathWorld::Leaf &leaf, const float *way, float (*to)[3])		// way: from the eye
+// way: from the eye, times any length. Four leaves at once: there are up to 37000, in each picture, and one by one they took a sixth of all the time of the processor
+typedef PathWorld::Four Four;
+static Four Repeat(float value) { return Four{ value, value, value, value }; }
+static Four GetRoot(Four of)
 {
-	float wide = sqrtf(way[0] * way[0] + way[2] * way[2]), side[2] = { 1.0f, 0.0f };		// x and z
-	if (wide > 1.0e-4f)
-	{
-		side[0] = way[2] / wide;
-		side[1] = -way[0] / wide;
-	}
-	const float up[3] = { way[1] * side[1], way[2] * side[0] - way[0] * side[1], -way[1] * side[0] };
+#ifdef __SSE2__
+	return (Four)_mm_sqrt_ps((__m128)of);
+#else
+	for (int i = 0; i < 4; i++)
+		of[i] = sqrtf(of[i]);
+	return of;
+#endif
+}
+// The same numbers as rows
+static void Turn(Four &a, Four &b, Four &c, Four &d)
+{
+	const Four ab = __builtin_shufflevector(a, b, 0, 4, 1, 5), cd = __builtin_shufflevector(c, d, 0, 4, 1, 5), abEnd = __builtin_shufflevector(a, b, 2, 6, 3, 7), cdEnd = __builtin_shufflevector(c, d, 2, 6, 3, 7);
+	a = __builtin_shufflevector(ab, cd, 0, 1, 4, 5);
+	b = __builtin_shufflevector(ab, cd, 2, 3, 6, 7);
+	c = __builtin_shufflevector(abEnd, cdEnd, 0, 1, 4, 5);
+	d = __builtin_shufflevector(abEnd, cdEnd, 2, 3, 6, 7);
+}
+static void WriteLeaves(const PathWorld::Leaves &leaves, const Four *way, float *to)
+{
+	const Four none = {}, wideSquared = way[0] * way[0] + way[2] * way[2], wide = GetRoot(wideSquared), all = GetRoot(wideSquared + way[1] * way[1]);
+	const auto isWide = wide > all * Repeat(1.0e-4f);
+	const Four divided = isWide ? wide : Repeat(1.0f), x = isWide ? way[2] / divided : Repeat(1.0f), z = isWide ? -way[0] / divided : none, length = all > Repeat(1.0e-6f) ? all : Repeat(1.0e-6f);
+	const Four height = leaves.m_halfHeight / length;
+	Four places[4] = { leaves.m_place[0], leaves.m_place[1], leaves.m_place[2], none }, sides[4] = { x * leaves.m_halfWidth, none, z * leaves.m_halfWidth, none };
+	Four ups[4] = { way[1] * z * height, (way[2] * x - way[0] * z) * height, -way[1] * x * height, none };
+	Turn(places[0], places[1], places[2], places[3]);
+	Turn(sides[0], sides[1], sides[2], sides[3]);
+	Turn(ups[0], ups[1], ups[2], ups[3]);
 	for (int i = 0; i < 4; i++)
 	{
-		const float x = i == 1 || i == 2 ? leaf.m_halfWidth : -leaf.m_halfWidth, y = i < 2 ? leaf.m_halfHeight : -leaf.m_halfHeight;
-		to[i][0] = leaf.m_place[0] + side[0] * x + up[0] * y;
-		to[i][1] = leaf.m_place[1] + up[1] * y;
-		to[i][2] = leaf.m_place[2] + side[1] * x + up[2] * y;
+		const Four corners[4] = { places[i] - sides[i] + ups[i], places[i] + sides[i] + ups[i], places[i] + sides[i] - ups[i], places[i] - sides[i] - ups[i] };
+		memcpy(to + i * 16, corners, sizeof(corners));		// in order and without gaps, as this memory is slow in any other way
 	}
 }
 // For a camera only the corners are others than the last time, when the tree is there already. Else the whole track is in it too
@@ -459,8 +484,8 @@ bool PathWorld::BuildLeaves(VkCommandBuffer commands, VkDeviceAddress corners, b
 	VkAccelerationStructureGeometryKHR geometries[3];
 	VkAccelerationStructureBuildRangeInfoKHR ranges[3];
 	DescribeTriangles(m_track, geometries, ranges);
-	const uint32_t numCorners = (uint32_t)m_leafPlaces.size() * 4;
-	geometries[2] = DescribeGeometry(corners, 3 * sizeof(float), numCorners, m_leafIndices.m_address, true);		// PICTURES in path.glsl
+	const uint32_t numCorners = m_numLeaves * 4;
+	geometries[2] = DescribeGeometry(corners, 4 * sizeof(float), numCorners, m_leafIndices.m_address, true);		// PICTURES in path.glsl
 	ranges[2] = { numCorners / 2, 0, 0, 0 };
 	if (isForCamera)
 		ranges[0].primitiveCount = ranges[1].primitiveCount = 0;
@@ -482,7 +507,7 @@ bool PathWorld::BuildLeaves(VkCommandBuffer commands, VkDeviceAddress corners, b
 // Those that stand still
 bool PathWorld::BuildPictures(VkCommandBuffer commands)
 {
-	const size_t count = m_leafPlaces.size();
+	const size_t count = m_numLeaves;
 	memcpy(m_leafSun, m_sky.m_toSun, sizeof(m_leafSun));
 	const float *sun = m_leafSun, wide = sqrtf(sun[0] * sun[0] + sun[2] * sun[2]);
 	float ways[NUM_LEAF_SETS][3] = { { sun[0], sun[1], sun[2] }, { 1.0f, 0.0f, 0.0f } };		// GetLeafSet in path.glsl
@@ -500,11 +525,12 @@ bool PathWorld::BuildPictures(VkCommandBuffer commands)
 	Buffer corners[NUM_LEAF_SETS], work[NUM_LEAF_SETS];
 	m_leafIndices.Destroy();
 	bool isGood = CopyToCard(commands, indices, VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR, m_leafIndices);
-	std::vector<float> places(count * 12);
+	std::vector<float> places(m_leafPlaces.size() * LEAF_ROOM);
 	for (int set = 0; set < NUM_LEAF_SETS && isGood; set++)
 	{
-		for (size_t i = 0; i < count; i++)
-			WriteLeaf(m_leafPlaces[i], ways[set], (float (*)[3])&places[i * 12]);
+		const Four way[3] = { Repeat(ways[set][0]), Repeat(ways[set][1]), Repeat(ways[set][2]) };
+		for (size_t i = 0; i < m_leafPlaces.size(); i++)
+			WriteLeaves(m_leafPlaces[i], way, &places[i * LEAF_ROOM]);
 		isGood = CopyToCard(commands, places, VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR, corners[set]);
 	}
 	Wait(commands, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT);
@@ -525,29 +551,22 @@ bool PathWorld::BuildPictures(VkCommandBuffer commands)
 // Those that turn to the cameras. BuildScene waits for them
 void PathWorld::TurnLeaves(VkCommandBuffer commands)
 {
-	const size_t count = m_leafPlaces.size();
-	if (!count)
+	if (m_leafPlaces.empty())
 		return;
 	Wait(commands, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR,
 		VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR | VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR);
 	for (size_t camera = 0; camera < m_cameras.size(); camera++)
 	{
-		const Room room = TakeRoom(count * 12 * sizeof(float));
+		const Room room = TakeRoom(m_leafPlaces.size() * LEAF_ROOM * sizeof(float), 64);
 		if (!room.m_data)
 			return;
-		for (size_t i = 0; i < count; i++)
+		const Four from[3] = { Repeat(m_cameras[camera][0]), Repeat(m_cameras[camera][1]), Repeat(m_cameras[camera][2]) };
+		float *to = (float *)room.m_data;
+		for (const Leaves &leaves : m_leafPlaces)
 		{
-			const Leaf &leaf = m_leafPlaces[i];
-			float way[3], length = 0.0f;
-			for (int j = 0; j < 3; j++)
-			{
-				way[j] = leaf.m_place[j] - m_cameras[camera][j];
-				length += way[j] * way[j];
-			}
-			length = 1.0f / std::max(sqrtf(length), 1.0e-6f);
-			for (float &part : way)
-				part *= length;
-			WriteLeaf(leaf, way, (float (*)[3])room.m_data + i * 4);
+			const Four way[3] = { leaves.m_place[0] - from[0], leaves.m_place[1] - from[1], leaves.m_place[2] - from[2] };
+			WriteLeaves(leaves, way, to);
+			to += LEAF_ROOM;
 		}
 		BuildLeaves(commands, room.m_address, true, m_cameraLeaves[camera], m_cameraLeavesWork[camera]);
 	}
@@ -715,8 +734,17 @@ WorldValues PathWorld::Update(VkCommandBuffer commands, bool &hasChanged)
 			BuildTrees(commands, std::vector<RayModel *>(1, &m_track), false, work);
 		}
 		work.Destroy();
-		for (const PathPicture &picture : m_mesh.m_pictures)
-			m_leafPlaces.push_back({ { picture.m_place[0], picture.m_place[1], picture.m_place[2] }, picture.m_halfWidth, picture.m_halfHeight });
+		m_numLeaves = (uint32_t)m_mesh.m_pictures.size();
+		m_leafPlaces.assign((m_numLeaves + 3) / 4, Leaves());
+		for (uint32_t i = 0; i < m_numLeaves; i++)
+		{
+			const PathPicture &picture = m_mesh.m_pictures[i];
+			Leaves &leaves = m_leafPlaces[i / 4];
+			for (int j = 0; j < 3; j++)
+				leaves.m_place[j][i % 4] = picture.m_place[j];
+			leaves.m_halfWidth[i % 4] = picture.m_halfWidth;
+			leaves.m_halfHeight[i % 4] = picture.m_halfHeight;
+		}
 		if (!m_mesh.m_pictures.empty())
 			CopyToCard(commands, m_mesh.m_pictures, 0, m_pictures);		// BuildPictures waits for it
 		m_mesh.m_pictures = {};

@@ -93,10 +93,12 @@ struct PathWorld
 	WorldValues Update(VkCommandBuffer commands, bool &hasChanged);
 	void Close();
 
-	struct Leaf
+	typedef float Four __attribute__((vector_size(16)));
+	struct Leaves		// four of them
 	{
-		float m_place[3], m_halfWidth, m_halfHeight;
+		Four m_place[3], m_halfWidth, m_halfHeight;
 	};
+	enum { LEAF_ROOM = 64 };		// numbers for four of them: corners with one that says nothing
 
 private:
 	struct Model : RayModel
@@ -132,7 +134,8 @@ private:
 	RayModel m_track;
 	Buffer m_pictures, m_modelWork, m_sceneWork, m_glowWork, m_glowSceneWork, m_litGlows;
 	enum { NUM_LEAF_SETS = 3 };
-	std::vector<Leaf> m_leafPlaces;
+	std::vector<Leaves> m_leafPlaces;
+	uint32_t m_numLeaves = 0;
 	std::vector<std::array<float, 3>> m_cameras;
 	float m_leafSun[3];				// for which the sets were made
 	Buffer m_leafIndices, m_cameraLeavesWork[4];
