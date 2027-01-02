@@ -31,7 +31,7 @@ mirrors of ice, wet road and water, frozen lakes that one sees into, deep ground
 **Path tracing** is a renderer of its own that follows the light through the whole scene: real shadows, light that bounces from one thing to the next, reflections in paint, glass and water, and smoke, dust and spray
 that are lit by the sun and throw shadows. It is a choice in the settings (`-setup`) and needs Vulkan and a graphics card with ray tracing, such as GeForce RTX, Radeon RX 6000, Intel Arc or newer.
 A Radeon RX 9060 XT holds 60 pictures a second at 1920x1080 in whole races, in the rain too: the size that is drawn follows the speed of the card, and FSR 3.1 makes the picture sharp again.
-On Windows, FSR 4 can be chosen instead, but nobody has tried that on a real Windows PC yet.
+On Windows, FSR 4 can be chosen instead: with it grass and leaves are calmer (tried on a Radeon RX 9060 XT).
 
 **Rain** can be turned on for both. The puddles start small and fill during the race, each race has others, and the wheels throw water out of them. **Another time of day** can be chosen as well.
 
