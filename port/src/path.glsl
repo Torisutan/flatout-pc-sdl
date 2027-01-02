@@ -34,10 +34,11 @@ layout(set = 1, binding = 17, rgba16f) uniform image2D mirroredOne;
 layout(set = 1, binding = 18, rgba16f) uniform image2D matteOther;
 layout(set = 1, binding = 19, rgba16f) uniform image2D mirroredOther;
 layout(set = 1, binding = 20, rgba16f) uniform image2D glowLight;		// of what shines itself. It has no noise, so it goes past the filter
+layout(set = 1, binding = 21, rgba32ui) uniform uimage2D seenWires;		// for FENCES: the thing of the fence in front and 1 more, its triangle, and the light there as half floats
 
 struct Vertex { vec3 place; vec2 uv; uint normal, color; };
 struct Material { uint slot, damagedSlot, flags; float cut; uint mapSlot; float roughness, reflectance, metal; };		// WorldMaterial in PathWorld.h
-const uint TWO_SIDES = 1u, MIXED = 2u, LEAVES = 16u, GROUND = 32u, MAP_NORMALS = 64u, MAP_ROUGHNESS = 128u, PAINT = 256u, GLASS = 512u, SHINES = 1024u, WATER = 2048u, COLORED = 4096u, MARK = 8192u, ICE = 16384u;		// PathMaterial in pathscene.h, and 4 and 8 for clamped u and v. MAP: PathWorld.cpp
+const uint TWO_SIDES = 1u, MIXED = 2u, LEAVES = 16u, GROUND = 32u, MAP_NORMALS = 64u, MAP_ROUGHNESS = 128u, PAINT = 256u, GLASS = 512u, SHINES = 1024u, WATER = 2048u, COLORED = 4096u, MARK = 8192u, ICE = 16384u, WIRES = 32768u;		// PathMaterial in pathscene.h, and 4 and 8 for clamped u and v. MAP: PathWorld.cpp
 layout(buffer_reference, scalar) readonly buffer Vertices { Vertex v[]; };
 layout(buffer_reference, scalar) readonly buffer Numbers { uint n[]; };
 layout(buffer_reference, scalar) readonly buffer Materials { Material m[]; };
@@ -245,6 +246,7 @@ uint GetNumber(uint thing, uint geometry, uint primitive) { return primitive + (
 struct Hit { bool isPicture; uint thing, number; vec2 at; float distance; };		// at: in a triangle, or the uv of a picture
 bool keepsPanes = false;		// for the camera of LIVE: rays go through clean panes, and nearestPane is the first one
 Hit nearestPane, nearestShard;	// shard: of glass that flies
+Hit nearestWires;				// of a fence, for the same camera
 const uint OTHERS = 0x80u, TURNS = 1u, STREAK = 2u, PARTICLE = 4u, COVERS = 8u, ROUND = 16u;		// the last five of PathGlow
 float farthest = FAR;			// Follow looks no further
 bool keepsWater = false;		// for cameras: rays go through water too, and nearestWater is where. Beyond farthest: there was none
@@ -310,6 +312,12 @@ bool Follow(vec3 from, vec3 direction, float nearest, float spread, uint seenBy,
 			continue;
 		}
 		float alpha = (on.material.flags & COLORED) != 0u ? SHARD_ALPHA : ReadTexture(on, rayQueryGetIntersectionBarycentricsEXT(query, false), direction, rayQueryGetIntersectionTEXT(query, false) * spread, on.material.slot).a;
+		if (keepsPanes && (on.material.flags & WIRES) != 0u)
+		{
+			if (rayQueryGetIntersectionTEXT(query, false) < nearestWires.distance)
+				nearestWires = Hit(false, thing, number, rayQueryGetIntersectionBarycentricsEXT(query, false), rayQueryGetIntersectionTEXT(query, false));
+			continue;
+		}
 		if (keepsPanes && (on.material.flags & GLASS) != 0u)
 		{
 			if ((on.material.flags & COLORED) != 0u)
@@ -1375,6 +1383,18 @@ void main()
 	LitGlows(uint64_t(values.world.litGlows)).g[number] = glow;
 }
 #elif defined(LIVE)
+// The light on the wires of a fence. They are thinner than a pixel, and one ray for each only says yes or no: they broke into bits, other ones in each picture. So FENCES draws them, when the picture has its whole size
+// through: how much of them is seen through the smoke in front
+uvec4 GetWires(vec3 from, vec3 direction, float through)
+{
+	const float ROUND_PART = 0.6, SKY_PART = 1.1;		// some side of a wire looks to the sun, whatever way the fence stands
+	vec3 light = GetSky(from, vec3(0.0, 1.0, 0.0), 0.5) * (values.sky.skyLight * SKY_PART);
+	Hit hit;
+	if (!Follow(from + direction * nearestWires.distance, values.sky.toSun, 0.02, 0.001, OTHERS, gl_RayFlagsTerminateOnFirstHitEXT, NO_PICTURE, hit))
+		light += values.sky.sunLight * ROUND_PART;
+	return uvec4(nearestWires.thing + 1u, nearestWires.number, packHalf2x16(light.rg), packHalf2x16(vec2(light.b, through)));
+}
+
 // Where the place was in the last picture
 vec3 GetBefore(Hit hit, vec3 place)
 {
@@ -1451,6 +1471,7 @@ void main()
 		imageStore(seenColor, pixel, vec4(0.0));
 		imageStore(seenMirrored, pixel, vec4(0.0));
 		imageStore(glowLight, pixel, vec4(0.0));
+		imageStore(seenWires, pixel, uvec4(0u));
 		return;
 	}
 	View view = values.views[viewNumber], last = values.viewsBefore[viewNumber];
@@ -1461,7 +1482,7 @@ void main()
 	const float fine = spread * float(view.drawn.w) / float(view.area.w);		// textures as sharp as the picture shows them
 	Hit hit;
 	keepsPanes = keepsWater = true;
-	nearestPane.distance = nearestShard.distance = nearestWater.distance = nearestMark.distance = FAR;
+	nearestPane.distance = nearestShard.distance = nearestWater.distance = nearestMark.distance = nearestWires.distance = FAR;
 	bool isSky = !Trace(view.place, direction, view.near * size, fine, 1u << viewNumber, hit);
 	keepsWater = false;
 	bool isUnderWater = false;
@@ -1492,6 +1513,14 @@ void main()
 	vec4 glow = GetGlow(view.place, direction, view.near * size, glowsUntil, fine);
 	if (nearestShard.distance < glowsUntil)
 		AddShard(glow, view.place, direction);
+	uvec4 wires = uvec4(0u);
+	if (nearestWires.distance < glowsUntil)
+	{
+		const float PANE_THROUGH = 0.5;		// about as much as a window of a car lets through
+		float through = glow.a > 0.99 ? 1.0 : GetGlow(view.place, direction, view.near * size, nearestWires.distance, fine).a;
+		wires = GetWires(view.place, direction, nearestPane.distance < nearestWires.distance ? through * PANE_THROUGH : through);
+	}
+	imageStore(seenWires, pixel, wires);
 	imageStore(glowLight, pixel, vec4(min(on.glow * glow.a + glow.rgb, vec3(30000.0)), glow.a));
 	// The part of each side of the view, as GetRay adds them up
 	vec3 parts = inverse(mat3(last.right, last.down, last.corner)) * way;
@@ -1923,6 +1952,54 @@ void main()
 		light = vec3(0.0);
 	imageStore(smoothLight, pixel, vec4(light, pictures));
 	imageStore(collected, pixel, vec4(light, 1.0) * WORTH);
+}
+#elif defined(FENCES)
+// The wires of fences, as thick in each pixel as their part of it. No rays: LIVE knows where a fence is and its light, and the rest is in the texture
+const float WORTH = 16.0;		// as in SMOOTH
+void main()
+{
+	ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+	uint viewNumber = FindView(uvec2(pixel));
+	if (any(greaterThanEqual(pixel, ivec2(values.size))) || viewNumber >= values.numViews)
+		return;
+	View view = values.views[viewNumber];
+	const vec2 at = vec2(uvec2(pixel) - view.area.xy), from = at * vec2(view.drawn.zw) / vec2(view.area.zw) - values.jitter, part = fract(from);
+	const ivec2 first = ivec2(view.drawn.xy), last = first + ivec2(view.drawn.zw) - 1;
+	float size, spread, covered = 0.0, alpha = 0.0;
+	vec3 direction = GetRay(view, at / vec2(view.area.zw), size, spread), sum = vec3(0.0), color = vec3(0.0);
+	uvec2 known = uvec2(0u);
+	for (int i = 0; i < 4; i++)
+	{
+		const ivec2 way = ivec2(i & 1, i >> 1), other = clamp(first + ivec2(floor(from)) + way, first, last);
+		uvec4 wires = imageLoad(seenWires, other);
+		if (wires.x == 0u)
+			continue;
+		if (wires.xy != known)
+		{
+			known = wires.xy;
+			alpha = 0.0;
+			// Where this pixel looks through the fence. Its next triangle goes on with the same picture
+			Triangle on = GetTriangle(wires.x - 1u, wires.y);
+			float towards = dot(on.normal, direction), distance = dot(on.normal, on.a - view.place) / (abs(towards) > 1.0e-9 ? towards : 1.0e-9);
+			if (distance > 0.0 && distance < FAR)
+			{
+				vec3 offset = view.place + direction * distance - on.a;
+				float scale = 1.0 / dot(on.normal, on.normal);
+				vec2 place = vec2(dot(cross(offset, on.c), on.normal), dot(cross(on.b, offset), on.normal)) * scale;
+				alpha = ReadTexture(on, place, direction, distance * spread, on.material.slot).a;
+				color = ToLight(ReadTexture(on, place, direction, distance * spread, on.material.slot + 1u).rgb) * vec3(unpackHalf2x16(wires.z), unpackHalf2x16(wires.w).x);
+				color = AddAir(color, direction, distance, imageLoad(seenColor, other / 2 * 2).a);
+			}
+		}
+		float weight = (way.x != 0 ? part.x : 1.0 - part.x) * (way.y != 0 ? part.y : 1.0 - part.y) * alpha * unpackHalf2x16(wires.w).y;
+		sum += color * weight;
+		covered += weight;
+	}
+	if (covered > 0.0)
+	{
+		vec4 all = imageLoad(collected, pixel);
+		imageStore(collected, pixel, vec4(all.rgb / max(all.a, 1.0e-6) * (1.0 - covered) + sum, 1.0) * WORTH);
+	}
 }
 #elif defined(SHOW)
 // 1: normals, 2: colours, 3: roughness (red) and what is mirrored (green), 4: motion, grey is none, 5: whether the last picture had the same thing where the motion leads.

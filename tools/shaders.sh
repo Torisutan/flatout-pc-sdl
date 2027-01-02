@@ -48,7 +48,7 @@ modern()
 	words "$work/out.spv"
 	echo "};"
 }
-{ modern path.glsl s_pathCode; modern path.glsl s_smokeCode comp SMOKE; modern path.glsl s_liveCode comp LIVE; modern path.glsl s_airCode comp AIR; modern path.glsl s_filterCode comp FILTER; modern path.glsl s_smoothCode comp SMOOTH; modern path.glsl s_showCode comp SHOW; modern path.glsl s_measureCode comp MEASURE; modern path.glsl s_developCode comp DEVELOP; } > "$work/path.h"
+{ modern path.glsl s_pathCode; modern path.glsl s_smokeCode comp SMOKE; modern path.glsl s_liveCode comp LIVE; modern path.glsl s_airCode comp AIR; modern path.glsl s_filterCode comp FILTER; modern path.glsl s_smoothCode comp SMOOTH; modern path.glsl s_fencesCode comp FENCES; modern path.glsl s_showCode comp SHOW; modern path.glsl s_measureCode comp MEASURE; modern path.glsl s_developCode comp DEVELOP; } > "$work/path.h"
 { modern panels.glsl s_panelVertexCode vert VERTEX; modern panels.glsl s_panelPixelCode frag; } > "$work/panels.h"
 # FSR 3.1 by AMD, unchanged but for the history of the brightness: GLSL has 8 bits for it, HLSL 16. fsr PASS NAME
 cp -r ../../third_party/fsr3 "$work/fsr"

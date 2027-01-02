@@ -735,6 +735,12 @@ struct PathDevice : NullDevice
 				vk.CmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, m_passes[SMOOTH]);
 				vk.CmdDispatch(commands, width, height, 1);
 			}
+			if (hasWorld)
+			{
+				WaitForPass(commands);
+				vk.CmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, m_passes[FENCES]);
+				vk.CmdDispatch(commands, width, height, 1);
+			}
 		}
 		else if (m_numPasses < MAX_PASSES && (!isRepeated || m_isClean))		// else it is without noise, or only wanted once more
 		{
@@ -789,7 +795,7 @@ struct PathDevice : NullDevice
 		static const VkFormat formats[NUM_SEEN] = { VK_FORMAT_R32_SFLOAT, VK_FORMAT_R32_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT,
 			VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT,
 			VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R8G8B8A8_UNORM,
-			VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT };
+			VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R32G32B32A32_UINT };
 		for (int i = 0; i < NUM_SEEN; i++)
 			m_seen[i].Create(m_parameters.BackBufferWidth, m_parameters.BackBufferHeight, formats[i], VK_IMAGE_USAGE_STORAGE_BIT);
 		m_hasSeen = false;
@@ -853,7 +859,7 @@ struct PathDevice : NullDevice
 		layout.pushConstantRangeCount = 1;
 		layout.pPushConstantRanges = &values;
 		CheckVulkan(vk.CreatePipelineLayout(g_card.m_device, &layout, NULL, &m_layout), "vkCreatePipelineLayout");
-		static const struct { const unsigned int *m_words; size_t m_size; } codes[NUM_PASSES] = { { s_pathCode, sizeof(s_pathCode) }, { s_smokeCode, sizeof(s_smokeCode) }, { s_liveCode, sizeof(s_liveCode) }, { s_airCode, sizeof(s_airCode) }, { s_filterCode, sizeof(s_filterCode) }, { s_smoothCode, sizeof(s_smoothCode) },
+		static const struct { const unsigned int *m_words; size_t m_size; } codes[NUM_PASSES] = { { s_pathCode, sizeof(s_pathCode) }, { s_smokeCode, sizeof(s_smokeCode) }, { s_liveCode, sizeof(s_liveCode) }, { s_airCode, sizeof(s_airCode) }, { s_filterCode, sizeof(s_filterCode) }, { s_smoothCode, sizeof(s_smoothCode) }, { s_fencesCode, sizeof(s_fencesCode) },
 			{ s_measureCode, sizeof(s_measureCode) }, { s_developCode, sizeof(s_developCode) }, { s_showCode, sizeof(s_showCode) } };
 		for (int i = 0; i < NUM_PASSES; i++)
 		{
@@ -881,7 +887,7 @@ struct PathDevice : NullDevice
 	Frame m_frames[NUM_FRAMES] = {};
 	int m_frame = 0;
 	Swapchain m_swapchain;
-	enum { NUM_PAIRS = 5, SEEN_MOTION = NUM_PAIRS * 2 + 1, MATTE_ONE = NUM_PAIRS * 2 + 4, GLOW_LIGHT = NUM_PAIRS * 2 + 8, NUM_SEEN, NUM_PICTURES = 2 + NUM_SEEN };
+	enum { NUM_PAIRS = 5, SEEN_MOTION = NUM_PAIRS * 2 + 1, MATTE_ONE = NUM_PAIRS * 2 + 4, GLOW_LIGHT = NUM_PAIRS * 2 + 8, WIRES, NUM_SEEN, NUM_PICTURES = 2 + NUM_SEEN };
 	Image m_picture, m_collected, m_seen[NUM_SEEN];
 	bool m_side = false, m_hasSeen = false;		// which half of the pairs in m_seen is that of this picture, and whether there is a last one
 	std::vector<ViewValues> m_viewsBefore;
@@ -906,7 +912,7 @@ struct PathDevice : NullDevice
 	VkDescriptorPool m_sets = VK_NULL_HANDLE;
 	VkDescriptorSet m_set[2] = {};		// in turns
 	VkPipelineLayout m_layout = VK_NULL_HANDLE;
-	enum { TRACE, SMOKE, LIVE, AIR, FILTER, SMOOTH, MEASURE, DEVELOP, SHOW, NUM_PASSES };
+	enum { TRACE, SMOKE, LIVE, AIR, FILTER, SMOOTH, FENCES, MEASURE, DEVELOP, SHOW, NUM_PASSES };
 	VkPipeline m_passes[NUM_PASSES] = {};
 	std::thread m_makers[NUM_PASSES];
 	std::atomic<int> m_numMade { 0 };
