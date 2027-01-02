@@ -1730,7 +1730,7 @@ void main()
 			// Far away a pixel has many waves in it, and without old light they are nothing but noise. From the side they are lines, so there the light is spread along them. The size of a pixel on the water, in meters, says how far
 			bool isWater = isMirrored && here.rough < WATER_ROUGH + 0.005, isAlong = isWater && float(step) < here.far * here.far * here.spread / max(abs(here.place.y), 0.01) * 25.0;
 			vec3 all = vec3(0.0), allMirrored = vec3(0.0);
-			float jumps = 0.0, lit = 0.0, sumLit = 0.0, own = mirrored.a, litAround = 0.0, numAround = 0.0;
+			float doubt = 0.0, jumps = 0.0, lit = 0.0, sumLit = 0.0, own = mirrored.a, litAround = 0.0, numAround = 0.0;
 			for (int i = 0; i < 25; i++)
 			{
 				ivec2 way = ivec2(i % 5, i / 5) - 2, other = pixel + way * step;
@@ -1774,6 +1774,9 @@ void main()
 			{
 				// Old light goes when this picture says that it cannot be right: the road behind a car was dark when it came into view, and a mean keeps that for long
 				float old = dot(matte.rgb, BRIGHTNESS), now = clamp(old, around.x - around.y, around.x + around.y);
+				// Neighbours ask other pixels, so their limits differ. The next passes have to even that out: they took it for right, and the shadow behind a car was a chessboard
+				if (now != old)
+					doubt = around.y + abs(now - old);
 				matte.rgb = old > 1.0e-5 ? matte.rgb * (now / old) : vec3(now);
 			}
 			if (isEdge)
@@ -1787,7 +1790,7 @@ void main()
 					mirrored.a = mix(clamp(UnpackLit(old), middle - wide, middle + wide), mirrored.a, 1.0 / pictures);
 			}
 			if (pass == 0u)
-				matte.a = max(second / count - first * first / (count * count), 0.0) * squares / (sum * sum);
+				matte.a = max(second / count - first * first / (count * count), 0.0) * squares / (sum * sum) + doubt * doubt;
 			else
 				matte.a = jumps / (sum * sum);
 			if (isMirrored)
