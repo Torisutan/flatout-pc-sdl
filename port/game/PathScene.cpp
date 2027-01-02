@@ -63,6 +63,8 @@ PathMaterial GetMaterial(const Material *material)
 		made.m_flags |= PathMaterial::PAINT;
 	if (material->m_unk8C == SHADER_CAR_WINDOW && !(material->m_texture && strstr(material->m_texture->m_name.c_str(), "_damaged")))		// Car::BreakWindow only leaves the edges
 		made.m_flags |= PathMaterial::MIXED | PathMaterial::GLASS;
+	if (material->m_texture && strstr(material->m_texture->m_name.c_str(), "alpha_windows"))		// of the wreck in the menu
+		made.m_flags |= PathMaterial::MIXED | PathMaterial::GLASS;
 	if (material->m_unk8 && strstr(material->m_unk8->m_name.c_str(), "lights_glowlit"))		// Car::UpdateLights
 		made.m_flags |= PathMaterial::SHINES;
 	return made;

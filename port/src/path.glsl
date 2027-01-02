@@ -318,7 +318,7 @@ bool Follow(vec3 from, vec3 direction, float nearest, float spread, uint seenBy,
 					nearestShard = Hit(false, thing, number, rayQueryGetIntersectionBarycentricsEXT(query, false), rayQueryGetIntersectionTEXT(query, false));
 				continue;
 			}
-			if (alpha > 0.5)
+			if (alpha > 0.97)
 				rayQueryConfirmIntersectionEXT(query);
 			else if (rayQueryGetIntersectionTEXT(query, false) < nearestPane.distance)
 				nearestPane = Hit(false, thing, number, rayQueryGetIntersectionBarycentricsEXT(query, false), rayQueryGetIntersectionTEXT(query, false));
@@ -1549,6 +1549,20 @@ void main()
 				noMatte = !noMirrored;
 				mirrorLikely = noMatte ? 1.0 : 0.0;
 			}
+			vec3 ofMirror = vec3(0.0);
+			if (!isUnderWater)
+			{
+				// Few pixels are glass, so they get a path for what it mirrors and one for what is behind it
+				vec3 seenShare, seenDirect;
+				float seenShadow;
+				Surface glass = pane;
+				glass.color = vec3(0.0);
+				glass.mirrored = vec3(1.0);
+				Collect(glass, view.place, direction, fine, matte, mirrored, seenShare, seenDirect, seenShadow);
+				ofMirror = mirrored * seenShare + (seenShadow > 0.0 ? vec3(0.0) : seenDirect);
+				matte = mirrored = vec3(0.0);
+				mirrorLikely = 0.0;
+			}
 			float dirtLikely = dirt * (1.0 - mirrorLikely), dice = GetRandom();
 			bool isMirror = dice < mirrorLikely, isDirt = !isMirror && dice < mirrorLikely + dirtLikely;
 			color = max(pane.color * dirt + on.color * through, vec3(0.001));
@@ -1569,7 +1583,7 @@ void main()
 				Collect(seen, view.place, direction, fine, matte, mirrored, seenShare, seenDirect, shadow);
 				light = matte * seen.color + mirrored * seenShare + (shadow > 0.0 ? vec3(0.0) : seenDirect);
 			}
-			mirrored = isMirror ? light / mirrorLikely : vec3(0.0);
+			mirrored = !isUnderWater ? ofMirror : isMirror ? light / mirrorLikely : vec3(0.0);
 			matte = isMirror ? vec3(0.0) : light * (isDirt ? dirt / dirtLikely : through / (1.0 - mirrorLikely - dirtLikely)) / color;
 		}
 		now = dot(noMatte ? matteAll.rgb : MixLight(matte, vec4(0.0), 1.0).rgb, BRIGHTNESS);
